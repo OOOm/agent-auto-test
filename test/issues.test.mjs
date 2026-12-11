@@ -37,8 +37,7 @@ test('#26 doctor 能发现 playwright-core 缺失（不再假绿）', () => {
 });
 
 test('#26 playwright-core 优先从目标工程解析（不是从 skill 目录）', () => {
-  // 仓库自己也有依赖，但解析结果必须落在"被检查的那个工程"里
-  assert.match(resolvePlaywrightCore(ROOT), /playwright-core/);
+  // 解析结果必须落在"被检查的那个工程"里（CI 上仓库本身没有 node_modules，所以只测临时工程）
   const proj = mkdtempSync(join(tmpdir(), 'aat-26b-'));
   try {
     writeFileSync(join(proj, 'package.json'), '{"name":"p"}');
