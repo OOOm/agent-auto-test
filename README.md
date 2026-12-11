@@ -8,6 +8,8 @@
 ```
 
 > **第一次用？直接看 [`docs/09-USAGE.md`](docs/09-USAGE.md)**：装它、跑它、看懂输出，五分钟。
+>
+> 当前版本 **v0.2.0**（证据与回放：逐步截图 / 事件流 / trace 回放 / HTML 报告），变更见 [`CHANGELOG.md`](CHANGELOG.md)。
 
 ![架构](docs/assets/arch-layers.svg)
 

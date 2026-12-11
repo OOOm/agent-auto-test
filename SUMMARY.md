@@ -62,7 +62,7 @@ idea/agent-auto-test/
 
 ## 未实现（v0.2 范围）
 
-- 契约测试实现（`tests/contract/` 目前是空壳 + 用例名）
+- 契约测试实现（`test/contract/` 目前是空壳 + 用例名）
 - 换栈演练（pytest adapter）
 - `log prune` / `log recurring`
 - Windows 便携包分发（`@playwright/cli` 的 cli 驱动验证）
