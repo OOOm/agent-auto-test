@@ -7,6 +7,12 @@ from aatpy.core.errors import EXIT
 
 meta = {"name": "doctor", "summary": "环境自检", "usage": "aatpy doctor [--json]"}
 
+# 优先用系统 Chrome（公司机标配），Edge 作为兜底；两个都没有才报阻塞
+CHROME_PATHS = [
+    r"C:\Program Files\Google\Chrome\Application\chrome.exe",
+    r"C:\Program Files (x86)\Google\Chrome\Application\chrome.exe",
+    r"C:\Users\Public\Google\Chrome\Application\chrome.exe",
+]
 EDGE_PATHS = [
     r"C:\Program Files (x86)\Microsoft\Edge\Application\msedge.exe",
     r"C:\Program Files\Microsoft\Edge\Application\msedge.exe",
@@ -34,12 +40,14 @@ def probe_playwright():
 
 
 def probe_browser():
-    edge = next((Path(p) for p in EDGE_PATHS if Path(p).exists()), None)
-    if edge:
-        return {"name": "browser", "ok": True, "blocking": True, "detail": f"msedge: {edge}", "fix": ""}
+    for channel, paths in (("chrome", CHROME_PATHS), ("msedge", EDGE_PATHS)):
+        hit = next((Path(p) for p in paths if Path(p).exists()), None)
+        if hit:
+            return {"name": "browser", "ok": True, "blocking": True,
+                    "detail": f"{channel}: {hit}", "fix": ""}
     return {"name": "browser", "ok": False, "blocking": True,
-            "detail": "没找到系统 Edge",
-            "fix": "确认这台机器有 Microsoft Edge（Win10/11 自带）"}
+            "detail": "没找到系统 Chrome，也没有 Edge",
+            "fix": "确认这台机器装了 Google Chrome（公司机通常有）；也可以用 Edge"}
 
 
 def probe_pytest():
