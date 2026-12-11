@@ -34,6 +34,7 @@ agent-auto-test/
 │   │   ├── gen.mjs                 # 模板渲染 + 幂等写盘 + 手改检测
 │   │   ├── verify.mjs              # 静态检查（禁模式/断言数/标签/台账）
 │   │   ├── triage.mjs              # 六条规则初判 + 合并 decide
+│   │   ├── report-html.mjs         # HTML 报告渲染（纯函数，零 IO、零依赖）
 │   │   └── report.mjs              # summary.md + --check 六项
 │   ├── adapters/                   # 唯一接触外部技术栈的地方
 │   │   ├── browser/playwright-cli.mjs

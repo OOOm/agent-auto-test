@@ -53,7 +53,7 @@ Windows PowerShell 里 `$HOME` 可用；`cmd.exe` 用 `%USERPROFILE%`。SKILL.md
 | `verify` | 用例规范检查（禁模式、断言数、标签） | 1 = 违规 | **已实现** |
 | `run` | 调 runner 执行 | 1 = 有用例失败、3 = 环境、4 = 人工 | **已实现** |
 | `triage` | 规则初判失败原因 | 1 = 存在未定性 | **已实现** |
-| `report` | 渲染交付物 + `--check` | 1 = 交付物不达交付标准 | **已实现** |
+| `report` | 渲染交付物（`--html` 出网页版）+ `--check` | 1 = 交付物不达交付标准 | **已实现** |
 | `log` | 查审计日志 | 1 = run-id 不存在 | **已实现** |
 | `version` | 打印版本与已实现命令（辅助，不计入 12 个契约命令） | 0 | **已实现** |
 | `install` | 把 skill 装到 CodeBuddy / DSH（辅助） | 1 = 已存在且没 `--force` | **已实现** |
@@ -171,8 +171,11 @@ aat triage --apply [--json]                   # 合并模型 decide 结果，产
 
 ```bash
 aat report [--run <run-id>] [--json]
-aat report --check [--json]
+aat report --html [--check] [--json]
 ```
+
+`--html` 额外产出 `test-report/report.html`（自包含、零外链，证据目录整体归档）：
+闸门不过也照出，页面显著标注；`--json` 时多一个 `htmlPath`，stdout 仍是单行 JSON。
 
 `--check` 校验交付标准：每条失败有定性、`notCovered` 非空、报告含环境指纹与 run-id、无 `自定义` 未审查项。任一项不过 → 退出码 1 并列出缺什么。
 
