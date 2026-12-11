@@ -1,9 +1,8 @@
 {
   "name": "agent-auto-test-skill",
   "version": "0.1.0",
-  "private": true,
   "type": "module",
-  "description": "AI 辅助 Web 端到端测试 skill：模型只做决策，执行走命令，过程可审计",
+  "description": "AI 辅助 Web 端到端测试 skill：模型只做决策，执行走命令，过程可审计（Playwright）",
   "scripts": {
     "test": "node --test \"test/*.test.mjs\"",
     "fixtures": "python3 tools/make-fixtures.py",
@@ -15,11 +14,25 @@
     "labels:check": "node tools/check-labels.mjs",
     "check": "npm test && node tools/verify-skill.mjs && node tools/check-docs.mjs && node tools/check-scaffold-sync.mjs && node tools/check-layers.mjs",
     "layers:check": "node tools/check-layers.mjs",
-    "arch": "node tools/render-arch.mjs"
+    "arch": "node tools/render-arch.mjs",
+    "prepublishOnly": "node -e \"console.error('这个包不发布到 npm：仓库是私有的，安装走仓库脚本或 aat install'); process.exit(1)\""
   },
   "devDependencies": {
     "@playwright/cli": "^0.1.26",
     "@playwright/test": "^1.66.0",
     "playwright-core": "^1.63.0"
-  }
+  },
+  "license": "MIT",
+  "bin": {
+    "aat": "agent-auto-test/bin/aat.mjs"
+  },
+  "engines": {
+    "node": ">=20"
+  },
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/OOOm/agent-auto-test.git"
+  },
+  "homepage": "https://github.com/OOOm/agent-auto-test#readme",
+  "private": true
 }

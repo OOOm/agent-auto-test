@@ -24,11 +24,23 @@
 
 ## 安装
 
+> **不发布到 npm**：这个仓库是私有的，安装只走「clone 后用脚本」或「用包内命令」。
+> `package.json` 里 `private: true` + `prepublishOnly` 守卫，误跑 `npm publish` 会直接失败。
+
 ```bash
-# macOS / Linux / Git Bash
+git clone <本仓库> && cd agent-auto-test
 bash ./install.sh                 # CodeBuddy → ~/.codebuddy/skills/
 bash ./install.sh --dsh           # DSH（DeepSeek Harness）→ ~/.dsh/skills/
 bash ./install.sh --skills-dir <目录>   # 任意客户端
+```
+
+装完之后也可以用包内命令重新装/升级（不用记路径）：
+
+```bash
+node agent-auto-test/bin/aat.mjs install --dsh        # 装进 DSH
+node agent-auto-test/bin/aat.mjs install --codebuddy  # 装进 CodeBuddy
+node agent-auto-test/bin/aat.mjs install --to <目录>  # 任意 skills 目录
+node agent-auto-test/bin/aat.mjs install --dsh --force  # 覆盖旧版
 ```
 
 ```powershell

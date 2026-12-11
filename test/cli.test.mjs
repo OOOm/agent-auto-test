@@ -30,7 +30,7 @@ test('version --json：implemented 由注册表算出', () => {
   const { code, out } = run(['version', '--json']);
   assert.equal(code, 0);
   const data = JSON.parse(out);
-  assert.deepEqual(data.implemented.sort(), ['decide', 'doctor', 'gen', 'ingest', 'init', 'log', 'plan', 'recon', 'report', 'run', 'triage', 'verify', 'version']);
+  assert.deepEqual(data.implemented.sort(), ['decide', 'doctor', 'gen', 'ingest', 'init', 'install', 'log', 'plan', 'recon', 'report', 'run', 'triage', 'verify', 'version']);
   assert.deepEqual(data.planned, []);   // v0.1 的 12 个命令已全部实现
 });
 
