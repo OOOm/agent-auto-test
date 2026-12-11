@@ -68,12 +68,14 @@ def main(argv=None) -> int:
 
         result = mod.run(ctx)
         data, code = result.get("data"), result.get("exitCode", EXIT["OK"])
-        if logger:
-            logger.end(code, {"durationMs": _elapsed_ms(started)})
+        # 先输出再收口：render/print 抛异常会走下面 except，那个分支才写 command.end。
+        # 反过来的话一个 run 会落两条 command.end（seq 不连续，日志规则要求一条）。
         if flags.get("json"):
             print(json.dumps(data, ensure_ascii=False))
         elif data is not None:
             print(mod.render(data) if hasattr(mod, "render") else json.dumps(data, ensure_ascii=False, indent=2))
+        if logger:
+            logger.end(code, {"durationMs": _elapsed_ms(started)})
         return code
     except AatError as e:
         if logger:

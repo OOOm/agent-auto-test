@@ -50,17 +50,29 @@ def truncate(value):
 
 
 def redact(value, key: str = ""):
-    """可选的裁剪：key 命中凭据黑名单整体替换；URL 只留 origin + path。"""
+    """可选的裁剪：key 命中凭据黑名单整体替换；URL 只留 origin + path。
+
+    URL 的 origin 与 Node 版 `new URL().origin` 对齐：只留 `scheme://host[:port]`，
+    **丢掉 userinfo**（否则 `https://u:p@h/x` 会把 `u:p@` 写进日志）。
+    解析不了（如 `http://[::1/x`）整体记 `***`，不猜。
+    """
     if value is None:
         return value
     if key and REDACT_KEY.search(key):
         return "***"
     if isinstance(value, str):
         if re.match(r"^https?://", value, re.I):
-            parts = urlsplit(value)
-            keys = [k for k, _ in parse_qsl(parts.query, keep_blank_values=True)]
-            query = f"?{'&'.join(f'{k}=***' for k in keys)}" if keys else ""
-            return f"{parts.scheme}://{parts.netloc}{parts.path}{query}"
+            try:
+                parts = urlsplit(value)
+                # netloc 去掉 userinfo 后就是 host[:port]；IPv6 的方括号原样保留
+                host = parts.netloc.rpartition("@")[2]
+                if not host:
+                    return "***"
+                keys = [k for k, _ in parse_qsl(parts.query, keep_blank_values=True)]
+                query = f"?{'&'.join(f'{k}=***' for k in keys)}" if keys else ""
+                return f"{parts.scheme}://{host}{parts.path}{query}"
+            except ValueError:
+                return "***"
         return value
     if isinstance(value, (list, tuple)):
         return [redact(v, key) for v in value]
@@ -88,7 +100,8 @@ class Logger:
 
     def _write(self, event: str, data: dict | None = None) -> dict:
         self._seq += 1
-        clean = redact(data or {}) if self.redact else truncate(data or {})
+        # 先脱敏再截断：无论是否 redact，单条字符串都受 2KB 上限约束（见文件头第 3 条）
+        clean = truncate(redact(data or {})) if self.redact else truncate(data or {})
         record = {
             "ts": datetime.now().astimezone().isoformat(timespec="milliseconds"),
             "runId": self.run_id,

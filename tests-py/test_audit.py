@@ -1,4 +1,4 @@
-"""审计日志 B0（标准库 unittest）：seq 连续 / command.end 最后一条 / --no-log。"""
+"""审计日志 B0（标准库 unittest）：seq 连续 / command.end 最后一条 / --no-log / 脱敏。"""
 import io
 import json
 import tempfile
@@ -6,9 +6,11 @@ import unittest
 from contextlib import redirect_stderr, redirect_stdout
 from datetime import datetime
 from pathlib import Path
+from unittest.mock import patch
 
+import aatpy.cli.commands.version as version_cmd
 from aatpy.cli.main import main
-from aatpy.core.audit import create_logger, create_run_id, truncate
+from aatpy.core.audit import create_logger, create_run_id, redact, truncate
 
 
 def _read(path: Path) -> list[dict]:
@@ -64,6 +66,31 @@ class LoggerTest(unittest.TestCase):
         self.assertEqual(truncate({"a": [long], "n": 1}), {"a": [cut], "n": 1})
 
 
+class RedactTest(unittest.TestCase):
+    def test_url_drops_userinfo(self):
+        self.assertEqual(redact("https://u:p@h/x"), "https://h/x")
+        self.assertEqual(redact("http://user:pass@example.com:8080/a/b"),
+                         "http://example.com:8080/a/b")
+
+    def test_url_keeps_only_key_names_in_query(self):
+        self.assertEqual(redact("https://u:p@example.com/a?token=abc&ok=1"),
+                         "https://example.com/a?token=***&ok=***")
+
+    def test_bad_url_becomes_stars(self):
+        # urlsplit 对未闭合的 IPv6 方括号抛 ValueError
+        self.assertEqual(redact("http://[::1/x"), "***")
+
+    def test_redacted_string_still_truncated(self):
+        with tempfile.TemporaryDirectory() as d:
+            logger = create_logger(d, "ingest", [], redact=True)
+            long = "y" * 5000
+            logger.event("probe", {"detail": long})
+            events = _read(next((Path(d) / ".aat" / "logs").glob("*.jsonl")))
+            cut = events[1]["detail"]
+            self.assertLessEqual(len(cut), 2048 + len("…[+2952 chars]"))
+            self.assertTrue(cut.endswith("…[+2952 chars]"))
+
+
 class MainWiringTest(unittest.TestCase):
     def test_no_log_writes_nothing(self):
         with tempfile.TemporaryDirectory() as d:
@@ -98,6 +125,19 @@ class MainWiringTest(unittest.TestCase):
             self.assertEqual(events[-1]["event"], "command.end")
             self.assertEqual(events[-1]["exitCode"], 1)
             self.assertEqual(events[-1]["error"], "content.plan-missing")
+
+    def test_render_exception_writes_only_one_end(self):
+        with tempfile.TemporaryDirectory() as d, patch.object(
+                version_cmd, "render", side_effect=RuntimeError("render boom")):
+            code, _, err = _run_main(["version", "--cwd", d])
+            self.assertEqual(code, 1)
+            self.assertIn("internal.unexpected: RuntimeError: render boom", err)
+
+            events = _read(next((Path(d) / ".aat" / "logs").glob("*.jsonl")))
+            self.assertEqual([e["seq"] for e in events], [1, 2])
+            self.assertEqual([e["event"] for e in events], ["command.start", "command.end"])
+            self.assertEqual(events[-1]["error"], "internal.unexpected")
+            self.assertEqual(events[-1]["exitCode"], 1)
 
 
 if __name__ == "__main__":

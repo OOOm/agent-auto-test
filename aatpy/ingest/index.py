@@ -7,7 +7,7 @@
 """
 import json
 import os
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
 from aatpy.core.audit import sha256
@@ -21,7 +21,16 @@ OLD_OFFICE = {".xls", ".doc"}
 
 
 def _rel(cwd: Path, path) -> str:
-    rel = os.path.relpath(str(path), str(cwd))
+    """相对 cwd 的路径（正斜杠）。Windows 跨盘符时相对路径无解，回退绝对路径。
+
+    `os.path.relpath` 在 `D:\\` 与 `C:\\` 之间会抛 ValueError（path is on mount ...），
+    而 Windows 正是本项目的主目标平台——不能让 `--source D:\\...` + `--cwd C:\\...`
+    变成 internal 错误，所以退回绝对路径（仍然正斜杠）。
+    """
+    try:
+        rel = os.path.relpath(str(path), str(cwd))
+    except ValueError:
+        rel = str(path)
     return rel.replace(os.sep, "/") or "."
 
 
@@ -31,8 +40,14 @@ def _stamp() -> str:
 
 
 def _mtime_iso(path: Path) -> str:
-    return datetime.fromtimestamp(path.stat().st_mtime, tz=timezone.utc).isoformat(
-        timespec="milliseconds").replace("+00:00", "Z")
+    """文件的 mtime（ISO 8601 UTC，毫秒 + Z），与 Node 的 `mtime.toISOString()` 对齐。
+
+    用 st_mtime_ns 四舍五入到整毫秒，而不是先转 float——float 只有微秒级精度，
+    在毫秒边界附近会和 Node 差 1ms。
+    """
+    ms = (path.stat().st_mtime_ns + 500_000) // 1_000_000
+    stamp = datetime(1970, 1, 1, tzinfo=timezone.utc) + timedelta(milliseconds=ms)
+    return stamp.isoformat(timespec="milliseconds").replace("+00:00", "Z")
 
 
 def discover(dir_path) -> dict:
@@ -66,7 +81,9 @@ def discover(dir_path) -> dict:
                 skipped.append({"path": str(full), "ext": ext,
                                 "reason": "旧版二进制格式（97-2003），请另存为 .xlsx/.docx"})
 
-    found.sort(key=lambda item: item["path"])
+    # 与 Node 版 `found.sort((a, b) => a.path.localeCompare(b.path))` 对齐：
+    # 先按小写路径、再按原串（稳定排序），避免 "B.xlsx" 排在 "a.xlsx" 前面。
+    found.sort(key=lambda item: (item["path"].lower(), item["path"]))
     return {"found": found, "skipped": skipped}
 
 

@@ -1,17 +1,19 @@
 """ingest B1（标准库 unittest）：xlsx/docx 解析、probe、落盘字段与 Node 对齐、坏文件。"""
 import io
 import json
+import os
 import shutil
 import tempfile
 import unittest
 import zipfile
 from contextlib import redirect_stderr, redirect_stdout
 from pathlib import Path
+from unittest.mock import patch
 
 from aatpy.cli.main import main
 from aatpy.ingest.columns import match_header_row, normalize_priority, split_steps
 from aatpy.ingest.docx import parse_docx
-from aatpy.ingest.index import discover, ingest, probe
+from aatpy.ingest.index import _mtime_iso, _rel, discover, ingest, probe
 from aatpy.ingest.xlsx import parse_xlsx
 
 REPO = Path(__file__).resolve().parents[1]
@@ -186,6 +188,35 @@ class ColumnsTest(unittest.TestCase):
 
 
 class OrchestrationTest(unittest.TestCase):
+    def test_rel_is_posix_relative(self):
+        self.assertEqual(_rel(Path("/repo"), Path("/repo/cases/a.xlsx")), "cases/a.xlsx")
+
+    def test_rel_falls_back_to_absolute_on_cross_drive(self):
+        # Windows 跨盘符时 os.path.relpath 抛 ValueError；用 mock 在任意平台覆盖该分支
+        path = Path("D:/svn/cases/a.xlsx")
+        with patch("aatpy.ingest.index.os.path.relpath",
+                   side_effect=ValueError("path is on mount 'D:', start on mount 'C:'")):
+            rel = _rel(Path("C:/repo"), path)
+        self.assertEqual(rel, "D:/svn/cases/a.xlsx")
+        self.assertNotIn("\\", rel)
+
+    def test_mtime_rounds_to_nearest_millisecond(self):
+        with tempfile.TemporaryDirectory() as d:
+            p = Path(d) / "a.xlsx"
+            p.write_bytes(b"x")
+            os.utime(p, ns=(1_700_000_000_123_400_000, 1_700_000_000_123_400_000))
+            self.assertEqual(_mtime_iso(p), "2023-11-14T22:13:20.123Z")
+            os.utime(p, ns=(1_700_000_000_123_600_000, 1_700_000_000_123_600_000))
+            self.assertEqual(_mtime_iso(p), "2023-11-14T22:13:20.124Z")
+
+    def test_discover_sorts_case_insensitively_then_by_original(self):
+        with tempfile.TemporaryDirectory() as d:
+            root = Path(d)
+            for name in ("Zeta.xlsx", "alpha.xlsx", "Beta.xlsx"):
+                shutil.copy(XLSX, root / name)
+            names = [Path(f["path"]).name for f in discover(root)["found"]]
+            self.assertEqual(names, ["alpha.xlsx", "Beta.xlsx", "Zeta.xlsx"])
+
     def test_discover_skips_svn_lock_and_flags_old_office(self):
         with tempfile.TemporaryDirectory() as d:
             root = Path(d)
@@ -265,7 +296,7 @@ class OrchestrationTest(unittest.TestCase):
                 self.assertRegex(item["sha256"], r"^[0-9a-f]{64}$")
                 self.assertRegex(item["mtime"], r"^\d{4}-\d{2}-\d{2}T.*Z$")
 
-    def test_cli_writes_alias_and_logs(self):
+    def test_cli_writes_sources_and_logs(self):
         with tempfile.TemporaryDirectory() as d:
             code, out, err = _run_main(["ingest", "--source", str(FIXTURE), "--cwd", d, "--json"])
             self.assertEqual(code, 0, err)
@@ -273,12 +304,10 @@ class OrchestrationTest(unittest.TestCase):
             self.assertFalse(payload["probe"])
             self.assertEqual(payload["totals"]["cases"], 10)
 
-            alias = Path(d) / ".aat" / "ingest.json"
-            cases = Path(d) / ".aat" / "sources" / "cases.json"
-            self.assertTrue(alias.exists())
-            self.assertEqual(json.loads(alias.read_text(encoding="utf-8")),
-                             json.loads(cases.read_text(encoding="utf-8")))
-            self.assertEqual(set(json.loads(alias.read_text(encoding="utf-8"))), CASES_DOC_FIELDS)
+            sources = Path(d) / ".aat" / "sources"
+            self.assertTrue((sources / "cases.json").exists())
+            # .aat/ingest.json 已删除：没有消费方，只保留 Node 版同款 sources/
+            self.assertFalse((Path(d) / ".aat" / "ingest.json").exists())
 
             events = [json.loads(line) for line in
                       next((Path(d) / ".aat" / "logs").glob("*.jsonl")).read_text(encoding="utf-8").splitlines()]
@@ -286,8 +315,24 @@ class OrchestrationTest(unittest.TestCase):
             self.assertEqual(events[-1]["event"], "command.end")
             self.assertEqual(events[-1]["exitCode"], 0)
             written = [e["path"] for e in events if e["event"] == "file.write"]
-            self.assertIn(".aat/ingest.json", written)
+            self.assertNotIn(".aat/ingest.json", written)
             self.assertIn(".aat/sources/cases.json", written)
+
+    def test_cli_render_reports_skipped_old_formats(self):
+        with tempfile.TemporaryDirectory() as d:
+            root = Path(d) / "svn"
+            root.mkdir()
+            (root / "old.xls").write_bytes(b"x")
+            (root / "old.doc").write_bytes(b"x")
+            shutil.copy(XLSX, root / "ok.xlsx")
+
+            code, out, err = _run_main(["ingest", "--source", str(root), "--cwd", d,
+                                        "--no-log"])
+            self.assertEqual(code, 0, err)
+            self.assertIn("跳过 2 个旧格式文件（.xls/.doc）", out)
+            # skipped 落在 index.json 里
+            index = json.loads((Path(d) / ".aat" / "sources" / "index.json").read_text(encoding="utf-8"))
+            self.assertEqual(len(index["skipped"]), 2)
 
     def test_cli_probe_does_not_write(self):
         with tempfile.TemporaryDirectory() as d:

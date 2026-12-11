@@ -91,7 +91,7 @@
 
 `--redact` 打开时（或配置 `guards.redactLogs: true`）：
 
-- URL 只留 `origin + path`，query 只留 key
+- URL 只留 `scheme://host[:port]` + path（**丢弃 userinfo**，`https://u:p@h/x` → `https://h/x`），query 只留 key；解析不了的 URL（如 `http://[::1/x`）整体记 `***`
 - 请求/响应体只留 sha256 + 长度
 - key 命中 `token|password|passwd|secret|authorization` 的值整体替换为 `***`
 

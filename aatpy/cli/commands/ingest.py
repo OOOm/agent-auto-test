@@ -55,17 +55,11 @@ def run(ctx):
     out = flags.get("out") or ".aat/sources"
     result = run_ingest(str(path), out=out, cwd=str(root))
 
-    # Node 版落 .aat/sources/{cases,manual,index}.json；Python 版同路径同结构，
-    # 另外把 cases.json 复制成 .aat/ingest.json 作为本批任务约定的单一入口文件。
+    # 与 Node 版一致：只落 .aat/sources/{cases,manual,index}.json。
+    # 不再额外复制 .aat/ingest.json —— 没有消费方，多一份副本只会漂移。
     out_dir = (root / result["outDir"]).resolve()
     for name in ("cases.json", "manual.json", "index.json"):
         _log_write(ctx.get("log"), root, out_dir / name)
-    cases_file = out_dir / "cases.json"
-    if cases_file.exists():
-        alias = root / ".aat" / "ingest.json"
-        alias.parent.mkdir(parents=True, exist_ok=True)
-        alias.write_bytes(cases_file.read_bytes())
-        _log_write(ctx.get("log"), root, alias)
 
     return {
         "data": {"probe": False, **result},
@@ -106,7 +100,8 @@ def render(d) -> str:
                         lines.append(f"  可能的文案（断言期望值候选）：{' / '.join(quotes[:6])}")
             lines.append("")
         if d.get("skipped"):
-            lines.append(f"跳过：{', '.join(s['path'] for s in d['skipped'])}")
+            lines.append(f"跳过 {len(d['skipped'])} 个旧格式文件（.xls/.doc）："
+                         f"{', '.join(s['path'] for s in d['skipped'])}")
         return "\n".join(lines)
 
     t = d.get("totals") or {}
@@ -116,6 +111,8 @@ def render(d) -> str:
     ]
     if t.get("manualFiles") or t.get("manuals"):
         out.append(f"  手册 {t.get('manualFiles') or t.get('manuals')} 份")
+    if d.get("skipped"):
+        out.append(f"  跳过 {len(d['skipped'])} 个旧格式文件（.xls/.doc）")
     if d.get("warnings"):
         out.append(f"  警告 {len(d['warnings'])} 条（见 index.json）")
     return "\n".join(out)
