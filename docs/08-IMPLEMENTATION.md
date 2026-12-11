@@ -5,6 +5,8 @@
 
 ## 一句话
 
+> 三张架构图（分层 / 数据流 / 阶段）在 `docs/assets/architecture.html`，由 `node tools/render-arch.mjs` 生成。
+
 `bin/aat.mjs` 只做三件事：读表、调命令、把错误翻成退出码。其余全部下沉到 `cli/`、`core/`、`adapters/`，并且**依赖方向只有向下**。
 
 ## 目录与归属

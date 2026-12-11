@@ -1,0 +1,85 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1240" height="262" viewBox="0 0 1240 262" font-family='-apple-system, BlinkMacSystemFont, "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", sans-serif'>
+
+  <defs>
+    <marker id="arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+      <path d="M 0 0 L 10 5 L 0 10 z" fill="#8b949e"/>
+    </marker>
+    <marker id="arrowRed" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+      <path d="M 0 0 L 10 5 L 0 10 z" fill="#cf222e"/>
+    </marker>
+  </defs>
+<rect width="1240" height="262" fill="#ffffff"/>
+<text x="60" y="44" font-size="13" fill="#8b949e" text-anchor="start" font-weight="700">03</text><text x="86" y="44" font-size="16" fill="#1f2328" text-anchor="start" font-weight="600">八个阶段：plan 是唯一必须人确认的关，四处硬停</text>
+
+  <g>
+    <rect x="60" y="78" width="128" height="74" rx="8" fill="#ffffff" stroke="#c9d1d9" stroke-width="1.2"/>
+    <text x="124" y="111" text-anchor="middle" font-size="14" font-weight="600" fill="#1f6feb">ingest</text>
+    <text x="124" y="130" text-anchor="middle" font-size="11" fill="#57606a">可选：导入 Excel/Word</text>
+  </g>
+
+  <line x1="189" y1="115" x2="199" y2="115" stroke="#8b949e" stroke-width="1.4"
+         marker-end="url(#arrow)"/>
+
+  <g>
+    <rect x="200" y="78" width="128" height="74" rx="8" fill="#fff5f5" stroke="#cf222e" stroke-width="1.2"/>
+    <text x="264" y="111" text-anchor="middle" font-size="14" font-weight="600" fill="#a40e26">doctor</text>
+    <text x="264" y="130" text-anchor="middle" font-size="11" fill="#57606a">环境体检</text>
+  </g>
+
+  <line x1="329" y1="115" x2="339" y2="115" stroke="#8b949e" stroke-width="1.4"
+         marker-end="url(#arrow)"/>
+
+  <g>
+    <rect x="340" y="78" width="128" height="74" rx="8" fill="#fff5f5" stroke="#cf222e" stroke-width="1.2"/>
+    <text x="404" y="111" text-anchor="middle" font-size="14" font-weight="600" fill="#a40e26">recon</text>
+    <text x="404" y="130" text-anchor="middle" font-size="11" fill="#57606a">看清页面 → 事实卡</text>
+  </g>
+
+  <line x1="469" y1="115" x2="479" y2="115" stroke="#8b949e" stroke-width="1.4"
+         marker-end="url(#arrow)"/>
+
+  <g>
+    <rect x="480" y="78" width="128" height="74" rx="8" fill="#ffffff" stroke="#c9d1d9" stroke-width="1.2"/>
+    <text x="544" y="111" text-anchor="middle" font-size="14" font-weight="600" fill="#1f6feb">plan</text>
+    <text x="544" y="130" text-anchor="middle" font-size="11" fill="#57606a">清单 + 人确认</text>
+  </g>
+
+  <line x1="609" y1="115" x2="619" y2="115" stroke="#8b949e" stroke-width="1.4"
+         marker-end="url(#arrow)"/>
+
+  <g>
+    <rect x="620" y="78" width="128" height="74" rx="8" fill="#ffffff" stroke="#c9d1d9" stroke-width="1.2"/>
+    <text x="684" y="111" text-anchor="middle" font-size="14" font-weight="600" fill="#1f6feb">gen</text>
+    <text x="684" y="130" text-anchor="middle" font-size="11" fill="#57606a">按清单渲染</text>
+  </g>
+
+  <line x1="749" y1="115" x2="759" y2="115" stroke="#8b949e" stroke-width="1.4"
+         marker-end="url(#arrow)"/>
+
+  <g>
+    <rect x="760" y="78" width="128" height="74" rx="8" fill="#fff5f5" stroke="#cf222e" stroke-width="1.2"/>
+    <text x="824" y="111" text-anchor="middle" font-size="14" font-weight="600" fill="#a40e26">run</text>
+    <text x="824" y="130" text-anchor="middle" font-size="11" fill="#57606a">执行</text>
+  </g>
+
+  <line x1="889" y1="115" x2="899" y2="115" stroke="#8b949e" stroke-width="1.4"
+         marker-end="url(#arrow)"/>
+
+  <g>
+    <rect x="900" y="78" width="128" height="74" rx="8" fill="#fff5f5" stroke="#cf222e" stroke-width="1.2"/>
+    <text x="964" y="111" text-anchor="middle" font-size="14" font-weight="600" fill="#a40e26">triage</text>
+    <text x="964" y="130" text-anchor="middle" font-size="11" fill="#57606a">失败归因</text>
+  </g>
+
+  <line x1="1029" y1="115" x2="1039" y2="115" stroke="#8b949e" stroke-width="1.4"
+         marker-end="url(#arrow)"/>
+
+  <g>
+    <rect x="1040" y="78" width="128" height="74" rx="8" fill="#ffffff" stroke="#c9d1d9" stroke-width="1.2"/>
+    <text x="1104" y="111" text-anchor="middle" font-size="14" font-weight="600" fill="#1f6feb">report</text>
+    <text x="1104" y="130" text-anchor="middle" font-size="11" fill="#57606a">交付闸门</text>
+  </g>
+<text x="60" y="180" font-size="13" fill="#a40e26" text-anchor="start" font-weight="400">硬停（红框）：doctor 缺件 exit 3 · recon 需登录 exit 4 · run 需人工 exit 4 · triage 仍有未定性 exit 1。停下转述给人，不许自己想办法。</text>
+<text x="60" y="204" font-size="13" fill="#57606a" text-anchor="start" font-weight="400">人确认：plan 是唯一必须人过的关；report 强制写「这一轮没测什么」，不写不出报告。</text>
+<text x="60" y="228" font-size="13" fill="#57606a" text-anchor="start" font-weight="400">闭环反馈：triage 的结论回写 plan（用例错 → 改用例；产品坏 → 保留红），下一轮才不重复踩。</text>
+</svg>
