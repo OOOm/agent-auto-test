@@ -125,6 +125,9 @@ test('gen：url 断言编译成正则，且能匹配真实绝对 URL', async () 
   // 相对路径：必须能匹配带 origin 的绝对 URL（这是上一版的回归点）
   assert.ok(hit('/login.html', 'http://host:8080/login.html'));
   assert.ok(hit('/order/list*', 'http://host/order/list?page=2'));
+  // 只放宽 origin，不放宽路径：'/' 不能匹配 /admin/
+  assert.ok(hit('/', 'http://host/'));
+  assert.ok(!hit('/', 'http://host/admin/'));
   // query 里的 ? 必须转义，不能当量词
   assert.ok(hit('**/index.html?id=1', 'http://host/index.html?id=1'));
   assert.ok(!hit('**/index.html?id=1', 'http://host/index.htmlXid=1'));
@@ -143,7 +146,7 @@ test('gen：url 断言编译成正则，且能匹配真实绝对 URL', async () 
     cases: [{ id: 'CASE-01', title: 't', priority: 'P0', steps: [], assert: { type: 'url', pattern: '**/index.html' } }],
   }, []);
   const spec = files.find((f) => f.path.endsWith('.spec.ts')).content;
-  assert.ok(spec.includes('toHaveURL(/^.*').valueOf(), spec);
+  assert.ok(/toHaveURL\(\/\^/.test(spec), spec);
   assert.ok(!spec.includes("toHaveURL('"), 'url 断言不能生成字符串字面量');
 });
 

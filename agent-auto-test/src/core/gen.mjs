@@ -77,7 +77,8 @@ export function urlPatternToRegExp(pattern) {
     .replace(/\u0000/g, '.*');
 
   const absolute = /^https?:\/\//i.test(p);
-  return new RegExp(absolute ? `^${body}$` : `^.*${body}$`);
+  // 相对 pattern：只放宽 origin，不放宽路径（否则 "/" 会匹配 "/admin/"）
+  return new RegExp(absolute ? `^${body}$` : `^[a-z][a-z0-9+.-]*://[^/]+${body}$`);
 }
 
 function assertToCode(a, anchors, caseId) {
