@@ -57,11 +57,18 @@ test('登录页：能出事实卡，completeness ≥ 0.8', { skip: !RUN }, () =>
   assert.match(user.locator, /getByRole\('textbox'/);
 });
 
+test('需要登录的页面：人读模式也必须是退出码 4（不只是 --json）', { skip: !RUN }, () => {
+  const { code, err } = run(['recon', '--url', `${BASE}/list.html`]);
+  assert.equal(code, 4);
+  assert.match(err, /human\.login-required/);
+});
+
 test('需要登录的页面：硬停（退出码 4），不把登录页当目标页', { skip: !RUN }, () => {
   const { code, out } = run(['recon', '--url', `${BASE}/list.html`, '--json']);
   assert.equal(code, 4);
   const data = JSON.parse(out);
-  assert.match(data.requested, /list\.html/);
-  assert.match(data.landed, /index\.html/);
+  assert.equal(data.error.code, 'human.login-required');
+  assert.match(data.error.detail.requested, /list\.html/);
+  assert.match(data.error.detail.landed, /index\.html/);
   assert.equal(existsSync(join(dir, '.aat/facts/list.json')), false);
 });

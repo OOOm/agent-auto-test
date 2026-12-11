@@ -130,6 +130,15 @@ export async function run(ctx) {
         ctx.log?.event('notice', { page: p.page, hint: '页面含密码框，按登录页处理（如非预期，检查是否需要登录态）' });
       }
 
+      // 有些驱动（cli 形态）不返回 DOM 元素列表；写 0 锚点的 facts 比报错更危险
+      if (!(snap.elements ?? []).length) {
+        throw content(`没有抽取到任何可操作元素（driver=${ctx.config.browser?.driver ?? 'lib'}）`, {
+          code: 'no-elements',
+          fix: '把 .aat/config.json 的 browser.driver 改成 lib；或确认页面不是纯 iframe/Canvas 渲染',
+          detail: { page: p.page, url: finalUrl },
+        });
+      }
+
       const title = (await browser.title?.()) || '';
       const factsDoc = buildFacts({
         page: p.page,
