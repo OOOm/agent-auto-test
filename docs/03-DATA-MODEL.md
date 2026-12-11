@@ -200,7 +200,7 @@
   "cases": [
     { "id": "CASE-01", "title": "…", "status": "passed", "durationMs": 2200,
       "retries": 0, "file": "tests/order.spec.ts", "line": 42,
-      "artifacts": { "trace": null, "screenshot": null } }
+      "artifacts": { "trace": null, "failureShot": null, "shots": [], "events": null } }
   ]
 }
 ```
@@ -241,8 +241,12 @@
 顶层 `evidence: { enabled, source }` 表示这一轮**是否采集了证据**——交付闸门读它，
 而不是读某个用例上有没有截图（否则换栈后闸门会静默失效）。
 
-证据格式版本在生成物里：`support/evidence.ts` 导出 `EVIDENCE_VERSION`，
-每条记录带 `schemaVersion`。改了字段就 +1，并在本节补迁移说明。
+证据格式版本在生成物里：`support/evidence.ts` 导出 `EVIDENCE_VERSION`，每条记录带 `schemaVersion`。
+
+**迁移 v0 → v1**：v0 的记录没有 `schemaVersion`（字段集与 v1 完全相同）。
+`Runner.evidence()` 把缺省值按 `1` 归一，并在该条记录上标 `legacy: true`。
+升级 skill 后应先跑一次 `aat gen` 刷新 `support/evidence.ts`；没刷新也不会丢结果，
+但 `legacy` 标记会一直出现在证据里，提醒你项目还在用旧 helper。
 
 ## triage（`.aat/triage.json`）
 

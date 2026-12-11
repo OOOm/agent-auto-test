@@ -194,7 +194,7 @@ interface Runner {
     evidence: boolean;   // 能否产出证据（逐步截图 / 事件流）
   };
   list(): Promise<{ id: string; title: string; file: string }[]>;
-  run(o: { smoke?: string; tag?: string; case?: string; repeat?: number; workers?: number; dryRun?: boolean; rawDir?: string; shotsDir?: string }): Promise<{ exitCode: number; rawDir: string }>;
+  run(o: { smoke?: boolean; tag?: string; case?: string; repeat?: number; workers?: number; dryRun?: boolean; rawDir?: string; shotsDir?: string }): Promise<{ exitCode: number; rawDir: string }>;
   /** 归一到 docs/03 的 run 结构；attachments 是这一轮的原生附件（trace/失败截图/…） */
   readResults(rawDir: string): Promise<{ cases: RunCase[]; summary: RunSummary; stats: unknown; artifacts: Attachment[] }>;
   /** 证据归一化：本栈产物的格式只有 adapter 知道 */

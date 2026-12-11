@@ -174,7 +174,16 @@ export function createRunner(ctx) {
           try {
             const rec = JSON.parse(line);
             byCase[rec.caseId] ??= { shots: [] };
-            byCase[rec.caseId].shots.push({ step: rec.step, label: rec.label, file: rec.file, path: join(runDir, 'shots', rec.file), schemaVersion: rec.schemaVersion ?? 0 });
+            // v0 记录（旧版 helper 写的）没有 schemaVersion，字段集与 v1 相同 → 按 1 归一
+            const v = rec.schemaVersion;
+            byCase[rec.caseId].shots.push({
+              step: rec.step,
+              label: rec.label,
+              file: rec.file,
+              path: join(runDir, 'shots', rec.file),
+              schemaVersion: v ?? 1,
+              ...(v === undefined ? { legacy: true } : {}),
+            });
           } catch { /* 坏行跳过 */ }
         }
       }

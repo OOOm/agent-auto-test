@@ -123,7 +123,7 @@ export async function run(ctx) {
   if (!valid) {
     throw content(`results 不符合 run schema：${errors.map((e) => `${e.path} ${e.msg}`).join('；')}`, {
       code: 'run-invalid',
-      fix: '这是 runner 适配器的 bug，请附 .aat/runs/ 下的报告提 issue',
+      fix: '先跑 aat gen 刷新 support/evidence.ts（证据格式随 skill 升级）；仍失败请附 .aat/runs/ 下的报告提 issue',
     });
   }
 

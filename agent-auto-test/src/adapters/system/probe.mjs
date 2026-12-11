@@ -36,7 +36,11 @@ export function gitInfo(root) {
     } else {
       sha = head;
     }
-    return { commit: sha.slice(0, 7), dirty: null };   // dirty 需要工作区比较，v0.1 不做
+    let dirty = null;
+    try {
+      dirty = execFileSync('git', ['status', '--porcelain'], { cwd: root, encoding: 'utf8', timeout: 5000, stdio: ['ignore', 'pipe', 'ignore'] }).trim().length > 0;
+    } catch { /* git 不在也没有工作区信息 */ }
+    return { commit: sha.slice(0, 7), dirty };
   } catch {
     return { commit: '', dirty: null };
   }
