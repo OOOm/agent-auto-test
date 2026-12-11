@@ -11,6 +11,16 @@ COMMANDS = {
     "triage": "aatpy.cli.commands.triage",
     "decide": "aatpy.cli.commands.decide",
     "report": "aatpy.cli.commands.report",
+    "install": "aatpy.cli.commands.install",
+
+    "init": "aatpy.cli.commands.init",
+
+    "replay": "aatpy.cli.commands.replay",
+
+    "log": "aatpy.cli.commands.log",
+
+    "recon": "aatpy.cli.commands.recon",
+
     "plan": "aatpy.cli.commands.plan",
 }
 

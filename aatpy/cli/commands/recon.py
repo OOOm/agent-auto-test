@@ -1,0 +1,64 @@
+"""recon —— 用系统浏览器打开页面，产出锚点事实卡（.aat/facts/<page>.json）。"""
+import json
+from pathlib import Path
+
+from aatpy.core.anchors import COLLECT_JS, dedupe, page_slug, to_anchor
+from aatpy.core.config import load_config
+from aatpy.core.errors import EXIT, env, usage
+
+meta = {"name": "recon", "summary": "探查页面，产出锚点事实卡", "usage": "aatpy recon --url <url> [--name <page>] [--headed] [--json]"}
+
+
+def run(ctx):
+    root = Path(ctx["root"])
+    flags = ctx["flags"]
+    url = flags.get("url")
+    if not url:
+        raise usage("缺 --url", code="usage.missing-arg", fix="aatpy recon --url http://your-site/page")
+
+    try:
+        from playwright.sync_api import sync_playwright
+    except Exception as e:
+        raise env(f"导入 playwright 失败：{type(e).__name__}", code="env.playwright-missing",
+                  fix="pip install -r requirements.txt（或离线包 install.cmd）")
+
+    config = load_config(root)
+    channel = (config.get("browser") or {}).get("channel", "chrome")
+    page_name = page_slug(flags.get("name") or url.rstrip("/").split("/")[-1] or "page")
+
+    try:
+        with sync_playwright() as p:
+            browser = p.chromium.launch(channel=channel, headless=not flags.get("headed"))
+            page = browser.new_page()
+            page.goto(url, wait_until="domcontentloaded")
+            nodes = page.evaluate(COLLECT_JS)
+            title = page.title()
+            browser.close()
+    except Exception as e:
+        raise env(f"打不开浏览器（channel={channel}）：{str(e).splitlines()[0]}", code="env.browser-launch",
+                  fix="确认本机装了 Chrome（或把 browser.channel 改成 msedge）")
+
+    anchors = dedupe([to_anchor(n, i + 1, page_name) for i, n in enumerate(nodes)])
+    facts = {
+        "schemaVersion": 1,
+        "page": page_name,
+        "url": url,
+        "title": title,
+        "anchors": anchors,
+        "stats": {"nodes": len(nodes), "anchors": len(anchors)},
+    }
+    out = root / ".aat" / "facts" / f"{page_name}.json"
+    out.parent.mkdir(parents=True, exist_ok=True)
+    out.write_text(json.dumps(facts, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
+    return {"data": {**facts, "path": str(out.relative_to(root).as_posix())}, "exitCode": EXIT["OK"]}
+
+
+def render(d):
+    lines = [f"探查完成：{d['page']}（{d['title']}）",
+             f"  锚点 {d['stats']['anchors']} 个（候选节点 {d['stats']['nodes']}）",
+             f"  写入 {d['path']}", ""]
+    for a in d["anchors"][:10]:
+        lines.append(f"  {a['id']:<20} {a['stability']:<7} {a.get('role', '-')} / {a.get('name', '')}")
+    if len(d["anchors"]) > 10:
+        lines.append(f"  …… 还有 {len(d['anchors']) - 10} 个")
+    return "\n".join(lines)

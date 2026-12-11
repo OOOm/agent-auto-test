@@ -1,0 +1,101 @@
+"""init —— 把 Python 版测试工程模板写进目标目录。"""
+from pathlib import Path
+
+from aatpy.core.errors import EXIT, content, usage
+
+meta = {"name": "init", "summary": "初始化测试工程", "usage": "aatpy init [--dir <路径>] [--force] [--json]"}
+
+PYTEST_INI = """[pytest]
+testpaths = tests
+addopts = -q --tracing=retain-on-failure
+markers =
+    smoke: 冒烟用例（aatpy run --smoke 只跑这些）
+"""
+
+CONFTEST = '''"""pytest 入口：把证据层挂上（console / pageerror / xhr 采集）。"""
+import pytest
+from playwright.sync_api import Page, expect  # noqa: F401
+
+from support import evidence
+
+evidence.install(pytest)
+'''
+
+EXAMPLE_TEST = '''"""示例：把生成器产出的测试换成你自己的也行（gen 会覆盖同名文件）。"""
+from playwright.sync_api import expect
+from support.evidence import shot
+
+
+def test_example(page):
+    page.goto("/")
+    shot(page, "CASE-001", 1, "完成：goto /")
+    expect(page.locator("body")).to_be_visible()
+'''
+
+CONFIG = """{
+  "schemaVersion": 1,
+  "baseUrl": "http://127.0.0.1:4173",
+  "browser": { "channel": "chrome" },
+  "runner": { "kind": "pytest", "testDir": "tests", "options": {} },
+  "report": { "kind": "markdown", "outDir": "test-report" },
+  "guards": { "maxP0": 8 }
+}
+"""
+
+PLAN = """{
+  "schemaVersion": 1,
+  "feature": "示例",
+  "notCovered": [
+    { "what": "search paging boundary permission flow", "reason": "示例工程只验证渲染" }
+  ],
+  "cases": [
+    {
+      "id": "CASE-01",
+      "title": "首页能打开",
+      "priority": "P0",
+      "category": "render",
+      "page": "index",
+      "steps": [{ "action": "goto", "value": "/" }],
+      "assert": { "type": "visible", "anchorId": "anchor-index-1" }
+    }
+  ]
+}
+"""
+
+
+def run(ctx):
+    root = Path(ctx["root"])
+    target = Path(ctx["flags"].get("dir") or root).resolve()
+    force = bool(ctx["flags"].get("force"))
+
+    if (target / "pytest.ini").exists() and not force:
+        raise content(f"目标目录已有测试工程（pytest.ini）：{target}", code="content.already-initialized",
+                      fix="换一个空目录，或加 --force 覆盖")
+
+    from aatpy.core.gen import _evidence_source
+    files = {
+        "pytest.ini": PYTEST_INI,
+        "conftest.py": CONFTEST,
+        "tests/test_example.py": EXAMPLE_TEST,
+        "support/__init__.py": "",
+        "support/evidence.py": _evidence_source(),
+        ".aat/config.json": CONFIG,
+        "plan.example.json": PLAN,
+        ".gitignore": ".aat/\ntest-report/\ntest-results/\n__pycache__/\n",
+    }
+    written = []
+    for rel, text in files.items():
+        p = target / rel
+        p.parent.mkdir(parents=True, exist_ok=True)
+        p.write_text(text, encoding="utf-8")
+        written.append(rel)
+
+    return {"data": {"path": str(target), "written": written}, "exitCode": EXIT["OK"]}
+
+
+def render(d):
+    lines = [f"工程已初始化：{d['path']}", ""]
+    lines += [f"  + {w}" for w in d["written"]]
+    lines += ["", "下一步：", "  1) 把 plan.example.json 改成 plan.json 并写清 notCovered",
+              "  2) aatpy plan lint && aatpy plan lock", "  3) aatpy gen && aatpy run"]
+    return "\n".join(lines)

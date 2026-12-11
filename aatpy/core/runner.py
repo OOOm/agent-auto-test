@@ -12,15 +12,37 @@ CASE_RE = re.compile(r"CASE-\d+")
 STATUS = {"passed": "passed", "failed": "failed", "error": "failed", "skipped": "skipped", "xfailed": "skipped", "xpassed": "passed"}
 
 
-def build_command(tests_dir: str, report_path, smoke: bool, extra=None) -> list[str]:
+def build_command(tests_dir: str, report_path, smoke: bool, output_dir=None, tracing=None, extra=None) -> list[str]:
     cmd = [sys.executable, "-m", "pytest", tests_dir,
            "-q", "--json-report", f"--json-report-file={report_path}",
            "-p", "no:cacheprovider"]
+    if output_dir:
+        cmd += [f"--output={output_dir}"]
+    if tracing:
+        cmd += [f"--tracing={tracing}"]
     if smoke:
         cmd += ["-m", "smoke"]
     if extra:
         cmd += list(extra)
     return cmd
+
+
+def collect_traces(output_dir, cases: list[dict]) -> None:
+    """pytest-playwright 把 trace 落在 <output>/<test-name>/trace.zip；按 CASE 号挂回去。"""
+    from pathlib import Path as _P
+    import re as _re
+    base = _P(output_dir)
+    if not base.is_dir():
+        return
+    by_id = {c["id"]: c for c in cases}
+    for zip_path in base.rglob("trace.zip"):
+        m = _re.search(r"CASE-\d+", str(zip_path))
+        if not m:
+            continue
+        case = by_id.get(m.group(0))
+        if not case:
+            continue
+        case.setdefault("artifacts", {})["trace"] = str(zip_path)
 
 
 def fingerprint(config: dict) -> dict:
