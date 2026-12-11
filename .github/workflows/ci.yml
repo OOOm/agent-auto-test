@@ -19,9 +19,12 @@ jobs:
     timeout-minutes: 5
     steps:
       - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      # 文档与架构图是两个仓库级工具（只生成/校验静态文件，不属于产品）
       - uses: actions/setup-node@v4
         with:
           node-version: '24'
-      # 一条命令跑全部离线检查，避免 CI 与本地各维护一份清单
       - name: 离线检查
         run: npm run check

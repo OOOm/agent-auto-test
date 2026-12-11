@@ -20,51 +20,42 @@
 
 | 目录 | 是什么 | 谁用 |
 |---|---|---|
-| `agent-auto-test/` | skill 本体，装到 `~/.codebuddy/skills/` | CodeBuddy 的模型 |
+| `aatpy/` | Python 版实现（主实现），8 个命令 | 你、CI、离线包 |
 | `docs/` | 设计文档 00–09（架构/工作流/CLI 契约/数据模型/审计日志/适配器/路线图/输入源/实现架构/**使用说明**） | 你和后来接手的人 |
-| `scaffold/` | 可跑的测试工程源（`agent-auto-test/assets/scaffold/` 由它同步） | 被 `aat init` 拷进项目 |
+| `scaffold/` | 可跑的测试工程样例（demo 站点 + 用例），用来验证工具本身 | 验收与演示 |
 
 ## 安装
 
-> **不发布到 npm**：这个仓库是私有的，安装只走「clone 后用脚本」或「用包内命令」。
-> `package.json` 里 `private: true` + `prepublishOnly` 守卫，误跑 `npm publish` 会直接失败。
+**Python 3.10+**，依赖 `playwright` / `pytest` / `pytest-playwright` / `pytest-json-report`。
+
+### 有网
 
 ```bash
-git clone <本仓库> && cd agent-auto-test
-bash ./install.sh                 # CodeBuddy → ~/.codebuddy/skills/
-bash ./install.sh --dsh           # DSH（DeepSeek Harness）→ ~/.dsh/skills/
-bash ./install.sh --skills-dir <目录>   # 任意客户端
+pip install -r requirements.txt
+python -m aatpy doctor
 ```
 
-装完之后也可以用包内命令重新装/升级（不用记路径）：
+### 公司机（无外网、无 Node）
+
+用离线包（在有网的机器上打，或直接拿 `dist/` 里的产物）：
 
 ```bash
-node agent-auto-test/bin/aat.mjs install --dsh        # 装进 DSH
-node agent-auto-test/bin/aat.mjs install --codebuddy  # 装进 CodeBuddy
-node agent-auto-test/bin/aat.mjs install --to <目录>  # 任意 skills 目录
-node agent-auto-test/bin/aat.mjs install --dsh --force  # 覆盖旧版
+python tools/build-offline-bundle.py --python 3.12
+# → dist/agent-auto-test-python-3.12-win_amd64.zip
 ```
 
-```powershell
-# Windows（公司机器）
-powershell -ExecutionPolicy Bypass -File .\install.ps1
-powershell -ExecutionPolicy Bypass -File .\install.ps1 -Dsh    # 装到 DSH
-```
+目标机：解压 → 双击 `install.cmd` → 用 `aatpy.cmd` 跑命令（全程不联网，浏览器用系统 Chrome）。
 
-装到用户级 skill 目录（所有项目可用）。加 `--project <目录>` 装到项目级 `<目录>/.codebuddy/skills/`。
-装完重开会话，客户端才会重新扫描 skill 目录。
+### 已实现 vs 待迁移
 
-手工装也可以，直接把 `agent-auto-test/` 整个拷过去：
+已实现 **8 个**：`version` `doctor` **`ingest`**（已转正，Excel/Word 解析）`plan` `gen` `verify` `run` `report`。
+待迁移 7 个：`recon` `triage` `decide` `log` `replay` `init` `install`（见 `docs/06-ROADMAP.md`）。
+
+### 自检
 
 ```bash
-cp -R agent-auto-test ~/.codebuddy/skills/
-```
-
-装完自检：
-
-```bash
-node tools/verify-skill.mjs   # skill 自身（frontmatter/引用/脚手架）
-npm run check                 # 全量：单测 + skill 自检 + 文档自检 + 脚手架一致性
+npm run check          # Python 编译 + 全部 unittest + 文档/标签检查
+npm run py:test        # 只跑 Python 单测
 ```
 
 ## 在 CodeBuddy 里怎么用
@@ -73,37 +64,33 @@ npm run check                 # 全量：单测 + skill 自检 + 文档自检 + 
 
 > 用 agent-auto-test 给采购订单列表页写一套 E2E，先跑冒烟
 
-它会先跑 `doctor` 确认环境，然后按「定范围 → 探查 → 清单 → 生成 → 执行 → 归因 → 交付」推进，每个判断都落 `aat decide`。遇到环境缺件或需要人工登录，它会停下列给你，不会自己想办法。
+它会先跑 `doctor` 确认环境，然后按「定范围 → 探查 → 清单 → 生成 → 执行 → 归因 → 交付」推进，每个判断都落 `python -m aatpy decide`。遇到环境缺件或需要人工登录，它会停下列给你，不会自己想办法。
 
 ## 现状
 
 | 部分 | 状态 |
 |---|---|
-| `scaffold/` 测试工程 | **已跑通**：7/7 绿（登录态复用、搜索、分页、空态、必填校验、新建回显） |
-| `agent-auto-test/references/` 知识层 | 完成：用例清单、编码规约、失败归因、抖动隔离、公司环境、排障 |
-| `references/vendor/playwright-cli/` | 完成：微软官方原文 + NOTICE（Apache-2.0） |
+| Python 版 `aatpy/` | **主实现**：`version doctor plan gen verify run report ingest`（8 个），73 项 unittest |
+| `scaffold/` 测试工程 | **已跑通**：7/7 绿（登录态复用、搜索、分页、空态、必填校验、新建回显），作为被测样例 |
 | `docs/00–09` | 完成（输入源见 `07`，实现架构见 `08`，使用说明见 `09`） |
-| `agent-auto-test/references/inputs.md` | 完成：用例池/手册怎么用、硬规则、常见坑 |
-| `aat ingest` | **已转正**（R1）：零依赖解析器 + 23 项单测，是正式交付物 |
-| `aat` 命令 | **已实现**：12 个契约命令 + 3 个辅助（`install` / `replay` / `version`） |
-| `schemas/*.json` | **已实现**：6 份格式合同 + 零依赖校验器 |
-| 契约测试 / 换栈演练 / 日志运维 | **未实现**（v0.2，见 `docs/06-ROADMAP.md` M4） |
+| `test/fixtures/` | 真实样例：SVN 风格的 Excel 用例表 + Word 手册 |
+| 离线包 | **已可用**：`python tools/build-offline-bundle.py --python 3.12` 产出 Windows 一键装 zip |
+| 尚未迁移 | `recon triage decide log replay init install`（7 个，见 `docs/06-ROADMAP.md`） |
 
 命令全部就绪；`SKILL.md` 末尾仍保留一张「手工兜底」映射表，只用于命令缺失或环境装不上时的降级，且必须声明"这不是命令产物"。
 
 ## 命令长什么样（M0 后）
 
 ```bash
-aat ingest --source <svn目录> --probe   # 导入 SVN 里的 Excel 用例 + Word 手册（先探测）
-aat doctor --json                       # 环境自检，退出码 3 = 硬停
-aat recon --url <url> --json            # 产出 .aat/facts/<page>.json
-aat plan lint && aat plan lock          # 清单校验 + 冻结
-aat gen && aat verify                   # 渲染用例 + 规范检查
-aat run --smoke --json                  # 执行
-aat triage --json                       # 归因初判（A/B/C）
-aat report --check --json               # 交付闸门
-aat log show <run-id>                   # 审计回放
+python -m aatpy doctor                          # 环境自检，退出码 3 = 硬停
+python -m aatpy ingest --source <svn目录> --probe   # 导入 Excel 用例 + Word 手册（先探测）
+python -m aatpy plan lint && python -m aatpy plan lock   # 清单校验 + 冻结
+python -m aatpy gen && python -m aatpy verify   # 生成 pytest 用例 + 规范检查
+python -m aatpy run --smoke                     # 执行（pytest + 系统 Chrome）
+python -m aatpy report --html --check           # 报告 + 交付闸门
 ```
+
+Windows 离线包用法：解压 → 双击 `install.cmd` → 用 `aatpy.cmd` 代替上面的 `python -m aatpy`。
 
 退出码：`0` 成功 / `1` 内容不达标 / `2` 用法错误 / `3` 环境不满足 / `4` 需人工介入。
 
@@ -122,7 +109,7 @@ agent-auto-test/
 │   │   ├── troubleshooting.md         登录态 / iframe / 下载 / 拦截 / 超时
 │   │   ├── inputs.md                  已有用例表/手册怎么导入与使用
 │   │   └── vendor/playwright-cli/     微软官方原文
-│   └── assets/scaffold/              被 aat init 拷进项目的工程模板
+│   └── assets/scaffold/              被 python -m aatpy init 拷进项目的工程模板
 ├── docs/                             设计文档 00–09
 ├── scaffold/                         可跑工程源（含本地演示页 fixtures/app）
 ├── tools/                            零依赖检查脚本
@@ -138,7 +125,7 @@ agent-auto-test/
 
 ## 四个设计取舍
 
-**决策落盘，而不是留在对话里。** 对话是最不可审计的存储。落成 `.aat/decisions/*.json`（带 `rationale` + `inputsHash` + 证据引用）之后，"这条用例谁决定加的、为什么跳过、当时看的是哪份截图"才有答案。`aat decide` 是模型唯一的写入口，`rationale` 太短会被拒。
+**决策落盘，而不是留在对话里。** 对话是最不可审计的存储。落成 `.aat/decisions/*.json`（带 `rationale` + `inputsHash` + 证据引用）之后，"这条用例谁决定加的、为什么跳过、当时看的是哪份截图"才有答案。`python -m aatpy decide` 是模型唯一的写入口，`rationale` 太短会被拒。
 
 **locator 不给出自图形界面的自由度。** 只能引用 `recon` 产出的 `anchor.id`，表达式由 `generate-locator` 生成。这是唯一能从结构上杜绝"猜选择器"的办法——靠提示词禁止，弱模型照样会猜。
 
