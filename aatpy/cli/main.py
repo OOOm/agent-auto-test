@@ -8,7 +8,15 @@ from aatpy.core.errors import AatError, EXIT
 from aatpy.core.paths import project_root
 
 
-SUMMARY = {"version": "打印版本与已实现命令", "doctor": "环境自检", "plan": "plan lint / plan lock"}
+SUMMARY = {
+    "version": "打印版本与已实现命令",
+    "doctor": "环境自检",
+    "plan": "plan lint / plan lock",
+    "gen": "由 plan + facts 生成 pytest 用例",
+    "verify": "检查生成物与规范",
+    "run": "执行用例并归一结果",
+    "report": "渲染报告 + 交付闸门（--html / --check）",
+}
 
 
 def help_text() -> str:
