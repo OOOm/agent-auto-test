@@ -58,9 +58,10 @@ function readProjectConfig(root) {
 }
 
 /**
- * 拼 Playwright CLI 参数：不覆盖项目 config（#30）
- * - reporter：项目已含 json → 一个都不传，完全交给 config；否则把项目的 reporter 与 json 合并
- * - trace：只有 .aat/config.json 显式写了才传
+ * 拼 Playwright CLI 参数（#30）
+ * - reporter：永远显式带 json（项目 config 的 json 可能带 outputFile，我们就读不到报告了），
+ *   再按名字合并项目的其它 reporter（options 会丢，docs/02 已说明）
+ * - trace：只有 .aat/config.json 显式写了才传，否则完全跟随项目 config
  */
 export function buildArgs(ctx, rawDir) {
   const opts = ctx.config.runner?.options ?? {};

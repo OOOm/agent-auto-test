@@ -33,11 +33,22 @@ Windows PowerShell 里 `$HOME` 可用；`cmd.exe` 用 `%USERPROFILE%`。SKILL.md
   "schemaVersion": 1,
   "baseUrl": "https://uat.example.com",
   "browser": { "channel": "chrome", "cli": "D:\\tools\\playwright-cli-portable\\playwright-cli.cmd" },
-  "runner": { "kind": "playwright-test", "testDir": "tests", "options": { "reporter": "json" } },
+  "runner": {
+    "kind": "playwright-test",
+    "testDir": "tests",
+    "options": {}
+  },
   "report": { "kind": "markdown", "outDir": "test-report" },
   "guards": { "maxP0": 8, "forbidPatterns": ["waitForTimeout", "networkidle", ".catch(() => {})"] }
 }
 ```
+
+`runner.options` 两项要点：
+
+- **`trace`**：不写就完全跟随项目 `playwright.config` 的 `trace`；写了才覆盖（`on` / `retain-on-failure` / `off`）
+- **`reporter`**：不写时由 aat 把项目的 reporter 按**名字**合并成 `json,<你的 reporter>`——`json` 一定带上（否则读不到结果），
+  但**reporter 的 options 会丢**（例如 html 的 `outputFolder` 会退回默认的 `playwright-report/`）。
+  要完全自控就写 `reporter`，此时 aat 只传你写的值
 
 ## 命令清单
 

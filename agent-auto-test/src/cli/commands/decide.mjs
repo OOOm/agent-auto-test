@@ -16,7 +16,7 @@ import { validate, loadSchema, checkVersion } from '../../core/validate.mjs';
 export const meta = {
   name: 'decide',
   summary: '落一条决策（唯一写入口）',
-  usage: 'aat decide --kind <scope|case|triage|patch|stop> --file <json> [--json]',
+  usage: 'aat decide --kind <scope|case|triage|patch|stop> --file <json> [--run <run-id>] [--json]',
 };
 
 const KINDS = ['scope', 'case', 'triage', 'patch', 'stop'];
