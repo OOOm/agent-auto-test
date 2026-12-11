@@ -1,0 +1,96 @@
+"""证据层（生成到项目里，Python / pytest-playwright 版）。
+
+三条原则与 Node 版一致：
+1. 证据是记录，不是断言：写证据失败绝不让用例失败
+2. 有上限：事件最多 3000 条，文本截断
+3. 只在真有事件时才落文件，不留空 JSONL
+"""
+import json
+import os
+import pathlib
+import re
+import time
+
+EVIDENCE_VERSION = 1
+MAX_EVENTS = 3000
+API_RE = re.compile(r"/(?:api|graphql|rpc)/")
+
+
+def _dirs():
+    shots = pathlib.Path(os.environ.get("AAT_SHOTS_DIR", "test-results/evidence/shots"))
+    events = pathlib.Path(os.environ.get("AAT_EVIDENCE_DIR", "test-results/evidence/events"))
+    return shots, events
+
+
+def case_id_of(node_name: str) -> str:
+    """从 pytest 的 node 名里取 CASE-nn；取不到就退化成测试名（稳定、不撞车）。"""
+    m = re.search(r"CASE-\d+", node_name)
+    if m:
+        return m.group(0)
+    return re.sub(r"[^A-Za-z0-9_-]+", "-", node_name).strip("-")[:40] or "case"
+
+
+def shot(page, case_id: str, step: int, label: str) -> None:
+    """截一张图并记进索引；失败不影响用例。"""
+    try:
+        shots, _ = _dirs()
+        shots.mkdir(parents=True, exist_ok=True)
+        seq = len([p for p in shots.glob(f"{case_id}-*.png")]) + 1
+        name = f"{case_id}-{int(step):02d}-{seq:03d}.png"
+        page.screenshot(path=str(shots / name), full_page=True)
+        with (shots / "index.jsonl").open("a", encoding="utf-8") as fh:
+            fh.write(json.dumps({
+                "schemaVersion": EVIDENCE_VERSION, "caseId": case_id,
+                "step": int(step), "label": str(label)[:200], "file": name,
+                "ts": time.strftime("%Y-%m-%dT%H:%M:%S%z"),
+            }, ensure_ascii=False) + "\n")
+    except Exception:
+        pass
+
+
+class _Collector:
+    """挂 console / pageerror / 请求 监听，结束时写 JSONL。"""
+
+    def __init__(self, page):
+        self.events = []
+        self.page = page
+        page.on("console", self._on_console)
+        page.on("pageerror", self._on_pageerror)
+        page.on("request", self._on_request)
+
+    def _push(self, **ev):
+        if len(self.events) < MAX_EVENTS:
+            self.events.append({"schemaVersion": EVIDENCE_VERSION, "t": int(time.time() * 1000), **ev})
+
+    def _on_console(self, msg):
+        self._push(kind="console", type=msg.type, text=str(msg.text)[:500])
+
+    def _on_pageerror(self, err):
+        self._push(kind="pageerror", text=str(err)[:1000])
+
+    def _on_request(self, req):
+        if req.resource_type in ("xhr", "fetch"):
+            self._push(kind="request", method=req.method, url=req.url[:500])
+
+    def write(self, case_id: str) -> None:
+        if not self.events:
+            return
+        try:
+            _, events = _dirs()
+            events.mkdir(parents=True, exist_ok=True)
+            with (events / f"{case_id}.jsonl").open("a", encoding="utf-8") as fh:
+                for ev in self.events:
+                    fh.write(json.dumps(ev, ensure_ascii=False) + "\n")
+        except Exception:
+            pass
+
+
+def install(pytest_module):
+    """注册自动 fixture：每个用例自动挂监听、结束时写事件。"""
+    pytest = pytest_module
+
+    @pytest.fixture(autouse=True)
+    def _aat_evidence(request, page):
+        collector = _Collector(page)
+        yield
+        collector.write(case_id_of(request.node.name))

@@ -4,6 +4,8 @@ from importlib import import_module
 COMMANDS = {
     "version": "aatpy.cli.commands.version",
     "doctor": "aatpy.cli.commands.doctor",
+    "gen": "aatpy.cli.commands.gen",
+    "verify": "aatpy.cli.commands.verify",
     "plan": "aatpy.cli.commands.plan",
 }
 

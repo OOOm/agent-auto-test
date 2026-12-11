@@ -1,0 +1,259 @@
+"""由 plan + facts 生成 pytest 用例（Python 版）。
+
+与 Node 版行为对齐：
+- 只读已 lock 的 plan（hash 不一致就拒绝）
+- 生成：tests/<slug>.py、support/evidence.py（模板）、support/pages/<slug>.py
+- 幂等；上次生成过且没被改过 → 直接刷新；被手改过 → 跳过（除非 --force）
+- manifest 记 sha256，verify 靠它发现手改
+"""
+import hashlib
+import json
+import re
+from pathlib import Path
+
+from aatpy.core.plan import plan_hash
+
+FORBIDDEN_HINT = "不要手改"
+SLUG_STRIP = re.compile(r"[^\w\u4e00-\u9fff]+")
+
+
+def slug(text: str) -> str:
+    s = SLUG_STRIP.sub("-", str(text or "feature")).strip("-")
+    return s or "feature"
+
+
+def pascal(name: str) -> str:
+    return "".join(part.capitalize() for part in re.split(r"[-_\s]+", slug(name)))
+
+
+def py_str(value) -> str:
+    """Python 字面量（只用 repr 的字符串形式，防止注入）。"""
+    return json.dumps(str(value), ensure_ascii=False)
+
+
+def js_locator_to_py(locator: str) -> str:
+    """把事实卡里的 JS locator 文本转成 Playwright Python 表达式。
+
+    只覆盖 facts 实际会产生的几种写法；转不了的抛 ValueError，让 gen 报清楚是哪条锚点。
+    """
+    src = str(locator or "").strip()
+
+    def call(fn_js: str, fn_py: str):
+        m = re.fullmatch(rf"{fn_js}\(\s*(['\"])(.*?)\1\s*(?:,\s*\{{(.*)\}}\s*)?\)", src)
+        if not m:
+            return None
+        arg, opts = m.group(2), m.group(3)
+        extra = ""
+        if opts:
+            name = re.search(r"name:\s*(['\"])(.*?)\1", opts)
+            exact = re.search(r"exact:\s*(true|false)", opts)
+            if name:
+                extra += f", name={py_str(name.group(2))}"
+            if exact:
+                extra += f", exact={'True' if exact.group(1) == 'true' else 'False'}"
+        return f"page.{fn_py}({py_str(arg)}{extra})"
+
+    for js, py in [
+        ("getByRole", "get_by_role"),
+        ("getByLabel", "get_by_label"),
+        ("getByText", "get_by_text"),
+        ("getByPlaceholder", "get_by_placeholder"),
+        ("getByTestId", "get_by_test_id"),
+        ("getByTitle", "get_by_title"),
+        ("getByAltText", "get_by_alt_text"),
+    ]:
+        hit = call(js, py)
+        if hit:
+            return hit
+
+    m = re.fullmatch(r"locator\(\s*(['\"])(.*?)\1\s*\)", src)
+    if m:
+        return f"page.locator({py_str(m.group(2))})"
+
+    raise ValueError(f"无法转换 locator：{src}")
+
+
+def anchor_expr(anchor: dict) -> str:
+    """优先用结构化的 role+name（最稳），否则回退到 locator 文本转换。"""
+    role, name = anchor.get("role"), anchor.get("name")
+    if role:
+        return f"page.get_by_role({py_str(role)}, name={py_str(name)})" if name else f"page.get_by_role({py_str(role)})"
+    return js_locator_to_py(anchor.get("locator", ""))
+
+
+def anchor_map(facts) -> dict:
+    return {a["id"]: a for f in facts for a in (f.get("anchors") or []) if a.get("id")}
+
+
+def assert_code(assertion: dict, anchors: dict, case_id: str) -> str:
+    kind = assertion.get("type")
+    loc = anchor_expr(anchors[assertion["anchorId"]]) if assertion.get("anchorId") else None
+
+    if kind == "visible":
+        return f"    expect({loc}).to_be_visible()"
+    if kind == "hidden":
+        return f"    expect({loc}).to_be_hidden()"
+    if kind == "text":
+        return f"    expect({loc}).to_have_text({py_str(assertion.get('expected'))})"
+    if kind in ("count", "rowCount"):
+        return f"    expect({loc}).to_have_count({int(assertion.get('expected') or 0)})"
+    if kind == "value":
+        return f"    expect({loc}).to_have_value({py_str(assertion.get('expected'))})"
+    if kind == "attribute":
+        return f"    expect({loc}).to_have_attribute({py_str(assertion.get('name', 'value'))}, {py_str(assertion.get('expected'))})"
+    if kind == "url":
+        pattern = assertion.get("pattern") or assertion.get("expected") or ""
+        return f"    expect(page).to_have_url(re.compile({py_str(glob_to_regex(pattern))}))"
+    if kind == "api":
+        return f"    # api 断言需要额外数据源，见 docs/03\n    raise AssertionError('api 断言尚未在 Python 版实现：{case_id}')"
+    if kind == "poll":
+        return f"    # poll 断言见 docs/03\n    raise AssertionError('poll 断言尚未在 Python 版实现：{case_id}')"
+    if kind == "custom":
+        return f"    # custom 断言（needsHumanReview）：{assertion.get('snippet', '')}\n    raise AssertionError('custom 断言需要人工实现：{case_id}')"
+    raise ValueError(f"未知断言类型：{kind}")
+
+
+def glob_to_regex(pattern: str) -> str:
+    """与 Node 版同语义：glob → 正则；相对路径放宽 origin。"""
+    p = str(pattern or "")
+    if p.startswith("re:"):
+        return p[3:]
+    esc = re.sub(r"([.+?^${}()|\[\]\\])", r"\\\1", p).replace("**", "\u0000").replace("*", "[^/]*").replace("\u0000", ".*")
+    if p.startswith("http://") or p.startswith("https://"):
+        return f"^{esc}$"
+    return f"^[a-z][a-z0-9+.-]*://[^/]+{esc}$"
+
+
+def step_code(step: dict, anchors: dict, case_id: str) -> tuple[str, str]:
+    action = step.get("action")
+    loc = anchor_expr(anchors[step["anchorId"]]) if step.get("anchorId") else None
+    label = f"{action} {step.get('anchorId') or step.get('value') or ''}".strip()
+    if action == "goto":
+        return f"    page.goto({py_str(step.get('value') or '/')})", label
+    if action == "fill":
+        return f"    {loc}.fill({py_str(step.get('value') or '')})", label
+    if action == "click":
+        return f"    {loc}.click()", label
+    if action == "select":
+        return f"    {loc}.select_option({py_str(step.get('value') or '')})", label
+    if action == "check":
+        return f"    {loc}.check()", label
+    if action == "press":
+        return f"    {loc}.press({py_str(step.get('value') or 'Enter')})", label
+    if action == "hover":
+        return f"    {loc}.hover()", label
+    if action == "upload":
+        return f"    {loc}.set_input_files({py_str(step.get('value') or '')})", label
+    if action == "waitForResponse":
+        return f"    page.wait_for_response({py_str(step.get('value') or '')})", label
+    raise ValueError(f"未知步骤动作：{action}")
+
+
+def render_case(case: dict, anchors: dict) -> str:
+    cid = case["id"]
+    title = case.get("title") or cid
+    fn = "test_" + re.sub(r"[^A-Za-z0-9]+", "_", f"{cid}_{title}").strip("_")[:80].lower()
+    lines = [f"def {fn}(page):", f'    """{title}"""']
+    for i, step in enumerate(case.get("steps") or []):
+        code, label = step_code(step, anchors, cid)
+        lines.append(code)
+        lines.append(f"    shot(page, {py_str(cid)}, {i + 1}, {py_str('完成：' + label)})")
+    a = case.get("assert") or {}
+    lines.append(f"    shot(page, {py_str(cid)}, 99, {py_str('断言前：' + str(a.get('type')))})")
+    lines.append(assert_code(a, anchors, cid))
+    return "\n".join(lines)
+
+
+EVIDENCE_HEADER = "# 由 aat gen 生成 —— 不要手改。改了 aat verify 会报「与 plan 不一致」。\n"
+
+
+def plan_files(plan: dict, facts: list[dict]) -> list[dict]:
+    anchors = anchor_map(facts)
+    name = slug(plan.get("feature"))
+    header = "\n".join([
+        "# 由 aat gen 生成 —— 不要手改。改了 aat verify 会报「与 plan 不一致」。",
+        "import re",
+        "import pytest",
+        "from playwright.sync_api import expect",
+        "from support.evidence import shot",
+        "",
+        f"FEATURE = {py_str(plan.get('feature') or 'feature')}",
+        "",
+        "",
+    ])
+    cases = "\n\n\n".join(render_case(c, anchors) for c in plan.get("cases") or [])
+    files = [
+        {"path": f"tests/{name}.py", "content": header + cases + "\n"},
+        {"path": "support/evidence.py", "content": EVIDENCE_HEADER + _evidence_source(), "generated": True},
+    ]
+
+    used_pages = {c.get("page") for c in plan.get("cases") or [] if c.get("page")}
+    used_anchors = {s.get("anchorId") for c in plan.get("cases") or [] for s in (c.get("steps") or []) if s.get("anchorId")}
+    used_anchors |= {c["assert"]["anchorId"] for c in plan.get("cases") or [] if (c.get("assert") or {}).get("anchorId")}
+
+    lines = ["# 由 aat gen 生成 —— 不要手改。", "from playwright.sync_api import Page", "",
+             f"class {pascal(name)}Page:", "    def __init__(self, page: Page):", "        self.page = page", ""]
+    picked = 0
+    for f in facts:
+        if used_pages and f.get("page") not in used_pages:
+            continue
+        for a in f.get("anchors") or []:
+            if used_anchors and a.get("id") not in used_anchors:
+                continue
+            if a.get("stability") != "high":
+                continue
+            try:
+                expr = anchor_expr(a)
+            except ValueError:
+                continue
+            prop = re.sub(r"[-_]+([a-z0-9])", lambda m: m.group(1).upper(), a["id"])
+            lines += ["    @property", f"    def {prop}(self):", f"        return {expr.replace('page.', 'self.page.', 1)}", ""]
+            picked += 1
+            if picked >= 8:
+                break
+        if picked >= 8:
+            break
+    if picked:
+        files.append({"path": f"support/pages/{name}.py", "content": "\n".join(lines) + "\n"})
+    return files
+
+
+def _evidence_source() -> str:
+    tpl = Path(__file__).resolve().parent.parent / "templates" / "evidence.py"
+    return tpl.read_text(encoding="utf-8")
+
+
+def sha256(text: str) -> str:
+    return "sha256:" + hashlib.sha256(text.encode("utf-8")).hexdigest()
+
+
+def assert_lock_matches(root: Path, plan: dict) -> None:
+    lock_path = Path(root) / ".aat" / "plan.lock.json"
+    if not lock_path.exists():
+        raise ValueError("plan 还没有冻结：先跑 aat plan lock")
+    locked = json.loads(lock_path.read_text(encoding="utf-8")).get("hash")
+    current = plan_hash(plan)
+    if locked != current:
+        raise ValueError(f"plan 在 lock 之后被改过（locked {locked} / current {current}）：重新 aat plan lock")
+
+
+def write_files(root: Path, files: list[dict], previous: dict | None = None, force: bool = False) -> dict:
+    previous = previous or {}
+    written, skipped = [], []
+    for f in files:
+        abs_path = Path(root) / f["path"]
+        content = f["content"]
+        if abs_path.exists() and not force:
+            prev = abs_path.read_text(encoding="utf-8")
+            if prev == content:
+                skipped.append({"path": f["path"], "reason": "已存在且内容一致"})
+                continue
+            recorded = previous.get(f["path"])
+            ours = recorded is not None and recorded == sha256(prev)
+            if not f.get("generated") and not ours:
+                skipped.append({"path": f["path"], "reason": "已存在且内容不同（可能是手改；确认可覆盖就加 --force）"})
+                continue
+        abs_path.parent.mkdir(parents=True, exist_ok=True)
+        abs_path.write_text(content, encoding="utf-8")
+        written.append({"path": f["path"], "sha256": sha256(content), "bytes": len(content.encode("utf-8"))})
+    return {"written": written, "skipped": skipped}
