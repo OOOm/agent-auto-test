@@ -62,6 +62,28 @@ function attachShots(cases, shotsDir) {
   }
 }
 
+/** Playwright 的附件（trace/screenshot/error-context）挂到用例；事件文件也一并挂上 */
+function attachArtifacts(cases, attachments, root, shotsDir) {
+  const byCase = new Map();
+  for (const a of attachments) {
+    if (!byCase.has(a.caseId)) byCase.set(a.caseId, []);
+    byCase.get(a.caseId).push({ kind: a.name, contentType: a.contentType, path: toRel(root, a.path) });
+  }
+  const eventsDir = join(shotsDir, '..', 'events');
+  for (const c of cases) {
+    const arts = byCase.get(c.id) ?? [];
+    const trace = arts.find((x) => x.kind === 'trace');
+    const shot = arts.find((x) => x.kind === 'screenshot');
+    const evFile = join(eventsDir, `${c.id}.jsonl`);
+    c.artifacts = {
+      ...(c.artifacts ?? {}),
+      ...(trace ? { trace: trace.path } : {}),
+      ...(shot ? { failureShot: shot.path } : {}),
+      ...(existsSync(evFile) ? { events: toRel(root, evFile) } : {}),
+    };
+  }
+}
+
 export async function run(ctx) {
   const runner = createRunner(ctx);
   const runId = createRunId();
@@ -96,6 +118,7 @@ export async function run(ctx) {
 
   const normalized = await runner.readResults(join(dir));
   attachShots(normalized.cases, shotsDir);
+  attachArtifacts(normalized.cases, normalized.artifacts ?? [], ctx.root, shotsDir);
   const summary = normalized.summary;
   const exitCode = summary.failed > 0 ? EXIT.CONTENT : EXIT.OK;
 

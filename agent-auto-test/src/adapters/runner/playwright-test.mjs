@@ -76,7 +76,8 @@ export function createRunner(ctx) {
 
     async run({ smoke, tag, case: caseId, repeat = 1, workers, dryRun, rawDir: given, shotsDir } = {}) {
       const rawDir = given ?? join(root, '.aat/runs/_raw');
-      const args = ['--reporter=json'];
+      const traceMode = ctx.config.runner?.trace ?? 'on';
+      const args = ['--reporter=json', '--trace', traceMode];
       const grep = [smoke ? '@smoke' : '', tag ?? '', caseId ?? ''].filter(Boolean).join('|');
       if (grep) args.push('--grep', grep);
       if (workers) args.push('--workers', String(workers));
@@ -89,7 +90,7 @@ export function createRunner(ctx) {
         const r = spawnRun(args, {
           PLAYWRIGHT_JSON_OUTPUT_NAME: join(rawDir, `report-${i}.json`),
           PLAYWRIGHT_JSON_OUTPUT_DIR: rawDir,
-          ...(shotsDir ? { AAT_SHOTS_DIR: shotsDir } : {}),
+          ...(shotsDir ? { AAT_SHOTS_DIR: shotsDir, AAT_EVIDENCE_DIR: join(shotsDir, '..', 'events') } : {}),
         });
         results.push(r);
         if (r.code !== 0) exitCode = r.code === 1 ? 1 : r.code;
@@ -109,6 +110,7 @@ export function createRunner(ctx) {
 
       const cases = [];
       let stats = null;
+      const artifacts = [];
       for (const f of files) {
         const doc = JSON.parse(readFileSync(f, 'utf8'));
         stats = doc.stats ?? stats;
@@ -135,6 +137,9 @@ export function createRunner(ctx) {
                 file: spec.file ?? '',
                 line: spec.line ?? 0,
               };
+              for (const a of t.results?.at(-1)?.attachments ?? []) {
+                if (a.path) artifacts.push({ caseId: id, name: a.name, contentType: a.contentType, path: a.path });
+              }
               if (failed) {
                 const msg = stripAnsi(last.error?.message ?? 'unknown error');
                 entry.error = { message: msg.split('\n')[0], stackFirstLine: stripAnsi((last.error?.stack ?? '').split('\n')[0]), signature: signatureOf(msg) };
@@ -152,7 +157,7 @@ export function createRunner(ctx) {
         skipped: cases.filter((c) => c.status === 'skipped').length,
         flaky: cases.filter((c) => c.retries > 0 && c.status === 'passed').length,
       };
-      return { cases, summary, stats };
+      return { cases, summary, stats, artifacts };
     },
 
     async artifacts() {

@@ -83,7 +83,7 @@ npm run check                 # 全量：单测 + skill 自检 + 文档自检 + 
 | `docs/00–09` | 完成（输入源见 `07`，实现架构见 `08`，使用说明见 `09`） |
 | `agent-auto-test/references/inputs.md` | 完成：用例池/手册怎么用、硬规则、常见坑 |
 | `aat ingest` | **已转正**（R1）：零依赖解析器 + 23 项单测，是正式交付物 |
-| `aat` 12 个子命令 | **已实现**（v0.1）：doctor/init/ingest/recon/decide/plan/gen/verify/run/triage/report/log（+ version） |
+| `aat` 命令 | **已实现**：12 个契约命令 + 3 个辅助（`install` / `replay` / `version`） |
 | `schemas/*.json` | **已实现**：6 份格式合同 + 零依赖校验器 |
 | 契约测试 / 换栈演练 / 日志运维 | **未实现**（v0.2，见 `docs/06-ROADMAP.md` M4） |
 

@@ -99,7 +99,7 @@ test('报告：证据一节按用例列出逐步截图', () => {
     { step: 99, label: '断言前：text', file: 'CASE-02-99-002.png' },
   ];
   const text = renderSummary({ run, triage: null, plan: { feature: 'x', notCovered: [{ what: 'a', reason: 'b' }] } });
-  assert.match(text, /## 证据（逐步截图）/);
+  assert.match(text, /## 证据/);
   assert.match(text, /shots\/CASE-02-01-001\.png/);
   assert.match(text, /断言前/);
 });

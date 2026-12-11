@@ -6,12 +6,17 @@
  * - 写入是幂等的；写过的路径与 sha256 记进 .aat/gen.json，verify 据此发现手改
  */
 import { createHash } from 'node:crypto';
+import { fileURLToPath } from 'node:url';
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { content } from './errors.mjs';
 import { planHash } from './plan.mjs';
 
 const sha = (s) => `sha256:${createHash('sha256').update(s).digest('hex')}`;
+
+const HERE = dirname(fileURLToPath(import.meta.url));
+/** 证据助手模板：独立文件，避免在生成器里转义 TS 代码 */
+const EVIDENCE_HELPER = readFileSync(join(HERE, '..', 'templates', 'evidence.ts'), 'utf8');
 const slug = (s) => String(s ?? 'feature').toLowerCase().replace(/[^a-z0-9\u4e00-\u9fa5]+/g, '-').replace(/^-|-$/g, '') || 'feature';
 
 const anchorMap = (factsList) => {
@@ -65,27 +70,6 @@ function assertToCode(a, anchors, caseId) {
   }
 }
 
-const EVIDENCE_HELPER = `// 由 aat gen 生成 —— 证据助手：每一步截一张图，索引写到 shots/index.jsonl
-import { appendFileSync, mkdirSync } from 'node:fs';
-import { join } from 'node:path';
-import type { Page } from '@playwright/test';
-
-const DIR = process.env.AAT_SHOTS_DIR ?? 'test-results/evidence';
-let seq = 0;
-
-export async function shot(page: Page, caseId: string, step: number, label: string): Promise<void> {
-  try {
-    mkdirSync(DIR, { recursive: true });
-    seq += 1;
-    const file = \`\${caseId}-\${String(step).padStart(2, '0')}-\${String(seq).padStart(3, '0')}.png\`;
-    await page.screenshot({ path: join(DIR, file), fullPage: true });
-    appendFileSync(join(DIR, 'index.jsonl'),
-      JSON.stringify({ caseId, step, label, file, ts: new Date().toISOString() }) + '\\n');
-  } catch {
-    // 截图失败不该让用例失败：证据是加分项，不是断言
-  }
-}
-`;
 
 export function renderCase(c, anchors) {
   const tags = (c.tags ?? []).length ? ` ${(c.tags ?? []).join(' ')}` : '';
@@ -110,8 +94,7 @@ export function planFiles(plan, factsList) {
   const anchors = anchorMap(factsList);
   const header = [
     '// 由 aat gen 生成 —— 不要手改。改了 aat verify 会报"与 plan 不一致"。',
-    "import { test, expect } from '@playwright/test';",
-    "import { shot } from '../support/evidence';",
+    "import { test, expect, shot } from '../support/evidence';",
     '',
     `const FEATURE = ${q(plan.feature ?? 'feature')};`,
     '',
