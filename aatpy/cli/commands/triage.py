@@ -47,8 +47,11 @@ def render(d):
     lines = [f"run {d['runId']}：{len(d['items'])} 条失败待定性", ""]
     for it in d["items"]:
         top = (it.get("candidates") or [{}])[0]
-        mark = it.get("class") if it.get("class") != "未定性" else f"未定性（候选 {top.get('class')}）"
-        lines.append(f"  {it['caseId']}  {mark}  置信 {it.get('confidence')}  {','.join(it.get('ruleHits') or [])}")
+        mark = it.get("class") if it.get("class") != "未定性" else f"未定性（候选 {top.get('class', '-')}）"
+        conf = top.get("confidence", "-")
+        lines.append(f"  {it['caseId']}  {mark}  置信 {conf}  {','.join(it.get('ruleHits') or []) or '无规则命中'}")
+        if top.get("why"):
+            lines.append(f"      规则理由：{top['why']}")
         if it.get("rationale"):
             lines.append(f"      定性依据：{it['rationale']}")
     if d.get("ignoredDecisions"):
