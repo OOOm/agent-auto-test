@@ -3,7 +3,7 @@
  *
  * 契约见 docs/02-CLI-CONTRACT.md：--check 不过 → exit 1，并列出缺什么。
  */
-import { existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync, copyFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { content } from '../../core/errors.mjs';
 import { runsDir, toRel } from '../../core/paths.mjs';
@@ -35,6 +35,16 @@ export async function run(ctx) {
   const text = renderSummary({ run: runDoc, triage: triageDoc, plan });
   const outDir = join(ctx.root, ctx.config.report?.outDir ?? 'test-report');
   mkdirSync(outDir, { recursive: true });
+  // 证据跟着报告走：复制截图到 test-report/shots/，报告里的相对链接才打得开
+  const shotsSrc = join(runsDir(ctx.root), runId, 'shots');
+  if (existsSync(shotsSrc)) {
+    const shotsDst = join(outDir, 'shots');
+    mkdirSync(shotsDst, { recursive: true });
+    for (const f of readdirSync(shotsSrc)) {
+      if (f.endsWith('.png') || f === 'index.jsonl') copyFileSync(join(shotsSrc, f), join(shotsDst, f));
+    }
+  }
+
   const out = join(outDir, 'summary.md');
   writeFileSync(out, text, 'utf8');
 
