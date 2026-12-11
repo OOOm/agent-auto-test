@@ -1,4 +1,4 @@
-# 08 · 实现架构（v0.1）
+# 08 · 实现架构
 
 > 本文是 `docs/00-ARCHITECTURE.md` 的**落地版**：00 讲"为什么要分层"，本文讲"文件放哪、谁能 import 谁、出错从哪出去"。
 > 冲突时以本文为准；本文改了要同步 00 的框图。
@@ -44,7 +44,7 @@ agent-auto-test/
 │   └── ...
 ├── schemas/                        # facts/plan/run/triage/decision/log 六份 JSON Schema
 ├── assets/scaffold/                # aat init 拷进项目的工程模板
-（仓库级）test/contract/          # 契约测试：空壳 + 用例名（v0.2 填实现；与单测同在 test/）
+└── （仓库级）test/contract/       # 契约测试：空壳 + 用例名（v0.2.x 填实现；与单测同在 test/）
 （仓库根另有 `tools/`：check-layers / check-docs / check-scaffold-sync / check-labels / build-doc）
 ```
 

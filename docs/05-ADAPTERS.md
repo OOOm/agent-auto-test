@@ -73,7 +73,7 @@
 |---|---|
 | `browser.contract` | 对着 `fixtures/app` 起本地页：open/goto/snapshot/locator/eval 结果结构正确；`saveState` 后 `loadState` 能免登录 |
 | `runner.contract` | 跑一个必过 spec 得 `exitCode 0` + `summary.passed=1`；跑一个必挂 spec 得 `exitCode 1` + `cases[0].error.signature` 非空 |
-| `report.contract` | 给定固定 run+triage 样本，输出文件内容与 `tests/fixtures/expected/` 快照一致 |
+| `report.contract` | 给定固定 run+triage 样本，输出文件内容与 `test/fixtures/expected/` 快照一致 |
 
 `browser` 与 `runner` 的契约测试用本地演示页，**不依赖公司内网**；`report` 完全离线。这样换栈的人在公司外也能验证。
 

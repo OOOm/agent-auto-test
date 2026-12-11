@@ -7,12 +7,13 @@
  * 为什么生成而不是手画：docs/08 改一次层，图就得跟着改；
  * 手画的图必然和代码脱钩，最后没人信。
  */
-import { mkdirSync, writeFileSync } from 'node:fs';
+import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join, dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 const repoRoot = join(dirname(fileURLToPath(import.meta.url)), '..');
 const OUT = join(repoRoot, 'docs/assets');
+const VERSION = JSON.parse(readFileSync(join(repoRoot, 'package.json'), 'utf8')).version;
 mkdirSync(OUT, { recursive: true });
 
 const esc = (s) => String(s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
@@ -208,7 +209,7 @@ const page = `<!DOCTYPE html>
 </style></head>
 <body><div class="wrap">
   <h1>agent-auto-test · 架构图</h1>
-  <div class="sub">v0.1.0 · 生成于 tools/render-arch.mjs · 与 docs/08-IMPLEMENTATION.md 同源</div>
+  <div class="sub">v${VERSION} · 生成于 tools/render-arch.mjs · 与 docs/08-IMPLEMENTATION.md 同源</div>
   <figure><img src="arch-layers.svg" alt="分层架构">
     <figcaption><b>分层</b>：模型只做决策；<code>bin</code> 只做查表与收口；<code>core</code> 不碰子进程；<code>adapters</code> 是唯一接触外部技术栈的地方。<code>tools/check-layers.mjs</code> 把这条规则变成可执行检查。</figcaption></figure>
   <figure><img src="arch-flow.svg" alt="一条命令的数据流">
