@@ -61,6 +61,19 @@ test('doctor --json：至少 8 项探针，且输出 implemented', () => {
   assert.ok([0, 3].includes(code), `doctor 退出码异常：${code}`);
 });
 
+test('doctor：在没有任何依赖的目录里也不能崩（缺件 = exit 3 + 可读 JSON）', () => {
+  const dir = tmp();
+  try {
+    const { code, out } = run(['doctor', '--json', '--no-log'], { cwd: dir });
+    const data = JSON.parse(out);            // 崩了这里就 parse 失败
+    assert.equal(code, 3);
+    assert.ok(data.blocking.includes('playwright-test'), JSON.stringify(data.blocking));
+    assert.ok(data.probes.length >= 8);
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
 test('init：拷入脚手架；重复 init 必须拒绝（exit 1）', () => {
   const dir = tmp();
   try {

@@ -61,7 +61,7 @@ function probePlaywrightTest(ctx) {
     ok: Boolean(hit),
     blocking: true,
     detail: hit ?? '未找到 @playwright/test',
-    fix: hit ? '' : `在项目里装：${NPM} i -D @playwright/test（公司机器走内网源，见 references/company-env.md）`,
+    fix: hit ? '' : `在项目里装：npm i -D @playwright/test（公司机器走内网源，见 references/company-env.md）`,
   };
 }
 
@@ -109,7 +109,7 @@ function probePlaywrightCli(ctx) {
     ok: Boolean(hit),
     blocking: true,
     detail: hit ?? '未找到 playwright-cli',
-    fix: hit ? '' : `装真包（不是 playwright-cli）：${NPM} i -D @playwright/cli`,
+    fix: hit ? '' : `装真包（不是 playwright-cli）：npm i -D @playwright/cli`,
   };
 }
 
