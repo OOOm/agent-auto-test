@@ -82,7 +82,7 @@ Video rendering requires ffmpeg binary.
 - **不测生产**。基地址只填 UAT/预发；要动生产数据必须单独拿书面授权，且只读。
 - `.auth/`、`.env`、`.aat/` 全部进 `.gitignore`。`storageState` 等于一张可直接冒用的门票。
 - 截图/快照默认只留失败用例的；整页截图可能带客户信息，交付时说明存放位置与保留期限。
-- 日志脱敏见 `04-AUDIT-LOG.md`：URL 只记 path，请求体只记 hash + 前 200 字符。
+- 日志内容见 `04-AUDIT-LOG.md`：默认原样记录（测试环境），`--redact` 可选。
 
 ## 八、CodeBuddy 上的两处配置
 

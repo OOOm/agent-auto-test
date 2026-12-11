@@ -1,0 +1,45 @@
+name: Mission（一个需求 = 一个 Mission）
+description: 一整套要一起交付的工作，含目标、范围、团队与验收
+title: "[MISSION=ATO-YYYY-NNN] "
+labels: []
+body:
+  - type: markdown
+    attributes:
+      value: |
+        一个需求一个 Mission。创建后由 Owner-Agent 补：里程碑、团队、子 issue（sub-issues）、标签。
+        本仓库不建 Project；进度以 issue 状态 + PR 为准，请在正文声明这一点。
+  - type: input
+    id: mission_id
+    attributes:
+      label: Mission ID
+      placeholder: ATO-2026-001
+    validations:
+      required: true
+  - type: textarea
+    id: goal
+    attributes:
+      label: 目标
+      description: 一句话 + 可验收的完成定义
+    validations:
+      required: true
+  - type: textarea
+    id: scope
+    attributes:
+      label: 范围与非目标
+      description: 允许改哪些路径；明确不做什么
+    validations:
+      required: true
+  - type: textarea
+    id: team
+    attributes:
+      label: 团队与权限
+      description: Owner-Agent / Steward / Review / Developer；自主度（A0–A3）、WIP 上限
+    validations:
+      required: true
+  - type: textarea
+    id: acceptance
+    attributes:
+      label: 验收
+      description: 可执行的命令与期望输出
+    validations:
+      required: true

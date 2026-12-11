@@ -5,10 +5,14 @@
   "type": "module",
   "description": "AI 辅助 Web 端到端测试 skill：模型只做决策，执行走命令，过程可审计",
   "scripts": {
-    "test": "node --test test/*.test.mjs",
+    "test": "node --test \"test/*.test.mjs\"",
     "fixtures": "python3 tools/make-fixtures.py",
     "verify": "node tools/verify-skill.mjs",
     "ingest:probe": "node agent-auto-test/bin/aat.mjs ingest --source test/fixtures/svn-repo --probe",
-    "ingest": "node agent-auto-test/bin/aat.mjs ingest --source test/fixtures/svn-repo --no-log"
+    "ingest": "node agent-auto-test/bin/aat.mjs ingest --source test/fixtures/svn-repo --no-log",
+    "docs:check": "node tools/check-docs.mjs",
+    "scaffold:check": "node tools/check-scaffold-sync.mjs",
+    "labels:check": "node tools/check-labels.mjs",
+    "check": "npm test && node tools/verify-skill.mjs && node tools/check-docs.mjs && node tools/check-scaffold-sync.mjs"
   }
 }

@@ -1,50 +1,30 @@
 # 05 · 适配器与换栈
 
-三条缝隙，三个接口。**`core` 不认识任何具体技术**，只认识接口与 JSON。
+四条缝隙，四组接口（浏览器 / 执行器 / 报告 / 输入解析）。**`core` 不认识任何具体技术**，只认识接口与 JSON。
 
-## 接口（伪代码，TypeScript 风格）
+## 接口
 
-```ts
-// adapters/browser/index.ts
-interface Browser {
-  readonly capability: { snapshot: boolean; ariaSnapshot: boolean; storageState: boolean };
-  open(opts: { url: string; channel?: 'chrome' | 'msedge'; headed?: boolean }): Promise<void>;
-  goto(url: string): Promise<void>;
-  snapshot(opts?: { elementRef?: string; depth?: number }): Promise<Snapshot>;
-  /** 产生正式 locator 表达式；不允许调用方自己拼 */
-  locator(ref: string): Promise<{ expr: string; role?: string; name?: string }>;
-  eval(ref: string, fn: string): Promise<unknown>;
-  requests(): Promise<HttpRecord[]>;
-  saveState(path: string): Promise<void>;
-  loadState(path: string): Promise<void>;
-  close(): Promise<void>;
-}
+**接口签名以 `docs/08-IMPLEMENTATION.md` 的「四组接口」一节为准**（那里是落地版，含 `capability` 字段与降级规则）。本节只讲"为什么这么切"和"换栈时动哪里"。
 
-// adapters/runner/index.ts
-interface Runner {
-  readonly capability: { grep: boolean; repeat: boolean; shard: boolean; html: boolean; junit: boolean };
-  list(): Promise<{ id: string; title: string; file: string }[]>;
-  run(opts: { smoke?: boolean; tag?: string; case?: string; repeat?: number; workers?: number }):
-    Promise<{ exitCode: number; rawDir: string }>;
-  /** 把 runner 原生报告转成 03-DATA-MODEL 的 run 结构 */
-  readResults(rawDir: string): Promise<RunResults>;
-  artifacts(caseId: string): Promise<Artifact[]>;
-}
+四组接口的分工：
 
-// adapters/report/index.ts
-interface Reporter {
-  render(run: RunResults, triage: Triage, plan: Plan, outDir: string): Promise<{ files: string[] }>;
-}
-```
+| 接口 | 负责 | 不负责 |
+|---|---|---|
+| `Browser` | 打开页面、快照、生成 locator、读写登录态 | 判断点什么、断言什么 |
+| `Runner` | 列出/执行用例、把原生报告归一化 | 归因、渲染 |
+| `Reporter` | 把 run + triage 渲染成交付物 | 采集数据 |
+| `Parser` | 字节进、结构出 | 语义去重、取舍 |
 
 ## 现在的实现
 
 | 缝隙 | 实现 | 位置 | 依赖 |
 |---|---|---|---|
-| Browser | `playwright-cli`（支持 Windows 便携包，`--config` 指 chrome/msedge） | `adapters/browser/playwright-cli.mjs` | 便携包内置 node，或全局 `playwright-cli` |
+| Browser | `@playwright/cli`（提供 `playwright-cli` 二进制；支持 Windows 便携包） | `adapters/browser/playwright-cli.mjs` | `npm i -D @playwright/cli`，或便携包内置 node |
 | Runner | `@playwright/test` | `adapters/runner/playwright-test.mjs` | 项目内 devDependency |
 | Reporter | markdown（`summary.md`）+ 直通 runner 的 html | `adapters/report/markdown.mjs` | 无 |
 | Parser | 内置 zip + XML（零依赖） | `ingest/{zip,xml,xlsx,docx}.mjs` | Node 自带 `zlib` |
+
+> **包名陷阱**：npm 上的 `playwright-cli` 已废弃（`package.json` 明写 "use @playwright/cli instead"，且**没有 bin**），装了也跑不起来。真包是 **`@playwright/cli`**，安装后提供 `playwright-cli` 命令。
 
 选 `playwright-cli` 而不是直接用 `page.*` 的原因：它把每次动作的等价 Playwright 代码和 a11y 快照都吐出来了，正好是 `recon` 和 `gen` 的原料——**官方已经写好的东西不再重写**，`references/vendor/playwright-cli/` 就是它的手册。
 
@@ -64,7 +44,7 @@ interface Reporter {
 
 ### 换成 Playwright MCP / CDP 直连
 
-1. 新增 `adapters/browser/mcp.mjs`，实现上面 10 个方法
+1. 新增 `adapters/browser/mcp.mjs`，实现 `docs/08-IMPLEMENTATION.md` 里 `Browser` 的 9 个方法
 2. `capability.ariaSnapshot` 若为 false，`recon` 自动退回"DOM 抽取 + role 推断"，并在 facts 里标 `locatorSource: "inferred"`（`plan lint` 会据此要求人审）
 3. 改 `.aat/config.json` → `"browser": { "kind": "mcp" }`
 4. 跑契约测试：`npm run test:contract -- --adapter browser`
