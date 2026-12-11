@@ -1,0 +1,26 @@
+/**
+ * Python 版的离线检查：语法编译 + unittest。
+ * 没有 Python 的环境直接跳过（Node 版 CI 不该因为缺 python 挂掉）。
+ */
+import { spawnSync } from 'node:child_process';
+
+const python = process.platform === 'win32' ? 'python' : 'python3';
+const probe = spawnSync(python, ['--version'], { encoding: 'utf8' });
+if (probe.status !== 0) {
+  console.log('跳过：本机没有 python3，Python 版检查未运行');
+  process.exit(0);
+}
+console.log(`${python} ${probe.stdout.trim() || probe.stderr.trim()}`);
+
+const steps = [
+  ['语法编译', ['-m', 'compileall', '-q', 'aatpy']],
+  ['unittest', ['-m', 'unittest', 'discover', '-s', 'tests-py']],
+];
+for (const [name, args] of steps) {
+  const r = spawnSync(python, args, { encoding: 'utf8' });
+  if (r.status !== 0) {
+    console.error(`✖ ${name} 失败\n${r.stdout}\n${r.stderr}`);
+    process.exit(1);
+  }
+  console.log(`✔ ${name}`);
+}

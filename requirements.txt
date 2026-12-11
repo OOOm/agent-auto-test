@@ -1,0 +1,4 @@
+playwright>=1.40,<2
+pytest>=7,<9
+pytest-playwright>=0.4,<1
+pytest-json-report>=1.5,<2

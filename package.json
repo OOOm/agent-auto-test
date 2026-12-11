@@ -12,10 +12,11 @@
     "docs:check": "node tools/check-docs.mjs",
     "scaffold:check": "node tools/check-scaffold-sync.mjs",
     "labels:check": "node tools/check-labels.mjs",
-    "check": "npm test && node tools/verify-skill.mjs && node tools/check-docs.mjs && node tools/check-scaffold-sync.mjs && node tools/check-layers.mjs",
+    "check": "npm test && node tools/verify-skill.mjs && node tools/check-docs.mjs && node tools/check-scaffold-sync.mjs && node tools/check-layers.mjs && node tools/check-py.mjs",
     "layers:check": "node tools/check-layers.mjs",
     "arch": "node tools/render-arch.mjs",
-    "prepublishOnly": "node -e \"console.error('这个包不发布到 npm：仓库是私有的，安装走仓库脚本或 aat install'); process.exit(1)\""
+    "prepublishOnly": "node -e \"console.error('这个包不发布到 npm：仓库是私有的，安装走仓库脚本或 aat install'); process.exit(1)\"",
+    "py:check": "node tools/check-py.mjs"
   },
   "devDependencies": {
     "@playwright/cli": "^0.1.26",
