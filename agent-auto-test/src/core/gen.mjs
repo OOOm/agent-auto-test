@@ -54,6 +54,14 @@ function stepToCode(step, anchors, caseId) {
   }
 }
 
+/** 把 plan 里的 url pattern 编译成正则：支持 glob（*、**）与 /regex/ */
+export function urlPatternToRegExp(pattern) {
+  const p = String(pattern ?? '');
+  if (p.length > 2 && p.startsWith('/') && p.endsWith('/')) return new RegExp(p.slice(1, -1));
+  const esc = p.replace(/[.+^${}()|[\]\\]/g, '\\$&').replace(/\*\*/g, '\u0000').replace(/\*/g, '[^/]*').replace(/\u0000/g, '.*');
+  return new RegExp(`^${esc}$`);
+}
+
 function assertToCode(a, anchors, caseId) {
   const loc = a.anchorId ? locatorOf(a.anchorId, anchors, caseId) : null;
   switch (a.type) {
@@ -61,7 +69,7 @@ function assertToCode(a, anchors, caseId) {
     case 'visible': return `  await expect(${loc}).toBeVisible();`;
     case 'count': return `  await expect(${loc}).toHaveCount(${Number(a.expected)});`;
     case 'rowCount': return `  await expect(page.getByRole('row')).toHaveCount(${Number(a.expected)});`;
-    case 'url': return `  await expect(page).toHaveURL(${q(a.pattern ?? a.expected)});`;
+    case 'url': return `  await expect(page).toHaveURL(${urlPatternToRegExp(a.pattern ?? a.expected)});`;
     case 'value': return `  await expect(${loc}).toHaveValue(${q(a.expected)});`;
     case 'api': return `  const resp = await page.waitForResponse(${q(a.urlPattern ?? '**/*')});\n  await expect(resp.status()).toBe(${Number(a.expected ?? 200)});`;
     case 'poll': return `  await expect.poll(async () => page.${a.fn ?? "locator('body')"}.count(), { timeout: ${Number(a.timeout ?? 5000)} }).toBe(${Number(a.expected)});`;

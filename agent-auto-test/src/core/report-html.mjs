@@ -223,7 +223,7 @@ h4{font-size:13px;margin:18px 0 8px;color:var(--muted);letter-spacing:.02em}
 .problems{margin:8px 0 0 20px;color:var(--bad)}
 table.grid{width:100%;border-collapse:collapse;font-size:13.5px;margin:10px 0}
 table.grid th,table.grid td{border:1px solid var(--line);padding:7px 10px;text-align:left;vertical-align:top}
-table.grid th{background:var(--soft);font-weight:600}
+table.grid th{background:var(--soft);font-weight:600;white-space:nowrap}
 table.grid.tight td,table.grid.tight th{padding:4px 8px}
 .num-cell{text-align:right;font-variant-numeric:tabular-nums;white-space:nowrap}
 .text{white-space:pre-wrap;overflow-wrap:anywhere}
