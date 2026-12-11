@@ -11,7 +11,7 @@
 
 ```text
 agent-auto-test/
-├── bin/aat.mjs                     # 入口：注册表查表 + 错误兜底 + process.exit（全仓唯一）
+├── bin/aat.mjs                     # 入口：注册表查表 + 错误兜底 + 退出码收口（全仓唯一）
 ├── src/
 │   ├── cli/
 │   │   ├── registry.mjs            # 命令表：name → { meta, load }
@@ -43,7 +43,7 @@ agent-auto-test/
 ├── schemas/                        # facts/plan/run/triage/decision/log 六份 JSON Schema
 ├── assets/scaffold/                # aat init 拷进项目的工程模板
 ├── tests/contract/                 # 契约测试：空壳 + 用例名（v0.2 填实现）
-└── ../../tools/                    # 仓库级检查脚本（check-layers/docs/scaffold-sync/labels/build-doc）
+（仓库根另有 `tools/`：check-layers / check-docs / check-scaffold-sync / check-labels / build-doc）
 ```
 
 **为什么 ingest 不放进 adapters**：它不接触浏览器、不接触测试执行，是纯"字节进、结构出"，与 `adapters/` 的"外部技术栈隔离"定位不同。它属于 `core` 的输入侧，但代码量大，独立成目录。
@@ -72,7 +72,14 @@ agent-auto-test/
 export const EXIT = { OK: 0, CONTENT: 1, USAGE: 2, ENV: 3, HUMAN: 4 };
 
 export class AatError extends Error {
-  constructor(code, message, { exitCode, detail, fix } = {}) { ... }
+  // detail：可选的机器可读载荷（例如 doctor 的 probes），bin 会把它作为 data 输出
+  constructor(code, message, { detail, fix } = {}) {
+    super(message);
+    this.code = code;
+    this.exitCode = EXIT_BY_PREFIX(code.split('.')[0]);   // 唯一映射
+    this.detail = detail ?? null;
+    this.fix = fix ?? '';
+  }
 }
 ```
 
@@ -113,17 +120,21 @@ export async function run(ctx) {
 `bin/aat.mjs`：
 
 ```js
-const { run } = await registry.load(command);
-let payload, exitCode = EXIT.OK;
+let payload = null;
+let exitCode = EXIT.OK;
 try {
+  const { run } = await registry.load(command);        // 未知命令在这里抛 usage.*
   const result = await withLog(ctx, command, () => run(ctx));   // withLog 来自 core/audit
   payload = result.data;
   exitCode = result.exitCode ?? EXIT.OK;
 } catch (err) {
-  if (!(err instanceof AatError)) throw err;
-  payload = err.payload ?? null;      // 有些错误（env/usage）带 data
-  exitCode = err.exitCode;
-  console.error(err.message);
+  const e = err instanceof AatError
+    ? err
+    : new AatError('internal.unexpected', String(err?.message ?? err));   // 未预期异常也走同一个出口
+  payload = e.detail ?? null;      // detail 可携带机器可读的部分结果
+  exitCode = e.exitCode;
+  console.error(`${e.code}: ${e.message}`);
+  if (e.fix) console.error(`修复：${e.fix}`);
 }
 render(ctx, payload);                  // --json → JSON.stringify(payload)；否则人读
 process.exitCode = exitCode;
@@ -150,7 +161,7 @@ interface Browser {
   readonly capability: { snapshot: boolean; ariaSnapshot: boolean; storageState: boolean; network: boolean };
   open(o: { url?: string; channel?: 'chrome'|'msedge'; headed?: boolean; session?: string }): Promise<void>;
   goto(url: string): Promise<void>;
-  snapshot(o?: { file?: string }): Promise<{ refs: { ref: string; role: string; name: string }[]; yaml: string }>;
+  snapshot(o?: { file?: string; elementRef?: string; depth?: number }): Promise<{ file?: string; refs: Ref[]; yaml: string }>;
   locator(ref: string): Promise<{ expr: string; role?: string; name?: string }>;
   eval(target: string, fn: string): Promise<unknown>;
   requests(): Promise<{ method: string; url: string; status?: number }[]>;   // capability.network=false 时返回 []
@@ -158,6 +169,8 @@ interface Browser {
   loadState(path: string): Promise<void>;
   close(): Promise<void>;
 }
+
+type Ref = { ref: string; role: string; name: string; tag?: string };
 
 interface Runner {
   readonly capability: { grep: boolean; repeat: boolean; shard: boolean; html: boolean; junit: boolean };

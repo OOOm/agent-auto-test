@@ -117,7 +117,7 @@ agent-auto-test/
 
 **命令幂等 + 退出码语义。** 弱模型的补救动作是"再跑一遍"，幂等是最后一道防线；退出码 3/4 是硬停，防止它在环境缺件时开始发明绕过方案。
 
-**三条缝隙留给换栈。** 浏览器驱动 / 测试执行 / 报告渲染各是一个 adapter，`core` 不认识 Playwright。换 pytest 或 Cypress 只加 adapter + 改配置一行，`docs/05-ADAPTERS.md` 有步骤和契约测试。
+**四条缝隙留给换栈。** 浏览器驱动 / 测试执行 / 报告渲染 / 输入解析各是一个 adapter，`core` 不认识 Playwright。换 pytest 或 Cypress 只加 adapter + 改配置一行，`docs/05-ADAPTERS.md` 有步骤和契约测试。
 
 ## 已知限制
 

@@ -44,7 +44,7 @@
 
 ### 换成 Playwright MCP / CDP 直连
 
-1. 新增 `adapters/browser/mcp.mjs`，实现上面 10 个方法
+1. 新增 `adapters/browser/mcp.mjs`，实现 `docs/08-IMPLEMENTATION.md` 里 `Browser` 的 9 个方法
 2. `capability.ariaSnapshot` 若为 false，`recon` 自动退回"DOM 抽取 + role 推断"，并在 facts 里标 `locatorSource: "inferred"`（`plan lint` 会据此要求人审）
 3. 改 `.aat/config.json` → `"browser": { "kind": "mcp" }`
 4. 跑契约测试：`npm run test:contract -- --adapter browser`

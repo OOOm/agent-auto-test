@@ -185,7 +185,7 @@
   </div>
   <div class="nav-group">
     <a class="nav-title" href="#doc-04-AUDIT-LOG">04 · 审计日志</a>
-    <ul class="nav-sub"><li><a href="#toc-04-AUDIT-LOG-0">存放</a></li><li><a href="#toc-04-AUDIT-LOG-1">事件结构（JSONL，一行一条）</a></li><li><a href="#toc-04-AUDIT-LOG-2">事件名（受控词表）</a></li><li><a href="#toc-04-AUDIT-LOG-3">每个命令必须记什么</a></li><li><a href="#toc-04-AUDIT-LOG-4">日志内容（默认原样，`--redact` 可选）</a></li><li><a href="#toc-04-AUDIT-LOG-5">留存与体积</a></li><li><a href="#toc-04-AUDIT-LOG-6">审计查询（`aat log` 背后的三个真实需求）</a></li><li><a href="#toc-04-AUDIT-LOG-7">完整性</a></li><li><a href="#toc-04-AUDIT-LOG-8">为什么值得这么多篇幅</a></li></ul>
+    <ul class="nav-sub"><li><a href="#toc-04-AUDIT-LOG-0">存放</a></li><li><a href="#toc-04-AUDIT-LOG-1">事件结构（JSONL，一行一条）</a></li><li><a href="#toc-04-AUDIT-LOG-2">事件名（受控词表）</a></li><li><a href="#toc-04-AUDIT-LOG-3">每个命令必须记什么</a></li><li><a href="#toc-04-AUDIT-LOG-4">日志内容（默认原样，`--redact` 可选）</a></li><li><a href="#toc-04-AUDIT-LOG-5">凭据卫生（与脱敏无关）</a></li><li><a href="#toc-04-AUDIT-LOG-6">留存与体积</a></li><li><a href="#toc-04-AUDIT-LOG-7">审计查询（`aat log` 背后的三个真实需求）</a></li><li><a href="#toc-04-AUDIT-LOG-8">完整性</a></li><li><a href="#toc-04-AUDIT-LOG-9">为什么值得这么多篇幅</a></li></ul>
   </div>
   <div class="nav-group">
     <a class="nav-title" href="#doc-05-ADAPTERS">05 · 适配器与换栈</a>
@@ -220,8 +220,8 @@
       </div>
       <div class="facts">
         <span class="pill"><b>9</b> 篇文档</span>
-        <span class="pill"><b>1470</b> 行</span>
-        <span class="pill">生成于 <b>2026年12月11日 10:35</b></span>
+        <span class="pill"><b>1498</b> 行</span>
+        <span class="pill">生成于 <b>2026年12月11日 10:42</b></span>
         <span class="pill">源文件：<b>docs/*.md</b></span>
         <span class="pill">单文件 · 无外链 · 可离线</span>
       </div>
@@ -415,7 +415,7 @@ Excel/Word 环境    事实卡   用例清单  用例    结果    归因       
 我不想动的东西：[例如&quot;不装依赖&quot;&quot;不改 .env 的账号&quot;]</code></pre></figure>
   </section>
 <section class="doc" id="doc-02-CLI-CONTRACT">
-    <div class="doc-meta"><span>02-CLI-CONTRACT.md</span><span>181 行</span></div>
+    <div class="doc-meta"><span>02-CLI-CONTRACT.md</span><span>184 行</span></div>
     <h1 id="h-0-02-cli" data-doc="02-CLI-CONTRACT">02 · CLI 契约</h1>
 <p><code>aat</code> 是一组幂等命令。<strong>命令名与参数一旦发布就视为契约</strong>，改要升 <code>schemaVersion</code> 并写迁移说明。</p>
 <h2 id="toc-02-CLI-CONTRACT-0">调用方式</h2>
@@ -427,7 +427,7 @@ node &quot;$HOME/.codebuddy/skills/agent-auto-test/bin/aat.mjs&quot; &lt;command
 <p>Windows PowerShell 里 <code>$HOME</code> 可用；<code>cmd.exe</code> 用 <code>%USERPROFILE%</code>。SKILL.md 里统一写 <code>node &lt;skill&gt;/bin/aat.mjs</code>，避免依赖 PATH。</p>
 <h2 id="toc-02-CLI-CONTRACT-1">全局约定</h2>
 <div class="table-wrap"><table><thead><tr><th>项</th><th>约定</th></tr></thead><tbody><tr><td>输出</td><td>默认人读表格；<code>--json</code> 输出单行对象到 stdout。<strong>诊断信息一律 stderr</strong>，避免污染 JSON</td></tr>
-<tr><td>退出码</td><td><code>0</code> 成功 / <code>1</code> 内容不达标 / <code>2</code> 用法错误 / <code>3</code> 环境不满足 / <code>4</code> 需人工介入</td></tr>
+<tr><td>退出码</td><td><code>0</code> 成功 / <code>1</code> 内容不达标或内部错误 / <code>2</code> 用法错误 / <code>3</code> 环境不满足 / <code>4</code> 需人工介入。<code>code</code> 前缀 <code>internal.*</code> 与 <code>content.*</code> 同为 1，靠 <code>code</code> 区分（见 <code>08-IMPLEMENTATION.md</code> 错误模型）</td></tr>
 <tr><td>工作目录</td><td>默认 <code>process.cwd()</code>，可用 <code>--cwd</code> 指定项目根</td></tr>
 <tr><td>幂等</td><td>同输入重复执行 = 产物相同 + 日志多一条；<code>init/gen</code> 用 <code>--force</code> 才覆盖已存在文件</td></tr>
 <tr><td>干跑</td><td><code>--dry-run</code> 只打印将要做的动作与文件清单，不写盘</td></tr>
@@ -454,7 +454,8 @@ node &quot;$HOME/.codebuddy/skills/agent-auto-test/bin/aat.mjs&quot; &lt;command
 <tr><td><code>run</code></td><td>调 runner 执行</td><td>1 = 有用例失败、3 = 环境、4 = 人工</td><td></td></tr>
 <tr><td><code>triage</code></td><td>规则初判失败原因</td><td>1 = 存在未定性</td><td></td></tr>
 <tr><td><code>report</code></td><td>渲染交付物 + <code>--check</code></td><td>1 = 交付物不达交付标准</td><td></td></tr>
-<tr><td><code>log</code></td><td>查审计日志</td><td>1 = run-id 不存在</td><td></td></tr></tbody></table></div>
+<tr><td><code>log</code></td><td>查审计日志</td><td>1 = run-id 不存在</td><td></td></tr>
+<tr><td><code>version</code></td><td>打印版本与已实现命令（辅助，不计入 12 个契约命令）</td><td>0</td><td></td></tr></tbody></table></div>
 <hr />
 <h2 id="toc-02-CLI-CONTRACT-3">ingest</h2>
 <figure class="code"><pre><code class="lang-bash">aat ingest --source &lt;目录&gt; [--probe] [--out .aat/sources] [--json]</code></pre></figure>
@@ -477,6 +478,7 @@ node &quot;$HOME/.codebuddy/skills/agent-auto-test/bin/aat.mjs&quot; &lt;command
 <p>拷 <code>assets/scaffold/</code> 到目标目录，跳过已存在文件（<code>--force</code> 覆盖）。跳过项要列出来。检测到已有 <code>playwright.config.*</code> 时默认拒绝并给 <code>--merge</code> 提示，不擅自改别人工程。</p>
 <h2 id="toc-02-CLI-CONTRACT-6">recon</h2>
 <figure class="code"><pre><code class="lang-bash">aat recon --url &lt;url&gt; [--pages pages.json] [--resume] [--depth 4] [--json]</code></pre></figure>
+<p><code>--depth</code> 是快照的 a11y 树深度（默认 4），透传给 <code>Browser.snapshot({ depth })</code>，不是爬取深度。</p>
 <p>按 <code>pages.json</code> 里每个页面：<code>open → snapshot → 抽取 anchors → generate-locator → 记录 requests → state-save</code>。 产出 <code>.aat/facts/&lt;page&gt;.json</code>，并在 stdout 给 <code>completeness</code> 分（有 locator 的 anchor 数 / 交互元素数）。<code>completeness &lt; 0.8</code> 时命令仍退出 0，但 <code>next</code> 字段提示&quot;再探一轮&quot;。</p>
 <h2 id="toc-02-CLI-CONTRACT-7">decide</h2>
 <figure class="code"><pre><code class="lang-bash">aat decide --kind &lt;scope|case|triage|patch|stop&gt; --file &lt;json&gt; [--json]</code></pre></figure>
@@ -720,7 +722,7 @@ aat log decisions [--kind triage] [--json]</code></pre></figure>
 <li class="d0"><code>aat</code> 读到比自己新的 <code>schemaVersion</code> 直接退出码 3 并提示升级，<strong>不做尽力而为的解析</strong>——静默降级会让归因结论失真。</li></ul>
   </section>
 <section class="doc" id="doc-04-AUDIT-LOG">
-    <div class="doc-meta"><span>04-AUDIT-LOG.md</span><span>138 行</span></div>
+    <div class="doc-meta"><span>04-AUDIT-LOG.md</span><span>150 行</span></div>
     <h1 id="h-0-04" data-doc="04-AUDIT-LOG">04 · 审计日志</h1>
 <p>日志要能回答四个问题，缺一个就不算可审计：</p>
 <ol><li class="d0"><strong>它做了什么</strong>（命令、参数、写了哪些文件）</li>
@@ -789,11 +791,17 @@ aat log decisions [--kind triage] [--json]</code></pre></figure>
 <li class="d0">key 命中 <code>token|password|passwd|secret|authorization</code> 的值整体替换为 <code>***</code></li></ul>
 <p><code>aat log show</code> 默认按原样读（<code>--raw</code>）；<code>--redact</code> 只在<strong>写入时</strong>生效——历史日志不可改。</p>
 <p><code>verify</code> 对日志的黑名单扫描降为<strong>提示项</strong>（<code>notice</code> 事件），不参与 <code>--check</code> 退出码。</p>
-<h2 id="toc-04-AUDIT-LOG-5">留存与体积</h2>
+<h2 id="toc-04-AUDIT-LOG-5">凭据卫生（与脱敏无关）</h2>
+<p>三类东西<strong>永远不进日志</strong>，无论 <code>--redact</code> 开不开：</p>
+<div class="table-wrap"><table><thead><tr><th>东西</th><th>为什么</th><th>做法</th></tr></thead><tbody><tr><td>命令行里的密码（如 <code>svn --password</code>）</td><td>会进 shell history 与 argv 日志</td><td>命令不碰凭据，更新由人做（见 <code>07-INPUTS.md</code>）</td></tr>
+<tr><td><code>.env</code> 里读到的值</td><td>与测试数据无关，且会随仓库/工单扩散</td><td>只记 key 名，不记 value</td></tr>
+<tr><td><code>storageState</code> 内容</td><td>含会话票据</td><td>只记路径</td></tr></tbody></table></div>
+<p>这条是<strong>习惯</strong>，不是开关：没有「我现在很急，先贴一下」的例外。</p>
+<h2 id="toc-04-AUDIT-LOG-6">留存与体积</h2>
 <ul><li class="d0">单次运行日志上限 5 MB；超出时 <code>artifact</code> 事件改为只记摘要（防日志拖死仓库）。</li>
 <li class="d0">默认保留最近 30 个 <code>run-id</code> 的完整目录，更早的只留 <code>logs/*.jsonl</code> 与 <code>decisions/</code>；<code>aat log prune --keep 30</code>。</li>
 <li class="d0">日志不压缩成归档包（要能 <code>grep</code>），而是按 run-id 分文件。</li></ul>
-<h2 id="toc-04-AUDIT-LOG-6">审计查询（<code>aat log</code> 背后的三个真实需求）</h2>
+<h2 id="toc-04-AUDIT-LOG-7">审计查询（<code>aat log</code> 背后的三个真实需求）</h2>
 <figure class="code"><pre><code class="lang-bash"># 1) 这条用例哪来的？（谁决定加的、当时的清单长什么样）
 aat log decisions --kind case --grep CASE-07 --json
 
@@ -803,11 +811,11 @@ aat log show 20261211-094000-a3f1 --json | jq '.events[] | select(.event==&quot;
 # 3) 同一处反复挂的规律（按 signature 聚类）
 aat log recurring --since 7d --json</code></pre></figure>
 <p><code>recurring</code> 是给 <code>flaky-and-quarantine.md</code> 用的：连续 3 次同 <code>signature</code> 未定性 → 自动建议进隔离清单。</p>
-<h2 id="toc-04-AUDIT-LOG-7">完整性</h2>
+<h2 id="toc-04-AUDIT-LOG-8">完整性</h2>
 <ul><li class="d0">只追加：已存在的行不改不删（<code>aat log prune</code> 是删文件，不是改文件）。</li>
 <li class="d0"><code>run-id</code> + <code>seq</code> 保证顺序；<code>command.end</code> 缺失 = 那次调用异常中断（崩溃/被杀），审计时应标记为 <code>incomplete</code>。</li>
 <li class="d0"><code>index.json</code> 是 <code>logs/</code> 的投影，允许重建：<code>aat log reindex</code>。</li></ul>
-<h2 id="toc-04-AUDIT-LOG-8">为什么值得这么多篇幅</h2>
+<h2 id="toc-04-AUDIT-LOG-9">为什么值得这么多篇幅</h2>
 <p>AI 辅助测试最难的验收不是&quot;跑通了&quot;，而是&quot;跑通了这件事可信吗&quot;。日志是唯一能事后证伪的载体：</p>
 <ul><li class="d0">说&quot;已覆盖登录校验&quot;→ 查 <code>triage/runs</code> 里有没有对应 case</li>
 <li class="d0">说&quot;这条是环境问题&quot;→ 查 <code>rule.hit</code> 与 <code>rationale</code> 是否指向同一证据</li>
@@ -841,7 +849,7 @@ aat log recurring --since 7d --json</code></pre></figure>
 <p>不选 npm 包（<code>xlsx</code>、<code>mammoth</code>）的原因：公司机器常常装不上依赖；而 xlsx/docx 本质是 zip+XML，Node 自带 <code>zlib</code> 就够，约 300 行换掉两个包，也让&quot;离线可用&quot;这条约束成立。</p>
 <h2 id="toc-05-ADAPTERS-3">换栈手册</h2>
 <h3 id="h-5-playwright-mcp-cdp">换成 Playwright MCP / CDP 直连</h3>
-<ol><li class="d0">新增 <code>adapters/browser/mcp.mjs</code>，实现上面 10 个方法</li>
+<ol><li class="d0">新增 <code>adapters/browser/mcp.mjs</code>，实现 <code>docs/08-IMPLEMENTATION.md</code> 里 <code>Browser</code> 的 9 个方法</li>
 <li class="d0"><code>capability.ariaSnapshot</code> 若为 false，<code>recon</code> 自动退回&quot;DOM 抽取 + role 推断&quot;，并在 facts 里标 <code>locatorSource: &quot;inferred&quot;</code>（<code>plan lint</code> 会据此要求人审）</li>
 <li class="d0">改 <code>.aat/config.json</code> → <code>&quot;browser&quot;: { &quot;kind&quot;: &quot;mcp&quot; }</code></li>
 <li class="d0">跑契约测试：<code>npm run test:contract -- --adapter browser</code></li></ol>
@@ -1034,14 +1042,14 @@ Word 手册 ────┘</code></pre></figure>
 <p>解析产物是&quot;证据&quot;，不是&quot;答案&quot;。模型可以引用、可以标&quot;这条用例步骤不完整&quot;，但不许改 <code>cases.json</code>——它带 sha256，改了就是另一个输入版本。</p>
   </section>
 <section class="doc" id="doc-08-IMPLEMENTATION">
-    <div class="doc-meta"><span>08-IMPLEMENTATION.md</span><span>245 行</span></div>
+    <div class="doc-meta"><span>08-IMPLEMENTATION.md</span><span>258 行</span></div>
     <h1 id="h-0-08-v0-1" data-doc="08-IMPLEMENTATION">08 · 实现架构（v0.1）</h1>
 <blockquote>本文是 <code>docs/00-ARCHITECTURE.md</code> 的<strong>落地版</strong>：00 讲&quot;为什么要分层&quot;，本文讲&quot;文件放哪、谁能 import 谁、出错从哪出去&quot;。 冲突时以本文为准；本文改了要同步 00 的框图。</blockquote>
 <h2 id="toc-08-IMPLEMENTATION-0">一句话</h2>
 <p><code>bin/aat.mjs</code> 只做三件事：读表、调命令、把错误翻成退出码。其余全部下沉到 <code>cli/</code>、<code>core/</code>、<code>adapters/</code>，并且<strong>依赖方向只有向下</strong>。</p>
 <h2 id="toc-08-IMPLEMENTATION-1">目录与归属</h2>
 <figure class="code"><pre><code class="lang-text">agent-auto-test/
-├── bin/aat.mjs                     # 入口：注册表查表 + 错误兜底 + process.exit（全仓唯一）
+├── bin/aat.mjs                     # 入口：注册表查表 + 错误兜底 + 退出码收口（全仓唯一）
 ├── src/
 │   ├── cli/
 │   │   ├── registry.mjs            # 命令表：name → { meta, load }
@@ -1073,7 +1081,7 @@ Word 手册 ────┘</code></pre></figure>
 ├── schemas/                        # facts/plan/run/triage/decision/log 六份 JSON Schema
 ├── assets/scaffold/                # aat init 拷进项目的工程模板
 ├── tests/contract/                 # 契约测试：空壳 + 用例名（v0.2 填实现）
-└── ../../tools/                    # 仓库级检查脚本（check-layers/docs/scaffold-sync/labels/build-doc）</code></pre></figure>
+（仓库根另有 `tools/`：check-layers / check-docs / check-scaffold-sync / check-labels / build-doc）</code></pre></figure>
 <p><strong>为什么 ingest 不放进 adapters</strong>：它不接触浏览器、不接触测试执行，是纯&quot;字节进、结构出&quot;，与 <code>adapters/</code> 的&quot;外部技术栈隔离&quot;定位不同。它属于 <code>core</code> 的输入侧，但代码量大，独立成目录。</p>
 <h2 id="toc-08-IMPLEMENTATION-2">依赖规则（可被 CI 检查）</h2>
 <div class="table-wrap"><table><thead><tr><th>从 \ 到</th><th><code>core</code></th><th><code>adapters</code></th><th><code>cli</code></th><th>Node 内置</th><th>外部库</th></tr></thead><tbody><tr><td><code>core</code></td><td>✅</td><td>❌</td><td>❌</td><td>✅</td><td>❌</td></tr>
@@ -1090,7 +1098,14 @@ Word 手册 ────┘</code></pre></figure>
 export const EXIT = { OK: 0, CONTENT: 1, USAGE: 2, ENV: 3, HUMAN: 4 };
 
 export class AatError extends Error {
-  constructor(code, message, { exitCode, detail, fix } = {}) { ... }
+  // detail：可选的机器可读载荷（例如 doctor 的 probes），bin 会把它作为 data 输出
+  constructor(code, message, { detail, fix } = {}) {
+    super(message);
+    this.code = code;
+    this.exitCode = EXIT_BY_PREFIX(code.split('.')[0]);   // 唯一映射
+    this.detail = detail ?? null;
+    this.fix = fix ?? '';
+  }
 }</code></pre></figure>
 <p><code>code</code> 是<strong>字符串前缀 + 细节</strong>，<code>exitCode</code> 由前缀推导，调用方不用记数字：</p>
 <div class="table-wrap"><table><thead><tr><th>code 前缀</th><th>exitCode</th><th>典型</th></tr></thead><tbody><tr><td><code>usage.*</code></td><td>2</td><td>未知子命令、缺参数、<code>--repeat</code> 不被当前 runner 支持</td></tr>
@@ -1118,17 +1133,21 @@ export async function run(ctx) {
 // 非 0 退出码**不丢数据**：--json 时 data 照常输出到 stdout，
 // 这样 `aat run --json | jq .summary` 在有用例失败（exit 1）时仍然能解析。</code></pre></figure>
 <p><code>bin/aat.mjs</code>：</p>
-<figure class="code"><pre><code class="lang-js">const { run } = await registry.load(command);
-let payload, exitCode = EXIT.OK;
+<figure class="code"><pre><code class="lang-js">let payload = null;
+let exitCode = EXIT.OK;
 try {
+  const { run } = await registry.load(command);        // 未知命令在这里抛 usage.*
   const result = await withLog(ctx, command, () =&gt; run(ctx));   // withLog 来自 core/audit
   payload = result.data;
   exitCode = result.exitCode ?? EXIT.OK;
 } catch (err) {
-  if (!(err instanceof AatError)) throw err;
-  payload = err.payload ?? null;      // 有些错误（env/usage）带 data
-  exitCode = err.exitCode;
-  console.error(err.message);
+  const e = err instanceof AatError
+    ? err
+    : new AatError('internal.unexpected', String(err?.message ?? err));   // 未预期异常也走同一个出口
+  payload = e.detail ?? null;      // detail 可携带机器可读的部分结果
+  exitCode = e.exitCode;
+  console.error(`${e.code}: ${e.message}`);
+  if (e.fix) console.error(`修复：${e.fix}`);
 }
 render(ctx, payload);                  // --json → JSON.stringify(payload)；否则人读
 process.exitCode = exitCode;</code></pre></figure>
@@ -1145,7 +1164,7 @@ process.exitCode = exitCode;</code></pre></figure>
   readonly capability: { snapshot: boolean; ariaSnapshot: boolean; storageState: boolean; network: boolean };
   open(o: { url?: string; channel?: 'chrome'|'msedge'; headed?: boolean; session?: string }): Promise&lt;void&gt;;
   goto(url: string): Promise&lt;void&gt;;
-  snapshot(o?: { file?: string }): Promise&lt;{ refs: { ref: string; role: string; name: string }[]; yaml: string }&gt;;
+  snapshot(o?: { file?: string; elementRef?: string; depth?: number }): Promise&lt;{ file?: string; refs: Ref[]; yaml: string }&gt;;
   locator(ref: string): Promise&lt;{ expr: string; role?: string; name?: string }&gt;;
   eval(target: string, fn: string): Promise&lt;unknown&gt;;
   requests(): Promise&lt;{ method: string; url: string; status?: number }[]&gt;;   // capability.network=false 时返回 []
@@ -1153,6 +1172,8 @@ process.exitCode = exitCode;</code></pre></figure>
   loadState(path: string): Promise&lt;void&gt;;
   close(): Promise&lt;void&gt;;
 }
+
+type Ref = { ref: string; role: string; name: string; tag?: string };
 
 interface Runner {
   readonly capability: { grep: boolean; repeat: boolean; shard: boolean; html: boolean; junit: boolean };

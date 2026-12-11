@@ -15,7 +15,7 @@
  * 退出码：0 通过 / 1 有问题
  */
 import { readdirSync, readFileSync, existsSync } from 'node:fs';
-import { join, resolve, dirname, relative } from 'node:path';
+import { join, resolve, dirname, relative, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { execFileSync } from 'node:child_process';
 
@@ -24,7 +24,20 @@ const docsDir = join(repoRoot, 'docs');
 const asJson = process.argv.includes('--json');
 
 const errors = [];
-const checked = { files: 0, links: 0, scanned: 0 };
+const checked = { files: 0, links: 0, refs: 0, scanned: 0 };
+
+/** 逐段比对大小写的存在性判断（macOS 不敏感、Linux 敏感，必须统一成精确匹配） */
+function existsExact(abs) {
+  const parts = relative(repoRoot, abs).split(sep).filter(Boolean);
+  let cur = repoRoot;
+  for (const part of parts) {
+    let names;
+    try { names = readdirSync(cur); } catch { return false; }
+    if (!names.includes(part)) return false;
+    cur = join(cur, part);
+  }
+  return true;
+}
 
 const rel = (p) => p.split('\\').join('/').replace(`${repoRoot}/`, '');
 
@@ -68,7 +81,7 @@ for (const f of files) {
     const [pathPart] = target.split('#');
     if (!pathPart) continue;
     checked.links += 1;
-    if (!existsSync(resolve(docsDir, pathPart))) {
+    if (!existsExact(resolve(docsDir, pathPart))) {
       errors.push({ file: `docs/${f}`, msg: `链接指向不存在的文件：${target}` });
     }
   }
@@ -78,6 +91,7 @@ for (const f of files) {
   // 文件系统会让 CI（Linux）与本地结论不一致。
   for (const m of text.matchAll(/`([A-Za-z0-9._-]+\.md)`/g)) {
     const name = m[1];
+    checked.refs += 1;
     if (!MD_BASENAMES.has(name) && !RUNTIME_ARTIFACTS.has(name)) {
       errors.push({ file: `docs/${f}`, msg: `正文引用了不存在的文档：${name}` });
     }
@@ -96,7 +110,7 @@ function walkMd(dir, out = []) {
 }
 const scanFiles = [
   ...files.map((f) => join(docsDir, f)),
-  ...walkMd(join(repoRoot, 'agent-auto-test')).filter((p) => !p.includes('/vendor/')),
+  ...walkMd(join(repoRoot, 'agent-auto-test')).filter((p) => !relative(repoRoot, p).split(sep).includes('vendor')),
   ...walkMd(join(repoRoot, '.github')),
   join(repoRoot, 'README.md'),
   join(repoRoot, 'SUMMARY.md'),
@@ -137,7 +151,7 @@ for (const f of CONSISTENT) {
 try {
   execFileSync(process.execPath, [join(repoRoot, 'tools/build-doc.mjs'), '--check'], { stdio: 'pipe' });
 } catch (e) {
-  const msg = String(e.stdout || e.stderr || '').trim().split('\n').slice(-2).join(' ');
+  const msg = `${e.stderr?.toString?.() ?? ''}${e.stdout?.toString?.() ?? ''}`.trim().split('\n').slice(-2).join(' ');
   errors.push({ file: 'docs/agent-auto-test-设计文档.html', msg: `与 md 不同步：${msg}` });
 }
 
@@ -145,7 +159,7 @@ try {
 if (asJson) {
   console.log(JSON.stringify({ ok: errors.length === 0, checked, errors }, null, 2));
 } else if (errors.length === 0) {
-  console.log(`OK：${checked.files} 篇文档 · ${checked.links} 条链接 · 扫描 ${checked.scanned} 个文件 · 0 问题`);
+  console.log(`OK：${checked.files} 篇文档 · ${checked.links} 条链接 · ${checked.refs} 处正文引用 · 扫描 ${checked.scanned} 个文件 · 0 问题`);
 } else {
   console.log(`发现 ${errors.length} 个问题：`);
   for (const e of errors) console.log(`  - ${e.file}: ${e.msg}`);

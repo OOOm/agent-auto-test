@@ -19,7 +19,7 @@ Windows PowerShell 里 `$HOME` 可用；`cmd.exe` 用 `%USERPROFILE%`。SKILL.md
 | 项 | 约定 |
 |---|---|
 | 输出 | 默认人读表格；`--json` 输出单行对象到 stdout。**诊断信息一律 stderr**，避免污染 JSON |
-| 退出码 | `0` 成功 / `1` 内容不达标 / `2` 用法错误 / `3` 环境不满足 / `4` 需人工介入 |
+| 退出码 | `0` 成功 / `1` 内容不达标或内部错误 / `2` 用法错误 / `3` 环境不满足 / `4` 需人工介入。`code` 前缀 `internal.*` 与 `content.*` 同为 1，靠 `code` 区分（见 `08-IMPLEMENTATION.md` 错误模型） |
 | 工作目录 | 默认 `process.cwd()`，可用 `--cwd` 指定项目根 |
 | 幂等 | 同输入重复执行 = 产物相同 + 日志多一条；`init/gen` 用 `--force` 才覆盖已存在文件 |
 | 干跑 | `--dry-run` 只打印将要做的动作与文件清单，不写盘 |
@@ -55,6 +55,7 @@ Windows PowerShell 里 `$HOME` 可用；`cmd.exe` 用 `%USERPROFILE%`。SKILL.md
 | `triage` | 规则初判失败原因 | 1 = 存在未定性 |
 | `report` | 渲染交付物 + `--check` | 1 = 交付物不达交付标准 |
 | `log` | 查审计日志 | 1 = run-id 不存在 |
+| `version` | 打印版本与已实现命令（辅助，不计入 12 个契约命令） | 0 |
 
 ---
 
@@ -104,6 +105,8 @@ aat init [--dir .] [--force] [--json]
 ```bash
 aat recon --url <url> [--pages pages.json] [--resume] [--depth 4] [--json]
 ```
+
+`--depth` 是快照的 a11y 树深度（默认 4），透传给 `Browser.snapshot({ depth })`，不是爬取深度。
 
 按 `pages.json` 里每个页面：`open → snapshot → 抽取 anchors → generate-locator → 记录 requests → state-save`。
 产出 `.aat/facts/<page>.json`，并在 stdout 给 `completeness` 分（有 locator 的 anchor 数 / 交互元素数）。`completeness < 0.8` 时命令仍退出 0，但 `next` 字段提示"再探一轮"。
