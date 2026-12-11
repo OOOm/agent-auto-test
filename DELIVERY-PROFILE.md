@@ -13,7 +13,7 @@ Next review: when triggers, branch protection, release steps, or path filters ch
 | 2 | Cost per run | 本地全量 `npm run check`（Python 编译 + unittest + 文档）≈ 1 s；CI 单 job **15 s**（setup-python + setup-node） | verified | 本地实测；2026-12-11 的 CI run |
 | 3 | Required checks | **无法配置必过检查**：私有仓 + 免费计划，`branches/main/protection` 返回 403（需 GitHub Pro 或公开仓库）。现状靠协议：PR + Review APPROVE + CI 绿后合并 | unverified（平台不可达，已复现） | `gh api repos/OOOm/agent-auto-test/branches/main/protection` → 403 |
 | 4 | How a change lands | 规则：PR + Review APPROVE + CI 绿后由 Owner-Agent 合并，不直推。历史：初始化与改名两次直推发生在 Mission 之前 | verified | `git log --oneline main` |
-| 5 | How it ships | 不发 PyPI/npm；"交付"= 打 `vX.Y.Z` tag + GitHub Release + 离线 zip。已发：v0.1.0、v0.2.0（Node 时代）；Python 版待发 v0.3.0 | verified | `git tag -l`；`gh release list`；`dist/*.zip` |
+| 5 | How it ships | 不发 PyPI/npm；"交付"= 打 `vX.Y.Z` tag + GitHub Release + 离线 zip。已发：v0.1.0、v0.2.0（Node 时代）、**v0.3.0（Python 唯一实现，附离线包）** | verified | `git tag -l`；`gh release list`；`dist/*.zip` |
 | 6 | Docs and small changes | 无 path filter：docs 改动与代码改动同价（同一个 `offline checks` job） | verified | `.github/workflows/ci.yml` |
 
 ## Batching plan derived from the profile
