@@ -84,7 +84,19 @@ function findOnPath(bin) {
 }
 
 function probePlaywrightCli(ctx) {
+  const driver = ctx.config.browser?.driver ?? 'lib';
   const cfg = ctx.config.browser?.cli;
+  if (!cfg && driver !== 'cli') {
+    // DECISION-005：lib 驱动不依赖 CLI，这一项只作提示，不算阻塞
+    const hit = findOnPath('playwright-cli');
+    return {
+      name: 'playwright-cli',
+      ok: hit ? true : null,
+      blocking: false,
+      detail: hit ? `${hit}（driver=lib，非必需）` : `未安装（driver=lib，非必需）`,
+      fix: hit ? '' : '要切到 cli 驱动时再装：npm i -D @playwright/cli',
+    };
+  }
   if (cfg) {
     return {
       name: 'playwright-cli',

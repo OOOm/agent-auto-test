@@ -220,8 +220,8 @@
       </div>
       <div class="facts">
         <span class="pill"><b>9</b> 篇文档</span>
-        <span class="pill"><b>1500</b> 行</span>
-        <span class="pill">生成于 <b>2026年12月11日 10:44</b></span>
+        <span class="pill"><b>1514</b> 行</span>
+        <span class="pill">生成于 <b>2026年12月11日 11:11</b></span>
         <span class="pill">源文件：<b>docs/*.md</b></span>
         <span class="pill">单文件 · 无外链 · 可离线</span>
       </div>
@@ -415,7 +415,7 @@ Excel/Word 环境    事实卡   用例清单  用例    结果    归因       
 我不想动的东西：[例如&quot;不装依赖&quot;&quot;不改 .env 的账号&quot;]</code></pre></figure>
   </section>
 <section class="doc" id="doc-02-CLI-CONTRACT">
-    <div class="doc-meta"><span>02-CLI-CONTRACT.md</span><span>184 行</span></div>
+    <div class="doc-meta"><span>02-CLI-CONTRACT.md</span><span>186 行</span></div>
     <h1 id="h-0-02-cli" data-doc="02-CLI-CONTRACT">02 · CLI 契约</h1>
 <p><code>aat</code> 是一组幂等命令。<strong>命令名与参数一旦发布就视为契约</strong>，改要升 <code>schemaVersion</code> 并写迁移说明。</p>
 <h2 id="toc-02-CLI-CONTRACT-0">调用方式</h2>
@@ -443,19 +443,19 @@ node &quot;$HOME/.codebuddy/skills/agent-auto-test/bin/aat.mjs&quot; &lt;command
   &quot;guards&quot;: { &quot;maxP0&quot;: 8, &quot;forbidPatterns&quot;: [&quot;waitForTimeout&quot;, &quot;networkidle&quot;, &quot;.catch(() =&gt; {})&quot;] }
 }</code></pre></figure>
 <h2 id="toc-02-CLI-CONTRACT-2">命令清单</h2>
-<div class="table-wrap"><table><thead><tr><th>命令</th><th>一句话</th><th>退出码语义</th><th>状态</th></tr></thead><tbody><tr><td><code>doctor</code></td><td>环境自检，逐项 probe</td><td>3 = 有阻塞缺件</td><td>未实现</td></tr>
+<div class="table-wrap"><table><thead><tr><th>命令</th><th>一句话</th><th>退出码语义</th><th>状态</th></tr></thead><tbody><tr><td><code>doctor</code></td><td>环境自检，逐项 probe</td><td>3 = 有阻塞缺件</td><td><strong>已实现</strong></td></tr>
 <tr><td><code>ingest</code></td><td>解析 SVN 工作副本里的 Excel/Word</td><td>1 = 一条用例都没解析出来</td><td><strong>已实现</strong></td></tr>
-<tr><td><code>init</code></td><td>把 scaffold 拷进项目</td><td>1 = 目标目录已有测试工程</td><td></td></tr>
-<tr><td><code>recon</code></td><td>探查页面，产出事实卡</td><td>4 = 需人工登录</td><td></td></tr>
-<tr><td><code>decide</code></td><td>落一条决策（唯一写入口）</td><td>2 = 决策字段不全</td><td></td></tr>
-<tr><td><code>plan</code></td><td><code>plan lint</code> / <code>plan lock</code></td><td>1 = 清单不达标</td><td></td></tr>
-<tr><td><code>gen</code></td><td>由 plan + facts 渲染用例</td><td>1 = 渲染前置缺失</td><td></td></tr>
-<tr><td><code>verify</code></td><td>用例规范检查（禁模式、断言数、标签）</td><td>1 = 违规</td><td></td></tr>
-<tr><td><code>run</code></td><td>调 runner 执行</td><td>1 = 有用例失败、3 = 环境、4 = 人工</td><td></td></tr>
-<tr><td><code>triage</code></td><td>规则初判失败原因</td><td>1 = 存在未定性</td><td></td></tr>
-<tr><td><code>report</code></td><td>渲染交付物 + <code>--check</code></td><td>1 = 交付物不达交付标准</td><td></td></tr>
-<tr><td><code>log</code></td><td>查审计日志</td><td>1 = run-id 不存在</td><td></td></tr>
-<tr><td><code>version</code></td><td>打印版本与已实现命令（辅助，不计入 12 个契约命令）</td><td>0</td><td></td></tr></tbody></table></div>
+<tr><td><code>init</code></td><td>把 scaffold 拷进项目</td><td>1 = 目标目录已有测试工程</td><td><strong>已实现</strong></td></tr>
+<tr><td><code>recon</code></td><td>探查页面，产出事实卡</td><td>4 = 需人工登录</td><td><strong>已实现</strong></td></tr>
+<tr><td><code>decide</code></td><td>落一条决策（唯一写入口）</td><td>2 = 决策字段不全</td><td><strong>已实现</strong></td></tr>
+<tr><td><code>plan</code></td><td><code>plan lint</code> / <code>plan lock</code></td><td>1 = 清单不达标</td><td><strong>已实现</strong></td></tr>
+<tr><td><code>gen</code></td><td>由 plan + facts 渲染用例</td><td>1 = 渲染前置缺失</td><td><strong>已实现</strong></td></tr>
+<tr><td><code>verify</code></td><td>用例规范检查（禁模式、断言数、标签）</td><td>1 = 违规</td><td><strong>已实现</strong></td></tr>
+<tr><td><code>run</code></td><td>调 runner 执行</td><td>1 = 有用例失败、3 = 环境、4 = 人工</td><td><strong>已实现</strong></td></tr>
+<tr><td><code>triage</code></td><td>规则初判失败原因</td><td>1 = 存在未定性</td><td><strong>已实现</strong></td></tr>
+<tr><td><code>report</code></td><td>渲染交付物 + <code>--check</code></td><td>1 = 交付物不达交付标准</td><td><strong>已实现</strong></td></tr>
+<tr><td><code>log</code></td><td>查审计日志</td><td>1 = run-id 不存在</td><td><strong>已实现</strong></td></tr>
+<tr><td><code>version</code></td><td>打印版本与已实现命令（辅助，不计入 12 个契约命令）</td><td>0</td><td><strong>已实现</strong></td></tr></tbody></table></div>
 <hr />
 <h2 id="toc-02-CLI-CONTRACT-3">ingest</h2>
 <figure class="code"><pre><code class="lang-bash">aat ingest --source &lt;目录&gt; [--probe] [--out .aat/sources] [--json]</code></pre></figure>
@@ -482,7 +482,8 @@ node &quot;$HOME/.codebuddy/skills/agent-auto-test/bin/aat.mjs&quot; &lt;command
 <p>按 <code>pages.json</code> 里每个页面：<code>open → snapshot → 抽取 anchors → generate-locator → 记录 requests → state-save</code>。 产出 <code>.aat/facts/&lt;page&gt;.json</code>，并在 stdout 给 <code>completeness</code> 分（有 locator 的 anchor 数 / 交互元素数）。<code>completeness &lt; 0.8</code> 时命令仍退出 0，但 <code>next</code> 字段提示&quot;再探一轮&quot;。</p>
 <h2 id="toc-02-CLI-CONTRACT-7">decide</h2>
 <figure class="code"><pre><code class="lang-bash">aat decide --kind &lt;scope|case|triage|patch|stop&gt; --file &lt;json&gt; [--json]</code></pre></figure>
-<p><strong>模型唯一的写入口。</strong> 校验：必填字段齐、引用可解析（<code>anchorId</code> 存在于 facts、<code>caseId</code> 存在于 plan、<code>evidence[]</code> 指向的文件真实存在）、<code>rationale</code> 非空且 ≥ 20 字符。通过则写入 <code>.aat/decisions/&lt;kind&gt;-&lt;id&gt;.json</code>，返回 <code>decisionId</code> 与 <code>inputsHash</code>。</p>
+<p><strong>模型唯一的写入口。</strong> 决策是<strong>事件</strong>（append-only），同输入再跑一次会多一条记录，不承诺幂等——历史不删，<code>supersedes</code> 负责覆盖关系。</p>
+<p>校验：必填字段齐、引用可解析（<code>anchorId</code> 存在于 facts、<code>caseId</code> 存在于 plan、<code>evidence[]</code> 指向的文件真实存在）、<code>rationale</code> 非空且 ≥ 20 字符。通过则写入 <code>.aat/decisions/&lt;kind&gt;-&lt;id&gt;.json</code>，返回 <code>decisionId</code> 与 <code>inputsHash</code>。</p>
 <p>拒绝的典型：<code>rationale: &quot;看起来没问题&quot;</code>（太短、无信息）、<code>evidence: []</code>（无证据定性）。</p>
 <h2 id="toc-02-CLI-CONTRACT-8">plan</h2>
 <figure class="code"><pre><code class="lang-bash">aat plan lint [--json]        # 规则校验，见 01-WORKFLOW 阶段 2
@@ -834,7 +835,7 @@ aat log recurring --since 7d --json</code></pre></figure>
 <tr><td><code>Reporter</code></td><td>把 run + triage 渲染成交付物</td><td>采集数据</td></tr>
 <tr><td><code>Parser</code></td><td>字节进、结构出</td><td>语义去重、取舍</td></tr></tbody></table></div>
 <h2 id="toc-05-ADAPTERS-1">现在的实现</h2>
-<div class="table-wrap"><table><thead><tr><th>缝隙</th><th>实现</th><th>位置</th><th>依赖</th></tr></thead><tbody><tr><td>Browser</td><td><code>@playwright/cli</code>（提供 <code>playwright-cli</code> 二进制；支持 Windows 便携包）</td><td><code>adapters/browser/playwright-cli.mjs</code></td><td><code>npm i -D @playwright/cli</code>，或便携包内置 node</td></tr>
+<div class="table-wrap"><table><thead><tr><th>缝隙</th><th>实现</th><th>位置</th><th>依赖</th></tr></thead><tbody><tr><td>Browser</td><td><code>playwright-core</code>（默认）或 <code>@playwright/cli</code> 子进程（<code>browser.driver</code> 切换）</td><td><code>adapters/browser/{playwright-lib,playwright-cli}.mjs</code></td><td><code>playwright-core</code> 随 <code>@playwright/test</code> 装；CLI 需 <code>@playwright/cli</code></td></tr>
 <tr><td>Runner</td><td><code>@playwright/test</code></td><td><code>adapters/runner/playwright-test.mjs</code></td><td>项目内 devDependency</td></tr>
 <tr><td>Reporter</td><td>markdown（<code>summary.md</code>）+ 直通 runner 的 html</td><td><code>adapters/report/markdown.mjs</code></td><td>无</td></tr>
 <tr><td>Parser</td><td>内置 zip + XML（零依赖）</td><td><code>ingest/{zip,xml,xlsx,docx}.mjs</code></td><td>Node 自带 <code>zlib</code></td></tr></tbody></table></div>
@@ -1042,7 +1043,7 @@ Word 手册 ────┘</code></pre></figure>
 <p>解析产物是&quot;证据&quot;，不是&quot;答案&quot;。模型可以引用、可以标&quot;这条用例步骤不完整&quot;，但不许改 <code>cases.json</code>——它带 sha256，改了就是另一个输入版本。</p>
   </section>
 <section class="doc" id="doc-08-IMPLEMENTATION">
-    <div class="doc-meta"><span>08-IMPLEMENTATION.md</span><span>260 行</span></div>
+    <div class="doc-meta"><span>08-IMPLEMENTATION.md</span><span>272 行</span></div>
     <h1 id="h-0-08-v0-1" data-doc="08-IMPLEMENTATION">08 · 实现架构（v0.1）</h1>
 <blockquote>本文是 <code>docs/00-ARCHITECTURE.md</code> 的<strong>落地版</strong>：00 讲&quot;为什么要分层&quot;，本文讲&quot;文件放哪、谁能 import 谁、出错从哪出去&quot;。 冲突时以本文为准；本文改了要同步 00 的框图。</blockquote>
 <h2 id="toc-08-IMPLEMENTATION-0">一句话</h2>
@@ -1085,9 +1086,9 @@ Word 手册 ────┘</code></pre></figure>
 <p><strong>为什么 ingest 不放进 adapters</strong>：它不接触浏览器、不接触测试执行，是纯&quot;字节进、结构出&quot;，与 <code>adapters/</code> 的&quot;外部技术栈隔离&quot;定位不同。它属于 <code>core</code> 的输入侧，但代码量大，独立成目录。</p>
 <h2 id="toc-08-IMPLEMENTATION-2">依赖规则（可被 CI 检查）</h2>
 <div class="table-wrap"><table><thead><tr><th>从 \ 到</th><th><code>core</code></th><th><code>adapters</code></th><th><code>cli</code></th><th>Node 内置</th><th>外部库</th></tr></thead><tbody><tr><td><code>core</code></td><td>✅</td><td>❌</td><td>❌</td><td>✅</td><td>❌</td></tr>
-<tr><td><code>adapters</code></td><td>✅（仅 <code>errors</code> / <code>paths</code>）</td><td>❌</td><td>❌</td><td>✅（含 <code>child_process</code>）</td><td>✅（仅测试执行与报告解析所需，如 <code>@playwright/test</code> 产物）</td></tr>
+<tr><td><code>adapters</code></td><td>✅（仅 <code>errors</code> / <code>paths</code>）</td><td>✅（同层：index → 具体驱动）</td><td>❌</td><td>✅（含 <code>child_process</code>）</td><td>✅（仅测试执行与报告解析所需，如 <code>@playwright/test</code> 产物）</td></tr>
 <tr><td><code>cli</code></td><td>✅</td><td>✅</td><td>✅</td><td>✅</td><td>❌</td></tr>
-<tr><td><code>bin</code></td><td>✅（仅 <code>errors</code> / <code>audit</code>）</td><td>❌</td><td>✅（仅 <code>registry</code> / <code>render</code>）</td><td>✅</td><td>❌</td></tr>
+<tr><td><code>bin</code></td><td>✅（仅 <code>errors</code> / <code>audit</code> / <code>config</code> / <code>paths</code>）</td><td>❌</td><td>✅（仅 <code>registry</code> / <code>render</code> / <code>args</code>）</td><td>✅</td><td>❌</td></tr>
 <tr><td><code>ingest</code></td><td>✅</td><td>❌</td><td>❌</td><td>✅</td><td>❌</td></tr></tbody></table></div>
 <p>两条硬规则：</p>
 <ol><li class="d0"><strong><code>core</code> 里出现 <code>child_process</code> / <code>playwright</code> 就是违规</strong>——那说明有东西该进 adapter。</li>
@@ -1153,9 +1154,14 @@ try {
 }
 render(ctx, payload);                  // --json → JSON.stringify(payload)；否则人读
 process.exitCode = exitCode;</code></pre></figure>
-<blockquote>因此 <code>bin</code> 允许 import <code>core/audit</code>（<code>withLog</code>）与 <code>core/errors</code>（<code>AatError</code>/<code>EXIT</code>），不允许 import 领域模块。</blockquote>
+<blockquote>因此 <code>bin</code> 允许 import <code>core/{errors,audit,config,paths}</code> 与 <code>cli/{registry,render,args}</code>，不允许 import 领域模块（facts/plan/gen/…）。</blockquote>
 <p><strong><code>implemented</code> 由注册表算出</strong>：<code>Object.keys(registry)</code> 减去显式标 <code>stub: true</code> 的项。<code>doctor --json</code> 直接输出它，不再手写常量（修 R7）。</p>
-<h3 id="h-6-flag">全局 flag</h3>
+<h3 id="h-6-browser">browser 驱动：两个形态，一个接口</h3>
+<p><code>browser.driver</code> ∈ <code>lib</code> | <code>cli</code>（默认 <code>lib</code>）：</p>
+<div class="table-wrap"><table><thead><tr><th>driver</th><th>实现</th><th>说明</th></tr></thead><tbody><tr><td><code>lib</code></td><td><code>playwright-core</code> API</td><td>v0.1 的验收路径（DECISION-005：CLI daemon 在本机起浏览器即 crash）</td></tr>
+<tr><td><code>cli</code></td><td><code>@playwright/cli</code> 子进程</td><td>打包分发形态；目标机能跑时切一行配置即可</td></tr></tbody></table></div>
+<p>切换只改 <code>.aat/config.json</code> 的 <code>browser.driver</code>，<code>core</code> 一行不动。<code>doctor</code> 会报 driver 与 CLI 探针， <code>recon --json</code> 也带 <code>driver</code> 字段——<strong>降级必须可见</strong>。</p>
+<h3 id="h-7-flag">全局 flag</h3>
 <div class="table-wrap"><table><thead><tr><th>flag</th><th>作用</th></tr></thead><tbody><tr><td><code>--json</code></td><td>stdout 只输出单行 JSON；诊断一律 stderr</td></tr>
 <tr><td><code>--cwd &lt;dir&gt;</code></td><td>项目根，默认 <code>process.cwd()</code></td></tr>
 <tr><td><code>--dry-run</code></td><td>只打印将要做的事与文件清单，不写盘</td></tr>

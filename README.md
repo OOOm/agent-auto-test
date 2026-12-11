@@ -57,12 +57,14 @@ npm run check                 # 全量：单测 + skill 自检 + 文档自检 + 
 | `scaffold/` 测试工程 | **已跑通**：7/7 绿（登录态复用、搜索、分页、空态、必填校验、新建回显） |
 | `agent-auto-test/references/` 知识层 | 完成：用例清单、编码规约、失败归因、抖动隔离、公司环境、排障 |
 | `references/vendor/playwright-cli/` | 完成：微软官方原文 + NOTICE（Apache-2.0） |
-| `docs/00–07` | 完成（输入源设计见 `docs/07-INPUTS.md`） |
+| `docs/00–08` | 完成（输入源见 `docs/07`，实现架构见 `docs/08`） |
 | `agent-auto-test/references/inputs.md` | 完成：用例池/手册怎么用、硬规则、常见坑 |
 | `aat ingest` | **已转正**（R1）：零依赖解析器 + 23 项单测，是正式交付物 |
-| `bin/aat.mjs` 其余 11 个子命令 + `schemas/` | **未实现**，见 `docs/06-ROADMAP.md` 的 M0–M3（#5–#10） |
+| `aat` 12 个子命令 | **已实现**（v0.1）：doctor/init/ingest/recon/decide/plan/gen/verify/run/triage/report/log（+ version） |
+| `schemas/*.json` | **已实现**：6 份格式合同 + 零依赖校验器 |
+| 契约测试 / 换栈演练 / 日志运维 | **未实现**（v0.2，见 `docs/06-ROADMAP.md` M4） |
 
-命令未就绪前，`SKILL.md` 末尾有一张「手工兜底」映射表，模型照它走，且必须声明"这不是命令产物"。
+命令全部就绪；`SKILL.md` 末尾仍保留一张「手工兜底」映射表，只用于命令缺失或环境装不上时的降级，且必须声明"这不是命令产物"。
 
 ## 命令长什么样（M0 后）
 

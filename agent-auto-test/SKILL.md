@@ -149,9 +149,9 @@ aat report --json && aat report --check --json
 | 具体报错卡点 | `references/troubleshooting.md` |
 | 浏览器命令、代码生成、自愈机制 | `references/vendor/playwright-cli/SKILL.md` |
 
-## 手工兜底（命令尚未就绪时）
+## 手工兜底（命令缺失或环境装不上时）
 
-`bin/aat.mjs` 不存在或 `implemented` 里没有某子命令时，按下列映射手工执行，**并把做过的事写进交付里的"执行记录"**，不要冒充命令产物：
+v0.1 的 12 个子命令都已实现，正常情况下不需要兜底。只有在 `aat doctor` 失败、命令缺件、或目标机装不上依赖时才用下表，**并把做过的事写进交付里的"执行记录"**，不要冒充命令产物：
 
 | 命令 | 手工替代 |
 |---|---|

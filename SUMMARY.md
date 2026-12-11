@@ -60,11 +60,12 @@ idea/agent-auto-test/
 | 设计文档 | 完成 00–08，`node tools/check-docs.mjs` 0 error |
 | 安装 | `install.sh` 用假 HOME 验证过，重复安装被正确拒绝（退出码 1） |
 
-## 未实现
+## 未实现（v0.2 范围）
 
-- `aat` 的其余 11 个子命令（`doctor/recon/plan/gen/verify/run/triage/report/log` 等），见 issue #5–#10
-- `schemas/*.json`（当前以 `docs/03-DATA-MODEL.md` 为准）
-- 契约测试（`tests/contract/`）
+- 契约测试实现（`tests/contract/` 目前是空壳 + 用例名）
+- 换栈演练（pytest adapter）
+- `log prune` / `log recurring`
+- Windows 便携包分发（`@playwright/cli` 的 cli 驱动验证）
 
 ## 两件事等你定
 

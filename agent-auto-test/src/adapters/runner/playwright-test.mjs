@@ -1,0 +1,158 @@
+/**
+ * Runner 适配器：@playwright/test。
+ *
+ * 归一化是这层唯一的价值：Playwright 的 JSON 报告字段很多，core 只认 docs/03 的 run 结构。
+ */
+import { existsSync, readFileSync } from 'node:fs';
+import { join } from 'node:path';
+import { spawnSync } from 'node:child_process';
+import { createHash } from 'node:crypto';
+import { env } from '../../core/errors.mjs';
+
+const sha = (s) => `sha256:${createHash('sha256').update(s).digest('hex')}`;
+const stripAnsi = (s = '') => String(s).replace(/\u001b\[[0-9;]*m/g, '');
+
+/** 错误指纹：去掉数字、路径、耗时，用于"同一处反复挂"的聚类 */
+export function signatureOf(message = '') {
+  return String(message)
+    .split('\n')[0]
+    .replace(/\/[\w./-]+/g, '<path>')
+    .replace(/\b\d+(\.\d+)?(ms|s)?\b/g, '<n>')
+    .replace(/\s+/g, ' ')
+    .trim()
+    .slice(0, 160);
+}
+
+export function createRunner(ctx) {
+  const root = ctx.root;
+  const bin = [
+    join(root, 'node_modules/.bin/playwright'),
+    join(root, 'node_modules/@playwright/test/cli.js'),
+  ].find((p) => existsSync(p));
+
+  const version = (() => {
+    try {
+      return JSON.parse(readFileSync(join(root, 'node_modules/@playwright/test/package.json'), 'utf8')).version;
+    } catch {
+      return 'unknown';
+    }
+  })();
+
+  const ensure = () => {
+    if (!bin) {
+      throw env('项目里没有 @playwright/test', {
+        code: 'runner-missing',
+        fix: '在项目里 npm i -D @playwright/test（公司机器走内网源）',
+      });
+    }
+  };
+
+  const spawnRun = (args, env2 = {}) => {
+    ensure();
+    const r = spawnSync(process.execPath, [bin, 'test', ...args], {
+      cwd: root,
+      encoding: 'utf8',
+      timeout: 10 * 60 * 1000,
+      env: { ...process.env, ...env2 },
+    });
+    return { code: r.status ?? 1, out: r.stdout ?? '', err: r.stderr ?? '' };
+  };
+
+  return {
+    capability: { grep: true, repeat: true, shard: true, html: true, junit: false },
+    version,
+
+    async list() {
+      const { out } = spawnRun(['--list', '--reporter=line']);
+      return out.split('\n')
+        .map((l) => stripAnsi(l).trim())
+        .filter((l) => /›/.test(l))
+        .map((l) => {
+          const title = l.split('›').pop().trim();
+          const id = /CASE-\d+/.exec(title)?.[0] ?? '';
+          return { id, title, file: '', line: 0 };
+        });
+    },
+
+    async run({ smoke, tag, case: caseId, repeat = 1, workers, dryRun, rawDir: given } = {}) {
+      const rawDir = given ?? join(root, '.aat/runs/_raw');
+      const args = ['--reporter=json'];
+      const grep = [smoke ? '@smoke' : '', tag ?? '', caseId ?? ''].filter(Boolean).join('|');
+      if (grep) args.push('--grep', grep);
+      if (workers) args.push('--workers', String(workers));
+      if (dryRun) args.push('--list');
+
+      const results = [];
+      let exitCode = 0;
+      const rounds = Math.max(1, Number(repeat) || 1);
+      for (let i = 0; i < rounds; i += 1) {
+        const r = spawnRun(args, { PLAYWRIGHT_JSON_OUTPUT_NAME: join(rawDir, `report-${i}.json`), PLAYWRIGHT_JSON_OUTPUT_DIR: rawDir });
+        results.push(r);
+        if (r.code !== 0) exitCode = r.code === 1 ? 1 : r.code;
+        if (dryRun) break;
+      }
+      return { exitCode, rawDir, rounds: results.length, outputs: results };
+    },
+
+    async readResults(rawDir) {
+      const files = [];
+      for (let i = 0; ; i += 1) {
+        const f = join(rawDir, `report-${i}.json`);
+        if (!existsSync(f)) break;
+        files.push(f);
+      }
+      if (!files.length) return { cases: [], summary: { total: 0, passed: 0, failed: 0, skipped: 0, flaky: 0 }, stats: null };
+
+      const cases = [];
+      let stats = null;
+      for (const f of files) {
+        const doc = JSON.parse(readFileSync(f, 'utf8'));
+        stats = doc.stats ?? stats;
+        const specs = [];
+        const walk = (suites) => {
+          for (const s2 of suites ?? []) {
+            specs.push(...(s2.specs ?? []));
+            walk(s2.suites);
+          }
+        };
+        walk(doc.suites);
+        for (const spec of specs) {
+          {
+            const id = /CASE-\d+/.exec(spec.title)?.[0] ?? `TEST-${cases.length + 1}`;
+            for (const t of spec.tests ?? []) {
+              const last = (t.results ?? []).at(-1) ?? {};
+              const failed = t.status === 'unexpected' || t.outcome === 'unexpected';
+              const entry = {
+                id,
+                title: spec.title,
+                status: failed ? 'failed' : (t.status === 'skipped' ? 'skipped' : 'passed'),
+                durationMs: (t.results ?? []).reduce((n, r) => n + (r.duration ?? 0), 0),
+                retries: Math.max(0, (t.results ?? []).length - 1),
+                file: spec.file ?? '',
+                line: spec.line ?? 0,
+              };
+              if (failed) {
+                const msg = stripAnsi(last.error?.message ?? 'unknown error');
+                entry.error = { message: msg.split('\n')[0], stackFirstLine: stripAnsi((last.error?.stack ?? '').split('\n')[0]), signature: signatureOf(msg) };
+              }
+              cases.push(entry);
+            }
+          }
+        }
+      }
+
+      const summary = {
+        total: cases.length,
+        passed: cases.filter((c) => c.status === 'passed').length,
+        failed: cases.filter((c) => c.status === 'failed').length,
+        skipped: cases.filter((c) => c.status === 'skipped').length,
+        flaky: cases.filter((c) => c.retries > 0 && c.status === 'passed').length,
+      };
+      return { cases, summary, stats };
+    },
+
+    async artifacts() {
+      return [];
+    },
+  };
+}

@@ -14,13 +14,29 @@ export function render(ctx, mod, payload) {
   if (text) process.stdout.write(`${text}\n`);
 }
 
-/** 简单表格：列宽按内容自适应 */
+/** 显示宽度：CJK/全角算 2 列，其余 1 列（否则中文表格永远对不齐） */
+export function width(str) {
+  let w = 0;
+  for (const ch of String(str ?? '')) {
+    const c = ch.codePointAt(0);
+    w += (c >= 0x1100 && c <= 0x115f)
+      || (c >= 0x2e80 && c <= 0xa4cf)
+      || (c >= 0xac00 && c <= 0xd7a3)
+      || (c >= 0xf900 && c <= 0xfaff)
+      || (c >= 0xfe30 && c <= 0xfe6f)
+      || (c >= 0xff00 && c <= 0xff60)
+      || (c >= 0xffe0 && c <= 0xffe6) ? 2 : 1;
+  }
+  return w;
+}
+
+/** 简单表格：列宽按显示宽度自适应 */
 export function table(headers, rows) {
-  const all = [headers, ...rows].map((r) => r.map((c) => String(c ?? '')));
-  const widths = headers.map((_, i) => Math.max(...all.map((r) => [...r[i]].length)));
-  const pad = (s, w) => s + ' '.repeat(Math.max(0, w - [...s].length));
-  return [headers, headers.map((_, i) => '─'.repeat(widths[i])), ...rows]
-    .map((r, idx) => r.map((c, i) => pad(String(c ?? ''), widths[i])).join('  ').trimEnd())
+  const body = rows.map((r) => r.map((c) => String(c ?? '')));
+  const widths = headers.map((h, i) => Math.max(width(h), ...body.map((r) => width(r[i]))));
+  const pad = (s, w) => s + ' '.repeat(Math.max(0, w - width(s)));
+  return [headers, headers.map((_, i) => '─'.repeat(widths[i])), ...body]
+    .map((r) => r.map((c, i) => pad(String(c ?? ''), widths[i])).join('  ').trimEnd())
     .join('\n');
 }
 

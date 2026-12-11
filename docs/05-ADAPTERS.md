@@ -19,7 +19,7 @@
 
 | 缝隙 | 实现 | 位置 | 依赖 |
 |---|---|---|---|
-| Browser | `@playwright/cli`（提供 `playwright-cli` 二进制；支持 Windows 便携包） | `adapters/browser/playwright-cli.mjs` | `npm i -D @playwright/cli`，或便携包内置 node |
+| Browser | `playwright-core`（默认）或 `@playwright/cli` 子进程（`browser.driver` 切换） | `adapters/browser/{playwright-lib,playwright-cli}.mjs` | `playwright-core` 随 `@playwright/test` 装；CLI 需 `@playwright/cli` |
 | Runner | `@playwright/test` | `adapters/runner/playwright-test.mjs` | 项目内 devDependency |
 | Reporter | markdown（`summary.md`）+ 直通 runner 的 html | `adapters/report/markdown.mjs` | 无 |
 | Parser | 内置 zip + XML（零依赖） | `ingest/{zip,xml,xlsx,docx}.mjs` | Node 自带 `zlib` |

@@ -53,9 +53,9 @@ agent-auto-test/
 | 从 \ 到 | `core` | `adapters` | `cli` | Node 内置 | 外部库 |
 |---|---|---|---|---|---|
 | `core` | ✅ | ❌ | ❌ | ✅ | ❌ |
-| `adapters` | ✅（仅 `errors` / `paths`） | ❌ | ❌ | ✅（含 `child_process`） | ✅（仅测试执行与报告解析所需，如 `@playwright/test` 产物） |
+| `adapters` | ✅（仅 `errors` / `paths`） | ✅（同层：index → 具体驱动） | ❌ | ✅（含 `child_process`） | ✅（仅测试执行与报告解析所需，如 `@playwright/test` 产物） |
 | `cli` | ✅ | ✅ | ✅ | ✅ | ❌ |
-| `bin` | ✅（仅 `errors` / `audit`） | ❌ | ✅（仅 `registry` / `render`） | ✅ | ❌ |
+| `bin` | ✅（仅 `errors` / `audit` / `config` / `paths`） | ❌ | ✅（仅 `registry` / `render` / `args`） | ✅ | ❌ |
 | `ingest` | ✅ | ❌ | ❌ | ✅ | ❌ |
 
 两条硬规则：
@@ -142,9 +142,21 @@ render(ctx, payload);                  // --json → JSON.stringify(payload)；�
 process.exitCode = exitCode;
 ```
 
-> 因此 `bin` 允许 import `core/audit`（`withLog`）与 `core/errors`（`AatError`/`EXIT`），不允许 import 领域模块。
+> 因此 `bin` 允许 import `core/{errors,audit,config,paths}` 与 `cli/{registry,render,args}`，不允许 import 领域模块（facts/plan/gen/…）。
 
 **`implemented` 由注册表算出**：`Object.keys(registry)` 减去显式标 `stub: true` 的项。`doctor --json` 直接输出它，不再手写常量（修 R7）。
+
+### browser 驱动：两个形态，一个接口
+
+`browser.driver` ∈ `lib` | `cli`（默认 `lib`）：
+
+| driver | 实现 | 说明 |
+|---|---|---|
+| `lib` | `playwright-core` API | v0.1 的验收路径（DECISION-005：CLI daemon 在本机起浏览器即 crash） |
+| `cli` | `@playwright/cli` 子进程 | 打包分发形态；目标机能跑时切一行配置即可 |
+
+切换只改 `.aat/config.json` 的 `browser.driver`，`core` 一行不动。`doctor` 会报 driver 与 CLI 探针，
+`recon --json` 也带 `driver` 字段——**降级必须可见**。
 
 ### 全局 flag
 
