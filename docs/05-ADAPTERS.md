@@ -52,7 +52,7 @@
 ### 换成 pytest-playwright
 
 1. 新增 `adapters/runner/pytest.mjs`：`run()` 调 `python -m pytest --json-report`；`readResults()` 把 `report.json` 映射成统一 `run` 结构
-2. `gen` 加一个 `templates/spec.py.hbs`，plan 的 `assert.type` 词表映射到 `assert`/`pytest.raises`
+2. `gen` 加一个按栈分叉的生成器（pytest 版），plan 的 `assert.type` 词表映射到 `assert`/`pytest.raises`
 3. `capability.repeat` 用 `--count`（pytest-repeat）实现；不支持就在 `capability` 里置 false，`aat run --repeat` 直接退出码 2 说明不支持，**而不是静默忽略**
 4. 改配置 `"runner": { "kind": "pytest" }`
 
@@ -60,7 +60,7 @@
 
 ### 换成 Cypress / Jest
 
-同上，只多一条：它们的"自动等待"语义与 Playwright 不同，`templates/` 与 `references/playwright-conventions.md` 需要一份对应版本（`references/` 是知识层，本来就允许按栈分叉）。
+同上，只多一条：它们的"自动等待"语义与 Playwright 不同，生成器与 `references/playwright-conventions.md` 需要一份对应版本（`references/` 是知识层，本来就允许按栈分叉）。
 
 ## 契约测试（换栈的前置条件）
 

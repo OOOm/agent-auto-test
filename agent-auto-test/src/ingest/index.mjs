@@ -9,7 +9,7 @@
  * 这样后面 plan 阶段拿到的是"如实转录的用例池"，而不是被解析器"修过"的东西。
  */
 import { existsSync, mkdirSync, readdirSync, readFileSync, statSync, writeFileSync } from 'node:fs';
-import { basename, extname, join, relative, resolve } from 'node:path';
+import { extname, join, relative, resolve } from 'node:path';
 import { parseXlsx } from './xlsx.mjs';
 import { parseDocx } from './docx.mjs';
 import { applySynonymOverrides } from './columns.mjs';
@@ -213,5 +213,3 @@ export function ingest({ source, out = '.aat/sources', cwd = process.cwd() }) {
     inputs,
   };
 }
-
-export { basename };

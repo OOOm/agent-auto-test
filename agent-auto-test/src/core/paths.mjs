@@ -22,7 +22,6 @@ export const logsDir = (root) => join(root, '.aat', 'logs');
 export const factsDir = (root) => join(root, '.aat', 'facts');
 export const decisionsDir = (root) => join(root, '.aat', 'decisions');
 export const runsDir = (root) => join(root, '.aat', 'runs');
-export const sourcesDir = (root) => join(root, '.aat', 'sources');
 
 export function ensureDir(dir) {
   if (!existsSync(dir)) mkdirSync(dir, { recursive: true });
@@ -34,6 +33,3 @@ export function toRel(root, p) {
   const rel = relative(root, resolve(p));
   return rel.split('\\').join('/');
 }
-
-/** 相对项目根 → 绝对（产物读取用） */
-export const toAbs = (root, p) => resolve(root, p);

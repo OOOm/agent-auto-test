@@ -87,18 +87,6 @@ export function loadSchema(name) {
 
 export const schemaNames = () => readdirSync(SCHEMA_DIR).filter((f) => f.endsWith('.schema.json')).map((f) => f.replace(/\.schema\.json$/, '')).sort();
 
-/** 便于命令层：校验失败直接抛 content.*（exit 1） */
-export function assertValid(name, value, errFactory) {
-  const { valid, errors } = validate(value, loadSchema(name));
-  if (!valid) {
-    if (errFactory) throw errFactory(errors);
-    const e = new Error(`${name} 校验失败：\n${errors.map((x) => `  - ${x.path || '(root)'}: ${x.msg}`).join('\n')}`);
-    e.errors = errors;
-    throw e;
-  }
-  return value;
-}
-
 /**
  * 版本闸：读到比自己新的 schemaVersion 直接 exit 3，不做"尽力而为"的解析
  * （静默降级会让归因结论失真，见 docs/03-DATA-MODEL.md）。

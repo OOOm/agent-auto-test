@@ -39,5 +39,3 @@ export function table(headers, rows) {
     .map((r) => r.map((c, i) => pad(String(c ?? ''), widths[i])).join('  ').trimEnd())
     .join('\n');
 }
-
-export const kv = (pairs) => pairs.map(([k, v]) => `${k}：${v}`).join('\n');

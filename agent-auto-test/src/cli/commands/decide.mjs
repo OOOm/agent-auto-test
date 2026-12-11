@@ -10,7 +10,7 @@ import { join, resolve, relative, isAbsolute } from 'node:path';
 import { content, usage } from '../../core/errors.mjs';
 import { decisionsDir, ensureDir, factsDir, logsDir, toRel } from '../../core/paths.mjs';
 import { sha256 } from '../../core/audit.mjs';
-import { existsSync as exists, statSync } from 'node:fs';
+import { statSync } from 'node:fs';
 import { validate, loadSchema, checkVersion } from '../../core/validate.mjs';
 
 export const meta = {

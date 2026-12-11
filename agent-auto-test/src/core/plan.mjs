@@ -15,7 +15,6 @@ const hash = (obj) => createHash('sha256').update(JSON.stringify(obj)).digest('h
 
 /** 计算 plan 的稳定哈希（lock 与 gen 校验都用它） */
 export const planHash = (plan) => `sha256:${hash(plan)}`;
-export const factsHash = (factsList) => `sha256:${hash(factsList.map((f) => ({ page: f.page, anchors: f.anchors.map((a) => a.id) })))}`;
 
 const anchorIdsOf = (caseItem) => {
   const ids = [];

@@ -4,7 +4,7 @@
  * 契约见 docs/02-CLI-CONTRACT.md：
  *   跳过已存在文件并列出；--force 才覆盖；检测到已有 playwright 配置时拒绝（提示 --merge）。
  */
-import { cpSync, existsSync, mkdirSync, readdirSync, readFileSync, statSync } from 'node:fs';
+import { cpSync, existsSync, mkdirSync, readdirSync, statSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import { content, usage } from '../../core/errors.mjs';
 import { SKILL_ROOT, toRel } from '../../core/paths.mjs';

@@ -14,7 +14,7 @@ idea/agent-auto-test/
 │   ├── SKILL.md              薄壳：只讲"什么时候调哪个命令、什么情况必须停"
 │   ├── references/           判断依据（6 篇）+ vendor/playwright-cli（微软官方原文）
 │   └── assets/scaffold/      可跑的测试工程模板
-├── docs/                     设计文档 00–08 + 单文件 HTML 版
+├── docs/                     设计文档 00–09（HTML 版由 build-doc 生成，不入库）
 ├── scaffold/                 测试工程源（含本地演示页，7 条用例）
 ├── tools/                    verify-skill.mjs（自检）、build-doc.mjs（生成 HTML）
 ├── install.sh / install.ps1  安装到 ~/.codebuddy/skills/
@@ -57,7 +57,7 @@ idea/agent-auto-test/
 | 踩到并修掉的坑 | `video: 'retain-on-failure'` 要下载 ffmpeg，公司机器必挂 → 改 `off`，证据用 trace + 失败截图 |
 | `references/` 知识层 | 完成：用例清单、编码规约、失败归因、抖动隔离、公司环境、排障、输入源 |
 | 微软官方内核 | 原样收录（Apache-2.0，附 NOTICE + LICENSE） |
-| 设计文档 | 完成 00–08，`node tools/check-docs.mjs` 0 error |
+| 设计文档 | 完成 00–09，`node tools/check-docs.mjs` 0 error |
 | 安装 | `install.sh` 用假 HOME 验证过，重复安装被正确拒绝（退出码 1） |
 
 ## 未实现（v0.2 范围）
@@ -103,9 +103,10 @@ node tools/verify-skill.mjs
 | `docs/06-ROADMAP.md` | M0–M4，每级带验收命令 |
 | `docs/07-INPUTS.md` | SVN 接入、Excel/Word 解析规则、已知限制 |
 | `docs/08-IMPLEMENTATION.md` | 目录级依赖规则、四组接口、`AatError` 错误模型、命令注册表 |
-| `docs/agent-auto-test-设计文档.html` | 上面 9 篇合并成的单文件 HTML（可离线看、可打印） |
+| `docs/09-USAGE.md` | **使用说明**：5 分钟上手、命令速查、三种起步场景、常见问题、CI 接法 |
+| `docs/agent-auto-test-设计文档.html` | 由 `node tools/build-doc.mjs` 生成的单文件 HTML（构建产物，不入库） |
 
-文档改了重跑 `node tools/build-doc.mjs` 更新 HTML。
+文档改了重跑 `node tools/build-doc.mjs` 生成 HTML（该文件不入库，避免每次改文档产生 100KB+ diff）。
 
 ## 下一步
 

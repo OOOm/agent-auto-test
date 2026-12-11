@@ -21,3 +21,6 @@ storageState*.json
 # Mission 工作区（本地状态，按协议不入库）
 missions/
 .worktrees/
+
+# 由 tools/build-doc.mjs 生成，不入库（避免每次改文档都产生 100KB+ 的 diff）
+docs/agent-auto-test-设计文档.html
