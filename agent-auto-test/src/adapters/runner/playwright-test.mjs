@@ -23,6 +23,15 @@ export function signatureOf(message = '') {
     .slice(0, 160);
 }
 
+/** 拼 Playwright CLI 参数：只加 aat 需要的最小集，不覆盖项目 config（#30） */
+export function buildArgs(ctx, rawDir) {
+  const opts = ctx.config.runner?.options ?? {};
+  const args = [`--reporter=${opts.reporter ?? 'json'}`];
+  if (opts.trace) args.push('--trace', opts.trace);   // 只有 aat 配置显式指定才覆盖
+  if (rawDir) args.push('--output', join(rawDir, '..', 'test-results'));
+  return args;
+}
+
 export function createRunner(ctx) {
   const root = ctx.root;
   const bin = [
@@ -76,10 +85,7 @@ export function createRunner(ctx) {
 
     async run({ smoke, tag, case: caseId, repeat = 1, workers, dryRun, rawDir: given, shotsDir } = {}) {
       const rawDir = given ?? join(root, '.aat/runs/_raw');
-      const traceMode = ctx.config.runner?.options?.trace ?? 'on';
-      const args = ['--reporter=json', '--trace', traceMode];
-      const outDir = join(rawDir, '..', 'test-results');
-      args.push('--output', outDir);
+      const args = buildArgs(ctx, rawDir);
       const grep = [smoke ? '@smoke' : '', tag ?? '', caseId ?? ''].filter(Boolean).join('|');
       if (grep) args.push('--grep', grep);
       if (workers) args.push('--workers', String(workers));

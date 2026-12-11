@@ -87,6 +87,9 @@ export function check({ run, triage, plan, reportText }) {
   const problems = [];
   const failedCases = (run.cases ?? []).filter((c) => c.status === 'failed');
 
+  if (triage?.runId && triage.runId !== run.runId) {
+    problems.push(`归因不是这一轮的（triage.runId=${triage.runId}，本轮 ${run.runId}）：先 aat triage --run ${run.runId} --apply`);
+  }
   const undetermined = (triage?.items ?? []).filter((i) => !i.class || i.class === '未定性');
   if (undetermined.length) problems.push(`有 ${undetermined.length} 条失败未定性：${undetermined.map((i) => i.caseId).join(', ')}`);
 

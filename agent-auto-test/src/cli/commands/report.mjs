@@ -73,7 +73,13 @@ export async function run(ctx) {
   if (!runId) throw content('没有可交付的运行结果', { code: 'no-run', fix: '先跑 aat run' });
   const runDoc = JSON.parse(readFileSync(join(runsDir(ctx.root), runId, 'results.json'), 'utf8'));
   const triageFile = join(ctx.root, '.aat/triage.json');
-  const triageDoc = existsSync(triageFile) ? JSON.parse(readFileSync(triageFile, 'utf8')) : null;
+  let triageDoc = existsSync(triageFile) ? JSON.parse(readFileSync(triageFile, 'utf8')) : null;
+  // 归因必须属于这一轮：别次的 triage 混进来会让"全绿"的报告带出别处的失败（#27）
+  let triageNotice = null;
+  if (triageDoc?.runId && triageDoc.runId !== runId) {
+    triageNotice = `归因来自另一次运行（${triageDoc.runId}），已忽略；先跑 aat triage --run ${runId} --apply`;
+    triageDoc = null;
+  }
   const plan = (() => { try { return loadPlan(ctx.root); } catch { return undefined; } })();
 
   const text = renderSummary({ run: runDoc, triage: triageDoc, plan });
@@ -85,8 +91,10 @@ export async function run(ctx) {
   // 每轮重建，避免上一轮的截图/trace 混进来（报告要能对得上 run-id）
   rmSync(evDst, { recursive: true, force: true });
   rmSync(join(outDir, 'shots'), { recursive: true, force: true });
-  // 旧 HTML 必须一起清：否则不带 --html 重跑时，页面还指着上一轮的 run-id 与新证据
-  rmSync(join(outDir, 'report.html'), { force: true });
+  // 旧 HTML 与本轮证据不再匹配（evidence/ 已重建）；本轮不生成就移除，但必须说出来（#31）
+  const htmlTarget = join(outDir, 'report.html');
+  const hadHtml = existsSync(htmlTarget);
+  rmSync(htmlTarget, { force: true });
   const copyInto = (srcDir, sub) => {
     if (!existsSync(srcDir)) return;
     const dst = join(evDst, sub);
@@ -110,6 +118,10 @@ export async function run(ctx) {
 
   // HTML 报告：只在 --html 时生成；闸门不过也照出（页面显著标注），失败不出报告是 markdown 时代的老口径
   let htmlPath;
+  let htmlNotice;
+  if (!ctx.flags.html && hadHtml) {
+    htmlNotice = '上一轮的 HTML 报告已移除（本轮证据已重建）。要网页版请加 --html。';
+  }
   if (ctx.flags.html) {
     const evidence = buildEvidenceModel({ runDoc, outDir });
     const html = renderHtml({ run: runDoc, triage: triageDoc, plan, problems, checkRequested: Boolean(ctx.flags.check), evidence });
@@ -119,13 +131,22 @@ export async function run(ctx) {
   }
 
   return {
-    data: { runId, path: toRel(ctx.root, out), ...(htmlPath ? { htmlPath } : {}), problems, ok: problems.length === 0 },
+    data: {
+      runId,
+      path: toRel(ctx.root, out),
+      ...(htmlPath ? { htmlPath } : {}),
+      problems,
+      ok: problems.length === 0,
+      ...(triageNotice ? { triageNotice } : {}),
+      ...(htmlNotice ? { htmlNotice } : {}),
+    },
     exitCode: ctx.flags.check && problems.length ? 1 : 0,
   };
 }
 
 export function render(d) {
-  const extra = d.htmlPath ? `\nHTML 报告：${d.htmlPath}` : '';
+  const note = `${d.triageNotice ? `\n注意：${d.triageNotice}` : ''}${d.htmlNotice ? `\n提示：${d.htmlNotice}` : ''}`;
+  const extra = (d.htmlPath ? `\nHTML 报告：${d.htmlPath}` : '') + note;
   if (d.ok) return `报告已生成：${d.path}（交付闸门通过）${extra}`;
   return [`报告已生成：${d.path}`, '交付闸门未通过，缺这些：', ...d.problems.map((p, i) => `  ${i + 1}. ${p}`)].join('\n') + extra;
 }

@@ -181,7 +181,14 @@ aat ingest --source <用例/手册目录>            # 确认后落盘
 
 ## 回放（trace）
 
-每次 `aat run` 都会给**每个用例**留一份 trace（`runner.options.trace` 默认 `on`）。
+trace **不再由 aat 强制开启**（`aat run` 只加 `--reporter`，不覆盖你 `playwright.config` 的 `trace`）。
+要让 `aat replay` 有东西可放，在 `.aat/config.json` 里写：
+
+```json
+{ "runner": { "options": { "trace": "on" } } }
+```
+
+或直接沿用项目 config 里的 `trace: 'retain-on-failure'`（只留失败用例的）。
 trace 里是完整的可回放记录：每一步动作的 DOM 快照、网络请求与响应、控制台输出、失败截图。
 
 ```bash
@@ -199,7 +206,7 @@ npx playwright show-trace <trace.zip 路径>
 ```
 
 trace 在 `.aat/runs/<run-id>/test-results/<用例>-<标题>/trace.zip`，`results.json` 里每个用例的 `artifacts.trace` 指向它（run-local）。
-嫌体积大（一次全量可能几十 MB）就把 `.aat/config.json` 的 `runner.options.trace` 改成 `retain-on-failure`，只留失败用例的。
+嫌体积大就设 `retain-on-failure`；不设则完全跟随项目 `playwright.config`。
 
 ## 常见问题
 

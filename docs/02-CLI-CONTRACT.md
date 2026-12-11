@@ -33,7 +33,7 @@ Windows PowerShell 里 `$HOME` 可用；`cmd.exe` 用 `%USERPROFILE%`。SKILL.md
   "schemaVersion": 1,
   "baseUrl": "https://uat.example.com",
   "browser": { "channel": "chrome", "cli": "D:\\tools\\playwright-cli-portable\\playwright-cli.cmd" },
-  "runner": { "kind": "playwright-test", "testDir": "tests", "options": { "trace": "on" } },
+  "runner": { "kind": "playwright-test", "testDir": "tests", "options": { "reporter": "json" } },
   "report": { "kind": "markdown", "outDir": "test-report" },
   "guards": { "maxP0": 8, "forbidPatterns": ["waitForTimeout", "networkidle", ".catch(() => {})"] }
 }

@@ -145,10 +145,28 @@ export function planFiles(plan, factsList) {
     { path: 'support/evidence.ts', content: EVIDENCE_HELPER, generated: true },
   ];
 
-  // 页面对象：只放真正常用的锚点，避免生成的 POM 变成第二份 facts
+  // 页面对象：只放**本 plan 用到的靶子**的常用锚点，避免切靶子后混入别站点的锚点（#29）
+  const usedPages = new Set((plan.cases ?? []).map((c) => c.page).filter(Boolean));
+  const usedAnchors = new Set((plan.cases ?? []).flatMap((c) => [
+    ...(c.steps ?? []).map((s) => s.anchorId),
+    c.assert?.anchorId,
+  ]).filter(Boolean));
+  const sameOrigin = (url) => {
+    if (!plan.baseUrl) return true;
+    try { return new URL(url).origin === new URL(plan.baseUrl).origin; } catch { return false; }
+  };
+  const relevantFacts = factsList.filter((f) => {
+    if (usedPages.size) return usedPages.has(f.page);
+    // 没有 page 字段的老清单：按 baseUrl 同源过滤；连 baseUrl 都没有才全收
+    return plan.baseUrl ? sameOrigin(f.url ?? f.baseUrl ?? '') : true;
+  });
   const pageAnchors = [];
-  for (const f of factsList) {
-    for (const a of (f.anchors ?? []).filter((x) => x.stability === 'high').slice(0, 8)) pageAnchors.push({ page: f.page, a });
+  for (const f of relevantFacts) {
+    const pool = (f.anchors ?? []).filter((x) => x.stability === 'high');
+    const picked = usedAnchors.size
+      ? pool.filter((x) => usedAnchors.has(x.id)).slice(0, 8)
+      : pool.slice(0, 8);
+    for (const a of picked) pageAnchors.push({ page: f.page, a });
   }
   if (pageAnchors.length) {
     const lines = [
@@ -168,20 +186,23 @@ export function planFiles(plan, factsList) {
 }
 
 /** 幂等写盘；返回本次写入与实际内容哈希 */
-export function writeFiles(root, files, { dryRun = false, force = false } = {}) {
+export function writeFiles(root, files, { dryRun = false, force = false, previous = {} } = {}) {
   const written = [];
   const skipped = [];
   for (const f of files) {
     const abs = join(root, f.path);
     if (existsSync(abs) && !force) {
       const prev = readFileSync(abs, 'utf8');
-      // 明确标记为 generated 的文件（如 evidence 助手）随 skill 升级刷新，不算用户改动
-      if (prev !== f.content && !f.generated) {
-        skipped.push({ path: f.path, reason: '已存在且内容不同（加 --force 覆盖）' });
-        continue;
-      }
       if (prev === f.content) {
         skipped.push({ path: f.path, reason: '已存在且内容一致' });
+        continue;
+      }
+      // 内容不同时判断是谁改的：与上次生成记录的 sha 相同 = 我们的旧版本生成物，
+      // 升级后应当刷新；不同 = 用户改过，跳过并要求 --force（#28）
+      const recorded = previous[f.path];
+      const isOurOldOutput = Boolean(recorded) && sha(prev) === recorded;
+      if (!f.generated && !isOurOldOutput) {
+        skipped.push({ path: f.path, reason: '已存在且内容不同（可能是手改；确认可覆盖就加 --force）' });
         continue;
       }
     }

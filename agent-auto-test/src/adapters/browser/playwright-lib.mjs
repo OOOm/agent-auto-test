@@ -6,8 +6,40 @@
  * 谁的机器能用 CLI 就换成 cli，不需要改 core。
  */
 import { existsSync } from 'node:fs';
-import { chromium } from 'playwright-core';
+import { createRequire } from 'node:module';
+import { join } from 'node:path';
+import { fileURLToPath, pathToFileURL } from 'node:url';
 import { env } from '../../core/errors.mjs';
+
+const SKILL_ROOT = fileURLToPath(new URL('../../..', import.meta.url));
+
+/**
+ * 解析 playwright-core：先目标工程，再 skill 自己。
+ * 静态 import 不行的原因：skill 目录不能依赖工程的 node_modules（#26）。
+ */
+let chromiumCache = null;
+export function resolvePlaywrightCore(root) {
+  const bases = [join(root, 'package.json'), join(SKILL_ROOT, 'package.json')];
+  for (const base of bases) {
+    try {
+      return createRequire(base).resolve('playwright-core');
+    } catch { /* 试下一个 */ }
+  }
+  throw env('找不到 playwright-core（recon 用它开浏览器）', {
+    code: 'browser-core-missing',
+    fix: '在项目里 npm i -D @playwright/test（它带 playwright-core），或把 .aat/config.json 的 browser.driver 改成 cli',
+  });
+}
+
+async function loadChromium(root) {
+  if (!chromiumCache) {
+    const entry = resolvePlaywrightCore(root);
+    chromiumCache = import(pathToFileURL(entry).href).then((m) => m.chromium ?? m.default?.chromium);
+  }
+  const chromium = await chromiumCache;
+  if (!chromium) throw env('playwright-core 里没有 chromium 导出', { code: 'browser-core-broken', fix: '升级 playwright-core' });
+  return chromium;
+}
 
 const COLLECT = () => {
   const nodes = [...document.querySelectorAll(
@@ -49,7 +81,7 @@ export function createBrowserLib(ctx) {
     async open({ url, channel, headed = false, storageState } = {}) {
       const ch = channel ?? ctx.config.browser?.channel ?? 'chrome';
       try {
-        browser = await chromium.launch({ headless: !headed, channel: ch });
+        browser = await (await loadChromium(ctx.root)).launch({ headless: !headed, channel: ch });
       } catch (e) {
         throw env(`打不开浏览器（channel=${ch}）：${String(e.message).split('\n')[0]}`, {
           code: 'browser-launch',

@@ -6,8 +6,9 @@
  */
 import { arch, platform } from 'node:os';
 import { existsSync, mkdirSync, rmSync, statfsSync } from 'node:fs';
-import { join } from 'node:path';
+import { join, relative } from 'node:path';
 import { npmVersion } from '../../adapters/system/probe.mjs';
+import { resolvePlaywrightCore } from '../../adapters/browser/playwright-lib.mjs';
 import { createRequire } from 'node:module';
 import { request as httpRequest } from 'node:http';
 import { request as httpsRequest } from 'node:https';
@@ -52,6 +53,25 @@ function resolvePkg(root, name) {
     const req2 = createRequire(join(SKILL_ROOT, 'package.json'));
     return req2.resolve(name);
   } catch { return null; }
+}
+
+function probeBrowserCore(ctx) {
+  const driver = ctx.config.browser?.driver ?? 'lib';
+  if (driver === 'cli') {
+    return { name: 'browser-core', ok: true, blocking: false, detail: 'driver=cli，不需要 playwright-core', fix: '' };
+  }
+  try {
+    const entry = resolvePlaywrightCore(ctx.root);
+    return { name: 'browser-core', ok: true, blocking: true, detail: relative(ctx.root, entry) || entry, fix: '' };
+  } catch (e) {
+    return {
+      name: 'browser-core',
+      ok: false,
+      blocking: true,
+      detail: '找不到 playwright-core（recon 会崩）',
+      fix: e.fix ?? '在项目里 npm i -D @playwright/test，或把 browser.driver 改成 cli',
+    };
+  }
 }
 
 function probePlaywrightTest(ctx) {
@@ -210,6 +230,7 @@ export async function run(ctx) {
     probeNode(),
     probeNpm(),
     probePlaywrightTest(ctx),
+    probeBrowserCore(ctx),
     probePlaywrightCli(ctx),
     probeBrowser(ctx),
     await probeBaseUrl(ctx),
