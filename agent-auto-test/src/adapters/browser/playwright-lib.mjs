@@ -83,6 +83,8 @@ export function createBrowserLib(ctx) {
       try {
         browser = await (await loadChromium(ctx.root)).launch({ headless: !headed, channel: ch });
       } catch (e) {
+        // 缺 playwright-core 是环境问题，别被"打不开浏览器"盖掉（#26）
+        if (e?.code === 'env.browser-core-missing' || e?.code === 'env.browser-core-broken') throw e;
         throw env(`打不开浏览器（channel=${ch}）：${String(e.message).split('\n')[0]}`, {
           code: 'browser-launch',
           fix: '确认本机装了 Chrome 或 Edge；或把 .aat/config.json 的 browser.channel 改成 msedge',

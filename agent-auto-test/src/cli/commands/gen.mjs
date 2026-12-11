@@ -3,7 +3,7 @@
  *
  * 契约见 docs/02-CLI-CONTRACT.md：只读已 lock 的 plan；幂等；--dry-run 只列文件。
  */
-import { writeFileSync } from 'node:fs';
+import { readFileSync, writeFileSync } from 'node:fs';
 import { createHash } from 'node:crypto';
 import { join } from 'node:path';
 import { content } from '../../core/errors.mjs';

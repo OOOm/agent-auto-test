@@ -23,11 +23,58 @@ export function signatureOf(message = '') {
     .slice(0, 160);
 }
 
-/** 拼 Playwright CLI 参数：只加 aat 需要的最小集，不覆盖项目 config（#30） */
+/** 从项目 playwright.config 里读出 reporter 名单（用于"合并"而不是"覆盖"，#30） */
+export function detectReporters(configText) {
+  const src = String(configText ?? '').replace(/\/\*[\s\S]*?\*\//g, '').replace(/^\s*\/\/.*$/gm, '');
+  const KNOWN = new Set(['list', 'line', 'dot', 'json', 'junit', 'html', 'github', 'blob', 'null', 'markdown']);
+
+  const at = src.search(/reporter\s*:/);
+  if (at < 0) return [];
+  const after = src.slice(at);
+  const open = after.indexOf('[');
+  let body = after;
+  if (open >= 0) {
+    // 括号配对取出整个数组（`[['html', { outputFolder: 'r' }]]` 要整段吞下）
+    let depth = 0;
+    for (let i = open; i < after.length; i++) {
+      if (after[i] === '[') depth++;
+      else if (after[i] === ']') {
+        depth--;
+        if (depth === 0) { body = after.slice(open, i + 1); break; }
+      }
+    }
+  }
+  return [...body.matchAll(/'([^']+)'|"([^"]+)"/g)]
+    .map((x) => x[1] ?? x[2])
+    .filter((n) => KNOWN.has(n));
+}
+
+function readProjectConfig(root) {
+  for (const f of ['playwright.config.ts', 'playwright.config.mts', 'playwright.config.js', 'playwright.config.mjs']) {
+    const abs = join(root, f);
+    if (existsSync(abs)) return readFileSync(abs, 'utf8');
+  }
+  return '';
+}
+
+/**
+ * 拼 Playwright CLI 参数：不覆盖项目 config（#30）
+ * - reporter：项目已含 json → 一个都不传，完全交给 config；否则把项目的 reporter 与 json 合并
+ * - trace：只有 .aat/config.json 显式写了才传
+ */
 export function buildArgs(ctx, rawDir) {
   const opts = ctx.config.runner?.options ?? {};
-  const args = [`--reporter=${opts.reporter ?? 'json'}`];
-  if (opts.trace) args.push('--trace', opts.trace);   // 只有 aat 配置显式指定才覆盖
+  const args = [];
+  if (opts.reporter) {
+    args.push(`--reporter=${opts.reporter}`);
+  } else {
+    const projectReporters = detectReporters(readProjectConfig(ctx.root));
+    if (!projectReporters.includes('json')) {
+      const merged = [...new Set([...projectReporters, 'json'])];
+      args.push(`--reporter=${merged.join(',')}`);
+    }
+  }
+  if (opts.trace) args.push('--trace', opts.trace);
   if (rawDir) args.push('--output', join(rawDir, '..', 'test-results'));
   return args;
 }

@@ -109,14 +109,91 @@ test('#29 页面对象只含本 plan 用到的靶子锚点', () => {
   assert.ok(!page.content.includes('别的站点'), page.content);
 });
 
-test('#30 默认不覆盖项目的 trace 设置；reporter 可配', () => {
-  const base = { config: { runner: { options: {} } } };
-  const args = buildArgs(base, '/p/.aat/runs/x/raw');
-  assert.ok(!args.includes('--trace'), '未配置 trace 时不应传 --trace');
-  assert.ok(args.includes('--reporter=json'));
+test('#30 不覆盖项目的 trace 与 reporter 设置', () => {
+  const make = (configText) => {
+    const root = mkdtempSync(join(tmpdir(), 'aat-30-'));
+    if (configText) writeFileSync(join(root, 'playwright.config.ts'), configText);
+    return root;
+  };
 
-  const custom = { config: { runner: { options: { trace: 'retain-on-failure', reporter: 'json,html' } } } };
-  const args2 = buildArgs(custom, '/p/.aat/runs/x/raw');
-  assert.ok(args2.includes('--trace') && args2.includes('retain-on-failure'));
-  assert.ok(args2.includes('--reporter=json,html'));
+  // 没配 trace → 不传；项目没有 reporter → 只加 json（解析需要）
+  const r1 = make('');
+  try {
+    const args = buildArgs({ root: r1, config: { runner: { options: {} } } }, join(r1, '.aat/runs/x/raw'));
+    assert.ok(!args.includes('--trace'), '未配置 trace 时不应传 --trace');
+    assert.ok(args.includes('--reporter=json'));
+  } finally { rmSync(r1, { recursive: true, force: true }); }
+
+  // 项目 reporter 没有 json → 合并，不覆盖
+  const r2 = make("export default { reporter: [['list'], ['html', { outputFolder: 'r' }]] };");
+  try {
+    const args = buildArgs({ root: r2, config: { runner: { options: {} } } }, join(r2, '.aat/runs/x/raw'));
+    assert.ok(args.includes('--reporter=list,html,json'), args.join(' '));
+  } finally { rmSync(r2, { recursive: true, force: true }); }
+
+  // 项目 reporter 已含 json → 一个都不传，完全交给 config
+  const r3 = make("export default { reporter: [['list'], ['json'], ['html']] };");
+  try {
+    const args = buildArgs({ root: r3, config: { runner: { options: {} } } }, join(r3, '.aat/runs/x/raw'));
+    assert.ok(!args.some((a) => a.startsWith('--reporter')), args.join(' '));
+  } finally { rmSync(r3, { recursive: true, force: true }); }
+
+  // aat 配置显式指定 trace / reporter → 以 aat 为准
+  const r4 = make('');
+  try {
+    const args = buildArgs({ root: r4, config: { runner: { options: { trace: 'on', reporter: 'json' } } } }, join(r4, '.aat/runs/x/raw'));
+    assert.ok(args.includes('--trace') && args.includes('on'));
+    assert.ok(args.includes('--reporter=json'));
+  } finally { rmSync(r4, { recursive: true, force: true }); }
+});
+
+test('#28 走 CLI：升级后 aat gen 必须刷新自己的旧生成物（不是只测 writeFiles）', () => {
+  const root = mkdtempSync(join(tmpdir(), 'aat-28cli-'));
+  try {
+    mkdirSync(join(root, '.aat/facts'), { recursive: true });
+    writeFileSync(join(root, '.aat/facts/index.json'), JSON.stringify({
+      page: 'index', url: 'http://x/index.html',
+      anchors: [{ id: 'anchor-1', locator: "getByRole('button', { name: '登录' })", role: 'button', name: '登录', source: 'x', stability: 'high' }],
+    }));
+    writeFileSync(join(root, 'plan.json'), JSON.stringify({
+      schemaVersion: 1, feature: '登录',
+      notCovered: [{ what: 'validation search paging boundary permission flow', reason: '演示页只有表单' }],
+      cases: [{ id: 'CASE-01', title: '可用', priority: 'P0', category: 'render', steps: [], assert: { type: 'visible', anchorId: 'anchor-1' } }],
+    }));
+    const cli = (args) => spawnSync(process.execPath, [AAT, ...args], { cwd: root, encoding: 'utf8' });
+    assert.equal(cli(['plan', 'lock', '--no-log']).status, 0);
+
+    // 先按"当前版本"生成一次，拿到 manifest
+    assert.equal(cli(['gen', '--no-log']).status, 0);
+    const specPath = join(root, 'tests/登录.spec.ts');
+    const oldContent = '// 上一版 skill 生成的内容\n';
+    writeFileSync(specPath, oldContent);
+    const prev = JSON.parse(readFileSync(join(root, '.aat/gen.json'), 'utf8'));
+    // 让 manifest 记录"旧内容"，模拟 0.1.0 升级到 0.2.0
+    for (const f of prev.files) {
+      if (f.path === 'tests/登录.spec.ts') f.sha256 = sha(oldContent);
+    }
+    writeFileSync(join(root, '.aat/gen.json'), JSON.stringify(prev));
+
+    const r = cli(['gen', '--json', '--no-log']);
+    assert.equal(r.status, 0, r.stderr);
+    const data = JSON.parse(r.stdout);
+    assert.ok(data.written.some((w) => w.path === 'tests/登录.spec.ts'), `应刷新旧生成物：${JSON.stringify(data)}`);
+    assert.notEqual(readFileSync(specPath, 'utf8'), oldContent);
+  } finally {
+    rmSync(root, { recursive: true, force: true });
+  }
+});
+
+test('#29 只做 url 断言（没有锚点引用）时，也不会把别站点的锚点塞进页面对象', () => {
+  const facts = [
+    { page: 'index', url: 'http://a/index.html', anchors: [{ id: 'anchor-index-1', stability: 'high', locator: "getByLabel('用户名')" }] },
+    { page: 'other', url: 'http://b/index.html', anchors: [{ id: 'anchor-other-1', stability: 'high', locator: "getByText('百度一下')" }] },
+  ];
+  const plan = {
+    feature: 'x', baseUrl: 'http://a',
+    cases: [{ id: 'CASE-01', title: 't', page: 'index', steps: [{ action: 'goto', value: '/index.html' }], assert: { type: 'url', pattern: '**/index.html' } }],
+  };
+  const page = planFiles(plan, facts).find((f) => f.path.startsWith('support/pages/'));
+  assert.ok(!page.content.includes('百度'), page.content);
 });
