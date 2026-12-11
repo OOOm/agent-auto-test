@@ -220,8 +220,8 @@
       </div>
       <div class="facts">
         <span class="pill"><b>9</b> 篇文档</span>
-        <span class="pill"><b>1498</b> 行</span>
-        <span class="pill">生成于 <b>2026年12月11日 10:42</b></span>
+        <span class="pill"><b>1500</b> 行</span>
+        <span class="pill">生成于 <b>2026年12月11日 10:44</b></span>
         <span class="pill">源文件：<b>docs/*.md</b></span>
         <span class="pill">单文件 · 无外链 · 可离线</span>
       </div>
@@ -1042,7 +1042,7 @@ Word 手册 ────┘</code></pre></figure>
 <p>解析产物是&quot;证据&quot;，不是&quot;答案&quot;。模型可以引用、可以标&quot;这条用例步骤不完整&quot;，但不许改 <code>cases.json</code>——它带 sha256，改了就是另一个输入版本。</p>
   </section>
 <section class="doc" id="doc-08-IMPLEMENTATION">
-    <div class="doc-meta"><span>08-IMPLEMENTATION.md</span><span>258 行</span></div>
+    <div class="doc-meta"><span>08-IMPLEMENTATION.md</span><span>260 行</span></div>
     <h1 id="h-0-08-v0-1" data-doc="08-IMPLEMENTATION">08 · 实现架构（v0.1）</h1>
 <blockquote>本文是 <code>docs/00-ARCHITECTURE.md</code> 的<strong>落地版</strong>：00 讲&quot;为什么要分层&quot;，本文讲&quot;文件放哪、谁能 import 谁、出错从哪出去&quot;。 冲突时以本文为准；本文改了要同步 00 的框图。</blockquote>
 <h2 id="toc-08-IMPLEMENTATION-0">一句话</h2>
@@ -1080,7 +1080,7 @@ Word 手册 ────┘</code></pre></figure>
 │   └── ...
 ├── schemas/                        # facts/plan/run/triage/decision/log 六份 JSON Schema
 ├── assets/scaffold/                # aat init 拷进项目的工程模板
-├── tests/contract/                 # 契约测试：空壳 + 用例名（v0.2 填实现）
+└── tests/contract/                 # 契约测试：空壳 + 用例名（v0.2 填实现）
 （仓库根另有 `tools/`：check-layers / check-docs / check-scaffold-sync / check-labels / build-doc）</code></pre></figure>
 <p><strong>为什么 ingest 不放进 adapters</strong>：它不接触浏览器、不接触测试执行，是纯&quot;字节进、结构出&quot;，与 <code>adapters/</code> 的&quot;外部技术栈隔离&quot;定位不同。它属于 <code>core</code> 的输入侧，但代码量大，独立成目录。</p>
 <h2 id="toc-08-IMPLEMENTATION-2">依赖规则（可被 CI 检查）</h2>
@@ -1097,12 +1097,14 @@ Word 手册 ────┘</code></pre></figure>
 <figure class="code"><pre><code class="lang-js">// core/errors.mjs
 export const EXIT = { OK: 0, CONTENT: 1, USAGE: 2, ENV: 3, HUMAN: 4 };
 
+const EXIT_BY_PREFIX = { usage: EXIT.USAGE, content: EXIT.CONTENT, env: EXIT.ENV, human: EXIT.HUMAN, internal: EXIT.CONTENT };
+
 export class AatError extends Error {
   // detail：可选的机器可读载荷（例如 doctor 的 probes），bin 会把它作为 data 输出
   constructor(code, message, { detail, fix } = {}) {
     super(message);
     this.code = code;
-    this.exitCode = EXIT_BY_PREFIX(code.split('.')[0]);   // 唯一映射
+    this.exitCode = EXIT_BY_PREFIX[code.split('.')[0]] ?? EXIT.CONTENT;   // 唯一映射
     this.detail = detail ?? null;
     this.fix = fix ?? '';
   }

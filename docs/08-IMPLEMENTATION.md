@@ -42,7 +42,7 @@ agent-auto-test/
 │   └── ...
 ├── schemas/                        # facts/plan/run/triage/decision/log 六份 JSON Schema
 ├── assets/scaffold/                # aat init 拷进项目的工程模板
-├── tests/contract/                 # 契约测试：空壳 + 用例名（v0.2 填实现）
+└── tests/contract/                 # 契约测试：空壳 + 用例名（v0.2 填实现）
 （仓库根另有 `tools/`：check-layers / check-docs / check-scaffold-sync / check-labels / build-doc）
 ```
 
@@ -71,12 +71,14 @@ agent-auto-test/
 // core/errors.mjs
 export const EXIT = { OK: 0, CONTENT: 1, USAGE: 2, ENV: 3, HUMAN: 4 };
 
+const EXIT_BY_PREFIX = { usage: EXIT.USAGE, content: EXIT.CONTENT, env: EXIT.ENV, human: EXIT.HUMAN, internal: EXIT.CONTENT };
+
 export class AatError extends Error {
   // detail：可选的机器可读载荷（例如 doctor 的 probes），bin 会把它作为 data 输出
   constructor(code, message, { detail, fix } = {}) {
     super(message);
     this.code = code;
-    this.exitCode = EXIT_BY_PREFIX(code.split('.')[0]);   // 唯一映射
+    this.exitCode = EXIT_BY_PREFIX[code.split('.')[0]] ?? EXIT.CONTENT;   // 唯一映射
     this.detail = detail ?? null;
     this.fix = fix ?? '';
   }
