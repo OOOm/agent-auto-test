@@ -83,7 +83,7 @@ aat ingest --source <目录> [--probe] [--out .aat/sources] [--json]
 - `--probe`：只探测不落盘，输出每个 sheet 的表头行/认到的列/未识别列，以及手册的章节大纲和"引号文案候选"。**这是流程要求的一步**，列认错则后面全错。
 - 落盘：`.aat/sources/{cases,manual,index}.json`，`index.json` 记每个输入的 sha256 与 mtime。
 - 退出码 `1` 只用于"一个用例都没解析出来"；部分 sheet 失败只记 warning，仍退出 0。
-- 不支持 `.xls`/`.doc`（97-2003 二进制），直接退出码 2 要求另存。
+- `.xls`/`.doc`（97-2003 二进制）不解析，记入 `skipped` 并提示"另存为 .xlsx/.docx"，**退出码 0**；只有整轮输入一条用例都没解析出来（例如目录里只有旧格式文件）才退出码 `1`。
 
 解析规则与已知限制见 `07-INPUTS.md`。
 

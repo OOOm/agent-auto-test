@@ -1,9 +1,12 @@
-"""命令分发：只做解析、调用、退出码收口。"""
+"""命令分发：只做解析、调用、审计收口、退出码收口。"""
 import json
 import sys
+import time
 
 from aatpy.cli.args import parse
 from aatpy.cli.registry import COMMANDS, implemented, load
+from aatpy.core.audit import create_logger
+from aatpy.core.config import load_config
 from aatpy.core.errors import AatError, EXIT
 from aatpy.core.paths import project_root
 
@@ -11,6 +14,7 @@ from aatpy.core.paths import project_root
 SUMMARY = {
     "version": "打印版本与已实现命令",
     "doctor": "环境自检",
+    "ingest": "解析 Excel/Word 用例与手册",
     "plan": "plan lint / plan lock",
     "gen": "由 plan + facts 生成 pytest 用例",
     "verify": "检查生成物与规范",
@@ -29,8 +33,12 @@ def help_text() -> str:
 
 {body}
 
-全局参数：--json  --cwd <dir>  --help
+全局参数：--json  --cwd <dir>  --no-log  --help
 退出码：0 成功 / 1 内容不达标 / 2 用法错误 / 3 环境不满足 / 4 需人工介入"""
+
+
+def _elapsed_ms(started: float) -> int:
+    return round((time.perf_counter() - started) * 1000)
 
 
 def main(argv=None) -> int:
@@ -43,19 +51,35 @@ def main(argv=None) -> int:
         return EXIT["OK"] if flags.get("help") else EXIT["USAGE"]
 
     root = project_root(flags.get("cwd"))
+    logger = None
+    started = time.perf_counter()
     try:
         if command not in COMMANDS:
             raise AatError("usage.unknown-command", f"未知命令：{command}", fix=f"可用：{', '.join(implemented())}")
         mod = load(command)
         ctx = {"flags": flags, "sub": parsed["sub"], "root": root, "command": command}
+
+        # 与 Node 版一致：命令成功解析后才建日志；--no-log 时完全不碰 .aat/logs/
+        if not flags.get("no-log"):
+            config = load_config(root)
+            redact = bool((config.get("guards") or {}).get("redactLogs"))
+            logger = create_logger(root, command, argv, redact=redact)
+            ctx["log"] = logger
+
         result = mod.run(ctx)
         data, code = result.get("data"), result.get("exitCode", EXIT["OK"])
+        # 先输出再收口：render/print 抛异常会走下面 except，那个分支才写 command.end。
+        # 反过来的话一个 run 会落两条 command.end（seq 不连续，日志规则要求一条）。
         if flags.get("json"):
             print(json.dumps(data, ensure_ascii=False))
         elif data is not None:
             print(mod.render(data) if hasattr(mod, "render") else json.dumps(data, ensure_ascii=False, indent=2))
+        if logger:
+            logger.end(code, {"durationMs": _elapsed_ms(started)})
         return code
     except AatError as e:
+        if logger:
+            logger.end(e.exit_code, {"durationMs": _elapsed_ms(started), "error": e.code})
         print(f"{e.code}: {e.message}", file=sys.stderr)
         if e.fix:
             print(f"修复：{e.fix}", file=sys.stderr)
@@ -64,6 +88,8 @@ def main(argv=None) -> int:
         return e.exit_code
     except Exception as e:  # 意料外：按 internal.unexpected 收口，不让 traceback 裸奔
         code, msg = "internal.unexpected", f"{type(e).__name__}: {e}"
+        if logger:
+            logger.end(EXIT["CONTENT"], {"durationMs": _elapsed_ms(started), "error": code})
         print(f"{code}: {msg}", file=sys.stderr)
         print("修复：这是 bug，请附上 .aat/logs/ 下的日志提 issue", file=sys.stderr)
         if flags.get("json"):
