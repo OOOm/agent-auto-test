@@ -35,6 +35,10 @@ const CASES = {
   '未知锚点': plan({ cases: [{ id: 'CASE-01', title: 't', priority: 'P0', steps: [{ action: 'click', anchorId: 'anchor-9' }], assert: { type: 'visible', anchorId: 'anchor-1' } }] }),
   'P0 超限': plan({ cases: Array.from({ length: 9 }, (_, i) => ({ id: `CASE-${String(i + 1).padStart(2, '0')}`, title: 't', priority: 'P0', category: 'render', steps: [], assert: { type: 'visible', anchorId: 'anchor-1' } })) }),
   'count 缺 expected': plan({ cases: [{ id: 'CASE-01', title: 't', priority: 'P1', category: 'render', steps: [], assert: { type: 'count', anchorId: 'anchor-1' } }] }),
+  "浮点边缘": { __raw: `{"schemaVersion":1,"feature":"浮点","ratio":1.0,"tiny":1e-5,"big":1e21,"neg":-0.0,
+    "notCovered":[{"what":"search paging boundary permission flow validation render","reason":"对拍"}],
+    "cases":[{"id":"CASE-01","title":"可用","priority":"P0","category":"render","steps":[{"action":"goto","value":"/"}],
+    "assert":{"type":"visible","anchorId":"anchor-1"}}]}` },
   '浮点与中文': plan({ feature: '中文·浮点', ratio: 1.0, cases: [{ id: 'CASE-01', title: '可用', priority: 'P0', category: 'render', steps: [{ action: 'goto', value: '/' }], assert: { type: 'visible', anchorId: 'anchor-1' } }] }),
 };
 
@@ -49,7 +53,8 @@ for (const [name, p] of Object.entries(CASES)) {
   const root = mkdtempSync(join(tmpdir(), 'aat-parity-'));
   try {
     withFacts(root);
-    writeFileSync(join(root, 'plan.json'), JSON.stringify(p));
+    // __raw：原样写盘，否则 JSON.stringify 会把 1.0 变成 1，浮点分支永远测不到
+    writeFileSync(join(root, 'plan.json'), p.__raw ?? JSON.stringify(p));
     const node = runJson(process.execPath, [join(process.cwd(), AAT), 'plan', 'lint', '--json'], root);
     const py = runJson(PY, ['-m', 'aatpy', 'plan', 'lint', '--json'], root);
     const rules = (x) => (x.violations ?? []).map((v) => `${v.rule}@${v.caseId ?? '-'}`).sort();

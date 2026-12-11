@@ -5,7 +5,7 @@ from pathlib import Path
 from aatpy.core.errors import EXIT, env
 from aatpy.core.facts import load_facts
 from aatpy.core.gen import assert_lock_matches, plan_files, write_files
-from aatpy.core.plan import PlanError, load_plan
+from aatpy.core.plan import PlanBadJson, PlanMissing, PlanSchemaTooNew, load_plan
 
 meta = {"name": "gen", "summary": "由 plan + facts 生成 pytest 用例", "usage": "aatpy gen [--force] [--json]"}
 
@@ -15,8 +15,12 @@ def run(ctx):
     flags = ctx["flags"]
     try:
         plan = load_plan(root)
-    except PlanError as e:
+    except PlanSchemaTooNew as e:
+        raise env(str(e), code="env.schema-too-new", fix="升级工具，或把 schemaVersion 降回 1")
+    except PlanMissing as e:
         raise env(str(e), code="content.plan-missing", fix="先写 plan.json")
+    except PlanBadJson as e:
+        raise env(str(e), code="content.plan-bad-json", fix="plan.json 不是合法 JSON")
 
     facts = load_facts(root)
     if not facts:

@@ -4,9 +4,10 @@ import json
 from pathlib import Path
 
 from aatpy.core.config import load_config
-from aatpy.core.errors import EXIT, content
+from aatpy.core.errors import EXIT, AatError, content, env
 from aatpy.core.facts import load_facts
-from aatpy.core.plan import PlanError, lint, load_plan, plan_hash, schema_violations
+from aatpy.core.plan import (PlanBadJson, PlanError, PlanMissing, PlanSchemaTooNew,
+                             lint, load_plan, plan_hash, schema_violations)
 
 meta = {"name": "plan", "summary": "plan lint / plan lock", "usage": "aatpy plan lint|lock [--json]"}
 
@@ -16,8 +17,19 @@ def run(ctx):
     root = ctx["root"]
     try:
         plan = load_plan(root)
+    except PlanSchemaTooNew as e:
+        raise env(str(e), code="env.schema-too-new", fix="升级工具，或把 plan 的 schemaVersion 降回 1")
+    except PlanMissing as e:
+        raise content(str(e), code="content.plan-missing", fix="先写 plan.json（docs/03 有结构）")
+    except PlanBadJson as e:
+        raise content(str(e), code="content.plan-bad-json", fix="plan.json 不是合法 JSON，修好再跑")
     except PlanError as e:
-        raise content(str(e), code="content.plan-bad-json", fix="先写 plan.json（docs/03 有结构）")
+        raise content(str(e), code="content.plan-bad-json", fix="检查 plan.json")
+
+    if not isinstance(plan, dict):
+        return {"data": {"violations": [{"rule": "plan.shape", "caseId": None,
+                                         "message": "plan 不是对象", "fixHint": "plan.json 顶层必须是对象"}]},
+                "exitCode": EXIT["CONTENT"]}
 
     facts = load_facts(root)
     config = load_config(root)
@@ -36,8 +48,10 @@ def run(ctx):
         doc = {"schemaVersion": 1, "hash": digest, "cases": len(plan.get("cases") or []),
                "lockedAt": datetime.now(timezone.utc).astimezone().isoformat(timespec="seconds")}
         out.write_text(json.dumps(doc, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
+        locked_at = json.loads(out.read_text(encoding="utf-8")).get("lockedAt")
         return {"data": {"locked": True, "hash": digest, "cases": len(plan.get("cases") or []),
-                         "path": ".aat/plan.lock.json"}, "exitCode": EXIT["OK"]}
+                         "path": ".aat/plan.lock.json", "schemaVersion": 1,
+                         "lockedAt": locked_at}, "exitCode": EXIT["OK"]}
 
     raise content(f"未知子命令 plan {sub}", code="usage.unknown-subcommand", fix="用 lint 或 lock")
 

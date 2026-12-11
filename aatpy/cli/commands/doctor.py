@@ -36,7 +36,8 @@ def _candidates():
     for exe in ("google-chrome", "chromium", "msedge"):
         hit = shutil.which(exe)
         if hit:
-            out.append(("chrome" if "chrome" in exe else "msedge", hit))
+            label = "msedge" if "edge" in exe.lower() else "chrome"
+            out.append((label, hit))
     return out
 
 

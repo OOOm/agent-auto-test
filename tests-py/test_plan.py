@@ -74,6 +74,15 @@ class PlanCommandTest(unittest.TestCase):
         canon = json.dumps(GOOD, ensure_ascii=False, separators=(",", ":"))
         self.assertEqual(data["hash"], "sha256:" + hashlib.sha256(canon.encode()).hexdigest())
 
+    def test_js_number_format_matches_json_stringify(self):
+        """JS 的 Number.toString 与 Python repr 在指数阈值上不同，必须逐值对齐。"""
+        from aatpy.core.plan import js_json
+        case = {"ratio": 1.0, "tiny": 1e-5, "six": 1e-6, "seven": 1e-7,
+                "big": 1e21, "big16": 1e16, "neg0": -0.0, "f": 2.5, "cn": "中文"}
+        expected = ('{"ratio":1,"tiny":0.00001,"six":0.000001,"seven":1e-7,'
+                    '"big":1e+21,"big16":10000000000000000,"neg0":0,"f":2.5,"cn":"中文"}')
+        self.assertEqual(js_json(case), expected)
+
     def test_bad_json_is_a_content_error(self):
         (self.dir / "plan.json").write_text("{not json", encoding="utf-8")
         r = run_cli(["plan", "lint", "--json"], self.dir)
