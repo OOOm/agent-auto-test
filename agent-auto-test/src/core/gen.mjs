@@ -54,12 +54,30 @@ function stepToCode(step, anchors, caseId) {
   }
 }
 
-/** 把 plan 里的 url pattern 编译成正则：支持 glob（*、**）与 /regex/ */
+/**
+ * 把 plan 里的 url pattern 编译成正则。
+ *
+ * - `re:^/a/.*$` 或 `^/a/.*$` → 原样当正则（匹配对象是 page.url() 的**绝对** URL）
+ * - 其它按 glob：`*` 不吃斜杠，`**` 跨段，`?` 等正则元字符一律转义
+ * - 相对路径（以 / 开头）自动允许任意 origin：`/login.html` 能匹配 `http://host/login.html`
+ *
+ * 为什么不直接把字符串交给 toHaveURL：Playwright 会把字符串按 baseURL 解析成字面量，
+ * 双星号开头的 glob（如 ** 加 /index.html）永远匹配不上（旧 bug）。
+ */
 export function urlPatternToRegExp(pattern) {
-  const p = String(pattern ?? '');
-  if (p.length > 2 && p.startsWith('/') && p.endsWith('/')) return new RegExp(p.slice(1, -1));
-  const esc = p.replace(/[.+^${}()|[\]\\]/g, '\\$&').replace(/\*\*/g, '\u0000').replace(/\*/g, '[^/]*').replace(/\u0000/g, '.*');
-  return new RegExp(`^${esc}$`);
+  const p = String(pattern ?? '').trim();
+  if (!p) throw new Error('url 断言缺少 pattern');
+  if (p.startsWith('re:')) return new RegExp(p.slice(3));
+  if (p.startsWith('^')) return new RegExp(p);
+
+  const body = p
+    .replace(/[.+?^${}()|[\]\\]/g, '\\$&')
+    .replace(/\*\*/g, '\u0000')
+    .replace(/\*/g, '[^/]*')
+    .replace(/\u0000/g, '.*');
+
+  const absolute = /^https?:\/\//i.test(p);
+  return new RegExp(absolute ? `^${body}$` : `^.*${body}$`);
 }
 
 function assertToCode(a, anchors, caseId) {
@@ -69,7 +87,17 @@ function assertToCode(a, anchors, caseId) {
     case 'visible': return `  await expect(${loc}).toBeVisible();`;
     case 'count': return `  await expect(${loc}).toHaveCount(${Number(a.expected)});`;
     case 'rowCount': return `  await expect(page.getByRole('row')).toHaveCount(${Number(a.expected)});`;
-    case 'url': return `  await expect(page).toHaveURL(${urlPatternToRegExp(a.pattern ?? a.expected)});`;
+    case 'url': {
+      const raw = a.pattern ?? a.expected;
+      if (!raw) throw content(`用例 ${caseId} 的 url 断言缺 pattern`, { code: 'url-pattern-missing', fix: '写 pattern，如 "**/list.html" 或 "re:^/order/.*$"' });
+      let re;
+      try {
+        re = urlPatternToRegExp(raw);
+      } catch (e) {
+        throw content(`用例 ${caseId} 的 url pattern 不合法：${raw}（${e.message}）`, { code: 'url-pattern-invalid', fix: '改用 glob（**/list.html）或 re: 前缀的正则' });
+      }
+      return `  await expect(page).toHaveURL(${re});`;
+    }
     case 'value': return `  await expect(${loc}).toHaveValue(${q(a.expected)});`;
     case 'api': return `  const resp = await page.waitForResponse(${q(a.urlPattern ?? '**/*')});\n  await expect(resp.status()).toBe(${Number(a.expected ?? 200)});`;
     case 'poll': return `  await expect.poll(async () => page.${a.fn ?? "locator('body')"}.count(), { timeout: ${Number(a.timeout ?? 5000)} }).toBe(${Number(a.expected)});`;

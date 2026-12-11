@@ -115,19 +115,36 @@ test('verify：禁用写法与无断言都能被抓住', () => {
   }
 });
 
-test('gen：url 断言把 glob 编译成正则（字符串会被 Playwright 当字面量）', async () => {
+test('gen：url 断言编译成正则，且能匹配真实绝对 URL', async () => {
   const { urlPatternToRegExp } = await import('../agent-auto-test/src/core/gen.mjs');
-  assert.ok(urlPatternToRegExp('**/index.html').test('http://127.0.0.1:4173/index.html'));
-  assert.ok(urlPatternToRegExp('/order/list*').test('/order/list?id=1'));  // 单 * 不吃斜杠，query 可以
-  assert.ok(urlPatternToRegExp('**/list.html').test('https://uat.example.com/order/list.html'));
-  assert.ok(urlPatternToRegExp('/^\\/a\\/.*$/').test('/a/b/c'));
+  const hit = (p, u) => urlPatternToRegExp(p).test(u);
+
+  // glob：双星跨段
+  assert.ok(hit('**/index.html', 'http://127.0.0.1:4173/index.html'));
+  assert.ok(hit('**/list.html', 'https://uat.example.com/order/list.html'));
+  // 相对路径：必须能匹配带 origin 的绝对 URL（这是上一版的回归点）
+  assert.ok(hit('/login.html', 'http://host:8080/login.html'));
+  assert.ok(hit('/order/list*', 'http://host/order/list?page=2'));
+  // query 里的 ? 必须转义，不能当量词
+  assert.ok(hit('**/index.html?id=1', 'http://host/index.html?id=1'));
+  assert.ok(!hit('**/index.html?id=1', 'http://host/index.htmlXid=1'));
+  // re: 前缀或 ^ 开头 → 原样正则（对绝对 URL）
+  assert.ok(hit('re:^https?://host/a', 'http://host/a/b'));
+  assert.ok(hit('^http://host/a$', 'http://host/a'));
+  // 正则元字符当字面量
+  assert.ok(hit('/a.b', 'http://host/a.b'));
+  assert.ok(!hit('/a.b', 'http://host/axb'));
+  // 绝对 URL 精确
+  assert.ok(hit('https://x/a.html', 'https://x/a.html'));
+  assert.ok(!hit('https://x/a.html', 'https://y/a.html'));
 
   const files = planFiles({
     feature: 'x',
     cases: [{ id: 'CASE-01', title: 't', priority: 'P0', steps: [], assert: { type: 'url', pattern: '**/index.html' } }],
   }, []);
   const spec = files.find((f) => f.path.endsWith('.spec.ts')).content;
-  assert.ok(spec.includes('toHaveURL(/^.*\\/index\\.html$/)'), spec);
+  assert.ok(spec.includes('toHaveURL(/^.*').valueOf(), spec);
+  assert.ok(!spec.includes("toHaveURL('"), 'url 断言不能生成字符串字面量');
 });
 
 test('gen：生成的 evidence 助手在版本变化时被刷新，不算手改', () => {
