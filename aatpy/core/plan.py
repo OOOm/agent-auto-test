@@ -1,58 +1,164 @@
-"""plan 的读取与校验（与 Node 版同规则，docs/03）。"""
+"""plan 的读取、校验与哈希。
+
+规则与哈希都必须与 Node 版（agent-auto-test/src/core/plan.mjs）**逐条一致**，
+否则同一份清单在两个实现下会得出不同结论（lock 互相不认）。
+"""
 import json
+import hashlib
 import re
 from pathlib import Path
 
-ASSERT_TYPES = {"text", "visible", "hidden", "count", "url", "value", "attribute", "custom"}
-ACTIONS = {"goto", "fill", "click", "select", "check", "press", "upload", "hover", "waitForResponse"}
-PRIORITIES = {"P0", "P1", "P2", "P3"}
-NEEDS_EXPECTED = {"text", "value", "attribute"}
+SCHEMA_VERSION = 1
+ASSERT_TYPES = ["text", "visible", "count", "rowCount", "url", "value", "api", "poll", "custom"]
+CATEGORIES = ["render", "search", "paging", "boundary", "validation", "permission", "flow"]
+ACTIONS = ["goto", "fill", "click", "select", "check", "press", "upload", "waitForResponse", "hover"]
+NEEDS_EXPECTED = {"text", "count", "rowCount", "value", "api", "poll"}
+PRIORITIES = ["P0", "P1", "P2", "P3"]
 CASE_ID = re.compile(r"^CASE-\d+$")
+PLAN_REQUIRED = ["schemaVersion", "feature", "cases"]
+CASE_REQUIRED = ["id", "title", "priority", "steps", "assert"]
 
 
 class PlanError(Exception):
-    pass
+    """plan.json 读不出来（缺失 / 坏 JSON）。"""
+
 
 def load_plan(root: Path) -> dict:
     p = Path(root) / "plan.json"
     if not p.exists():
-        raise PlanError("没有 plan.json")
-    return json.loads(p.read_text(encoding="utf-8"))
+        raise PlanError(f"没有 plan.json：{p}")
+    try:
+        return json.loads(p.read_text(encoding="utf-8"))
+    except json.JSONDecodeError as e:
+        raise PlanError(f"plan.json 不是合法 JSON：{e.msg}（第 {e.lineno} 行）")
 
-def lint(plan: dict) -> list[dict]:
+
+def _anchor_ids(case: dict) -> list[str]:
+    ids = [s.get("anchorId") for s in (case.get("steps") or []) if s.get("anchorId")]
+    if (case.get("assert") or {}).get("anchorId"):
+        ids.append(case["assert"]["anchorId"])
+    return ids
+
+
+def schema_violations(plan) -> list[dict]:
+    """对齐 Node 的 validate(plan, plan.schema.json)：只查必填，够用且可解释。"""
     out = []
 
-    def add(rule, case_id, message, fix):
-        out.append({"rule": rule, "caseId": case_id, "message": message, "fixHint": fix})
+    def add(msg, fix):
+        out.append({"rule": "schema", "caseId": None, "message": msg, "fixHint": fix})
 
-    if plan.get("schemaVersion") != 1:
-        add("schema", None, f"schemaVersion 必须是 1，实际 {plan.get('schemaVersion')!r}", "改成 1")
-    cases = plan.get("cases") or []
-    if not cases:
-        add("plan.empty", None, "清单里没有用例", "至少写一条：case 要有步骤与期望")
-    if not (plan.get("notCovered") or []):
-        add("coverage.not-covered", None, "notCovered 为空：必须写清这一轮没测什么", "写一条 {what, reason}")
+    if not isinstance(plan, dict):
+        return [{"rule": "plan.shape", "caseId": None, "message": "plan 不是对象", "fixHint": "检查 plan.json 的 JSON 结构"}]
+    for k in PLAN_REQUIRED:
+        if k not in plan:
+            add(f"缺少必填字段 {k}", "按 docs/03 的 plan 结构补上")
+    if plan.get("schemaVersion") not in (None, SCHEMA_VERSION):
+        add(f"schemaVersion 必须是 {SCHEMA_VERSION}，实际 {plan.get('schemaVersion')!r}", f"改成 {SCHEMA_VERSION}")
+    cases = plan.get("cases")
+    if not isinstance(cases, list):
+        add("cases 必须是数组", "按 docs/03 的 plan 结构改")
+        return out
+    for c in cases:
+        if not isinstance(c, dict):
+            add("cases 里有非对象元素", "每个用例必须是对象")
+            continue
+        cid = c.get("id", "(无 id)")
+        for k in CASE_REQUIRED:
+            if k not in c:
+                add(f"用例 {cid} 缺少必填字段 {k}", "按 docs/03 的 case 结构补上")
+        if "id" in c and not (isinstance(c["id"], str) and CASE_ID.match(c["id"])):
+            add(f"用例 id 不匹配 ^CASE-[0-9]+$：{c['id']!r}", "改成 CASE-01、CASE-02…")
+        if "priority" in c and c["priority"] not in PRIORITIES:
+            add(f"优先级必须是 {'/'.join(PRIORITIES)} 之一：{c['priority']!r}", "补 priority")
+        if "steps" in c and not isinstance(c["steps"], list):
+            add(f"用例 {cid} 的 steps 必须是数组", "step 是 [{action, ...}]")
+        if "assert" in c and not isinstance(c["assert"], dict):
+            add(f"用例 {cid} 的 assert 必须是对象", '如 {"type":"visible","anchorId":"x"}')
+        elif isinstance(c.get("assert"), dict) and "type" not in c["assert"]:
+            add(f"用例 {cid} 的 assert 缺少 type", "写断言类型")
+    return out
+
+
+def lint(plan, facts=None, config=None) -> list[dict]:
+    """与 Node 的 lint() 同规则、同顺序、同 rule 名。"""
+    facts = facts or []
+    violations: list[dict] = []
+
+    def push(rule, case_id, message, fix):
+        violations.append({"rule": rule, "caseId": case_id, "message": message, "fixHint": fix})
+
+    known = {a.get("id") for f in facts for a in (f.get("anchors") or [])}
+    max_p0 = ((config or {}).get("guards") or {}).get("maxP0", 8)
+
+    if not isinstance(plan, dict):
+        return [{"rule": "plan.shape", "caseId": None, "message": "plan 不是对象", "fixHint": "检查 plan.json 的 JSON 结构"}]
+
+    cases = plan.get("cases")
+    if not isinstance(cases, list) or not cases:
+        push("plan.empty", None, "清单里没有用例", "至少写一条：case 要有步骤与期望")
+        return violations
 
     for c in cases:
-        cid = c.get("id")
-        if not cid or not CASE_ID.match(str(cid)):
-            add("case.id", cid, "用例 id 必须形如 CASE-01", "改成 CASE-01、CASE-02…")
-        if c.get("priority") not in PRIORITIES:
-            add("case.priority", cid, f"优先级 {c.get('priority')!r} 不在 P0–P3", "补 priority")
+        cid = c.get("id") or "(无 id)"
+        if not c.get("id") or not CASE_ID.match(str(c["id"])):
+            push("case.id", cid, "用例 id 必须形如 CASE-01", "改成 CASE-01、CASE-02…")
+
         a = c.get("assert")
-        if not a:
-            add("assert.missing", cid, "没有断言（没有断言的用例不算用例）", "加 assert")
-        else:
-            t = a.get("type")
-            if t not in ASSERT_TYPES:
-                add("assert.type", cid, f"断言类型 {t!r} 不在词表", f"用 {sorted(ASSERT_TYPES)}")
-            elif t in NEEDS_EXPECTED and a.get("expected") in (None, ""):
-                add("assert.expected", cid, f"{t} 断言必须有 expected", "写预期值")
-            elif t == "url" and not (a.get("pattern") or a.get("expected")):
-                add("assert.expected", cid, "url 断言必须有 pattern", '如 "**/list.html"')
-            elif t == "custom" and c.get("needsHumanReview") is not True:
-                add("assert.custom", cid, "custom 断言必须标 needsHumanReview: true", "标上")
+        if not a or not a.get("type"):
+            push("assert.missing", cid, "没有断言（没有断言的用例不算用例）",
+                 '加 assert: { type: "text", anchorId: "anchor-3", expected: "…" }')
+        elif a["type"] not in ASSERT_TYPES:
+            push("assert.type", cid, f"断言类型 {a['type']} 不在词表：{'|'.join(ASSERT_TYPES)}",
+                 "换一个词表内的类型，或走 custom + needsHumanReview")
+        elif a["type"] in NEEDS_EXPECTED and a.get("expected") in (None, ""):
+            push("assert.expected", cid, f"{a['type']} 断言必须有 expected", "写预期值；不确定就说明还没想清楚")
+        elif a["type"] == "url" and not (a.get("pattern") or a.get("expected")):
+            push("assert.expected", cid, "url 断言必须有 pattern", '写 pattern，如 "**/list.html" 或 "re:^/order/.*$"')
+
+        for anchor_id in _anchor_ids(c):
+            if known and anchor_id not in known:
+                push("anchor.unknown", cid, f"引用了不存在的锚点 {anchor_id}",
+                     "只引用 .aat/facts/*.json 里的 anchor.id，先跑 aat recon")
+
+        if c.get("priority") not in PRIORITIES:
+            push("case.priority", cid, f"优先级 {c.get('priority') or '(空)'} 不在 P0–P3", "补 priority，冒烟集只放 P0")
+
+        if (a or {}).get("type") == "custom" and c.get("needsHumanReview") is not True:
+            push("assert.custom", cid, "custom 断言必须标 needsHumanReview: true", "标上，并在评审时由人看代码片段")
+
         for i, s in enumerate(c.get("steps") or []):
             if s.get("action") not in ACTIONS:
-                add("step.action", cid, f"第 {i + 1} 步的 action={s.get('action')!r} 不在词表", f"用 {sorted(ACTIONS)}")
-    return out
+                push("step.action", cid, f"第 {i + 1} 步的 action={s.get('action')} 不在词表", f"用 {'|'.join(ACTIONS)}")
+
+    covered = {c.get("category") for c in cases if c.get("category")}
+    declared = [(n.get("what") or "").strip() for n in (plan.get("notCovered") or [])]
+    for cat in CATEGORIES:
+        if cat not in covered and not any(cat in d for d in declared):
+            push("coverage.category", None, f"覆盖类别 {cat} 既没有用例也没写进 notCovered",
+                 f"补一条 {cat} 用例，或在 notCovered 里写清为什么不测")
+
+    p0 = sum(1 for c in cases if c.get("priority") == "P0")
+    if p0 > max_p0:
+        push("smoke.too-many", None, f"P0 用例 {p0} 条，超过冒烟上限 {max_p0}",
+             "把次要的降成 P1；冒烟集要能 5 分钟内跑完")
+
+    return violations
+
+
+def js_json(obj) -> str:
+    """等价于 JS 的 JSON.stringify：保持键序、无空格、整数值浮点不带 .0。"""
+    def norm(v):
+        if isinstance(v, dict):
+            return {str(k): norm(x) for k, x in v.items()}
+        if isinstance(v, list):
+            return [norm(x) for x in v]
+        if isinstance(v, float) and v.is_integer():
+            return int(v)
+        return v
+
+    return json.dumps(norm(obj), ensure_ascii=False, separators=(",", ":"))
+
+
+def plan_hash(plan) -> str:
+    """与 Node 的 planHash 完全一致：sha256(JSON.stringify(plan))。"""
+    return "sha256:" + hashlib.sha256(js_json(plan).encode("utf-8")).hexdigest()

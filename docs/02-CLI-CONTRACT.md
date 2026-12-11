@@ -199,3 +199,28 @@ aat log decisions [--kind triage] [--json]
 ```
 
 审计入口。`show` 用时间序还原一次完整流程（哪条命令、什么输入、什么产出、模型做了什么决策）。
+
+## Python 版（`aatpy`）
+
+公司机装不了 Node 时用这一版：同一份命令契约、同一份 `plan.json`、同一套退出码。
+
+```
+python -m aatpy <command> [options]
+```
+
+| 已实现 | 说明 |
+|---|---|
+| `version` | 版本与已实现命令 |
+| `doctor` | 探针：Python 版本、playwright 可导入、系统 Chrome（→ Edge）、pytest |
+| `plan lint` / `plan lock` | 规则与 Node 版**逐条一致**（含 anchor、覆盖类别、P0 上限、schema 必填）；lock 的 hash 与 Node 版**同算法**，两版可互相认 |
+
+约定：
+
+- 退出码与 Node 版相同：0 / 1 内容 / 2 用法 / 3 环境 / 4 需人工
+- 要求 Python 3.10+；更低版本在入口处直接 `env.python-too-old`（exit 3）
+- 浏览器用系统已装的 Chrome（`channel=chrome`），Edge 兜底，**不下载浏览器**
+- 依赖全部可离线安装（`pip install --no-index --find-links wheels`）
+
+尚未实现（后续 PR）：`gen` `verify` `run` `report` `ingest` `triage` `recon` `replay` `log` `decide` `init` `install`。
+
+两版一致性由 `tools/check-plan-parity.mjs` 兜底：同一份 plan 必须得出同样的 lint 结论与 lock hash，不一致 CI 直接红。

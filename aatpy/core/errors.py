@@ -14,9 +14,8 @@ class AatError(Exception):
     @property
     def exit_code(self) -> int:
         prefix = self.code.split(".")[0]
-        return {"content": EXIT["CONTENT"], "usage": EXIT["USAGE"], "env": EXIT["ENV"], "human": EXIT["HUMAN"]}.get(
-            prefix, EXIT["ENV"]
-        )
+        return {"content": EXIT["CONTENT"], "usage": EXIT["USAGE"], "env": EXIT["ENV"],
+                "human": EXIT["HUMAN"], "internal": EXIT["CONTENT"]}.get(prefix, EXIT["CONTENT"])
 
 
 def content(message, code="content.generic", fix=""):

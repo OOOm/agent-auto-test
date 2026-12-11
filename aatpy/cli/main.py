@@ -8,9 +8,12 @@ from aatpy.core.errors import AatError, EXIT
 from aatpy.core.paths import project_root
 
 
+SUMMARY = {"version": "打印版本与已实现命令", "doctor": "环境自检", "plan": "plan lint / plan lock"}
+
+
 def help_text() -> str:
-    rows = [("doctor", "环境自检"), ("plan", "plan lint / plan lock")]
-    width = max(len(n) for n, _ in rows)
+    rows = [(n, SUMMARY.get(n, "")) for n in implemented()]
+    width = max((len(n) for n, _ in rows), default=8)
     body = "\n".join(f"  {n.ljust(width)}  {d}" for n, d in rows)
     return f"""aatpy —— agent-auto-test 的 Python 版
 
@@ -22,7 +25,9 @@ def help_text() -> str:
 退出码：0 成功 / 1 内容不达标 / 2 用法错误 / 3 环境不满足 / 4 需人工介入"""
 
 
-def main(argv) -> int:
+def main(argv=None) -> int:
+    if argv is None:
+        argv = sys.argv[1:]
     parsed = parse(argv)
     command, flags = parsed["command"], parsed["flags"]
     if not command:
@@ -49,3 +54,10 @@ def main(argv) -> int:
         if flags.get("json"):
             print(json.dumps({"error": {"code": e.code, "message": e.message, "fix": e.fix}}, ensure_ascii=False))
         return e.exit_code
+    except Exception as e:  # 意料外：按 internal.unexpected 收口，不让 traceback 裸奔
+        code, msg = "internal.unexpected", f"{type(e).__name__}: {e}"
+        print(f"{code}: {msg}", file=sys.stderr)
+        print("修复：这是 bug，请附上 .aat/logs/ 下的日志提 issue", file=sys.stderr)
+        if flags.get("json"):
+            print(json.dumps({"error": {"code": code, "message": msg, "fix": ""}}, ensure_ascii=False))
+        return EXIT["CONTENT"]

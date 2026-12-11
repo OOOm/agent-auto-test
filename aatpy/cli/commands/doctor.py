@@ -8,15 +8,36 @@ from aatpy.core.errors import EXIT
 meta = {"name": "doctor", "summary": "环境自检", "usage": "aatpy doctor [--json]"}
 
 # 优先用系统 Chrome（公司机标配），Edge 作为兜底；两个都没有才报阻塞
-CHROME_PATHS = [
+CHROME_PATHS_WIN = [
+    r"%LOCALAPPDATA%\Google\Chrome\Application\chrome.exe",   # 非管理员安装最常见
     r"C:\Program Files\Google\Chrome\Application\chrome.exe",
     r"C:\Program Files (x86)\Google\Chrome\Application\chrome.exe",
-    r"C:\Users\Public\Google\Chrome\Application\chrome.exe",
 ]
-EDGE_PATHS = [
+EDGE_PATHS_WIN = [
     r"C:\Program Files (x86)\Microsoft\Edge\Application\msedge.exe",
     r"C:\Program Files\Microsoft\Edge\Application\msedge.exe",
 ]
+CHROME_PATHS_POSIX = [
+    "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome",
+    "/usr/bin/google-chrome",
+    "/usr/bin/google-chrome-stable",
+    "/usr/bin/chromium",
+    "/usr/bin/chromium-browser",
+]
+
+
+def _candidates():
+    """返回 [(channel, 路径或命令)]，按平台给候选。"""
+    if sys.platform == "win32":
+        out = [("chrome", p.replace("%LOCALAPPDATA%", str(Path.home() / "AppData/Local"))) for p in CHROME_PATHS_WIN]
+        out += [("msedge", p) for p in EDGE_PATHS_WIN]
+        return out
+    out = [("chrome", p) for p in CHROME_PATHS_POSIX]
+    for exe in ("google-chrome", "chromium", "msedge"):
+        hit = shutil.which(exe)
+        if hit:
+            out.append(("chrome" if "chrome" in exe else "msedge", hit))
+    return out
 
 
 def probe_python():
@@ -40,14 +61,13 @@ def probe_playwright():
 
 
 def probe_browser():
-    for channel, paths in (("chrome", CHROME_PATHS), ("msedge", EDGE_PATHS)):
-        hit = next((Path(p) for p in paths if Path(p).exists()), None)
-        if hit:
+    for channel, path in _candidates():
+        if Path(path).exists():
             return {"name": "browser", "ok": True, "blocking": True,
-                    "detail": f"{channel}: {hit}", "fix": ""}
+                    "detail": f"{channel}: {path}", "fix": ""}
     return {"name": "browser", "ok": False, "blocking": True,
             "detail": "没找到系统 Chrome，也没有 Edge",
-            "fix": "确认这台机器装了 Google Chrome（公司机通常有）；也可以用 Edge"}
+            "fix": "确认这台机器装了 Google Chrome（公司机通常有）；有 Edge 的话把 browser.channel 设成 msedge"}
 
 
 def probe_pytest():

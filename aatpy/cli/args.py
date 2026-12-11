@@ -1,12 +1,15 @@
 """极简参数解析：`aatpy <command> [sub] [--flag] [--key value]`。"""
-BOOL = {"json", "check", "smoke", "apply", "force", "dry-run", "help", "html", "list", "print"}
+BOOL = {"json", "check", "smoke", "apply", "force", "dry-run", "help", "html", "list", "print",
+        "no-log", "probe", "follow", "resume"}
 
 def parse(argv):
     flags, positional = {}, []
     i = 0
     while i < len(argv):
         a = argv[i]
-        if a.startswith("--"):
+        if a in ("-h", "-V"):
+            flags["help"] = True
+        elif a.startswith("--"):
             name = a[2:]
             if "=" in name:
                 name, val = name.split("=", 1)

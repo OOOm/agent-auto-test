@@ -3,8 +3,10 @@ import hashlib
 import json
 from pathlib import Path
 
+from aatpy.core.config import load_config
 from aatpy.core.errors import EXIT, content
-from aatpy.core.plan import PlanError, lint, load_plan
+from aatpy.core.facts import load_facts
+from aatpy.core.plan import PlanError, lint, load_plan, plan_hash, schema_violations
 
 meta = {"name": "plan", "summary": "plan lint / plan lock", "usage": "aatpy plan lint|lock [--json]"}
 
@@ -15,9 +17,11 @@ def run(ctx):
     try:
         plan = load_plan(root)
     except PlanError as e:
-        raise content(str(e), code="content.plan-missing", fix="先写 plan.json（docs/03 有结构）")
+        raise content(str(e), code="content.plan-bad-json", fix="先写 plan.json（docs/03 有结构）")
 
-    violations = lint(plan)
+    facts = load_facts(root)
+    config = load_config(root)
+    violations = schema_violations(plan) + lint(plan, facts=facts, config=config)
     if sub == "lint":
         return {"data": {"violations": violations, "cases": len(plan.get("cases") or [])},
                 "exitCode": EXIT["CONTENT"] if violations else EXIT["OK"]}
@@ -25,16 +29,17 @@ def run(ctx):
     if sub == "lock":
         if violations:
             return {"data": {"locked": False, "violations": violations}, "exitCode": EXIT["CONTENT"]}
-        canonical = json.dumps(plan, ensure_ascii=False, sort_keys=True, separators=(",", ":"))
-        digest = "sha256:" + hashlib.sha256(canonical.encode()).hexdigest()
+        digest = plan_hash(plan)
         out = Path(root) / ".aat" / "plan.lock.json"
         out.parent.mkdir(parents=True, exist_ok=True)
-        out.write_text(json.dumps({"schemaVersion": 1, "hash": digest, "cases": len(plan.get("cases") or [])},
-                                  ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
+        from datetime import datetime, timezone
+        doc = {"schemaVersion": 1, "hash": digest, "cases": len(plan.get("cases") or []),
+               "lockedAt": datetime.now(timezone.utc).astimezone().isoformat(timespec="seconds")}
+        out.write_text(json.dumps(doc, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
         return {"data": {"locked": True, "hash": digest, "cases": len(plan.get("cases") or []),
                          "path": ".aat/plan.lock.json"}, "exitCode": EXIT["OK"]}
 
-    raise content(f"未知子命令 plan {sub}", code="usage.bad-sub", fix="用 lint 或 lock")
+    raise content(f"未知子命令 plan {sub}", code="usage.unknown-subcommand", fix="用 lint 或 lock")
 
 
 def render(d):
