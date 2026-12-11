@@ -62,7 +62,7 @@ async function main(argv) {
 
     const root = projectRoot(flags.cwd);
     const { config } = loadConfig(root);
-    ctx = { flags, positional, root, config, argv };
+    ctx = { flags, positional, sub: positional[1] ?? null, command, root, config, argv };
 
     mod = await load(command); // 未知/未实现的命令在这里抛 usage.*
     if (flags.help) {

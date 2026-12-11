@@ -221,7 +221,7 @@
       <div class="facts">
         <span class="pill"><b>9</b> 篇文档</span>
         <span class="pill"><b>1512</b> 行</span>
-        <span class="pill">生成于 <b>2026年12月11日 10:51</b></span>
+        <span class="pill">生成于 <b>2026年12月11日 10:54</b></span>
         <span class="pill">源文件：<b>docs/*.md</b></span>
         <span class="pill">单文件 · 无外链 · 可离线</span>
       </div>
@@ -448,9 +448,9 @@ node &quot;$HOME/.codebuddy/skills/agent-auto-test/bin/aat.mjs&quot; &lt;command
 <tr><td><code>init</code></td><td>把 scaffold 拷进项目</td><td>1 = 目标目录已有测试工程</td><td><strong>已实现</strong></td></tr>
 <tr><td><code>recon</code></td><td>探查页面，产出事实卡</td><td>4 = 需人工登录</td><td><strong>已实现</strong></td></tr>
 <tr><td><code>decide</code></td><td>落一条决策（唯一写入口）</td><td>2 = 决策字段不全</td><td><strong>已实现</strong></td></tr>
-<tr><td><code>plan</code></td><td><code>plan lint</code> / <code>plan lock</code></td><td>1 = 清单不达标</td><td></td></tr>
-<tr><td><code>gen</code></td><td>由 plan + facts 渲染用例</td><td>1 = 渲染前置缺失</td><td></td></tr>
-<tr><td><code>verify</code></td><td>用例规范检查（禁模式、断言数、标签）</td><td>1 = 违规</td><td></td></tr>
+<tr><td><code>plan</code></td><td><code>plan lint</code> / <code>plan lock</code></td><td>1 = 清单不达标</td><td><strong>已实现</strong></td></tr>
+<tr><td><code>gen</code></td><td>由 plan + facts 渲染用例</td><td>1 = 渲染前置缺失</td><td><strong>已实现</strong></td></tr>
+<tr><td><code>verify</code></td><td>用例规范检查（禁模式、断言数、标签）</td><td>1 = 违规</td><td><strong>已实现</strong></td></tr>
 <tr><td><code>run</code></td><td>调 runner 执行</td><td>1 = 有用例失败、3 = 环境、4 = 人工</td><td></td></tr>
 <tr><td><code>triage</code></td><td>规则初判失败原因</td><td>1 = 存在未定性</td><td></td></tr>
 <tr><td><code>report</code></td><td>渲染交付物 + <code>--check</code></td><td>1 = 交付物不达交付标准</td><td></td></tr>

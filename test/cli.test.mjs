@@ -30,8 +30,8 @@ test('version --json：implemented 由注册表算出', () => {
   const { code, out } = run(['version', '--json']);
   assert.equal(code, 0);
   const data = JSON.parse(out);
-  assert.deepEqual(data.implemented.sort(), ['decide', 'doctor', 'ingest', 'init', 'log', 'recon', 'version']);
-  assert.ok(data.planned.includes('plan'));
+  assert.deepEqual(data.implemented.sort(), ['decide', 'doctor', 'gen', 'ingest', 'init', 'log', 'plan', 'recon', 'verify', 'version']);
+  assert.ok(data.planned.includes('run'));
 });
 
 test('未知子命令 → exit 2，且给出可用命令', () => {
@@ -41,7 +41,7 @@ test('未知子命令 → exit 2，且给出可用命令', () => {
 });
 
 test('已规划但未实现 → exit 2，不许假装成功', () => {
-  for (const cmd of ['plan', 'run', 'report']) {
+  for (const cmd of ['run', 'triage', 'report']) {
     const { code, err } = run([cmd]);
     assert.equal(code, 2, `${cmd} 应该 exit 2`);
     assert.match(err, /usage\.not-implemented/);

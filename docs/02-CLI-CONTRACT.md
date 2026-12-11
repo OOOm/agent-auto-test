@@ -48,9 +48,9 @@ Windows PowerShell 里 `$HOME` 可用；`cmd.exe` 用 `%USERPROFILE%`。SKILL.md
 | `init` | 把 scaffold 拷进项目 | 1 = 目标目录已有测试工程 | **已实现** |
 | `recon` | 探查页面，产出事实卡 | 4 = 需人工登录 | **已实现** |
 | `decide` | 落一条决策（唯一写入口） | 2 = 决策字段不全 | **已实现** |
-| `plan` | `plan lint` / `plan lock` | 1 = 清单不达标 |
-| `gen` | 由 plan + facts 渲染用例 | 1 = 渲染前置缺失 |
-| `verify` | 用例规范检查（禁模式、断言数、标签） | 1 = 违规 |
+| `plan` | `plan lint` / `plan lock` | 1 = 清单不达标 | **已实现** |
+| `gen` | 由 plan + facts 渲染用例 | 1 = 渲染前置缺失 | **已实现** |
+| `verify` | 用例规范检查（禁模式、断言数、标签） | 1 = 违规 | **已实现** |
 | `run` | 调 runner 执行 | 1 = 有用例失败、3 = 环境、4 = 人工 |
 | `triage` | 规则初判失败原因 | 1 = 存在未定性 |
 | `report` | 渲染交付物 + `--check` | 1 = 交付物不达交付标准 |

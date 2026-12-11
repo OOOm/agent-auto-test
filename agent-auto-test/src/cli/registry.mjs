@@ -14,11 +14,14 @@ const MODULES = {
   ingest: () => import('./commands/ingest.mjs'),
   recon: () => import('./commands/recon.mjs'),
   decide: () => import('./commands/decide.mjs'),
+  plan: () => import('./commands/plan.mjs'),
+  gen: () => import('./commands/gen.mjs'),
+  verify: () => import('./commands/verify.mjs'),
 };
 
 /** 已规划、尚未实现（顺序即 docs/02 的命令清单顺序） */
 export const PLANNED = [
-  'plan', 'gen', 'verify', 'run', 'triage', 'report',
+  'run', 'triage', 'report',
 ];
 
 export const implemented = () => Object.keys(MODULES).sort();
