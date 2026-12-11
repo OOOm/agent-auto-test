@@ -197,7 +197,7 @@ npx playwright show-trace <trace.zip 路径>
 ```
 
 trace 在 `test-results/<用例>-<标题>/trace.zip`，`results.json` 里每个用例的 `artifacts.trace` 指向它。
-嫌体积大（一次全量可能几十 MB）就把 `.aat/config.json` 的 `runner.trace` 改成 `retain-on-failure`，只留失败用例的。
+嫌体积大（一次全量可能几十 MB）就把 `.aat/config.json` 的 `runner.options.trace` 改成 `retain-on-failure`，只留失败用例的。
 
 ## 常见问题
 

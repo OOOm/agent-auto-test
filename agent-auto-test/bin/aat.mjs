@@ -29,6 +29,7 @@ function help() {
     ['run', '调 runner 执行'],
     ['triage', '失败归因：规则初判 + apply'],
     ['report', '渲染交付物 + --check'],
+    ['replay', '回放某次运行的 trace（--list / --print）'],
   ];
   const planned = PLANNED.map((p) => `· ${p}（未实现）`).join('\n');
   return [

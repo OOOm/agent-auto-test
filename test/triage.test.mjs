@@ -106,6 +106,7 @@ test('报告：证据一节按用例列出逐步截图', () => {
 
 test('闸门：有证据机制时，失败用例没截图 → 拒绝', () => {
   const run = runDoc([failed('CASE-01', 'x'), failed('CASE-02', 'y')]);
+  run.evidence = { enabled: true, source: 'runner' };
   run.cases[0].shotIndex = [{ step: 1, label: 'x', file: 'a.png' }];
   const triage = { items: [{ caseId: 'CASE-01', class: 'B' }, { caseId: 'CASE-02', class: 'B' }] };
   const plan = { feature: 'x', notCovered: [{ what: 'a', reason: 'b' }] };

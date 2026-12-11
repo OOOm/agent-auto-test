@@ -105,7 +105,7 @@ export function planFiles(plan, factsList) {
   const name = slug(plan.feature);
   const files = [
     { path: `tests/${name}.spec.ts`, content: spec },
-    { path: 'support/evidence.ts', content: EVIDENCE_HELPER },
+    { path: 'support/evidence.ts', content: EVIDENCE_HELPER, generated: true },
   ];
 
   // 页面对象：只放真正常用的锚点，避免生成的 POM 变成第二份 facts
@@ -138,9 +138,15 @@ export function writeFiles(root, files, { dryRun = false, force = false } = {}) 
     const abs = join(root, f.path);
     if (existsSync(abs) && !force) {
       const prev = readFileSync(abs, 'utf8');
-      if (prev !== f.content) skipped.push({ path: f.path, reason: '已存在且内容不同（加 --force 覆盖）' });
-      else skipped.push({ path: f.path, reason: '已存在且内容一致' });
-      continue;
+      // 明确标记为 generated 的文件（如 evidence 助手）随 skill 升级刷新，不算用户改动
+      if (prev !== f.content && !f.generated) {
+        skipped.push({ path: f.path, reason: '已存在且内容不同（加 --force 覆盖）' });
+        continue;
+      }
+      if (prev === f.content) {
+        skipped.push({ path: f.path, reason: '已存在且内容一致' });
+        continue;
+      }
     }
     if (!dryRun) {
       mkdirSync(dirname(abs), { recursive: true });

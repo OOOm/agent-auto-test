@@ -188,11 +188,19 @@ interface Browser {
 type Ref = { ref: string; role: string; name: string; tag?: string };
 
 interface Runner {
-  readonly capability: { grep: boolean; repeat: boolean; shard: boolean; html: boolean; junit: boolean };
+  readonly capability: {
+    grep: boolean; repeat: boolean; shard: boolean; html: boolean; junit: boolean;
+    trace: boolean;      // 能否回放
+    evidence: boolean;   // 能否产出证据（逐步截图 / 事件流）
+  };
   list(): Promise<{ id: string; title: string; file: string }[]>;
-  run(o: { smoke?: boolean; tag?: string; case?: string; repeat?: number; workers?: number; dryRun?: boolean }): Promise<{ exitCode: number; rawDir: string }>;
-  readResults(rawDir: string): Promise<RunResults>;   // 归一到 docs/03 的 run 结构
-  artifacts(caseId: string): Promise<{ kind: string; path: string }[]>;
+  run(o: { smoke?: string; tag?: string; case?: string; repeat?: number; workers?: number; dryRun?: boolean; rawDir?: string; shotsDir?: string }): Promise<{ exitCode: number; rawDir: string }>;
+  /** 归一到 docs/03 的 run 结构；attachments 是这一轮的原生附件（trace/失败截图/…） */
+  readResults(rawDir: string): Promise<{ cases: RunCase[]; summary: RunSummary; stats: unknown; artifacts: Attachment[] }>;
+  /** 证据归一化：本栈产物的格式只有 adapter 知道 */
+  evidence(runDir: string): Promise<{ enabled: boolean; byCase: Record<string, { shots: Shot[]; events?: string }> }>;
+  /** 回放：打开本栈的 trace 查看器；print 时只返回命令 */
+  openTrace(path: string, o?: { print?: boolean }): Promise<{ command: string; opened: boolean }>;
 }
 
 interface Reporter {
@@ -206,6 +214,8 @@ interface Parser {
 ```
 
 **能力降级原则**：不支持 → `capability` 置 false 且命令 `throw usage.*`（exit 2）并打印可选项；部分支持 → 降级执行，日志记 `notice`，报告单列"降级项"。**不许静默降级**。
+
+`capability.trace=false` 时 `aat replay` 必须 exit 2（不许猜一条别家的命令）；`capability.evidence=false` 时报告要写明"本轮无证据"，交付闸门不把它当通过。
 
 ## 一次命令的数据流
 

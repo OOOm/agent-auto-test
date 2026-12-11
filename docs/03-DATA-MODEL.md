@@ -207,6 +207,43 @@
 
 失败用例额外带 `error: { message, stackFirstLine, signature }`。`signature` 是去除数字/路径/耗时后的错误指纹，用于"同一处反复挂"的聚类。
 
+### run 目录里的证据
+
+一次运行除 `results.json` 外，还可能带这些（**仅 adapter 声明 `capability.evidence` 时**）：
+
+```
+.aat/runs/<run-id>/
+├── results.json
+├── raw/       report-N.json        # runner 原生报告
+├── shots/     <CASE>-<step>-<seq>.png
+│              index.jsonl          # 每行 {schemaVersion,caseId,step,label,file,ts}
+├── events/    <caseId>.jsonl       # 每行 {schemaVersion,t,kind,type?,method?,url?,status?,text?}
+├── test-results/…/trace.zip        # 由 runner 的 --output 定向到 run 目录
+└── artifacts/…
+```
+
+`results.json` 里对应用例带 `artifacts`：
+
+```json
+{
+  "id": "CASE-02",
+  "status": "failed",
+  "artifacts": {
+    "shots": [".aat/runs/<id>/shots/CASE-02-01-001.png"],
+    "trace": ".aat/runs/<id>/test-results/<用例>-<标题>/trace.zip",
+    "failureShot": ".aat/runs/<id>/test-results/<用例>-<标题>/test-failed-1.png",
+    "events": ".aat/runs/<id>/events/CASE-02.jsonl"
+  },
+  "shotIndex": [{ "schemaVersion": 1, "step": 1, "label": "完成：goto", "file": "CASE-02-01-001.png" }]
+}
+```
+
+顶层 `evidence: { enabled, source }` 表示这一轮**是否采集了证据**——交付闸门读它，
+而不是读某个用例上有没有截图（否则换栈后闸门会静默失效）。
+
+证据格式版本在生成物里：`support/evidence.ts` 导出 `EVIDENCE_VERSION`，
+每条记录带 `schemaVersion`。改了字段就 +1，并在本节补迁移说明。
+
 ## triage（`.aat/triage.json`）
 
 ```json

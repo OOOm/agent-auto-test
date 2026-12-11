@@ -115,6 +115,26 @@ test('verify：禁用写法与无断言都能被抓住', () => {
   }
 });
 
+test('gen：生成的 evidence 助手在版本变化时被刷新，不算手改', () => {
+  const root = project();
+  try {
+    const plan = JSON.parse(readFileSync(join(root, 'plan.json'), 'utf8'));
+    const files = planFiles(plan, facts);
+    writeFiles(root, files);
+    const helper = files.find((f) => f.path === 'support/evidence.ts');
+    assert.ok(helper, '缺少 evidence 助手');
+    assert.ok(helper.generated, '证据助手应标记为 generated');
+
+    // 模拟"上一版 skill 生成的旧 helper"
+    writeFileSync(join(root, 'support/evidence.ts'), '// 旧版本\n');
+    const again = writeFiles(root, files);
+    assert.ok(again.written.some((w) => w.path === 'support/evidence.ts'), '旧版本应被刷新');
+    assert.equal(readFileSync(join(root, 'support/evidence.ts'), 'utf8'), helper.content);
+  } finally {
+    rmSync(root, { recursive: true, force: true });
+  }
+});
+
 test('lock 校验：没冻结或改过都要拒绝', () => {
   const root = project();
   try {

@@ -1,22 +1,25 @@
 /**
- * aat replay —— 回放某次运行的 trace（Playwright Trace Viewer）。
+ * aat replay —— 回放某次运行的 trace。
  *
- *   aat replay                  → 最近一轮，打开第一条 trace
+ * 这个命令**不认识任何具体技术**：找 trace 是读 docs/03 的 run 结构，
+ * 打开它走 `Runner.openTrace()`。runner 不支持回放时明确 exit 2，不猜命令。
+ *
+ *   aat replay                  → 最近一轮，打开第一条
  *   aat replay <run-id>         → 指定轮次
  *   aat replay --case CASE-02   → 指定用例
- *   aat replay --list           → 只列出这一轮有哪些 trace
- *   aat replay --print          → 只打印命令（CI / 无桌面环境）
+ *   aat replay --list           → 只列清单（--json 同义，不弹窗）
+ *   aat replay --print          → 只打印命令（由 adapter 给出）
  */
 import { existsSync, readdirSync, readFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
-import { spawn } from 'node:child_process';
 import { content, usage } from '../../core/errors.mjs';
 import { runsDir } from '../../core/paths.mjs';
+import { createRunner } from '../../adapters/runner/index.mjs';
 import { table } from '../render.mjs';
 
 export const meta = {
   name: 'replay',
-  summary: '回放某次运行的 trace（Trace Viewer）',
+  summary: '回放某次运行的 trace',
   usage: 'aat replay [run-id] [--case CASE-01] [--list] [--print] [--json]',
 };
 
@@ -44,16 +47,25 @@ function tracesOf(root, runId) {
 }
 
 export async function run(ctx) {
+  const runner = createRunner(ctx);
+  if (!runner.capability?.trace || typeof runner.openTrace !== 'function') {
+    throw usage('当前 runner 不支持回放（没有 trace 能力）', {
+      code: 'trace-unsupported',
+      fix: 'runner.capability.trace=false 的栈不产出 trace；换回支持 trace 的 runner，或直接看报告里的截图/事件流',
+      detail: { runner: ctx.config.runner?.kind ?? 'playwright-test' },
+    });
+  }
+
   const runId = ctx.positional[1] ?? ctx.flags.run ?? latestRunId(ctx.root);
   if (!runId) {
-    throw content('还没有可回放的运行', { code: 'no-run', fix: '先跑 aat run（runner.trace 不能是 off）' });
+    throw content('还没有可回放的运行', { code: 'no-run', fix: '先跑 aat run（runner.options.trace 不能是 off）' });
   }
 
   const traces = tracesOf(ctx.root, runId);
   if (!traces.length) {
     throw content(`run ${runId} 没有 trace`, {
       code: 'no-trace',
-      fix: '确认 .aat/config.json 的 runner.trace 为 on 或 retain-on-failure，然后重跑 aat run',
+      fix: '确认 .aat/config.json 的 runner.options.trace 为 on 或 retain-on-failure，然后重跑 aat run',
     });
   }
 
@@ -66,21 +78,11 @@ export async function run(ctx) {
   }
 
   const list = picked.map((t) => ({ ...t, abs: resolve(ctx.root, t.trace) }));
-  // --json 默认只列清单（不弹窗）；要命令加 --print，要打开就别加 --json
   if (ctx.flags.list || (ctx.flags.json && !ctx.flags.print)) return { data: { runId, traces: list } };
 
   const first = list[0];
-  const localBin = join(ctx.root, 'node_modules/.bin/playwright');
-  const cmd = existsSync(localBin) ? localBin : 'npx';
-  const args = existsSync(localBin) ? ['show-trace', first.abs] : ['--yes', 'playwright', 'show-trace', first.abs];
-
-  if (ctx.flags.print) {
-    return { data: { runId, command: `${cmd} ${args.map((a) => (a.includes(' ') ? `"${a}"` : a)).join(' ')}`, trace: first.abs, total: list.length } };
-  }
-
-  const child = spawn(cmd, args, { detached: true, stdio: 'ignore' });
-  child.unref();
-  return { data: { runId, opened: first.caseId, trace: first.abs, total: list.length } };
+  const opened = await runner.openTrace(first.abs, { print: Boolean(ctx.flags.print) });
+  return { data: { runId, opened: first.caseId, trace: first.abs, total: list.length, command: opened.command, launched: opened.opened } };
 }
 
 export function render(d) {
@@ -93,6 +95,6 @@ export function render(d) {
       '回放：aat replay --case <CASE-nn>',
     ].join('\n');
   }
-  if (d.command) return `回放命令：\n  ${d.command}\n  trace：${d.trace}`;
-  return `已打开 Trace Viewer：${d.opened}\n  trace：${d.trace}\n  这一轮共 ${d.total} 条，用 --case 换一条。`;
+  if (!d.launched) return `回放命令：\n  ${d.command}\n  trace：${d.trace}`;
+  return `已打开回放：${d.opened}\n  trace：${d.trace}\n  这一轮共 ${d.total} 条，用 --case 换一条。`;
 }

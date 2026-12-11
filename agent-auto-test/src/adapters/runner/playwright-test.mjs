@@ -3,9 +3,9 @@
  *
  * 归一化是这层唯一的价值：Playwright 的 JSON 报告字段很多，core 只认 docs/03 的 run 结构。
  */
-import { existsSync, readFileSync } from 'node:fs';
+import { existsSync, readdirSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { spawnSync } from 'node:child_process';
+import { spawn, spawnSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import { env } from '../../core/errors.mjs';
 
@@ -59,7 +59,7 @@ export function createRunner(ctx) {
   };
 
   return {
-    capability: { grep: true, repeat: true, shard: true, html: true, junit: false },
+    capability: { grep: true, repeat: true, shard: true, html: true, junit: false, trace: true, evidence: true },
     version,
 
     async list() {
@@ -76,8 +76,10 @@ export function createRunner(ctx) {
 
     async run({ smoke, tag, case: caseId, repeat = 1, workers, dryRun, rawDir: given, shotsDir } = {}) {
       const rawDir = given ?? join(root, '.aat/runs/_raw');
-      const traceMode = ctx.config.runner?.trace ?? 'on';
+      const traceMode = ctx.config.runner?.options?.trace ?? 'on';
       const args = ['--reporter=json', '--trace', traceMode];
+      const outDir = join(rawDir, '..', 'test-results');
+      args.push('--output', outDir);
       const grep = [smoke ? '@smoke' : '', tag ?? '', caseId ?? ''].filter(Boolean).join('|');
       if (grep) args.push('--grep', grep);
       if (workers) args.push('--workers', String(workers));
@@ -160,8 +162,43 @@ export function createRunner(ctx) {
       return { cases, summary, stats, artifacts };
     },
 
-    async artifacts() {
-      return [];
+    /**
+     * 证据归一化：本栈的产物格式只有 adapter 知道。
+     * 返回 { enabled, byCase: { CASE-01: { shots: [...], events: '相对路径' } } }
+     */
+    async evidence(runDir) {
+      const byCase = {};
+      const shotsIdx = join(runDir, 'shots', 'index.jsonl');
+      if (existsSync(shotsIdx)) {
+        for (const line of readFileSync(shotsIdx, 'utf8').split('\n').filter(Boolean)) {
+          try {
+            const rec = JSON.parse(line);
+            byCase[rec.caseId] ??= { shots: [] };
+            byCase[rec.caseId].shots.push({ step: rec.step, label: rec.label, file: rec.file, path: join(runDir, 'shots', rec.file), schemaVersion: rec.schemaVersion ?? 0 });
+          } catch { /* 坏行跳过 */ }
+        }
+      }
+      const eventsDir = join(runDir, 'events');
+      if (existsSync(eventsDir)) {
+        for (const f of readdirSync(eventsDir)) {
+          if (!f.endsWith('.jsonl')) continue;
+          const caseId = f.replace(/\.jsonl$/, '');
+          byCase[caseId] ??= { shots: [] };
+          byCase[caseId].events = join(eventsDir, f);
+        }
+      }
+      return { enabled: Object.keys(byCase).length > 0, byCase };
+    },
+
+    /** 回放：打开本栈的 trace 查看器；不认识的能力直接拒绝，不猜命令 */
+    async openTrace(path, { print = false } = {}) {
+      const localBin = join(root, 'node_modules/.bin/playwright');
+      const cmd = existsSync(localBin) ? localBin : 'npx';
+      const args = existsSync(localBin) ? ['show-trace', path] : ['--yes', 'playwright', 'show-trace', path];
+      if (print) return { command: [cmd, ...args].join(' '), opened: false };
+      const child = spawn(cmd, args, { detached: true, stdio: 'ignore' });
+      child.unref();
+      return { command: [cmd, ...args].join(' '), opened: true };
     },
   };
 }

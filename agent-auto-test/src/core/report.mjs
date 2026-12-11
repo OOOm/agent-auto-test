@@ -49,9 +49,9 @@ export function renderSummary({ run, triage, plan }) {
     lines.push('|---|---|---|---|---|');
     for (const c of run.cases ?? []) {
       const shots = c.shotIndex?.length ? `${c.shotIndex.length} 张（见下）` : '—';
-      const ev = c.artifacts?.events ? `[事件流](../${c.artifacts.events})` : '—';
-      const tr = c.artifacts?.trace ? `[trace](../${c.artifacts.trace})` : '—';
-      const fs = c.artifacts?.failureShot ? `[截图](../${c.artifacts.failureShot})` : '—';
+      const ev = c.artifacts?.events ? `[事件流](evidence/events/${c.id}.jsonl)` : '—';
+      const tr = c.artifacts?.trace ? `[trace](evidence/traces/${c.id}/trace.zip)` : '—';
+      const fs = c.artifacts?.failureShot ? `[截图](evidence/traces/${c.id}/${c.artifacts.failureShot.split('/').pop()})` : '—';
       if (shots === '—' && ev === '—' && tr === '—' && fs === '—') continue;
       lines.push(`| ${c.id} | ${shots} | ${ev} | ${tr} | ${fs} |`);
     }
@@ -65,7 +65,7 @@ export function renderSummary({ run, triage, plan }) {
       lines.push(`#### ${c.id} 截图`);
       lines.push('');
       for (const s of c.shotIndex) {
-        lines.push(`- ${s.step === 99 ? '断言前' : `第 ${s.step} 步`} · ${s.label} · [看截图](shots/${s.file})`);
+        lines.push(`- ${s.step === 99 ? '断言前' : `第 ${s.step} 步`} · ${s.label} · [看截图](evidence/shots/${s.file})`);
       }
       lines.push('');
     }
@@ -102,8 +102,8 @@ export function check({ run, triage, plan, reportText }) {
   if (customUnreviewed.length) problems.push(`custom 断言未人审：${customUnreviewed.map((c) => c.id).join(', ')}`);
 
   // 有证据机制时，失败用例必须有截图（否则"红了但没证据"）
-  const anyShots = (run.cases ?? []).some((c) => c.shotIndex?.length);
-  if (anyShots) {
+  const evidenceEnabled = Boolean(run.evidence?.enabled);
+  if (evidenceEnabled) {
     const noShot = failedCases.filter((c) => !c.shotIndex?.length);
     if (noShot.length) problems.push(`失败用例没有截图：${noShot.map((c) => c.id).join(', ')}`);
   }
