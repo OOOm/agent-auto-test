@@ -47,7 +47,18 @@ numbers.forEach((n, i) => {
 });
 
 // ---- 2. 链接与纯文本引用 ----
-const docNames = new Set(files);
+const RUNTIME_ARTIFACTS = new Set(['summary.md']);   // aat report 的产物，不是仓库文档
+
+function collectMdBasenames(dir, out = new Set()) {
+  for (const e of readdirSync(dir, { withFileTypes: true })) {
+    if (e.name.startsWith('.') || e.name === 'node_modules' || e.name === 'missions') continue;
+    const abs = join(dir, e.name);
+    if (e.isDirectory()) collectMdBasenames(abs, out);
+    else if (e.name.endsWith('.md')) out.add(e.name);
+  }
+  return out;
+}
+const MD_BASENAMES = collectMdBasenames(repoRoot);
 for (const f of files) {
   const text = readFileSync(join(docsDir, f), 'utf8');
   // markdown 链接
@@ -63,16 +74,11 @@ for (const f of files) {
   }
   // 反引号里引用的**文档**文件名（"见 `04-AUDIT-LOG.md`" 这种）。
   // 只看 .md：plan.json / cases.json 这类是运行时产物，不是文档。
+  // 用「仓库里实际存在的 .md 文件名集合」判断，大小写敏感——否则 macOS 的大小写不敏感
+  // 文件系统会让 CI（Linux）与本地结论不一致。
   for (const m of text.matchAll(/`([A-Za-z0-9._-]+\.md)`/g)) {
     const name = m[1];
-    const candidates = [
-      resolve(docsDir, name),
-      resolve(repoRoot, name),
-      resolve(repoRoot, 'agent-auto-test', name),
-      resolve(repoRoot, 'agent-auto-test/references', name),
-      resolve(repoRoot, 'agent-auto-test/references/vendor/playwright-cli', name),
-    ];
-    if (!docNames.has(name) && !candidates.some((p) => existsSync(p))) {
+    if (!MD_BASENAMES.has(name) && !RUNTIME_ARTIFACTS.has(name)) {
       errors.push({ file: `docs/${f}`, msg: `正文引用了不存在的文档：${name}` });
     }
   }
