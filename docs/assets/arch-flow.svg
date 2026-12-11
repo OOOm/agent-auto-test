@@ -1,0 +1,84 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1240" height="240" viewBox="0 0 1240 240" font-family='-apple-system, BlinkMacSystemFont, "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", sans-serif'>
+
+  <defs>
+    <marker id="arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+      <path d="M 0 0 L 10 5 L 0 10 z" fill="#8b949e"/>
+    </marker>
+    <marker id="arrowRed" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+      <path d="M 0 0 L 10 5 L 0 10 z" fill="#cf222e"/>
+    </marker>
+  </defs>
+<rect width="1240" height="240" fill="#ffffff"/>
+<text x="60" y="44" font-size="13" fill="#8b949e" text-anchor="start" font-weight="700">02</text><text x="86" y="44" font-size="16" fill="#1f2328" text-anchor="start" font-weight="600">一条命令的数据流</text>
+
+  <g>
+    <rect x="60" y="80" width="128" height="66" rx="8" fill="#ffffff" stroke="#c9d1d9" stroke-width="1.2"/>
+    <text x="124" y="118" text-anchor="middle" font-size="13.5" font-weight="600" fill="#1f6feb">argv</text>
+    
+  </g>
+
+  <line x1="190" y1="113" x2="202" y2="113" stroke="#8b949e" stroke-width="1.4"
+         marker-end="url(#arrow)"/>
+
+  <g>
+    <rect x="204" y="80" width="128" height="66" rx="8" fill="#ffffff" stroke="#c9d1d9" stroke-width="1.2"/>
+    <text x="268" y="109" text-anchor="middle" font-size="13.5" font-weight="600" fill="#1f6feb">args</text>
+    <text x="268" y="128" text-anchor="middle" font-size="11.5" fill="#57606a">解析</text>
+  </g>
+
+  <line x1="334" y1="113" x2="346" y2="113" stroke="#8b949e" stroke-width="1.4"
+         marker-end="url(#arrow)"/>
+
+  <g>
+    <rect x="348" y="80" width="128" height="66" rx="8" fill="#ffffff" stroke="#c9d1d9" stroke-width="1.2"/>
+    <text x="412" y="109" text-anchor="middle" font-size="13.5" font-weight="600" fill="#1f6feb">config</text>
+    <text x="412" y="128" text-anchor="middle" font-size="11.5" fill="#57606a">读取</text>
+  </g>
+
+  <line x1="478" y1="113" x2="490" y2="113" stroke="#8b949e" stroke-width="1.4"
+         marker-end="url(#arrow)"/>
+
+  <g>
+    <rect x="492" y="80" width="128" height="66" rx="8" fill="#eef4ff" stroke="#c9d1d9" stroke-width="1.2"/>
+    <text x="556" y="118" text-anchor="middle" font-size="13.5" font-weight="600" fill="#1f6feb">命令模块</text>
+    
+  </g>
+
+  <line x1="622" y1="113" x2="634" y2="113" stroke="#8b949e" stroke-width="1.4"
+         marker-end="url(#arrow)"/>
+
+  <g>
+    <rect x="636" y="80" width="128" height="66" rx="8" fill="#ffffff" stroke="#c9d1d9" stroke-width="1.2"/>
+    <text x="700" y="118" text-anchor="middle" font-size="13.5" font-weight="600" fill="#1f6feb">core / adapters</text>
+    
+  </g>
+
+  <line x1="766" y1="113" x2="778" y2="113" stroke="#8b949e" stroke-width="1.4"
+         marker-end="url(#arrow)"/>
+
+  <g>
+    <rect x="780" y="80" width="128" height="66" rx="8" fill="#ffffff" stroke="#c9d1d9" stroke-width="1.2"/>
+    <text x="844" y="109" text-anchor="middle" font-size="13.5" font-weight="600" fill="#1f6feb">schema</text>
+    <text x="844" y="128" text-anchor="middle" font-size="11.5" fill="#57606a">校验</text>
+  </g>
+
+  <line x1="910" y1="113" x2="922" y2="113" stroke="#8b949e" stroke-width="1.4"
+         marker-end="url(#arrow)"/>
+
+  <g>
+    <rect x="924" y="80" width="128" height="66" rx="8" fill="#ffffff" stroke="#c9d1d9" stroke-width="1.2"/>
+    <text x="988" y="109" text-anchor="middle" font-size="13.5" font-weight="600" fill="#1f6feb">audit.end</text>
+    <text x="988" y="128" text-anchor="middle" font-size="11.5" fill="#57606a">+ 渲染</text>
+  </g>
+
+  <line x1="1054" y1="113" x2="1066" y2="113" stroke="#8b949e" stroke-width="1.4"
+         marker-end="url(#arrow)"/>
+
+  <g>
+    <rect x="1068" y="80" width="128" height="66" rx="8" fill="#ffffff" stroke="#c9d1d9" stroke-width="1.2"/>
+    <text x="1132" y="118" text-anchor="middle" font-size="13.5" font-weight="600" fill="#1f6feb">退出码</text>
+    
+  </g>
+<text x="60" y="184" font-size="13" fill="#57606a" text-anchor="start" font-weight="400">失败一律走 AatError：code 前缀决定退出码（usage 2 / content 1 / env 3 / human 4 / internal 1），诊断进 stderr。</text>
+<text x="60" y="206" font-size="13" fill="#57606a" text-anchor="start" font-weight="400">--json 时 stdout 只写一行 JSON（成功是 data，失败是 {error:{code,message,fix,detail}}），消费方永远能 JSON.parse。</text>
+</svg>

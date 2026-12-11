@@ -9,6 +9,11 @@
 
 > **第一次用？直接看 [`docs/09-USAGE.md`](docs/09-USAGE.md)**：装它、跑它、看懂输出，五分钟。
 
+![架构](docs/assets/arch-layers.svg)
+
+三层边界：模型只做决策 · `bin` 只做查表与收口 · `core` 不碰子进程 · `adapters` 是唯一接触外部技术栈的地方。
+完整三张图（分层 / 数据流 / 阶段）见 [`docs/assets/architecture.html`](docs/assets/architecture.html)。
+
 ## 三份东西
 
 | 目录 | 是什么 | 谁用 |
