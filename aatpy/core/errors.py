@@ -18,13 +18,13 @@ class AatError(Exception):
                 "human": EXIT["HUMAN"], "internal": EXIT["CONTENT"]}.get(prefix, EXIT["CONTENT"])
 
 
-def content(message, code="content.generic", fix=""):
-    return AatError(code, message, fix)
+def content(message, code="content.generic", fix="", detail=None):
+    return AatError(code, message, fix, detail)
 
 
-def usage(message, code="usage.generic", fix=""):
-    return AatError(code, message, fix)
+def usage(message, code="usage.generic", fix="", detail=None):
+    return AatError(code, message, fix, detail)
 
 
-def env(message, code="env.generic", fix=""):
-    return AatError(code, message, fix)
+def env(message, code="env.generic", fix="", detail=None):
+    return AatError(code, message, fix, detail)

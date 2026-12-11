@@ -67,7 +67,9 @@ def run(ctx):
     opts = (config.get("runner") or {}).get("options") or {}
     artifacts = run_dir / "test-results"
     cmd = runner.build_command(tests_dir, report_path, smoke=bool(flags.get("smoke")),
-                               output_dir=artifacts, tracing=opts.get("tracing"))
+                               output_dir=artifacts, tracing=opts.get("tracing"),
+                               channel=(config.get("browser") or {}).get("channel", "chrome"),
+                               base_url=config.get("baseUrl"))
     started = time.time()
     proc = subprocess.run(cmd, cwd=root, capture_output=True, text=True,
                           env={**os.environ,

@@ -183,7 +183,7 @@ def plan_files(plan: dict, facts: list[dict]) -> list[dict]:
     ])
     cases = "\n\n\n".join(render_case(c, anchors) for c in plan.get("cases") or [])
     files = [
-        {"path": f"tests/{name}.py", "content": header + cases + "\n"},
+        {"path": f"tests/test_{name}.py", "content": header + cases + "\n"},
         {"path": "support/evidence.py", "content": EVIDENCE_HEADER + _evidence_source(), "generated": True},
     ]
 

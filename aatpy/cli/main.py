@@ -64,7 +64,8 @@ def main(argv=None) -> int:
         if command not in COMMANDS:
             raise AatError("usage.unknown-command", f"未知命令：{command}", fix=f"可用：{', '.join(implemented())}")
         mod = load(command)
-        ctx = {"flags": flags, "sub": parsed["sub"], "root": root, "command": command}
+        ctx = {"flags": flags, "sub": parsed["sub"], "positional": parsed["positional"],
+               "root": root, "command": command}
 
         # 与 Node 版一致：命令成功解析后才建日志；--no-log 时完全不碰 .aat/logs/
         if not flags.get("no-log"):
