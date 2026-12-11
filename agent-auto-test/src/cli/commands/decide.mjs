@@ -37,7 +37,7 @@ function knownAnchors(root) {
   const ids = new Set();
   for (const f of readdirSync(dir).filter((x) => x.endsWith('.json'))) {
     try {
-      const doc = JSON.parse(readFileSync(join(dir, f), 'utf8'));
+      const doc = checkVersion(JSON.parse(readFileSync(join(dir, f), 'utf8')));
       for (const a of doc.anchors ?? []) ids.add(a.id);
     } catch { /* 坏文件交给 recon 抱怨 */ }
   }

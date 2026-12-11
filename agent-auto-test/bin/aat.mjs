@@ -79,7 +79,11 @@ async function main(argv) {
 
     mod = await load(command); // 未知/未实现的命令在这里抛 usage.*
     if (flags.help) {
-      process.stdout.write(`${commandHelp(mod.meta)}\n`);
+      if (flags.json) {
+        process.stdout.write(`${JSON.stringify({ command: mod.meta.name, summary: mod.meta.summary, usage: mod.meta.usage })}\n`);
+      } else {
+        process.stdout.write(`${commandHelp(mod.meta)}\n`);
+      }
       return EXIT.OK;
     }
 
