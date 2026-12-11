@@ -38,6 +38,24 @@ export function renderSummary({ run, triage, plan }) {
   }
   lines.push('');
 
+  lines.push('## 证据（逐步截图）');
+  lines.push('');
+  const withShots = (run.cases ?? []).filter((c) => c.shotIndex?.length);
+  if (!withShots.length) {
+    lines.push('本轮没有截图。生成物里带了 `shot()` 才会截图；手工写的用例需要自己调用。');
+  } else {
+    lines.push('| 用例 | 步骤 | 截图 |');
+    lines.push('|---|---|---|');
+    for (const c of withShots) {
+      for (const s of c.shotIndex) {
+        lines.push(`| ${c.id} | ${s.step === 99 ? '断言前' : `第 ${s.step} 步`} | ${s.label} · [看截图](shots/${s.file}) |`);
+      }
+    }
+    lines.push('');
+    lines.push(`截图目录：\`shots/\`（${withShots.reduce((n, c) => n + c.shotIndex.length, 0)} 张，来自 \`.aat/runs/${run.runId}/shots/\`）`);
+  }
+  lines.push('');
+
   lines.push('## 这一轮没测什么');
   lines.push('');
   if ((plan?.notCovered ?? []).length) {
@@ -67,6 +85,13 @@ export function check({ run, triage, plan, reportText }) {
 
   const customUnreviewed = (plan?.cases ?? []).filter((c) => c.assert?.type === 'custom' && c.needsHumanReview !== true);
   if (customUnreviewed.length) problems.push(`custom 断言未人审：${customUnreviewed.map((c) => c.id).join(', ')}`);
+
+  // 有证据机制时，失败用例必须有截图（否则"红了但没证据"）
+  const anyShots = (run.cases ?? []).some((c) => c.shotIndex?.length);
+  if (anyShots) {
+    const noShot = failedCases.filter((c) => !c.shotIndex?.length);
+    if (noShot.length) problems.push(`失败用例没有截图：${noShot.map((c) => c.id).join(', ')}`);
+  }
 
   return problems;
 }

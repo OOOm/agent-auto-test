@@ -92,6 +92,28 @@ test('闸门：缺 notCovered / 未定性 → 拒绝', () => {
   assert.ok(problems.some((p) => p.includes('notCovered')));
 });
 
+test('报告：证据一节按用例列出逐步截图', () => {
+  const run = runDoc([failed('CASE-02', 'x')]);
+  run.cases[0].shotIndex = [
+    { step: 1, label: '完成：goto', file: 'CASE-02-01-001.png' },
+    { step: 99, label: '断言前：text', file: 'CASE-02-99-002.png' },
+  ];
+  const text = renderSummary({ run, triage: null, plan: { feature: 'x', notCovered: [{ what: 'a', reason: 'b' }] } });
+  assert.match(text, /## 证据（逐步截图）/);
+  assert.match(text, /shots\/CASE-02-01-001\.png/);
+  assert.match(text, /断言前/);
+});
+
+test('闸门：有证据机制时，失败用例没截图 → 拒绝', () => {
+  const run = runDoc([failed('CASE-01', 'x'), failed('CASE-02', 'y')]);
+  run.cases[0].shotIndex = [{ step: 1, label: 'x', file: 'a.png' }];
+  const triage = { items: [{ caseId: 'CASE-01', class: 'B' }, { caseId: 'CASE-02', class: 'B' }] };
+  const plan = { feature: 'x', notCovered: [{ what: 'a', reason: 'b' }] };
+  const text = renderSummary({ run, triage, plan });
+  const problems = check({ run, triage, plan, reportText: text });
+  assert.ok(problems.some((p) => p.includes('没有截图')), JSON.stringify(problems));
+});
+
 test('闸门：全部定性且写了没测什么 → 通过', () => {
   const plan = { feature: 'x', notCovered: [{ what: 'a', reason: 'b' }] };
   const run = runDoc([failed('CASE-01', 'x')]);

@@ -65,11 +65,39 @@ function assertToCode(a, anchors, caseId) {
   }
 }
 
+const EVIDENCE_HELPER = `// 由 aat gen 生成 —— 证据助手：每一步截一张图，索引写到 shots/index.jsonl
+import { appendFileSync, mkdirSync } from 'node:fs';
+import { join } from 'node:path';
+import type { Page } from '@playwright/test';
+
+const DIR = process.env.AAT_SHOTS_DIR ?? 'test-results/evidence';
+let seq = 0;
+
+export async function shot(page: Page, caseId: string, step: number, label: string): Promise<void> {
+  try {
+    mkdirSync(DIR, { recursive: true });
+    seq += 1;
+    const file = \`\${caseId}-\${String(step).padStart(2, '0')}-\${String(seq).padStart(3, '0')}.png\`;
+    await page.screenshot({ path: join(DIR, file), fullPage: true });
+    appendFileSync(join(DIR, 'index.jsonl'),
+      JSON.stringify({ caseId, step, label, file, ts: new Date().toISOString() }) + '\\n');
+  } catch {
+    // 截图失败不该让用例失败：证据是加分项，不是断言
+  }
+}
+`;
+
 export function renderCase(c, anchors) {
   const tags = (c.tags ?? []).length ? ` ${(c.tags ?? []).join(' ')}` : '';
+  // 截图放在动作**之后**：看到的是这一步的效果，这才是"过程证据"
+  const steps = (c.steps ?? []).map((s, i) => [
+    stepToCode(s, anchors, c.id),
+    `  await shot(page, ${q(c.id)}, ${i + 1}, ${q(`完成：${s.action} ${s.anchorId ?? s.value ?? ''}`.trim())});`,
+  ].join('\n'));
   const body = [
     ...(c.precondition ?? []).map((p) => `  // 前置：${p}`),
-    ...(c.steps ?? []).map((s) => stepToCode(s, anchors, c.id)),
+    ...steps,
+    `  await shot(page, ${q(c.id)}, 99, ${q(`断言前：${c.assert?.type ?? 'assert'}`)});`,
     assertToCode(c.assert, anchors, c.id),
   ].join('\n');
   return `test(${q(`${c.id} ${c.title}${tags}`)}, async ({ page }) => {\n${body}\n});`;
@@ -83,6 +111,7 @@ export function planFiles(plan, factsList) {
   const header = [
     '// 由 aat gen 生成 —— 不要手改。改了 aat verify 会报"与 plan 不一致"。',
     "import { test, expect } from '@playwright/test';",
+    "import { shot } from '../support/evidence';",
     '',
     `const FEATURE = ${q(plan.feature ?? 'feature')};`,
     '',
@@ -91,7 +120,10 @@ export function planFiles(plan, factsList) {
   const spec = `${header}\n${cases}\n`;
 
   const name = slug(plan.feature);
-  const files = [{ path: `tests/${name}.spec.ts`, content: spec }];
+  const files = [
+    { path: `tests/${name}.spec.ts`, content: spec },
+    { path: 'support/evidence.ts', content: EVIDENCE_HELPER },
+  ];
 
   // 页面对象：只放真正常用的锚点，避免生成的 POM 变成第二份 facts
   const pageAnchors = [];

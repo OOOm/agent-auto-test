@@ -74,7 +74,7 @@ export function createRunner(ctx) {
         });
     },
 
-    async run({ smoke, tag, case: caseId, repeat = 1, workers, dryRun, rawDir: given } = {}) {
+    async run({ smoke, tag, case: caseId, repeat = 1, workers, dryRun, rawDir: given, shotsDir } = {}) {
       const rawDir = given ?? join(root, '.aat/runs/_raw');
       const args = ['--reporter=json'];
       const grep = [smoke ? '@smoke' : '', tag ?? '', caseId ?? ''].filter(Boolean).join('|');
@@ -86,7 +86,11 @@ export function createRunner(ctx) {
       let exitCode = 0;
       const rounds = Math.max(1, Number(repeat) || 1);
       for (let i = 0; i < rounds; i += 1) {
-        const r = spawnRun(args, { PLAYWRIGHT_JSON_OUTPUT_NAME: join(rawDir, `report-${i}.json`), PLAYWRIGHT_JSON_OUTPUT_DIR: rawDir });
+        const r = spawnRun(args, {
+          PLAYWRIGHT_JSON_OUTPUT_NAME: join(rawDir, `report-${i}.json`),
+          PLAYWRIGHT_JSON_OUTPUT_DIR: rawDir,
+          ...(shotsDir ? { AAT_SHOTS_DIR: shotsDir } : {}),
+        });
         results.push(r);
         if (r.code !== 0) exitCode = r.code === 1 ? 1 : r.code;
         if (dryRun) break;

@@ -5,7 +5,7 @@
  *   1 = 有用例失败、3 = 环境缺件、4 = 需人工介入
  * 环境指纹要能回答"这次跑的是哪个提交、哪个环境、哪台机器"。
  */
-import { writeFileSync, mkdirSync } from 'node:fs';
+import { writeFileSync, mkdirSync, existsSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { execFileSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
@@ -41,10 +41,33 @@ function fingerprint(ctx, runner) {
   };
 }
 
+/** 把逐步截图挂到对应用例上（证据链：case → 截图文件） */
+function attachShots(cases, shotsDir) {
+  const idx = join(shotsDir, 'index.jsonl');
+  if (!existsSync(idx)) return;
+  const byCase = new Map();
+  for (const line of readFileSync(idx, 'utf8').split('\n').filter(Boolean)) {
+    try {
+      const rec = JSON.parse(line);
+      if (!byCase.has(rec.caseId)) byCase.set(rec.caseId, []);
+      byCase.get(rec.caseId).push(rec);
+    } catch { /* 坏行跳过 */ }
+  }
+  for (const c of cases) {
+    const shots = byCase.get(c.id);
+    if (shots?.length) {
+      c.artifacts = { ...(c.artifacts ?? {}), shots: shots.map((x) => toRel(process.cwd(), join(shotsDir, x.file))) };
+      c.shotIndex = shots;
+    }
+  }
+}
+
 export async function run(ctx) {
   const runner = createRunner(ctx);
   const runId = createRunId();
-  const dir = ensureDir(join(runsDir(ctx.root), runId, 'raw'));
+  const runDir = join(runsDir(ctx.root), runId);
+  const dir = ensureDir(join(runDir, 'raw'));
+  const shotsDir = join(runDir, 'shots');
   const started = Date.now();
 
   const repeat = ctx.flags.repeat ? Number(ctx.flags.repeat) : 1;
@@ -56,6 +79,7 @@ export async function run(ctx) {
     workers: ctx.flags.workers ? Number(ctx.flags.workers) : undefined,
     dryRun: Boolean(ctx.flags.dryRun),
     rawDir: dir,
+    shotsDir,
   });
 
   if (ctx.flags.dryRun) {
@@ -71,6 +95,7 @@ export async function run(ctx) {
   }
 
   const normalized = await runner.readResults(join(dir));
+  attachShots(normalized.cases, shotsDir);
   const summary = normalized.summary;
   const exitCode = summary.failed > 0 ? EXIT.CONTENT : EXIT.OK;
 
