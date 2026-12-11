@@ -20,23 +20,31 @@ RUN = {
 
 
 class ClassifyTest(unittest.TestCase):
-    def test_api_business_error_is_A(self):
-        events = [{"kind": "response", "status": 500, "url": "/api/x"}]
-        top = classify(RUN["cases"][0], events)[0]
-        self.assertEqual(top["class"], "A")
-        self.assertIn("api-5xx", top["ruleHits"])
+    """规则表照抄 v0.2.0（git show v0.2.0:agent-auto-test/src/core/triage.mjs）。"""
 
-    def test_locator_not_found_is_B(self):
-        top = classify(RUN["cases"][1], [])[0]
-        self.assertEqual(top["class"], "B")
-        self.assertIn("locator-not-found", top["ruleHits"])
+    def test_net_error_is_C(self):
+        top = classify("page.goto: net::ERR_CONNECTION_REFUSED")[0]
+        self.assertEqual((top["rule"], top["class"], top["confidence"]), ("net-error", "C", 0.85))
 
-    def test_pageerror_is_A(self):
-        top = classify(RUN["cases"][0], [{"kind": "pageerror", "text": "boom"}])[0]
-        self.assertEqual(top["class"], "A")
+    def test_rate_limit_is_C(self):
+        top = classify("HTTP 503 Service Unavailable")[0]
+        self.assertEqual((top["rule"], top["class"]), ("rate-limit", "C"))
 
-    def test_always_has_a_candidate(self):
-        self.assertTrue(classify({"error": {"message": "weird"}}, []))
+    def test_locator_missing_is_A(self):
+        top = classify("strict mode violation: resolved to 0 elements")[0]
+        self.assertEqual((top["rule"], top["class"]), ("locator-missing", "A"))
+
+    def test_assertion_failed_is_B(self):
+        top = classify("expect(locator).toHaveText(expected) failed")[0]
+        self.assertEqual((top["rule"], top["class"]), ("assertion-failed", "B"))
+
+    def test_timeout_is_C(self):
+        top = classify("Timeout 7000ms exceeded")[0]
+        self.assertEqual((top["rule"], top["class"]), ("timeout-no-network", "C"))
+
+    def test_no_rule_hit_means_no_candidate(self):
+        # 规则判不了就空着 —— 编一个原因比说不知道更糟
+        self.assertEqual(classify("something weird happened"), [])
 
 
 class TriageRunTest(unittest.TestCase):
@@ -44,6 +52,14 @@ class TriageRunTest(unittest.TestCase):
         doc = triage_run(RUN)
         self.assertEqual([i["caseId"] for i in doc["items"]], ["CASE-01", "CASE-02"])
         self.assertEqual(doc["stillUndetermined"], ["CASE-01", "CASE-02"])
+        self.assertEqual(doc["items"][0]["errorSignature"], "")
+
+    def test_shape_matches_history(self):
+        it = triage_run(RUN)["items"][0]
+        for key in ("caseId", "title", "errorSignature", "ruleHits", "candidates", "evidence"):
+            self.assertIn(key, it)
+        for key in ("class", "rule", "confidence", "why"):
+            self.assertIn(key, it["candidates"][0])
 
     def test_apply_only_accepts_same_run(self):
         doc = triage_run(RUN)
