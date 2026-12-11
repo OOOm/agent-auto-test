@@ -1,6 +1,8 @@
-# 安装 agent-auto-test 到 CodeBuddy
+# 安装 agent-auto-test 到 CodeBuddy 或 DSH
 #   bash ./install.sh                  → ~/.codebuddy/skills/agent-auto-test
-#   bash ./install.sh --project <dir>  → <dir>/.codebuddy/skills/agent-auto-test
+#   bash ./install.sh --dsh            → ~/.dsh/skills/agent-auto-test
+#   bash ./install.sh --project <dir>  → <dir>/.codebuddy/skills/agent-auto-test（DSH 项目用 --skills-dir <dir>/.dsh/skills）
+#   bash ./install.sh --skills-dir <d> → <d>/agent-auto-test（任意客户端）
 #   bash ./install.sh --force          → 覆盖已存在
 set -euo pipefail
 
@@ -11,6 +13,8 @@ DEST_ROOT="${HOME}/.codebuddy/skills"
 while [ $# -gt 0 ]; do
   case "$1" in
     --project) DEST_ROOT="$2/.codebuddy/skills"; shift 2 ;;
+    --dsh)     DEST_ROOT="${HOME}/.dsh/skills"; shift ;;
+    --skills-dir) DEST_ROOT="$2"; shift 2 ;;
     --force)   FORCE=1; shift ;;
     *) echo "未知参数：$1" >&2; exit 2 ;;
   esac
@@ -34,4 +38,5 @@ cp -R "${SRC}" "${DEST}"
 
 echo "已安装：${DEST}"
 echo "自检：  node $(pwd)/tools/verify-skill.mjs"
-echo "试一下：node \"${DEST}/bin/aat.mjs\" doctor --json   # 未实现时会提示走手工兜底"
+echo "试一下：node \"${DEST}/bin/aat.mjs\" version --json"
+echo "         node \"${DEST}/bin/aat.mjs\" doctor"

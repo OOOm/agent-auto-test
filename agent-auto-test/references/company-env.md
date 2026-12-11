@@ -86,8 +86,8 @@ Video rendering requires ffmpeg binary.
 
 ## 八、CodeBuddy 上的两处配置
 
-- **用户级**：`~/.codebuddy/skills/agent-auto-test/` —— 所有项目可用，适合固定一台办公机
-- **项目级**：`<项目>/.codebuddy/skills/agent-auto-test/` —— 随仓库走，团队共享
+- **用户级**：`~/.codebuddy/skills/agent-auto-test/`（CodeBuddy）或 `~/.dsh/skills/agent-auto-test/`（DSH）—— 所有项目可用，适合固定一台办公机
+- **项目级**：`<项目>/.codebuddy/skills/` 或 `<项目>/.dsh/skills/` —— 随仓库走，团队共享
 
 命令里的 `<skill>` 指安装后的那个目录：
 

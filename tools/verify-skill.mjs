@@ -109,9 +109,20 @@ for (const rel of ['references/vendor/playwright-cli/LICENSE', 'references/vendo
 }
 
 // 6) 设计文档完整性
-const docs = ['00-ARCHITECTURE', '01-WORKFLOW', '02-CLI-CONTRACT', '03-DATA-MODEL', '04-AUDIT-LOG', '05-ADAPTERS', '06-ROADMAP', '07-INPUTS'];
+const docs = ['00-ARCHITECTURE', '01-WORKFLOW', '02-CLI-CONTRACT', '03-DATA-MODEL', '04-AUDIT-LOG', '05-ADAPTERS', '06-ROADMAP', '07-INPUTS', '08-IMPLEMENTATION', '09-USAGE'];
 const missingDocs = docs.filter((d) => !existsSync(join(repoRoot, 'docs', `${d}.md`)));
 if (missingDocs.length) record('error', 'docs.missing', `缺少设计文档：${missingDocs.join(', ')}`, '补 docs/');
+
+// 6.5) 版本号：根 package.json 与 skill 自带的必须一致（安装后只带后者）
+try {
+  const rootV = JSON.parse(readFileSync(join(repoRoot, 'package.json'), 'utf8')).version;
+  const skillV = JSON.parse(readFileSync(join(skillDir, 'package.json'), 'utf8')).version;
+  if (rootV !== skillV) {
+    record('error', 'version.mismatch', `版本不一致：根 ${rootV}，skill ${skillV}`, '两处改成同一版本号');
+  }
+} catch {
+  record('error', 'version.missing', '缺少 package.json（根或 skill 内）', 'skill 目录需要有 package.json，安装后靠它报版本');
+}
 
 // 7) 禁止出现在 SKILL.md 的反模式（防止有人"顺手"把 sleep 写回指南里）
 if (existsSync(skillMdPath)) {

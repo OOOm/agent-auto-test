@@ -24,17 +24,21 @@
 
 ## 安装
 
+```bash
+# macOS / Linux / Git Bash
+bash ./install.sh                 # CodeBuddy → ~/.codebuddy/skills/
+bash ./install.sh --dsh           # DSH（DeepSeek Harness）→ ~/.dsh/skills/
+bash ./install.sh --skills-dir <目录>   # 任意客户端
+```
+
 ```powershell
 # Windows（公司机器）
 powershell -ExecutionPolicy Bypass -File .\install.ps1
+powershell -ExecutionPolicy Bypass -File .\install.ps1 -Dsh    # 装到 DSH
 ```
 
-```bash
-# macOS / Linux / Git Bash
-bash ./install.sh
-```
-
-装到用户级 `~/.codebuddy/skills/agent-auto-test/`（所有项目可用）。加 `--project <目录>` 装到项目级 `<目录>/.codebuddy/skills/`。
+装到用户级 skill 目录（所有项目可用）。加 `--project <目录>` 装到项目级 `<目录>/.codebuddy/skills/`。
+装完重开会话，客户端才会重新扫描 skill 目录。
 
 手工装也可以，直接把 `agent-auto-test/` 整个拷过去：
 

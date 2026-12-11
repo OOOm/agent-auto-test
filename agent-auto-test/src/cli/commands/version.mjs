@@ -16,12 +16,14 @@ export const meta = {
 };
 
 const VERSION = (() => {
-  try {
-    const pkg = JSON.parse(readFileSync(join(SKILL_ROOT, '..', 'package.json'), 'utf8'));
-    return pkg.version ?? '0.0.0';
-  } catch {
-    return '0.0.0';
+  // skill 自带 package.json（安装到 ~/.dsh/skills 或 ~/.codebuddy/skills 时父目录没有）
+  for (const p of [join(SKILL_ROOT, 'package.json'), join(SKILL_ROOT, '..', 'package.json')]) {
+    try {
+      const v = JSON.parse(readFileSync(p, 'utf8')).version;
+      if (v) return v;
+    } catch { /* 试下一个 */ }
   }
+  return '0.0.0';
 })();
 
 export async function run() {

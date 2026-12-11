@@ -33,7 +33,7 @@ node <skill>/bin/aat.mjs doctor --json
 - 退出码 3 → **硬停**，把 `blocking` 和 `fix` 原样转述给人
 - 命令不存在（`Cannot find module`）→ 走文末「手工兜底」
 
-`<skill>` 是安装目录，通常是 `~/.codebuddy/skills/agent-auto-test`（Windows: `%USERPROFILE%\.codebuddy\skills\agent-auto-test`）。
+`<skill>` 是安装目录：CodeBuddy 为 `~/.codebuddy/skills/agent-auto-test`，DSH 为 `~/.dsh/skills/agent-auto-test`（Windows: `%USERPROFILE%\.codebuddy\skills\agent-auto-test`）。
 
 ## 每个阶段的固定动作
 
