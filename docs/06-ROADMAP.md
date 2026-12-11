@@ -95,7 +95,7 @@ aat run --json; aat triage --json | jq '.items[] | {caseId, class, ruleHits}'
 ## M4 · 运维
 
 - `log prune --keep 30`、`log recurring --since 7d`
-- `tests/contract/` 三套契约测试（离线可跑）
+- `test/contract/` 三套契约测试（离线可跑）
 - 换栈演练：写 `adapters/runner/pytest.mjs` + 一份按栈分叉的生成器（`core/gen` 的 pytest 版本），跑通 M2 验收
 - eval：准备 5 条"应该被判 B 类"的历史 bug，跑一遍看 `triage` 命中率
 
@@ -109,9 +109,10 @@ aat run --json; aat triage --json | jq '.items[] | {caseId, class, ruleHits}'
 | `references/vendor/playwright-cli/` | 完成（微软原文 + NOTICE，Apache-2.0） |
 | `agent-auto-test/SKILL.md` | 已按"调命令 + 落决策"改写 |
 | `docs/07-INPUTS.md` 输入源设计 | 完成 |
-| `schemas/` | **未实现**（#6 落地，结构暂以本文档为准） |
-| `bin/` `src/` 其余命令 | **未实现**（M0–M3，见 #5–#10） |
+| `schemas/` | **已实现**：6 份 JSON Schema + 零依赖校验器 |
+| `bin/` `src/` 其余命令 | **已实现**（M0–M3 全部落地，v0.1.0 / v0.2.0） |
 | `ingest` | **已转正**（R1）：零依赖解析器 + 23 项单测，作为正式交付物维护 |
+| 已发布 | v0.1.0（2026-12-11，12 命令）、v0.2.0（2026-12-11，证据与回放 + HTML 报告），见 `CHANGELOG.md` |
 
 ## 文档与实现不一致时的规矩
 

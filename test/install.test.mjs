@@ -24,11 +24,12 @@ test('install --to：装完能跑，版本号跟着走', () => {
     const { dest } = JSON.parse(out);
     assert.ok(existsSync(join(dest, 'SKILL.md')));
     assert.ok(existsSync(join(dest, 'bin/aat.mjs')));
-    assert.equal(JSON.parse(readFileSync(join(dest, 'package.json'), 'utf8')).version, '0.1.0');
+    const expected = JSON.parse(readFileSync(join(ROOT, 'package.json'), 'utf8')).version;
+    assert.equal(JSON.parse(readFileSync(join(dest, 'package.json'), 'utf8')).version, expected);
 
     // 装出来的副本自己能跑
     const v = spawnSync(process.execPath, [join(dest, 'bin/aat.mjs'), 'version', '--json'], { encoding: 'utf8' });
-    assert.equal(JSON.parse(v.stdout).version, '0.1.0');
+    assert.equal(JSON.parse(v.stdout).version, expected);
   } finally {
     rmSync(dir, { recursive: true, force: true });
   }

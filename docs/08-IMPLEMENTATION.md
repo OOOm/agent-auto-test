@@ -1,4 +1,4 @@
-# 08 · 实现架构（v0.1）
+# 08 · 实现架构
 
 > 本文是 `docs/00-ARCHITECTURE.md` 的**落地版**：00 讲"为什么要分层"，本文讲"文件放哪、谁能 import 谁、出错从哪出去"。
 > 冲突时以本文为准；本文改了要同步 00 的框图。
@@ -44,7 +44,7 @@ agent-auto-test/
 │   └── ...
 ├── schemas/                        # facts/plan/run/triage/decision/log 六份 JSON Schema
 ├── assets/scaffold/                # aat init 拷进项目的工程模板
-└── tests/contract/                 # 契约测试：空壳 + 用例名（v0.2 填实现）
+└── （仓库级）test/contract/       # 契约测试：空壳 + 用例名（v0.2.x 填实现；与单测同在 test/）
 （仓库根另有 `tools/`：check-layers / check-docs / check-scaffold-sync / check-labels / build-doc）
 ```
 
@@ -255,7 +255,7 @@ argv
 | `cli/*` | 用 fixture 项目目录跑 `bin/aat.mjs`，断言退出码与 stdout JSON | 否（除 recon/run） |
 | `adapters/browser` | 本地演示页 `scaffold/fixtures/app` | 是 |
 | `adapters/runner` | 对演示工程跑冒烟 | 是 |
-| `tests/contract/` | 空壳 + 用例名（v0.2 填） | 视情况 |
+| `test/contract/`（仓库级） | 空壳 + 用例名（v0.2 填） | 视情况 |
 | `test/integration/` | 需要浏览器的用例，`AAT_E2E=1` 才跑；默认 `npm test` 不碰 | 是 |
 
 **离线可跑是硬约束**：`npm test` 不许依赖网络与浏览器；需要浏览器的测试放 `test/integration/`，用 `AAT_E2E=1` 显式开启。

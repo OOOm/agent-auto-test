@@ -8,7 +8,7 @@ v0.2 随第二个 adapter（pytest / MCP）一起填实现——**先有契约�
 |---|---|---|
 | `browser.contract` | 对本地 `scaffold/fixtures/app` 起页面：`open/goto/snapshot/locator/eval` 结构正确；`saveState` 后 `loadState` 能免登录 | 是 |
 | `runner.contract` | 跑一个必过 spec 得 `exitCode 0` 且 `summary.passed=1`；跑一个必挂 spec 得 `exitCode 1` 且 `cases[0].error.signature` 非空 | 是 |
-| `report.contract` | 给定固定 run + triage 样本，输出文件与 `tests/fixtures/expected/` 快照一致 | 否 |
+| `report.contract` | 给定固定 run + triage 样本，输出文件与 `test/fixtures/expected/` 快照一致 | 否 |
 
 规则：
 
