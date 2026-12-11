@@ -61,7 +61,7 @@ test('apply：模型定性与规则分歧要留痕', () => {
   const t = triageRun(runDoc([failed('CASE-07', 'expect(locator).toHaveText() failed')]));
   const applied = applyDecisions(t, [{
     kind: 'triage',
-    payload: { caseId: 'CASE-07', class: 'A', action: '改用例' },
+    payload: { caseId: 'CASE-07', class: 'A', action: '改用例', runId: t.runId },
     rationale: '手工复现能过，说明是定位器问题',
   }]);
   assert.equal(applied.items[0].class, 'A');

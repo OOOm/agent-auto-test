@@ -12,7 +12,7 @@ export const DEFAULTS = Object.freeze({
   schemaVersion: 1,
   baseUrl: '',
   browser: { channel: 'chrome', cli: '' },
-  runner: { kind: 'playwright-test', testDir: 'tests', options: { trace: 'on' } },
+  runner: { kind: 'playwright-test', testDir: 'tests', options: {} },
   report: { kind: 'markdown', outDir: 'test-report' },
   guards: {
     maxP0: 8,

@@ -3,7 +3,7 @@
  *
  * 归一化是这层唯一的价值：Playwright 的 JSON 报告字段很多，core 只认 docs/03 的 run 结构。
  */
-import { existsSync, readdirSync, readFileSync } from 'node:fs';
+import { existsSync, readdirSync, readFileSync, statSync } from 'node:fs';
 import { join } from 'node:path';
 import { spawn, spawnSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
@@ -21,6 +21,61 @@ export function signatureOf(message = '') {
     .replace(/\s+/g, ' ')
     .trim()
     .slice(0, 160);
+}
+
+/** 从项目 playwright.config 里读出 reporter 名单（用于"合并"而不是"覆盖"，#30） */
+export function detectReporters(configText) {
+  const src = String(configText ?? '').replace(/\/\*[\s\S]*?\*\//g, '').replace(/^\s*\/\/.*$/gm, '');
+  const KNOWN = new Set(['list', 'line', 'dot', 'json', 'junit', 'html', 'github', 'blob', 'null', 'markdown']);
+
+  const at = src.search(/reporter\s*:/);
+  if (at < 0) return [];
+  const after = src.slice(at);
+  const open = after.indexOf('[');
+  let body = after;
+  if (open >= 0) {
+    // 括号配对取出整个数组（`[['html', { outputFolder: 'r' }]]` 要整段吞下）
+    let depth = 0;
+    for (let i = open; i < after.length; i++) {
+      if (after[i] === '[') depth++;
+      else if (after[i] === ']') {
+        depth--;
+        if (depth === 0) { body = after.slice(open, i + 1); break; }
+      }
+    }
+  }
+  return [...body.matchAll(/'([^']+)'|"([^"]+)"/g)]
+    .map((x) => x[1] ?? x[2])
+    .filter((n) => KNOWN.has(n));
+}
+
+function readProjectConfig(root) {
+  for (const f of ['playwright.config.ts', 'playwright.config.mts', 'playwright.config.js', 'playwright.config.mjs']) {
+    const abs = join(root, f);
+    if (existsSync(abs)) return readFileSync(abs, 'utf8');
+  }
+  return '';
+}
+
+/**
+ * 拼 Playwright CLI 参数（#30）
+ * - reporter：永远显式带 json（项目 config 的 json 可能带 outputFile，我们就读不到报告了），
+ *   再按名字合并项目的其它 reporter（options 会丢，docs/02 已说明）
+ * - trace：只有 .aat/config.json 显式写了才传，否则完全跟随项目 config
+ */
+export function buildArgs(ctx, rawDir) {
+  const opts = ctx.config.runner?.options ?? {};
+  const args = [];
+  // json 必须显式带上：项目 config 里的 json 可能带 outputFile，那样我们读不到报告（#30）。
+  // 其余 reporter 按名字合并进来（会丢失它们的 options，如 html 的 outputFolder，docs 已说明）。
+  const projectReporters = detectReporters(readProjectConfig(ctx.root));
+  const reporters = opts.reporter
+    ? [opts.reporter]
+    : [...new Set(['json', ...projectReporters])];
+  args.push(`--reporter=${reporters.join(',')}`);
+  if (opts.trace) args.push('--trace', opts.trace);
+  if (rawDir) args.push('--output', join(rawDir, '..', 'test-results'));
+  return args;
 }
 
 export function createRunner(ctx) {
@@ -76,10 +131,7 @@ export function createRunner(ctx) {
 
     async run({ smoke, tag, case: caseId, repeat = 1, workers, dryRun, rawDir: given, shotsDir } = {}) {
       const rawDir = given ?? join(root, '.aat/runs/_raw');
-      const traceMode = ctx.config.runner?.options?.trace ?? 'on';
-      const args = ['--reporter=json', '--trace', traceMode];
-      const outDir = join(rawDir, '..', 'test-results');
-      args.push('--output', outDir);
+      const args = buildArgs(ctx, rawDir);
       const grep = [smoke ? '@smoke' : '', tag ?? '', caseId ?? ''].filter(Boolean).join('|');
       if (grep) args.push('--grep', grep);
       if (workers) args.push('--workers', String(workers));
@@ -102,6 +154,14 @@ export function createRunner(ctx) {
     },
 
     async readResults(rawDir) {
+      const first = join(rawDir, 'report-0.json');
+      if (!existsSync(first) || statSync(first).size === 0) {
+        throw env('这一轮没有拿到 Playwright 的 JSON 报告（无法判断结果）', {
+          code: 'run-report-missing',
+          fix: '通常是 reporter 被项目 config 改写到了别处：把 playwright.config 的 reporter 里保留 json，' +
+            '或删掉 json 的 outputFile；也可以在 .aat/config.json 设 runner.options.reporter=json',
+        });
+      }
       const files = [];
       for (let i = 0; ; i += 1) {
         const f = join(rawDir, `report-${i}.json`);

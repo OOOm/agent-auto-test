@@ -49,8 +49,11 @@ export function triageRun(runDoc) {
 /** 合并模型 decide 的定性；没有定性的留在 stillUndetermined */
 export function applyDecisions(triageDoc, decisions = []) {
   const byCase = new Map();
+  let ignored = 0;
   for (const d of decisions) {
     if (d.kind !== 'triage') continue;
+    // 只认本轮的决策：没标 runId 的历史决策也不应用（宁可留未定性，也不跨轮污染 #27）
+    if (d.payload?.runId !== triageDoc.runId) { ignored += 1; continue; }
     const caseId = d.payload?.caseId;
     if (caseId) byCase.set(caseId, d);
   }
@@ -67,5 +70,5 @@ export function applyDecisions(triageDoc, decisions = []) {
     };
   });
   const stillUndetermined = items.filter((i) => !i.class || i.class === '未定性').map((i) => i.caseId);
-  return { ...triageDoc, items, stillUndetermined };
+  return { ...triageDoc, items, stillUndetermined, ignoredDecisions: ignored };
 }

@@ -41,7 +41,7 @@ export async function run(ctx) {
     ensureDir(runsDir(ctx.root));
     const out = join(ctx.root, '.aat', 'triage.json');
     writeFileSync(out, `${JSON.stringify(doc, null, 2)}\n`, 'utf8');
-    ctx.log?.event('triage.apply', { runId, undetermined: doc.stillUndetermined });
+    ctx.log?.event('triage.apply', { runId, undetermined: doc.stillUndetermined, ignored: doc.ignoredDecisions ?? 0 });
     const exitCode = doc.stillUndetermined.length ? 1 : 0;
     return { data: { ...doc, path: toRel(ctx.root, out) }, exitCode };
   }

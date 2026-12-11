@@ -8,7 +8,7 @@
 import { existsSync, readFileSync, readdirSync, writeFileSync } from 'node:fs';
 import { join, resolve, relative, isAbsolute } from 'node:path';
 import { content, usage } from '../../core/errors.mjs';
-import { decisionsDir, ensureDir, factsDir, logsDir, toRel } from '../../core/paths.mjs';
+import { decisionsDir, ensureDir, factsDir, logsDir, runsDir, toRel } from '../../core/paths.mjs';
 import { sha256 } from '../../core/audit.mjs';
 import { statSync } from 'node:fs';
 import { validate, loadSchema, checkVersion } from '../../core/validate.mjs';
@@ -16,7 +16,7 @@ import { validate, loadSchema, checkVersion } from '../../core/validate.mjs';
 export const meta = {
   name: 'decide',
   summary: '落一条决策（唯一写入口）',
-  usage: 'aat decide --kind <scope|case|triage|patch|stop> --file <json> [--json]',
+  usage: 'aat decide --kind <scope|case|triage|patch|stop> --file <json> [--run <run-id>] [--json]',
 };
 
 const KINDS = ['scope', 'case', 'triage', 'patch', 'stop'];
@@ -69,6 +69,16 @@ const collectRefs = (obj, key, out = [], bad = []) => {
   return out;
 };
 
+/** 最近一轮的 run-id（triage 决策要绑到具体一轮上，#27） */
+function latestRunId(root) {
+  try {
+    const dir = runsDir(root);
+    return readdirSync(dir).filter((d) => existsSync(join(dir, d, 'results.json'))).sort().at(-1) ?? null;
+  } catch {
+    return null;
+  }
+}
+
 export async function run(ctx) {
   const kind = ctx.flags.kind;
   if (!KINDS.includes(kind)) {
@@ -81,6 +91,17 @@ export async function run(ctx) {
   if (!file) throw usage('缺 --file', { code: 'missing-arg', fix: 'aat decide --kind <k> --file decision.json' });
 
   const payload = readJson(resolve(ctx.root, file));
+  // 定性必须绑定到具体一轮：否则下一轮 --apply 会把上一轮的判断当本轮用（#27）
+  if (kind === 'triage') {
+    const runId = ctx.flags.run ?? latestRunId(ctx.root);
+    if (runId) {
+      if (!payload.runId) payload.runId = runId;
+      // 兼容 `{ "payload": { "caseId": ... } }` 的嵌套写法
+      if (payload.payload && typeof payload.payload === 'object' && !payload.payload.runId) {
+        payload.payload.runId = runId;
+      }
+    }
+  }
   const rationale = String(payload.rationale ?? '').trim();
   if (rationale.length < MIN_RATIONALE) {
     throw usage(`rationale 太短（${rationale.length} 字符，至少 ${MIN_RATIONALE}）`, {
