@@ -16,6 +16,7 @@ import { projectRoot } from '../src/core/paths.mjs';
 function help() {
   const rows = [
     ['version', '打印版本与已实现命令'],
+    ['install', '把 skill 装到 CodeBuddy / DSH 的 skill 目录（--dsh / --codebuddy）'],
     ['doctor', '环境自检，逐项 probe（退出码 3 = 有阻塞缺件）'],
     ['init', '把测试工程模板拷进项目'],
     ['ingest', '解析 Excel/Word 用例与手册'],

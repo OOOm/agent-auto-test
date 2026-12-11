@@ -15,6 +15,22 @@
 
 这套东西是「一个 CLI + 一份 SKILL.md」，凡能读 skill 的客户端都能用：
 
+**不发布到 npm**：仓库是私有的，`package.json` 里 `private: true` + `prepublishOnly` 守卫，
+误跑 `npm publish` 会直接失败。装 skill 只有两种方式：仓库脚本，或包内 `aat install`。
+
+### 用包内命令（不用记路径）
+
+```bash
+node agent-auto-test/bin/aat.mjs install --dsh        # 装进 DSH
+node agent-auto-test/bin/aat.mjs install --codebuddy  # 装进 CodeBuddy
+node agent-auto-test/bin/aat.mjs install --to <目录>  # 装进任意 skills 目录
+node agent-auto-test/bin/aat.mjs install --dsh --force  # 覆盖旧版
+```
+
+已经装过、想升级：重新 clone（或 `git pull`）后加 `--force` 再装一次。
+
+### 用仓库脚本
+
 | 客户端 | 装到哪 | 命令 |
 |---|---|---|
 | **CodeBuddy** | `~/.codebuddy/skills/` | `bash ./install.sh`（Windows：`.\install.ps1`） |
@@ -33,9 +49,8 @@
 
 ```bash
 # 1) 装 skill（用户级，所有项目可用）
-bash ./install.sh                 # CodeBuddy
-bash ./install.sh --dsh           # DSH
-node tools/verify-skill.mjs       # 自检：0 error / 0 warn
+bash ./install.sh --dsh                    # 或 --codebuddy；也可用 aat install --dsh
+node tools/verify-skill.mjs                # 自检：0 error / 0 warn（在仓库里跑）
 
 # 2) 在一个空目录里起工程
 mkdir -p ~/demo && cd ~/demo

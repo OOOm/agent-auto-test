@@ -8,6 +8,7 @@ import { usage } from '../core/errors.mjs';
 
 const MODULES = {
   version: () => import('./commands/version.mjs'),
+  install: () => import('./commands/install.mjs'),
   doctor: () => import('./commands/doctor.mjs'),
   init: () => import('./commands/init.mjs'),
   log: () => import('./commands/log.mjs'),
