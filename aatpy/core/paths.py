@@ -11,5 +11,8 @@ def aat_dir(root: Path) -> Path:
 def runs_dir(root: Path) -> Path:
     return aat_dir(root) / "runs"
 
+def logs_dir(root: Path) -> Path:
+    return aat_dir(root) / "logs"
+
 def to_rel(root: Path, p: Path) -> str:
     return Path(p).resolve().relative_to(root).as_posix()
