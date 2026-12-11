@@ -111,12 +111,27 @@ class InitInstallTest(unittest.TestCase):
             install_cmd.run(ctx(self.root, flags={}))
         self.assertEqual(getattr(e.exception, "code", ""), "usage.target-required")
 
-    def test_install_copies_to_dir(self):
-        dest = self.root / "skills"
-        r = install_cmd.run(ctx(self.root, flags={"to": str(dest)}))
-        self.assertTrue((dest / "aatpy" / "__init__.py").exists())
-        self.assertTrue((dest / "aatpy" / "SKILL.md").exists())
+    def test_install_copies_package_and_skill_md(self):
+        skills = self.root / "skills"
+        r = install_cmd.run(ctx(self.root, flags={"to": str(skills)}))
+        dest = skills / "aatpy"            # 默认 name
+        self.assertTrue((dest / "aatpy" / "__init__.py").exists(), "包必须在 <skill>/aatpy 下，python -m aatpy 才找得到")
+        self.assertTrue((dest / "SKILL.md").exists())
+        self.assertIn("name: agent-auto-test", (dest / "SKILL.md").read_text(encoding="utf-8"))
         self.assertGreater(r["data"]["files"], 10)
+
+    def test_install_keeps_existing_venv(self):
+        dest = self.root / "skills" / "aatpy"
+        venv = dest / ".venv" / "bin"
+        venv.mkdir(parents=True)
+        (venv / "python").write_text("", encoding="utf-8")
+        install_cmd.run(ctx(self.root, flags={"to": str(dest)}))
+        self.assertTrue((venv / "python").exists(), "重装不该删掉已建好的 .venv")
+
+    def test_install_custom_name(self):
+        dest = self.root / "skills"
+        install_cmd.run(ctx(self.root, flags={"to": str(dest), "name": "agent-auto-test"}))
+        self.assertTrue((dest / "agent-auto-test" / "aatpy" / "__init__.py").exists())
 
 
 class AnchorTest(unittest.TestCase):
