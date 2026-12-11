@@ -130,7 +130,7 @@ aat log show 20261211-094000-a3f1 --json | jq '.events[] | select(.event=="comma
 aat log recurring --since 7d --json
 ```
 
-`recurring` 是给 `flaky-and-quarantine.md` 用的：连续 3 次同 `signature` 未定性 → 自动建议进隔离清单。
+`recurring` 用于抖动判定：连续 3 次同 `signature` 未定性 → 自动建议进隔离清单。
 
 ## 完整性
 

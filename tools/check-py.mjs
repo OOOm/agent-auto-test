@@ -22,12 +22,8 @@ const steps = [
   ['语法编译', ['-m', 'compileall', '-q', 'aatpy']],
   ['unittest', ['-m', 'unittest', 'discover', '-s', 'tests-py']],
 ];
-// 两版一致性：同一份 plan 必须得出同样的 lint 结论与 lock hash
-steps.push(['node/python 对拍', null]);
 for (const [name, args] of steps) {
-  const r = args
-    ? spawnSync(python, args, { encoding: 'utf8' })
-    : spawnSync(process.execPath, ['tools/check-plan-parity.mjs'], { encoding: 'utf8' });
+  const r = spawnSync(python, args, { encoding: 'utf8' });
   if (r.status !== 0) {
     console.error(`✖ ${name} 失败\n${r.stdout}\n${r.stderr}`);
     process.exit(1);

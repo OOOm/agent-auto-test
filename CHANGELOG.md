@@ -2,6 +2,15 @@
 
 本项目按 [SemVer](https://semver.org/lang/zh-CN/) 打 tag：`0.x` 阶段 **次版本号**用于新能力，**修订号**用于修 bug。
 
+## 未发布（v0.3.0 目标：主语言切到 Python）
+
+- **Node 版已移除**：`agent-auto-test/` 整体删除，不再保留参考实现（历史留在 git 里）
+- Python 版（`aatpy`）成为唯一实现，已迁 8 个命令：
+  `version` `doctor` `ingest` `plan`（lint/lock）`gen` `verify` `run` `report`（--html / --check）
+- 新增：审计日志（`.aat/logs/*.jsonl`，脱敏、seq 连续）、离线包构建（`tools/build-offline-bundle.py`）
+- 待迁 7 个：`recon` `triage` `decide` `log` `replay` `init` `install`
+- 测试：Python unittest 73 项；CI 改为 setup-python 3.12
+
 ## v0.2.0（2026-12-11）
 
 主题：**证据与回放**。让"跑过了"变成"能被复核"。

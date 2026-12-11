@@ -110,7 +110,8 @@ function walkMd(dir, out = []) {
 }
 const scanFiles = [
   ...files.map((f) => join(docsDir, f)),
-  ...walkMd(join(repoRoot, 'agent-auto-test')).filter((p) => !relative(repoRoot, p).split(sep).includes('vendor')),
+  ...walkMd(join(repoRoot, 'aatpy')),
+  ...walkMd(join(repoRoot, 'tests-py')),
   ...walkMd(join(repoRoot, '.github')),
   join(repoRoot, 'README.md'),
   join(repoRoot, 'SUMMARY.md'),

@@ -2,21 +2,16 @@
   "name": "agent-auto-test-skill",
   "version": "0.2.0",
   "type": "module",
-  "description": "AI 辅助 Web 端到端测试 skill：模型只做决策，执行走命令，过程可审计（Playwright）",
+  "description": "agent-auto-test · Python 版（离线可用，公司机无 Node 场景）",
   "scripts": {
-    "test": "node --test \"test/*.test.mjs\"",
-    "fixtures": "python3 tools/make-fixtures.py",
-    "verify": "node tools/verify-skill.mjs",
-    "ingest:probe": "node agent-auto-test/bin/aat.mjs ingest --source test/fixtures/svn-repo --probe",
-    "ingest": "node agent-auto-test/bin/aat.mjs ingest --source test/fixtures/svn-repo --no-log",
+    "py:test": "python3 -m unittest discover -s tests-py -v",
+    "py:compile": "python3 -m compileall -q aatpy",
     "docs:check": "node tools/check-docs.mjs",
-    "scaffold:check": "node tools/check-scaffold-sync.mjs",
     "labels:check": "node tools/check-labels.mjs",
-    "check": "npm test && node tools/verify-skill.mjs && node tools/check-docs.mjs && node tools/check-scaffold-sync.mjs && node tools/check-layers.mjs && node tools/check-py.mjs",
-    "layers:check": "node tools/check-layers.mjs",
     "arch": "node tools/render-arch.mjs",
-    "prepublishOnly": "node -e \"console.error('这个包不发布到 npm：仓库是私有的，安装走仓库脚本或 aat install'); process.exit(1)\"",
-    "py:check": "node tools/check-py.mjs"
+    "fixtures": "python3 tools/make-fixtures.py",
+    "bundle": "python3 tools/build-offline-bundle.py --python 3.12",
+    "check": "node tools/check-py.mjs && node tools/check-docs.mjs && node tools/check-labels.mjs"
   },
   "devDependencies": {
     "@playwright/cli": "^0.1.26",
@@ -24,9 +19,7 @@
     "playwright-core": "^1.63.0"
   },
   "license": "MIT",
-  "bin": {
-    "aat": "agent-auto-test/bin/aat.mjs"
-  },
+  "bin": {},
   "engines": {
     "node": ">=20"
   },

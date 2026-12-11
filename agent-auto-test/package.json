@@ -1,7 +1,0 @@
-{
-  "name": "agent-auto-test",
-  "version": "0.2.0",
-  "private": true,
-  "type": "module",
-  "description": "AI 辅助 Web 端到端测试 skill：模型只做决策，执行走命令，过程可审计"
-}
