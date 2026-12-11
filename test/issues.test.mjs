@@ -16,6 +16,7 @@ import { buildArgs } from '../agent-auto-test/src/adapters/runner/playwright-tes
 import { writeFiles, planFiles } from '../agent-auto-test/src/core/gen.mjs';
 import { applyDecisions } from '../agent-auto-test/src/core/triage.mjs';
 import { check } from '../agent-auto-test/src/core/report.mjs';
+import { loadConfig } from '../agent-auto-test/src/core/config.mjs';
 
 const ROOT = fileURLToPath(new URL('..', import.meta.url));
 const AAT = join(ROOT, 'agent-auto-test/bin/aat.mjs');
@@ -48,6 +49,24 @@ test('#26 playwright-core 优先从目标工程解析（不是从 skill 目录�
   } finally {
     rmSync(proj, { recursive: true, force: true });
   }
+});
+
+test('#26 doctor 的 browser-core 探针真的会红（不是存在性断言）', async () => {
+  const { probeBrowserCore } = await import('../agent-auto-test/src/cli/commands/doctor.mjs');
+  const missing = probeBrowserCore({ root: '/nope', config: { browser: { driver: 'lib' } } }, () => {
+    const e = new Error('找不到 playwright-core');
+    e.code = 'env.browser-core-missing';
+    e.fix = 'npm i -D @playwright/test';
+    throw e;
+  });
+  assert.equal(missing.ok, false);
+  assert.equal(missing.blocking, true);
+  assert.match(missing.fix, /playwright/);
+
+  // cli 驱动不需要 playwright-core，不应算阻塞
+  const cliDriver = probeBrowserCore({ root: '/nope', config: { browser: { driver: 'cli' } } }, () => { throw new Error('x'); });
+  assert.equal(cliDriver.ok, true);
+  assert.equal(cliDriver.blocking, false);
 });
 
 test('#27 别次运行的归因不会混进本轮报告（闸门拦下）', () => {
@@ -109,44 +128,55 @@ test('#29 页面对象只含本 plan 用到的靶子锚点', () => {
   assert.ok(!page.content.includes('别的站点'), page.content);
 });
 
-test('#30 不覆盖项目的 trace 与 reporter 设置', () => {
+test('#30 不覆盖项目的 trace；reporter 合并且 json 一定在', () => {
   const make = (configText) => {
     const root = mkdtempSync(join(tmpdir(), 'aat-30-'));
     if (configText) writeFileSync(join(root, 'playwright.config.ts'), configText);
     return root;
   };
 
-  // 没配 trace → 不传；项目没有 reporter → 只加 json（解析需要）
+  // 没配 trace → 不传；项目没有 reporter → 只 json
   const r1 = make('');
   try {
     const args = buildArgs({ root: r1, config: { runner: { options: {} } } }, join(r1, '.aat/runs/x/raw'));
     assert.ok(!args.includes('--trace'), '未配置 trace 时不应传 --trace');
-    assert.ok(args.includes('--reporter=json'));
+    assert.ok(args.includes('--reporter=json'), args.join(' '));
   } finally { rmSync(r1, { recursive: true, force: true }); }
 
-  // 项目 reporter 没有 json → 合并，不覆盖
+  // 项目有 reporter → 合并（json 必须在，否则读不到结果）
   const r2 = make("export default { reporter: [['list'], ['html', { outputFolder: 'r' }]] };");
   try {
     const args = buildArgs({ root: r2, config: { runner: { options: {} } } }, join(r2, '.aat/runs/x/raw'));
-    assert.ok(args.includes('--reporter=list,html,json'), args.join(' '));
+    assert.ok(args.includes('--reporter=json,list,html'), args.join(' '));
   } finally { rmSync(r2, { recursive: true, force: true }); }
 
-  // 项目 reporter 已含 json → 一个都不传，完全交给 config
-  const r3 = make("export default { reporter: [['list'], ['json'], ['html']] };");
+  // 项目已含 json（常见 outputFile）→ 仍由 aat 传，保证写到 run 目录
+  const r3 = make("export default { reporter: [['json', { outputFile: 'x/results.json' }]] };");
   try {
     const args = buildArgs({ root: r3, config: { runner: { options: {} } } }, join(r3, '.aat/runs/x/raw'));
-    assert.ok(!args.some((a) => a.startsWith('--reporter')), args.join(' '));
+    assert.ok(args.includes('--reporter=json'), args.join(' '));
   } finally { rmSync(r3, { recursive: true, force: true }); }
 
-  // aat 配置显式指定 trace / reporter → 以 aat 为准
+  // aat 配置显式指定 → 以 aat 为准
   const r4 = make('');
   try {
     const args = buildArgs({ root: r4, config: { runner: { options: { trace: 'on', reporter: 'json' } } } }, join(r4, '.aat/runs/x/raw'));
     assert.ok(args.includes('--trace') && args.includes('on'));
-    assert.ok(args.includes('--reporter=json'));
   } finally { rmSync(r4, { recursive: true, force: true }); }
 });
 
+test('#30 默认配置（loadConfig）不能把探测分支变成死代码', () => {
+  const root = mkdtempSync(join(tmpdir(), 'aat-30def-'));
+  try {
+    mkdirSync(join(root, '.aat'), { recursive: true });
+    writeFileSync(join(root, '.aat', 'config.json'), '{}');
+    const { config } = loadConfig(root);
+    assert.equal(config.runner.options.reporter, undefined, '默认不应写死 reporter');
+    assert.ok(!Object.keys(config.runner.options).includes('trace'), '默认不应写死 trace');
+  } finally {
+    rmSync(root, { recursive: true, force: true });
+  }
+});
 test('#28 走 CLI：升级后 aat gen 必须刷新自己的旧生成物（不是只测 writeFiles）', () => {
   const root = mkdtempSync(join(tmpdir(), 'aat-28cli-'));
   try {

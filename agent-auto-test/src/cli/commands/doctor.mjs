@@ -55,13 +55,13 @@ function resolvePkg(root, name) {
   } catch { return null; }
 }
 
-function probeBrowserCore(ctx) {
+export function probeBrowserCore(ctx, resolve = resolvePlaywrightCore) {
   const driver = ctx.config.browser?.driver ?? 'lib';
   if (driver === 'cli') {
     return { name: 'browser-core', ok: true, blocking: false, detail: 'driver=cli，不需要 playwright-core', fix: '' };
   }
   try {
-    const entry = resolvePlaywrightCore(ctx.root);
+    const entry = resolve(ctx.root);
     return { name: 'browser-core', ok: true, blocking: true, detail: relative(ctx.root, entry) || entry, fix: '' };
   } catch (e) {
     return {

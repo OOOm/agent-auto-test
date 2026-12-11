@@ -3,7 +3,7 @@
  *
  * 归一化是这层唯一的价值：Playwright 的 JSON 报告字段很多，core 只认 docs/03 的 run 结构。
  */
-import { existsSync, readdirSync, readFileSync } from 'node:fs';
+import { existsSync, readdirSync, readFileSync, statSync } from 'node:fs';
 import { join } from 'node:path';
 import { spawn, spawnSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
@@ -65,15 +65,13 @@ function readProjectConfig(root) {
 export function buildArgs(ctx, rawDir) {
   const opts = ctx.config.runner?.options ?? {};
   const args = [];
-  if (opts.reporter) {
-    args.push(`--reporter=${opts.reporter}`);
-  } else {
-    const projectReporters = detectReporters(readProjectConfig(ctx.root));
-    if (!projectReporters.includes('json')) {
-      const merged = [...new Set([...projectReporters, 'json'])];
-      args.push(`--reporter=${merged.join(',')}`);
-    }
-  }
+  // json 必须显式带上：项目 config 里的 json 可能带 outputFile，那样我们读不到报告（#30）。
+  // 其余 reporter 按名字合并进来（会丢失它们的 options，如 html 的 outputFolder，docs 已说明）。
+  const projectReporters = detectReporters(readProjectConfig(ctx.root));
+  const reporters = opts.reporter
+    ? [opts.reporter]
+    : [...new Set(['json', ...projectReporters])];
+  args.push(`--reporter=${reporters.join(',')}`);
   if (opts.trace) args.push('--trace', opts.trace);
   if (rawDir) args.push('--output', join(rawDir, '..', 'test-results'));
   return args;
@@ -155,6 +153,14 @@ export function createRunner(ctx) {
     },
 
     async readResults(rawDir) {
+      const first = join(rawDir, 'report-0.json');
+      if (!existsSync(first) || statSync(first).size === 0) {
+        throw env('这一轮没有拿到 Playwright 的 JSON 报告（无法判断结果）', {
+          code: 'run-report-missing',
+          fix: '通常是 reporter 被项目 config 改写到了别处：把 playwright.config 的 reporter 里保留 json，' +
+            '或删掉 json 的 outputFile；也可以在 .aat/config.json 设 runner.options.reporter=json',
+        });
+      }
       const files = [];
       for (let i = 0; ; i += 1) {
         const f = join(rawDir, `report-${i}.json`);

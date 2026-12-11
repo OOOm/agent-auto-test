@@ -51,8 +51,8 @@ export function applyDecisions(triageDoc, decisions = []) {
   const byCase = new Map();
   for (const d of decisions) {
     if (d.kind !== 'triage') continue;
-    // 决策若标了 runId，只认本轮 —— 否则上一轮的定性会污染这一轮（#27）
-    if (d.payload?.runId && d.payload.runId !== triageDoc.runId) continue;
+    // 只认本轮的决策：没标 runId 的历史决策也不应用（宁可留未定性，也不跨轮污染 #27）
+    if (d.payload?.runId !== triageDoc.runId) continue;
     const caseId = d.payload?.caseId;
     if (caseId) byCase.set(caseId, d);
   }

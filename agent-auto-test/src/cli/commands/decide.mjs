@@ -92,9 +92,15 @@ export async function run(ctx) {
 
   const payload = readJson(resolve(ctx.root, file));
   // 定性必须绑定到具体一轮：否则下一轮 --apply 会把上一轮的判断当本轮用（#27）
-  if (kind === 'triage' && !payload.runId) {
+  if (kind === 'triage') {
     const runId = ctx.flags.run ?? latestRunId(ctx.root);
-    if (runId) payload.runId = runId;
+    if (runId) {
+      if (!payload.runId) payload.runId = runId;
+      // 兼容 `{ "payload": { "caseId": ... } }` 的嵌套写法
+      if (payload.payload && typeof payload.payload === 'object' && !payload.payload.runId) {
+        payload.payload.runId = runId;
+      }
+    }
   }
   const rationale = String(payload.rationale ?? '').trim();
   if (rationale.length < MIN_RATIONALE) {
