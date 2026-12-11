@@ -20,6 +20,8 @@ SUMMARY = {
     "verify": "检查生成物与规范",
     "run": "执行用例并归一结果",
     "report": "渲染报告 + 交付闸门（--html / --check）",
+    "triage": "失败归因：规则初判 + apply",
+    "decide": "落一条决策（唯一写入口）",
 }
 
 

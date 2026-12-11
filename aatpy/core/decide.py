@@ -1,0 +1,85 @@
+"""决策落盘：唯一写入口，校验后写 .aat/decisions/<id>.json。
+
+规则（docs/02/03）：
+- kind ∈ scope|case|triage|patch|stop
+- rationale ≥ 20 字符（没有理由的决策等于没决策）
+- triage 必须带 evidence（相对项目根的路径），且自动绑定当前 run
+"""
+import hashlib
+import json
+import re
+from datetime import datetime
+from pathlib import Path
+
+KINDS = ("scope", "case", "triage", "patch", "stop")
+MIN_RATIONALE = 20
+
+
+class DecideError(Exception):
+    def __init__(self, message, code="usage.bad-decision", fix=""):
+        super().__init__(message)
+        self.code = code
+        self.fix = fix
+
+
+def _next_id(root: Path, kind: str, case_id: str | None) -> str:
+    d = root / ".aat" / "decisions"
+    d.mkdir(parents=True, exist_ok=True)
+    n = len(list(d.glob("*.json"))) + 1
+    tail = hashlib.sha256(f"{kind}:{case_id}:{n}".encode()).hexdigest()[:4]
+    return f"{kind}-{case_id or 'run'}-{tail}"
+
+
+def write_decision(root: Path, kind: str, payload: dict, rationale: str, evidence: list[str], run_id: str | None) -> dict:
+    root = Path(root)
+    if kind not in KINDS:
+        raise DecideError(f"未知 kind：{kind}", fix=f"用 {' | '.join(KINDS)}")
+    rationale = (rationale or "").strip()
+    if len(rationale) < MIN_RATIONALE:
+        raise DecideError(f"rationale 太短（{len(rationale)} 字符，至少 {MIN_RATIONALE}）",
+                          fix='写清"看到了什么、为什么这么判断"')
+
+    if kind == "triage":
+        if not evidence:
+            raise DecideError("triage 决策必须带 evidence（没有证据的定性等于猜）", code="usage.evidence-required",
+                              fix="把截图/trace/results.json 的相对路径写进 evidence[]")
+        if run_id and not payload.get("runId"):
+            payload["runId"] = run_id
+        if payload.get("payload") and isinstance(payload["payload"], dict) and not payload["payload"].get("runId"):
+            payload["payload"]["runId"] = run_id
+
+    for e in evidence:
+        if not isinstance(e, str) or Path(e).is_absolute():
+            raise DecideError(f"evidence 必须是相对项目根的路径：{e}", code="usage.evidence-bad")
+        if not (root / e).is_file():
+            raise DecideError(f"evidence 不是项目内的文件：{e}", code="usage.evidence-missing")
+
+    case_id = payload.get("caseId")
+    decision_id = _next_id(root, kind, case_id)
+    doc = {
+        "schemaVersion": 1,
+        "decisionId": decision_id,
+        "kind": kind,
+        "createdAt": datetime.now().astimezone().isoformat(timespec="seconds"),
+        "inputsHash": "sha256:" + hashlib.sha256(json.dumps(payload, sort_keys=True, ensure_ascii=False).encode()).hexdigest(),
+        "payload": payload,
+        "rationale": rationale,
+        "evidence": evidence,
+        "supersedes": None,
+    }
+    out = root / ".aat" / "decisions" / f"{decision_id}.json"
+    out.write_text(json.dumps(doc, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
+    return {**doc, "path": str(out.relative_to(root).as_posix())}
+
+
+def load_decisions(root: Path) -> list[dict]:
+    d = Path(root) / ".aat" / "decisions"
+    if not d.is_dir():
+        return []
+    out = []
+    for f in sorted(d.glob("*.json")):
+        try:
+            out.append(json.loads(f.read_text(encoding="utf-8")))
+        except json.JSONDecodeError:
+            continue
+    return out
