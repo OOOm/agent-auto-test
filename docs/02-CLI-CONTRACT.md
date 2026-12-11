@@ -9,7 +9,7 @@
 aat <command> [options]
 
 # 没加 PATH（公司机器常见）——永远可用，推荐写全
-node "$HOME/.codebuddy/skills/agentautotest/bin/aat.mjs" <command> [options]
+node "$HOME/.codebuddy/skills/agent-auto-test/bin/aat.mjs" <command> [options]
 ```
 
 Windows PowerShell 里 `$HOME` 可用；`cmd.exe` 用 `%USERPROFILE%`。SKILL.md 里统一写 `node <skill>/bin/aat.mjs`，避免依赖 PATH。

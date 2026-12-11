@@ -1,4 +1,4 @@
-# agentautotest · AI 辅助 Web 端到端测试
+# agent-auto-test · AI 辅助 Web 端到端测试
 
 给 CodeBuddy（以及任何读 `SKILL.md` 的 agent）用的 skill：**模型只做决策，执行全走命令，过程可审计。**
 
@@ -11,9 +11,9 @@
 
 | 目录 | 是什么 | 谁用 |
 |---|---|---|
-| `agentautotest/` | skill 本体，装到 `~/.codebuddy/skills/` | CodeBuddy 的模型 |
+| `agent-auto-test/` | skill 本体，装到 `~/.codebuddy/skills/` | CodeBuddy 的模型 |
 | `docs/` | 设计文档 00–07（架构/工作流/CLI 契约/数据模型/审计日志/适配器/路线图/输入源） | 你和后来接手的人 |
-| `scaffold/` | 可跑的测试工程源（`agentautotest/assets/scaffold/` 由它同步） | 被 `aat init` 拷进项目 |
+| `scaffold/` | 可跑的测试工程源（`agent-auto-test/assets/scaffold/` 由它同步） | 被 `aat init` 拷进项目 |
 
 ## 安装
 
@@ -27,12 +27,12 @@ powershell -ExecutionPolicy Bypass -File .\install.ps1
 bash ./install.sh
 ```
 
-装到用户级 `~/.codebuddy/skills/agentautotest/`（所有项目可用）。加 `--project <目录>` 装到项目级 `<目录>/.codebuddy/skills/`。
+装到用户级 `~/.codebuddy/skills/agent-auto-test/`（所有项目可用）。加 `--project <目录>` 装到项目级 `<目录>/.codebuddy/skills/`。
 
-手工装也可以，直接把 `agentautotest/` 整个拷过去：
+手工装也可以，直接把 `agent-auto-test/` 整个拷过去：
 
 ```bash
-cp -R agentautotest ~/.codebuddy/skills/
+cp -R agent-auto-test ~/.codebuddy/skills/
 ```
 
 装完自检：
@@ -45,7 +45,7 @@ node tools/verify-skill.mjs
 
 直接说需求，触发词写在 frontmatter 的 description 里：
 
-> 用 agentautotest 给采购订单列表页写一套 E2E，先跑冒烟
+> 用 agent-auto-test 给采购订单列表页写一套 E2E，先跑冒烟
 
 它会先跑 `doctor` 确认环境，然后按「定范围 → 探查 → 清单 → 生成 → 执行 → 归因 → 交付」推进，每个判断都落 `aat decide`。遇到环境缺件或需要人工登录，它会停下列给你，不会自己想办法。
 
@@ -54,10 +54,10 @@ node tools/verify-skill.mjs
 | 部分 | 状态 |
 |---|---|
 | `scaffold/` 测试工程 | **已跑通**：7/7 绿（登录态复用、搜索、分页、空态、必填校验、新建回显） |
-| `agentautotest/references/` 知识层 | 完成：用例清单、编码规约、失败归因、抖动隔离、公司环境、排障 |
+| `agent-auto-test/references/` 知识层 | 完成：用例清单、编码规约、失败归因、抖动隔离、公司环境、排障 |
 | `references/vendor/playwright-cli/` | 完成：微软官方原文 + NOTICE（Apache-2.0） |
 | `docs/00–07` | 完成（输入源设计见 `docs/07-INPUTS.md`） |
-| `agentautotest/references/inputs.md` | 完成：用例池/手册怎么用、硬规则、常见坑 |
+| `agent-auto-test/references/inputs.md` | 完成：用例池/手册怎么用、硬规则、常见坑 |
 | `aat ingest` 可行性验证件 | 写过一版零依赖解析器（23 项单测通过），**不计入交付结论**；等 `07-INPUTS.md` 评审后决定转正或丢弃 |
 | `bin/aat.mjs` 其余 11 个子命令 + `schemas/` | **未实现**，见 `docs/06-ROADMAP.md` 的 M0–M3 |
 
@@ -82,8 +82,8 @@ aat log show <run-id>                   # 审计回放
 ## 目录
 
 ```
-agentautotest/
-├── agentautotest/                    ← 装到 ~/.codebuddy/skills/
+agent-auto-test/
+├── agent-auto-test/                    ← 装到 ~/.codebuddy/skills/
 │   ├── SKILL.md                      薄壳：只讲"什么时候调哪个命令"
 │   ├── references/                   知识层（判断依据，不参与执行）
 │   │   ├── test-design-checklist.md   七类必查 / 表单 6 条 / 冒烟 ≤8 / 伪覆盖

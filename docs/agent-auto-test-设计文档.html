@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8" />
 <meta name="viewport" content="width=device-width, initial-scale=1" />
-<title>agentautotest · 设计文档</title>
+<title>agent-auto-test · 设计文档</title>
 <style>
   :root {
     --bg: #ffffff;
@@ -165,7 +165,7 @@
 <body>
 <div class="layout">
   <aside>
-    <div class="brand">agentautotest<small>AI 辅助 Web 端到端测试 · 设计文档</small></div>
+    <div class="brand">agent-auto-test<small>AI 辅助 Web 端到端测试 · 设计文档</small></div>
     
   <div class="nav-group">
     <a class="nav-title" href="#doc-00-ARCHITECTURE">00 · 架构</a>
@@ -203,7 +203,7 @@
 
   <main>
     <header class="page-head">
-      <h1>agentautotest 设计文档</h1>
+      <h1>agent-auto-test 设计文档</h1>
       <p class="lead">
         AI 辅助的 Web 端到端测试 skill。<strong>模型只做决策，执行全部走命令，过程可审计</strong>；
         模块按 cli / core / adapters / schemas 分层，换测试栈只换适配器。
@@ -217,7 +217,7 @@
       <div class="facts">
         <span class="pill"><b>8</b> 篇文档</span>
         <span class="pill"><b>1231</b> 行</span>
-        <span class="pill">生成于 <b>2026年12月11日 10:03</b></span>
+        <span class="pill">生成于 <b>2026年12月11日 10:10</b></span>
         <span class="pill">源文件：<b>docs/*.md</b></span>
         <span class="pill">单文件 · 无外链 · 可离线</span>
       </div>
@@ -267,7 +267,7 @@
 └─────────────────────────────────────────────┘</code></pre></figure>
 <p>依赖方向只有向下。<code>core</code> 里出现 <code>import { chromium } from 'playwright'</code> 就是违规——那说明有东西该进 adapter。</p>
 <h2 id="toc-00-ARCHITECTURE-4">目录树（实现目标）</h2>
-<figure class="code"><pre><code>agentautotest/                       ← skill 本体（装到 ~/.codebuddy/skills/）
+<figure class="code"><pre><code>agent-auto-test/                       ← skill 本体（装到 ~/.codebuddy/skills/）
 ├── SKILL.md                         ← 薄壳：只写&quot;什么情况下调哪个命令&quot;
 ├── references/                      ← 运行时知识（清单/规约/归因/公司环境）
 │   ├── test-design-checklist.md
@@ -419,7 +419,7 @@ Excel/Word 环境    事实卡   用例清单  用例    结果    归因       
 aat &lt;command&gt; [options]
 
 # 没加 PATH（公司机器常见）——永远可用，推荐写全
-node &quot;$HOME/.codebuddy/skills/agentautotest/bin/aat.mjs&quot; &lt;command&gt; [options]</code></pre></figure>
+node &quot;$HOME/.codebuddy/skills/agent-auto-test/bin/aat.mjs&quot; &lt;command&gt; [options]</code></pre></figure>
 <p>Windows PowerShell 里 <code>$HOME</code> 可用；<code>cmd.exe</code> 用 <code>%USERPROFILE%</code>。SKILL.md 里统一写 <code>node &lt;skill&gt;/bin/aat.mjs</code>，避免依赖 PATH。</p>
 <h2 id="toc-02-CLI-CONTRACT-1">全局约定</h2>
 <div class="table-wrap"><table><thead><tr><th>项</th><th>约定</th></tr></thead><tbody><tr><td>输出</td><td>默认人读表格；<code>--json</code> 输出单行对象到 stdout。<strong>诊断信息一律 stderr</strong>，避免污染 JSON</td></tr>
@@ -941,9 +941,9 @@ aat run --json; aat triage --json | jq '.items[] | {caseId, class, ruleHits}'</c
 <h2 id="toc-06-ROADMAP-6">现在的状态</h2>
 <div class="table-wrap"><table><thead><tr><th>已有</th><th>状态</th></tr></thead><tbody><tr><td><code>docs/00–06</code> 设计</td><td>完成（本文档）</td></tr>
 <tr><td><code>scaffold/</code> 可跑测试工程</td><td><strong>已验证</strong>：7/7 绿，含登录态复用、搜索、分页、空态、校验、新建回显</td></tr>
-<tr><td><code>agentautotest/references/</code> 知识层</td><td>完成（清单/规约/归因/抖动/公司环境/排障）</td></tr>
+<tr><td><code>agent-auto-test/references/</code> 知识层</td><td>完成（清单/规约/归因/抖动/公司环境/排障）</td></tr>
 <tr><td><code>references/vendor/playwright-cli/</code></td><td>完成（微软原文 + NOTICE，Apache-2.0）</td></tr>
-<tr><td><code>agentautotest/SKILL.md</code></td><td>已按&quot;调命令 + 落决策&quot;改写</td></tr>
+<tr><td><code>agent-auto-test/SKILL.md</code></td><td>已按&quot;调命令 + 落决策&quot;改写</td></tr>
 <tr><td><code>docs/07-INPUTS.md</code> 输入源设计</td><td>完成</td></tr>
 <tr><td><code>schemas/</code></td><td><strong>未实现</strong>（JSON Schema 文件本身还没落地，结构暂以本文档为准）</td></tr>
 <tr><td><code>bin/</code> <code>src/</code> 其余命令</td><td><strong>未实现</strong>（M0–M3）</td></tr>

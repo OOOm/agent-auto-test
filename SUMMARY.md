@@ -1,4 +1,4 @@
-# agentautotest · 一页总结
+# agent-auto-test · 一页总结
 
 给 CodeBuddy 用的 skill：**AI 辅助 Web 端到端测试**。
 
@@ -9,8 +9,8 @@
 ## 现在有什么
 
 ```
-idea/agentautotest/
-├── agentautotest/            ← 装到 ~/.codebuddy/skills/ 的就是这个目录
+idea/agent-auto-test/
+├── agent-auto-test/            ← 装到 ~/.codebuddy/skills/ 的就是这个目录
 │   ├── SKILL.md              薄壳：只讲"什么时候调哪个命令、什么情况必须停"
 │   ├── references/           判断依据（6 篇）+ vendor/playwright-cli（微软官方原文）
 │   └── assets/scaffold/      可跑的测试工程模板
@@ -75,7 +75,7 @@ idea/agentautotest/
 ## 怎么用
 
 ```bash
-# 1) 安装（装到 ~/.codebuddy/skills/agentautotest）
+# 1) 安装（装到 ~/.codebuddy/skills/agent-auto-test）
 bash install.sh                    # macOS/Linux
 .\install.ps1                      # Windows PowerShell
 
@@ -83,7 +83,7 @@ bash install.sh                    # macOS/Linux
 node tools/verify-skill.mjs
 
 # 3) 在 CodeBuddy 里直接说需求，触发词写在 SKILL.md 的 description 里
-#    "用 agentautotest 给采购订单列表页写一套 E2E，先跑冒烟"
+#    "用 agent-auto-test 给采购订单列表页写一套 E2E，先跑冒烟"
 ```
 
 命令未就绪期间，`SKILL.md` 末尾有「手工兜底」映射表，且强制声明"这不是命令产物"——所以现在装上就能用，只是没有审计日志。
@@ -100,7 +100,7 @@ node tools/verify-skill.mjs
 | `docs/05-ADAPTERS.md` | adapter 接口、契约测试、换栈手册 |
 | `docs/06-ROADMAP.md` | M0–M4，每级带验收命令 |
 | `docs/07-INPUTS.md` | SVN 接入、Excel/Word 解析规则、已知限制 |
-| `docs/agentautotest-设计文档.html` | 上面 8 篇合并成的单文件 HTML（可离线看、可打印） |
+| `docs/agent-auto-test-设计文档.html` | 上面 8 篇合并成的单文件 HTML（可离线看、可打印） |
 
 文档改了重跑 `node tools/build-doc.mjs` 更新 HTML。
 

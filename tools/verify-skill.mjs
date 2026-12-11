@@ -13,7 +13,7 @@ import { fileURLToPath } from 'node:url';
 
 const here = dirname(fileURLToPath(import.meta.url));
 const repoRoot = resolve(here, '..');
-const skillDir = join(repoRoot, 'agentautotest');
+const skillDir = join(repoRoot, 'agent-auto-test');
 const json = process.argv.includes('--json');
 
 const results = [];
@@ -39,7 +39,7 @@ function readFrontmatter(text) {
 // 1) SKILL.md 存在且 frontmatter 合法
 const skillMdPath = join(skillDir, 'SKILL.md');
 if (!existsSync(skillMdPath)) {
-  record('error', 'skill.missing', 'agentautotest/SKILL.md 不存在', '确认目录结构');
+  record('error', 'skill.missing', 'agent-auto-test/SKILL.md 不存在', '确认目录结构');
 } else {
   const text = readFileSync(skillMdPath, 'utf8');
   const fm = readFrontmatter(text);

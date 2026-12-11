@@ -1,10 +1,10 @@
-# 安装 agentautotest 到 CodeBuddy
-#   bash ./install.sh                  → ~/.codebuddy/skills/agentautotest
-#   bash ./install.sh --project <dir>  → <dir>/.codebuddy/skills/agentautotest
+# 安装 agent-auto-test 到 CodeBuddy
+#   bash ./install.sh                  → ~/.codebuddy/skills/agent-auto-test
+#   bash ./install.sh --project <dir>  → <dir>/.codebuddy/skills/agent-auto-test
 #   bash ./install.sh --force          → 覆盖已存在
 set -euo pipefail
 
-SRC="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/agentautotest"
+SRC="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/agent-auto-test"
 FORCE=0
 DEST_ROOT="${HOME}/.codebuddy/skills"
 
@@ -16,7 +16,7 @@ while [ $# -gt 0 ]; do
   esac
 done
 
-DEST="${DEST_ROOT}/agentautotest"
+DEST="${DEST_ROOT}/agent-auto-test"
 
 [ -f "${SRC}/SKILL.md" ] || { echo "找不到 ${SRC}/SKILL.md，请在仓库根目录运行" >&2; exit 2; }
 

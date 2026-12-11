@@ -1,6 +1,6 @@
-# 安装 agentautotest 到 CodeBuddy（Windows PowerShell）
-#   .\install.ps1                     → $HOME\.codebuddy\skills\agentautotest
-#   .\install.ps1 -Project <dir>      → <dir>\.codebuddy\skills\agentautotest
+# 安装 agent-auto-test 到 CodeBuddy（Windows PowerShell）
+#   .\install.ps1                     → $HOME\.codebuddy\skills\agent-auto-test
+#   .\install.ps1 -Project <dir>      → <dir>\.codebuddy\skills\agent-auto-test
 #   .\install.ps1 -Force              → 覆盖已存在
 param(
   [string]$Project = "",
@@ -8,7 +8,7 @@ param(
 )
 
 $ErrorActionPreference = "Stop"
-$src = Join-Path $PSScriptRoot "agentautotest"
+$src = Join-Path $PSScriptRoot "agent-auto-test"
 
 if (-not (Test-Path (Join-Path $src "SKILL.md"))) {
   Write-Error "找不到 $src\SKILL.md，请在仓库根目录运行"
@@ -20,7 +20,7 @@ if ($Project) {
 } else {
   $destRoot = Join-Path $HOME ".codebuddy\skills"
 }
-$dest = Join-Path $destRoot "agentautotest"
+$dest = Join-Path $destRoot "agent-auto-test"
 
 if ((Test-Path $dest) -and (-not $Force)) {
   Write-Host "已存在：$dest" -ForegroundColor Yellow

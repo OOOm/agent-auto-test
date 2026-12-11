@@ -5,10 +5,10 @@ import { tmpdir } from 'node:os';
 import { join, resolve, dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
-import { parseXlsx } from '../agentautotest/src/ingest/xlsx.mjs';
-import { parseDocx } from '../agentautotest/src/ingest/docx.mjs';
-import { probe, ingest, discover } from '../agentautotest/src/ingest/index.mjs';
-import { splitSteps, normalizePriority, matchHeaderRow } from '../agentautotest/src/ingest/columns.mjs';
+import { parseXlsx } from '../agent-auto-test/src/ingest/xlsx.mjs';
+import { parseDocx } from '../agent-auto-test/src/ingest/docx.mjs';
+import { probe, ingest, discover } from '../agent-auto-test/src/ingest/index.mjs';
+import { splitSteps, normalizePriority, matchHeaderRow } from '../agent-auto-test/src/ingest/columns.mjs';
 
 const repoRoot = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 const fixtureRoot = join(repoRoot, 'test/fixtures/svn-repo');

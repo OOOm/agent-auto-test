@@ -86,17 +86,17 @@ Video rendering requires ffmpeg binary.
 
 ## 八、CodeBuddy 上的两处配置
 
-- **用户级**：`~/.codebuddy/skills/agentautotest/` —— 所有项目可用，适合固定一台办公机
-- **项目级**：`<项目>/.codebuddy/skills/agentautotest/` —— 随仓库走，团队共享
+- **用户级**：`~/.codebuddy/skills/agent-auto-test/` —— 所有项目可用，适合固定一台办公机
+- **项目级**：`<项目>/.codebuddy/skills/agent-auto-test/` —— 随仓库走，团队共享
 
 命令里的 `<skill>` 指安装后的那个目录：
 
 ```bash
-node "$HOME/.codebuddy/skills/agentautotest/bin/aat.mjs" doctor --json
+node "$HOME/.codebuddy/skills/agent-auto-test/bin/aat.mjs" doctor --json
 ```
 
 ```powershell
-node "$HOME\.codebuddy\skills\agentautotest\bin\aat.mjs" doctor --json
+node "$HOME\.codebuddy\skills\agent-auto-test\bin\aat.mjs" doctor --json
 ```
 
 命令行能力以 `doctor` 输出的 `implemented` 字段为准；没实现的子命令会明确拒绝，此时按 SKILL.md 的"手工兜底"走。

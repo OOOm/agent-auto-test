@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 /**
- * aat —— agentautotest 的命令入口。契约见 docs/02-CLI-CONTRACT.md。
+ * aat —— agent-auto-test 的命令入口。契约见 docs/02-CLI-CONTRACT.md。
  *
  * 退出码：0 成功 / 1 内容不达标 / 2 用法错误 / 3 环境不满足 / 4 需人工介入
  *
@@ -14,7 +14,7 @@ import { ingest, probe } from '../src/ingest/index.mjs';
 import { createLogger } from '../src/core/audit.mjs';
 
 const here = dirname(fileURLToPath(import.meta.url));
-const pkg = { name: 'agentautotest', version: '0.1.0' };
+const pkg = { name: 'agent-auto-test', version: '0.1.0' };
 
 const IMPLEMENTED = ['ingest', 'version'];
 const PLANNED = ['doctor', 'init', 'recon', 'decide', 'plan', 'gen', 'verify', 'run', 'triage', 'report', 'log'];

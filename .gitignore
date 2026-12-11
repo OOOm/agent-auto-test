@@ -17,3 +17,7 @@ storageState*.json
 
 .DS_Store
 *.log
+
+# Mission 工作区（本地状态，按协议不入库）
+missions/
+.worktrees/

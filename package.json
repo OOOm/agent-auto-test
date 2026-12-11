@@ -1,5 +1,5 @@
 {
-  "name": "agentautotest-skill",
+  "name": "agent-auto-test-skill",
   "version": "0.1.0",
   "private": true,
   "type": "module",
@@ -8,7 +8,7 @@
     "test": "node --test test/*.test.mjs",
     "fixtures": "python3 tools/make-fixtures.py",
     "verify": "node tools/verify-skill.mjs",
-    "ingest:probe": "node agentautotest/bin/aat.mjs ingest --source test/fixtures/svn-repo --probe",
-    "ingest": "node agentautotest/bin/aat.mjs ingest --source test/fixtures/svn-repo --no-log"
+    "ingest:probe": "node agent-auto-test/bin/aat.mjs ingest --source test/fixtures/svn-repo --probe",
+    "ingest": "node agent-auto-test/bin/aat.mjs ingest --source test/fixtures/svn-repo --no-log"
   }
 }

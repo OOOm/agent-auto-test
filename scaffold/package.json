@@ -1,9 +1,9 @@
 {
-  "name": "agentautotest-scaffold",
+  "name": "agent-auto-test-scaffold",
   "version": "1.0.0",
   "private": true,
   "type": "module",
-  "description": "Web 端到端测试脚手架（agentautotest skill 自带，Playwright + 系统 Chrome）",
+  "description": "Web 端到端测试脚手架（agent-auto-test skill 自带，Playwright + 系统 Chrome）",
   "scripts": {
     "test": "playwright test",
     "test:smoke": "playwright test --grep @smoke",

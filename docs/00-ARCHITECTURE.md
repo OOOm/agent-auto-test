@@ -61,7 +61,7 @@ AI 做自动化测试翻车，几乎从不是"不会写 Playwright 代码"，而
 ## 目录树（实现目标）
 
 ```
-agentautotest/                       ← skill 本体（装到 ~/.codebuddy/skills/）
+agent-auto-test/                       ← skill 本体（装到 ~/.codebuddy/skills/）
 ├── SKILL.md                         ← 薄壳：只写"什么情况下调哪个命令"
 ├── references/                      ← 运行时知识（清单/规约/归因/公司环境）
 │   ├── test-design-checklist.md

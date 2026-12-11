@@ -1,5 +1,5 @@
 ---
-name: agentautotest
+name: agent-auto-test
 description: 给 Web 页面或业务流程写、跑、修 Playwright 端到端自动化测试时使用，也用于跑一轮回归/冒烟、把手工用例变成可跑脚本、定位"用例为什么红"、判断"是不是抖动"。触发说法：给这个页面写自动化测试、把这批用例自动化、跑一轮回归、冒烟测一下、这个用例挂了帮我修、为什么这条测试时好时坏、生成测试脚本、补几条 E2E、做个自动化验收。
 ---
 
@@ -33,7 +33,7 @@ node <skill>/bin/aat.mjs doctor --json
 - 退出码 3 → **硬停**，把 `blocking` 和 `fix` 原样转述给人
 - 命令不存在（`Cannot find module`）→ 走文末「手工兜底」
 
-`<skill>` 是安装目录，通常是 `~/.codebuddy/skills/agentautotest`（Windows: `%USERPROFILE%\.codebuddy\skills\agentautotest`）。
+`<skill>` 是安装目录，通常是 `~/.codebuddy/skills/agent-auto-test`（Windows: `%USERPROFILE%\.codebuddy\skills\agent-auto-test`）。
 
 ## 每个阶段的固定动作
 

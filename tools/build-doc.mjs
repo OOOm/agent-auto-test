@@ -17,7 +17,7 @@ const docsDir = join(repoRoot, 'docs');
 const outArgIndex = process.argv.indexOf('--out');
 const outPath = outArgIndex > -1
   ? resolve(process.argv[outArgIndex + 1])
-  : join(docsDir, 'agentautotest-设计文档.html');
+  : join(docsDir, 'agent-auto-test-设计文档.html');
 
 const esc = (s) => s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
 
@@ -219,7 +219,7 @@ const html = `<!doctype html>
 <head>
 <meta charset="utf-8" />
 <meta name="viewport" content="width=device-width, initial-scale=1" />
-<title>agentautotest · 设计文档</title>
+<title>agent-auto-test · 设计文档</title>
 <style>
   :root {
     --bg: #ffffff;
@@ -381,13 +381,13 @@ const html = `<!doctype html>
 <body>
 <div class="layout">
   <aside>
-    <div class="brand">agentautotest<small>AI 辅助 Web 端到端测试 · 设计文档</small></div>
+    <div class="brand">agent-auto-test<small>AI 辅助 Web 端到端测试 · 设计文档</small></div>
     ${nav}
   </aside>
 
   <main>
     <header class="page-head">
-      <h1>agentautotest 设计文档</h1>
+      <h1>agent-auto-test 设计文档</h1>
       <p class="lead">
         AI 辅助的 Web 端到端测试 skill。<strong>模型只做决策，执行全部走命令，过程可审计</strong>；
         模块按 cli / core / adapters / schemas 分层，换测试栈只换适配器。

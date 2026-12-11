@@ -1,4 +1,4 @@
-# 测试工程（由 agentautotest 的 `aat init` 或手工拷贝生成）
+# 测试工程（由 agent-auto-test 的 `aat init` 或手工拷贝生成）
 
 ## 三步跑起来
 

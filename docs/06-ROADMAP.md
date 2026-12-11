@@ -105,9 +105,9 @@ aat run --json; aat triage --json | jq '.items[] | {caseId, class, ruleHits}'
 |---|---|
 | `docs/00–06` 设计 | 完成（本文档） |
 | `scaffold/` 可跑测试工程 | **已验证**：7/7 绿，含登录态复用、搜索、分页、空态、校验、新建回显 |
-| `agentautotest/references/` 知识层 | 完成（清单/规约/归因/抖动/公司环境/排障） |
+| `agent-auto-test/references/` 知识层 | 完成（清单/规约/归因/抖动/公司环境/排障） |
 | `references/vendor/playwright-cli/` | 完成（微软原文 + NOTICE，Apache-2.0） |
-| `agentautotest/SKILL.md` | 已按"调命令 + 落决策"改写 |
+| `agent-auto-test/SKILL.md` | 已按"调命令 + 落决策"改写 |
 | `docs/07-INPUTS.md` 输入源设计 | 完成 |
 | `schemas/` | **未实现**（JSON Schema 文件本身还没落地，结构暂以本文档为准） |
 | `bin/` `src/` 其余命令 | **未实现**（M0–M3） |
