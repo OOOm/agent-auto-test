@@ -200,12 +200,53 @@
   "cases": [
     { "id": "CASE-01", "title": "…", "status": "passed", "durationMs": 2200,
       "retries": 0, "file": "tests/order.spec.ts", "line": 42,
-      "artifacts": { "trace": null, "screenshot": null } }
+      "artifacts": { "trace": null, "failureShot": null, "shots": [], "events": null } }
   ]
 }
 ```
 
 失败用例额外带 `error: { message, stackFirstLine, signature }`。`signature` 是去除数字/路径/耗时后的错误指纹，用于"同一处反复挂"的聚类。
+
+### run 目录里的证据
+
+一次运行除 `results.json` 外，还可能带这些（**仅 adapter 声明 `capability.evidence` 时**）：
+
+```
+.aat/runs/<run-id>/
+├── results.json
+├── raw/       report-N.json        # runner 原生报告
+├── shots/     <CASE>-<step>-<seq>.png
+│              index.jsonl          # 每行 {schemaVersion,caseId,step,label,file,ts}
+├── events/    <caseId>.jsonl       # 每行 {schemaVersion,t,kind,type?,method?,url?,status?,text?}
+├── test-results/…/trace.zip        # 由 runner 的 --output 定向到 run 目录
+└── artifacts/…
+```
+
+`results.json` 里对应用例带 `artifacts`：
+
+```json
+{
+  "id": "CASE-02",
+  "status": "failed",
+  "artifacts": {
+    "shots": [".aat/runs/<id>/shots/CASE-02-01-001.png"],
+    "trace": ".aat/runs/<id>/test-results/<用例>-<标题>/trace.zip",
+    "failureShot": ".aat/runs/<id>/test-results/<用例>-<标题>/test-failed-1.png",
+    "events": ".aat/runs/<id>/events/CASE-02.jsonl"
+  },
+  "shotIndex": [{ "schemaVersion": 1, "step": 1, "label": "完成：goto", "file": "CASE-02-01-001.png" }]
+}
+```
+
+顶层 `evidence: { enabled, source }` 表示这一轮**是否采集了证据**——交付闸门读它，
+而不是读某个用例上有没有截图（否则换栈后闸门会静默失效）。
+
+证据格式版本在生成物里：`support/evidence.ts` 导出 `EVIDENCE_VERSION`，每条记录带 `schemaVersion`。
+
+**迁移 v0 → v1**：v0 的记录没有 `schemaVersion`（字段集与 v1 完全相同）。
+`Runner.evidence()` 把缺省值按 `1` 归一，并在该条记录上标 `legacy: true`。
+升级 skill 后应先跑一次 `aat gen` 刷新 `support/evidence.ts`；没刷新也不会丢结果，
+但 `legacy` 标记会一直出现在证据里，提醒你项目还在用旧 helper。
 
 ## triage（`.aat/triage.json`）
 

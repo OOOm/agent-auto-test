@@ -3,7 +3,8 @@
  *
  * 契约见 docs/02-CLI-CONTRACT.md：--check 不过 → exit 1，并列出缺什么。
  */
-import { existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync, copyFileSync } from 'node:fs';
+import { existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync, copyFileSync, rmSync } from 'node:fs';
+import { dirname } from 'node:path';
 import { join } from 'node:path';
 import { content } from '../../core/errors.mjs';
 import { runsDir, toRel } from '../../core/paths.mjs';
@@ -35,14 +36,26 @@ export async function run(ctx) {
   const text = renderSummary({ run: runDoc, triage: triageDoc, plan });
   const outDir = join(ctx.root, ctx.config.report?.outDir ?? 'test-report');
   mkdirSync(outDir, { recursive: true });
-  // 证据跟着报告走：复制截图到 test-report/shots/，报告里的相对链接才打得开
-  const shotsSrc = join(runsDir(ctx.root), runId, 'shots');
-  if (existsSync(shotsSrc)) {
-    const shotsDst = join(outDir, 'shots');
-    mkdirSync(shotsDst, { recursive: true });
-    for (const f of readdirSync(shotsSrc)) {
-      if (f.endsWith('.png') || f === 'index.jsonl') copyFileSync(join(shotsSrc, f), join(shotsDst, f));
+  // 证据跟着报告走：截图、事件流、trace 全部复制进 test-report/evidence/，
+  // 报告被单独归档时链接也不会断。
+  const evDst = join(outDir, 'evidence');
+  // 每轮重建，避免上一轮的截图/trace 混进来（报告要能对得上 run-id）
+  rmSync(evDst, { recursive: true, force: true });
+  rmSync(join(outDir, 'shots'), { recursive: true, force: true });
+  const copyInto = (srcDir, sub) => {
+    if (!existsSync(srcDir)) return;
+    const dst = join(evDst, sub);
+    mkdirSync(dst, { recursive: true });
+    for (const f of readdirSync(srcDir)) {
+      const abs = join(srcDir, f);
+      if (!existsSync(abs)) continue;
+      copyFileSync(abs, join(dst, f));
     }
+  };
+  copyInto(join(runsDir(ctx.root), runId, 'shots'), 'shots');
+  copyInto(join(runsDir(ctx.root), runId, 'events'), 'events');
+  for (const c of runDoc.cases ?? []) {
+    if (c.artifacts?.trace) copyInto(dirname(join(ctx.root, c.artifacts.trace)), join('traces', c.id));
   }
 
   const out = join(outDir, 'summary.md');

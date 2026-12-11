@@ -52,9 +52,12 @@
 ### 换成 pytest-playwright
 
 1. 新增 `adapters/runner/pytest.mjs`：`run()` 调 `python -m pytest --json-report`；`readResults()` 把 `report.json` 映射成统一 `run` 结构
-2. `gen` 加一个按栈分叉的生成器（pytest 版），plan 的 `assert.type` 词表映射到 `assert`/`pytest.raises`
+2. `gen` 加一个按栈分叉的生成器（pytest 版），plan 的 `assert.type` 词表映射到 `assert`/`pytest.raises`；
+   **证据采集也要按栈分叉**（pytest 用 `--screenshot` + `pytest-html` 或自写 fixture），
+   并在 adapter 的 `evidence(runDir)` 里归一化成 docs/03 的证据结构
 3. `capability.repeat` 用 `--count`（pytest-repeat）实现；不支持就在 `capability` 里置 false，`aat run --repeat` 直接退出码 2 说明不支持，**而不是静默忽略**
-4. 改配置 `"runner": { "kind": "pytest" }`
+4. 改配置 `"runner": { "kind": "pytest" }`；`runner.options` 里放本栈的选项（如 `trace`）
+5. 声明 `capability.trace` / `capability.evidence`：不支持就让 `aat replay` exit 2、报告写明"本轮无证据"，**不许静默降级**
 
 `core` 一行不改，这是分层的验收标准。
 

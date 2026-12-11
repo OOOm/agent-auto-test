@@ -24,7 +24,7 @@ const asJson = process.argv.includes('--json');
 const ALLOW = {
   core: { prefixes: ['src/core/'], builtins: true, forbid: ['node:child_process', 'child_process', 'playwright', 'playwright-core', '@playwright/cli', '@playwright/test'] },
   adapters: { prefixes: ['src/core/', 'src/adapters/'], builtins: true, forbid: [] },
-  cli: { prefixes: ['src/core/', 'src/adapters/', 'src/ingest/', 'src/cli/'], builtins: true, forbid: [] },
+  cli: { prefixes: ['src/core/', 'src/adapters/', 'src/ingest/', 'src/cli/'], builtins: true, forbid: ['node:child_process', 'child_process', 'playwright', 'playwright-core', '@playwright/cli', '@playwright/test'] },
   ingest: { prefixes: ['src/core/', 'src/ingest/'], builtins: true, forbid: [] },
   bin: { prefixes: ['src/cli/registry.mjs', 'src/cli/render.mjs', 'src/cli/args.mjs', 'src/core/errors.mjs', 'src/core/audit.mjs', 'src/core/config.mjs', 'src/core/paths.mjs'], builtins: true, forbid: [] },
 };

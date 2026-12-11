@@ -71,6 +71,19 @@ test('replay：没有 trace 时明确说原因（exit 1）', () => {
   }
 });
 
+test('replay：runner 不支持回放 → exit 2（不许猜别家的命令）', () => {
+  const root = project();
+  try {
+    mkdirSync(join(root, '.aat'), { recursive: true });
+    writeFileSync(join(root, '.aat/config.json'), JSON.stringify({ schemaVersion: 1, runner: { kind: 'pytest' } }));
+    const { code, err } = run(['replay', '--print', '--json', '--no-log'], root);
+    assert.equal(code, 2);
+    assert.match(err, /runner-unsupported/);
+  } finally {
+    rmSync(root, { recursive: true, force: true });
+  }
+});
+
 test('replay：run-id 不存在 → exit 1', () => {
   const root = project();
   try {

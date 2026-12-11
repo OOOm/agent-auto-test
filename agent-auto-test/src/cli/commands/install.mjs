@@ -1,8 +1,8 @@
 /**
  * aat install —— 把 skill 装到某个客户端的 skill 目录。
  *
- * 用途：`npx agent-auto-test@latest install --dsh` 一条命令装好，
- * 不必再 clone 仓库跑 install.sh。
+ * 用途：clone 仓库后 `node agent-auto-test/bin/aat.mjs install --dsh` 一条命令装好，
+ * 不必手动拷目录。本项目不发布 npm（package.json private + prepublishOnly 守卫）。
  *
  * 契约见 docs/09-USAGE.md「装到哪个客户端」。
  */

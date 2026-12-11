@@ -7,14 +7,14 @@
  */
 import { writeFileSync, mkdirSync, existsSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { execFileSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import { platform, arch } from 'node:os';
 import { EXIT, content, env } from '../../core/errors.mjs';
 import { createRunId } from '../../core/audit.mjs';
 import { ensureDir, runsDir, toRel } from '../../core/paths.mjs';
 import { validate, loadSchema } from '../../core/validate.mjs';
-import { createRunner } from '../../adapters/runner/playwright-test.mjs';
+import { createRunner } from '../../adapters/runner/index.mjs';
+import { gitInfo } from '../../adapters/system/probe.mjs';
 import { table } from '../render.mjs';
 
 export const meta = {
@@ -24,63 +24,46 @@ export const meta = {
 };
 
 function fingerprint(ctx, runner) {
-  let gitCommit = '';
-  let gitDirty = null;
-  try {
-    gitCommit = execFileSync('git', ['rev-parse', '--short', 'HEAD'], { cwd: ctx.root, encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] }).trim();
-    gitDirty = execFileSync('git', ['status', '--porcelain'], { cwd: ctx.root, encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] }).trim().length > 0;
-  } catch { /* 不是 git 仓库也没关系 */ }
+  const git = gitInfo(ctx.root);
   return {
     node: process.version,
     runner: runner.version,
     browser: ctx.config.browser?.channel ?? 'chrome',
-    gitCommit,
-    gitDirty,
+    gitCommit: git.commit,
+    gitDirty: git.dirty,
     baseUrlHash: `sha256:${createHash('sha256').update(ctx.config.baseUrl ?? '').digest('hex').slice(0, 8)}`,
     os: `${platform()}-${arch()}`,
   };
 }
 
-/** 把逐步截图挂到对应用例上（证据链：case → 截图文件） */
-function attachShots(cases, shotsDir) {
-  const idx = join(shotsDir, 'index.jsonl');
-  if (!existsSync(idx)) return;
-  const byCase = new Map();
-  for (const line of readFileSync(idx, 'utf8').split('\n').filter(Boolean)) {
-    try {
-      const rec = JSON.parse(line);
-      if (!byCase.has(rec.caseId)) byCase.set(rec.caseId, []);
-      byCase.get(rec.caseId).push(rec);
-    } catch { /* 坏行跳过 */ }
-  }
+/** 把 adapter 归一化好的证据挂到用例上（cli 不认识具体格式） */
+function attachEvidence(cases, evidence, root) {
   for (const c of cases) {
-    const shots = byCase.get(c.id);
-    if (shots?.length) {
-      c.artifacts = { ...(c.artifacts ?? {}), shots: shots.map((x) => toRel(process.cwd(), join(shotsDir, x.file))) };
-      c.shotIndex = shots;
+    const e = evidence?.byCase?.[c.id];
+    if (!e) continue;
+    c.artifacts = { ...(c.artifacts ?? {}) };
+    if (e.shots?.length) {
+      c.artifacts.shots = e.shots.map((x) => toRel(root, x.path));
+      c.shotIndex = e.shots.map((x) => ({ schemaVersion: x.schemaVersion ?? 0, step: x.step, label: x.label, file: x.file }));
     }
+    if (e.events) c.artifacts.events = toRel(root, e.events);
   }
 }
 
-/** Playwright 的附件（trace/screenshot/error-context）挂到用例；事件文件也一并挂上 */
-function attachArtifacts(cases, attachments, root, shotsDir) {
+/** Playwright 的附件（trace / 失败截图 / error-context）挂到用例 */
+function attachArtifacts(cases, attachments, root) {
   const byCase = new Map();
   for (const a of attachments) {
     if (!byCase.has(a.caseId)) byCase.set(a.caseId, []);
-    byCase.get(a.caseId).push({ kind: a.name, contentType: a.contentType, path: toRel(root, a.path) });
+    byCase.get(a.caseId).push({ kind: a.name, path: toRel(root, a.path) });
   }
-  const eventsDir = join(shotsDir, '..', 'events');
   for (const c of cases) {
     const arts = byCase.get(c.id) ?? [];
     const trace = arts.find((x) => x.kind === 'trace');
     const shot = arts.find((x) => x.kind === 'screenshot');
-    const evFile = join(eventsDir, `${c.id}.jsonl`);
-    c.artifacts = {
-      ...(c.artifacts ?? {}),
-      ...(trace ? { trace: trace.path } : {}),
-      ...(shot ? { failureShot: shot.path } : {}),
-      ...(existsSync(evFile) ? { events: toRel(root, evFile) } : {}),
-    };
+    c.artifacts = { ...(c.artifacts ?? {}) };
+    if (trace) c.artifacts.trace = trace.path;
+    if (shot) c.artifacts.failureShot = shot.path;
   }
 }
 
@@ -117,8 +100,9 @@ export async function run(ctx) {
   }
 
   const normalized = await runner.readResults(join(dir));
-  attachShots(normalized.cases, shotsDir);
-  attachArtifacts(normalized.cases, normalized.artifacts ?? [], ctx.root, shotsDir);
+  const evidence = await runner.evidence(runDir);
+  attachArtifacts(normalized.cases, normalized.artifacts ?? [], ctx.root);
+  attachEvidence(normalized.cases, evidence, ctx.root);
   const summary = normalized.summary;
   const exitCode = summary.failed > 0 ? EXIT.CONTENT : EXIT.OK;
 
@@ -128,6 +112,7 @@ export async function run(ctx) {
     startedAt: new Date(started).toISOString(),
     durationMs: Date.now() - started,
     command: `aat run${ctx.flags.smoke ? ' --smoke' : ''}`,
+    evidence: { enabled: Boolean(evidence?.enabled), source: 'runner' },
     exitCode,
     fingerprint: fingerprint(ctx, runner),
     summary,
@@ -138,7 +123,7 @@ export async function run(ctx) {
   if (!valid) {
     throw content(`results 不符合 run schema：${errors.map((e) => `${e.path} ${e.msg}`).join('；')}`, {
       code: 'run-invalid',
-      fix: '这是 runner 适配器的 bug，请附 .aat/runs/ 下的报告提 issue',
+      fix: '先跑 aat gen 刷新 support/evidence.ts（证据格式随 skill 升级）；仍失败请附 .aat/runs/ 下的报告提 issue',
     });
   }
 

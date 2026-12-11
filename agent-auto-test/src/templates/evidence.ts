@@ -11,6 +11,10 @@ import type { Page } from '@playwright/test';
 
 export { expect };
 
+// 证据格式版本：改了字段就 +1，并在 docs/03「证据」一节记迁移说明。
+// aat gen 会把这个文件当生成物刷新；项目若要自定义，请复制成自己的 helper。
+export const EVIDENCE_VERSION = 1;
+
 const SHOT_DIR = process.env.AAT_SHOTS_DIR ?? 'test-results/evidence/shots';
 const EVENT_DIR = process.env.AAT_EVIDENCE_DIR ?? 'test-results/evidence/events';
 const MAX_EVENTS = 3000;
@@ -25,7 +29,7 @@ export async function shot(page: Page, caseId: string, step: number, label: stri
     const file = `${caseId}-${String(step).padStart(2, '0')}-${String(seq).padStart(3, '0')}.png`;
     await page.screenshot({ path: join(SHOT_DIR, file), fullPage: true });
     appendFileSync(join(SHOT_DIR, 'index.jsonl'),
-      JSON.stringify({ caseId, step, label, file, ts: new Date().toISOString() }) + '\n');
+      JSON.stringify({ schemaVersion: EVIDENCE_VERSION, caseId, step, label, file, ts: new Date().toISOString() }) + '\n');
   } catch {
     // 截图失败不打断用例
   }
@@ -40,30 +44,31 @@ type Ev = Record<string, unknown>;
 export const test = base.extend<{ evidence: void }>({
   evidence: [async ({ page }, use, testInfo) => {
     const m = /CASE-\d+/.exec(testInfo.title);
-    const caseId = m ? m[0] : `TEST-${testInfo.workerIndex}`;
+    // 非 CASE-nn 的用例（手写 spec / setup）用 testId 保证不互相覆盖
+    const caseId = m ? m[0] : `T-${testInfo.testId.slice(0, 8)}`;
     const events: Ev[] = [];
     const t0 = Date.now();
     const at = (): number => Date.now() - t0;
 
     page.on('console', (msg) => {
       if (events.length >= MAX_EVENTS) return;
-      events.push({ t: at(), kind: 'console', type: msg.type(), text: msg.text().slice(0, 500) });
+      events.push({ schemaVersion: EVIDENCE_VERSION, t: at(), kind: 'console', type: msg.type(), text: msg.text().slice(0, 500) });
     });
     page.on('pageerror', (err) => {
       if (events.length >= MAX_EVENTS) return;
-      events.push({ t: at(), kind: 'pageerror', text: String(err).slice(0, 1000) });
+      events.push({ schemaVersion: EVIDENCE_VERSION, t: at(), kind: 'pageerror', text: String(err).slice(0, 1000) });
     });
     page.on('request', (req) => {
       const rt = req.resourceType();
       if (rt !== 'xhr' && rt !== 'fetch') return;
       if (events.length >= MAX_EVENTS) return;
-      events.push({ t: at(), kind: 'request', method: req.method(), url: req.url() });
+      events.push({ schemaVersion: EVIDENCE_VERSION, t: at(), kind: 'request', method: req.method(), url: req.url() });
     });
     page.on('response', (res) => {
       const rt = res.request().resourceType();
       if (rt !== 'xhr' && rt !== 'fetch') return;
       if (events.length >= MAX_EVENTS) return;
-      events.push({ t: at(), kind: 'response', status: res.status(), url: res.url() });
+      events.push({ schemaVersion: EVIDENCE_VERSION, t: at(), kind: 'response', status: res.status(), url: res.url() });
     });
 
     await use();

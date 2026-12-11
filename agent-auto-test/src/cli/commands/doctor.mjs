@@ -7,7 +7,7 @@
 import { arch, platform } from 'node:os';
 import { existsSync, mkdirSync, rmSync, statfsSync } from 'node:fs';
 import { join } from 'node:path';
-import { execFileSync } from 'node:child_process';
+import { npmVersion } from '../../adapters/system/probe.mjs';
 import { createRequire } from 'node:module';
 import { request as httpRequest } from 'node:http';
 import { request as httpsRequest } from 'node:https';
@@ -21,10 +21,6 @@ export const meta = {
   usage: 'aat doctor [--json]',
 };
 
-const NPM = platform() === 'win32' ? 'npm.cmd' : 'npm';
-const runCmd = (cmd, args, opts = {}) =>
-  execFileSync(cmd, args, { encoding: 'utf8', timeout: 8000, stdio: ['ignore', 'pipe', 'pipe'], ...opts }).trim();
-
 function probeNode() {
   const major = Number(process.version.replace(/^v/, '').split('.')[0]);
   return {
@@ -37,17 +33,16 @@ function probeNode() {
 }
 
 function probeNpm() {
-  try {
-    return { name: 'npm', ok: true, blocking: true, detail: `npm ${runCmd(NPM, ['--version'])}`, fix: '' };
-  } catch {
-    return {
+  const v = npmVersion();
+  return v
+    ? { name: 'npm', ok: true, blocking: true, detail: `npm ${v}`, fix: '' }
+    : {
       name: 'npm',
       ok: false,
       blocking: true,
       detail: 'npm 不可用',
       fix: '确认 Node 安装包含 npm；公司机器常见是 PATH 没带 npm',
     };
-  }
 }
 
 function resolvePkg(root, name) {
@@ -66,7 +61,7 @@ function probePlaywrightTest(ctx) {
     ok: Boolean(hit),
     blocking: true,
     detail: hit ?? '未找到 @playwright/test',
-    fix: hit ? '' : `在项目里装：${NPM} i -D @playwright/test（公司机器走内网源，见 references/company-env.md）`,
+    fix: hit ? '' : `在项目里装：npm i -D @playwright/test（公司机器走内网源，见 references/company-env.md）`,
   };
 }
 
@@ -114,7 +109,7 @@ function probePlaywrightCli(ctx) {
     ok: Boolean(hit),
     blocking: true,
     detail: hit ?? '未找到 playwright-cli',
-    fix: hit ? '' : `装真包（不是 playwright-cli）：${NPM} i -D @playwright/cli`,
+    fix: hit ? '' : `装真包（不是 playwright-cli）：npm i -D @playwright/cli`,
   };
 }
 
