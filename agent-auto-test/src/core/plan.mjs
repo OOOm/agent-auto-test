@@ -50,6 +50,8 @@ export function lint(plan, { facts = [], config } = {}) {
       push('assert.type', id, `断言类型 ${a.type} 不在词表：${ASSERT_TYPES.join('|')}`, '换一个词表内的类型，或走 custom + needsHumanReview');
     } else if (NEEDS_EXPECTED.has(a.type) && (a.expected === undefined || a.expected === '')) {
       push('assert.expected', id, `${a.type} 断言必须有 expected`, '写预期值；不确定就说明还没想清楚');
+    } else if (a.type === 'url' && !a.pattern && !a.expected) {
+      push('assert.expected', id, 'url 断言必须有 pattern', '写 pattern，如 "**/list.html" 或 "re:^/order/.*$"');
     }
 
     // 2. 锚点必须来自事实卡

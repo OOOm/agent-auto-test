@@ -172,7 +172,7 @@
 | `visible` | `anchorId` | `expect(loc).toBeVisible()` |
 | `count` | `anchorId, expected` | `expect(loc).toHaveCount(expected)` |
 | `rowCount` | `expected`（含表头） | `expect(page.getByRole('row')).toHaveCount(n)` |
-| `url` | `pattern` | `expect(page).toHaveURL(pattern)` |
+| `url` | `pattern` | `gen` 编译成 `RegExp` 后交给 `toHaveURL`。`pattern` 三种写法：glob（`*` 不吃斜杠、`**` 跨段）、`re:` 前缀正则、`^` 开头的正则。相对路径（`/login.html`）会自动允许任意 origin；字符串会被 Playwright 当字面量，不能直接传 |
 | `value` | `anchorId, expected` | `expect(loc).toHaveValue(expected)` |
 | `api` | `urlPattern, path, expected` | `waitForResponse` + 取字段断言 |
 | `poll` | `fn, expected, timeout` | `expect.poll(...)` |
