@@ -22,6 +22,11 @@ SUMMARY = {
     "report": "渲染报告 + 交付闸门（--html / --check）",
     "triage": "失败归因：规则初判 + apply",
     "decide": "落一条决策（唯一写入口）",
+    "recon": "探查页面，产出锚点事实卡",
+    "log": "查审计日志（list / show / decisions）",
+    "replay": "回放某次运行的 trace",
+    "init": "初始化测试工程",
+    "install": "装到 skills 目录",
 }
 
 

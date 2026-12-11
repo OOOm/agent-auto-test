@@ -208,19 +208,26 @@ aat log decisions [--kind triage] [--json]
 python -m aatpy <command> [options]
 ```
 
-| 已实现 | 说明 |
+| 命令 | 说明 |
 |---|---|
 | `version` | 版本与已实现命令 |
 | `doctor` | 探针：Python 版本、playwright 可导入、系统 Chrome（→ Edge）、pytest |
-| `plan lint` / `plan lock` | 规则与 Node 版**逐条一致**（含 anchor、覆盖类别、P0 上限、schema 必填）；lock 的 hash 与 Node 版**同算法**，两版可互相认 |
+| `ingest` | Excel/Word → `.aat/sources/*.json`（`--probe` 只报结构） |
+| `plan lint` / `plan lock` | 规则与旧实现**逐条一致**；lock 哈希同算法 |
+| `gen` / `verify` | plan+facts → pytest 用例；手改/禁用写法检查 |
+| `run` | pytest 执行，产物落 `.aat/runs/<run-id>/`（含截图、事件流、trace） |
+| `triage` / `decide` | 规则候选 + 唯一写入口；只认本轮 runId |
+| `recon` | 用系统浏览器取锚点 → `.aat/facts/<page>.json` |
+| `replay` | 回放某轮 trace（`--list` / `--print`） |
+| `log` | `list` / `show <run-id>` / `decisions` |
+| `init` / `install` | 初始化 Python 工程 / 装到 skills 目录 |
+| `report` | markdown + `--html` + `--check` 六项闸门 |
 
 约定：
 
-- 退出码与 Node 版相同：0 / 1 内容 / 2 用法 / 3 环境 / 4 需人工
-- 要求 Python 3.10+；更低版本在入口处直接 `env.python-too-old`（exit 3）
+- 退出码：0 成功 / 1 内容 / 2 用法 / 3 环境 / 4 需人工
+- 要求 Python 3.10+；更低版本入口处 `env.python-too-old`（exit 3）
 - 浏览器用系统已装的 Chrome（`channel=chrome`），Edge 兜底，**不下载浏览器**
-- 依赖全部可离线安装（`pip install --no-index --find-links wheels`）
+- 依赖可离线安装（`pip install --no-index --find-links wheels`）
 
-尚未实现（后续 PR）：`gen` `verify` `run` `report` `ingest` `triage` `recon` `replay` `log` `decide` `init` `install`。
-
-两版一致性由 `tools/check-plan-parity.mjs` 兜底：同一份 plan 必须得出同样的 lint 结论与 lock hash，不一致 CI 直接红。
+历史实现的等价性以 `v0.2.0` tag 为参照（`git show v0.2.0:<path>`）；Node 版代码已从 main 移除。

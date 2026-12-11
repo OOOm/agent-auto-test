@@ -1,0 +1,140 @@
+"""log / replay / init / install / recon 的离线测试。"""
+import json
+import tempfile
+import unittest
+from pathlib import Path
+
+from aatpy.cli.commands import init as init_cmd
+from aatpy.cli.commands import install as install_cmd
+from aatpy.cli.commands import log as log_cmd
+from aatpy.cli.commands import replay as replay_cmd
+from aatpy.core.anchors import dedupe, to_anchor
+
+
+def ctx(root, **kw):
+    base = {"root": Path(root), "flags": {}, "sub": None, "positional": []}
+    base.update(kw)
+    return base
+
+
+class LogTest(unittest.TestCase):
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.root = Path(self.tmp.name)
+        (self.root / ".aat/logs").mkdir(parents=True)
+        (self.root / ".aat/logs/R1.jsonl").write_text("\n".join(json.dumps(e) for e in [
+            {"seq": 1, "event": "command.start", "cmd": "plan lint", "ts": "2026-12-11T10:00:00+08:00"},
+            {"seq": 2, "event": "command.end", "exitCode": 0},
+        ]) + "\n", encoding="utf-8")
+        (self.root / ".aat/decisions").mkdir()
+        (self.root / ".aat/decisions/d1.json").write_text(json.dumps(
+            {"decisionId": "d1", "kind": "triage", "rationale": "x" * 30}), encoding="utf-8")
+
+    def tearDown(self):
+        self.tmp.cleanup()
+
+    def test_list(self):
+        r = log_cmd.run(ctx(self.root))
+        self.assertEqual(r["data"]["runs"][0]["runId"], "R1")
+        self.assertFalse(r["data"]["runs"][0]["incomplete"])
+
+    def test_show(self):
+        r = log_cmd.run(ctx(self.root, sub="show", positional=["log", "show", "R1"]))
+        self.assertEqual(len(r["data"]["events"]), 2)
+
+    def test_show_missing_is_content(self):
+        with self.assertRaises(Exception) as e:
+            log_cmd.run(ctx(self.root, sub="show", positional=["log", "show", "nope"]))
+        self.assertEqual(getattr(e.exception, "code", ""), "content.run-not-found")
+
+    def test_decisions(self):
+        r = log_cmd.run(ctx(self.root, sub="decisions"))
+        self.assertEqual(len(r["data"]["decisions"]), 1)
+
+
+class ReplayTest(unittest.TestCase):
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.root = Path(self.tmp.name)
+        rd = self.root / ".aat/runs/R1"
+        rd.mkdir(parents=True)
+        (rd / "results.json").write_text(json.dumps({"runId": "R1", "cases": [
+            {"id": "CASE-01", "status": "passed", "artifacts": {"trace": ".aat/runs/R1/t/CASE-01/trace.zip"}},
+            {"id": "CASE-02", "status": "failed"},
+        ]}), encoding="utf-8")
+
+    def tearDown(self):
+        self.tmp.cleanup()
+
+    def test_list(self):
+        r = replay_cmd.run(ctx(self.root, flags={"list": True}))
+        self.assertEqual([t["caseId"] for t in r["data"]["traces"]], ["CASE-01"])
+
+    def test_print_does_not_launch(self):
+        r = replay_cmd.run(ctx(self.root, flags={"print": True}))
+        self.assertFalse(r["data"]["launched"])
+        self.assertIn("show-trace", r["data"]["command"])
+
+    def test_no_trace_is_content(self):
+        (self.root / ".aat/runs/R2").mkdir()
+        (self.root / ".aat/runs/R2/results.json").write_text(json.dumps({"runId": "R2", "cases": []}), encoding="utf-8")
+        with self.assertRaises(Exception) as e:
+            replay_cmd.run(ctx(self.root, flags={"run": "R2"}))
+        self.assertEqual(getattr(e.exception, "code", ""), "content.no-trace")
+
+
+class InitInstallTest(unittest.TestCase):
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.root = Path(self.tmp.name)
+
+    def tearDown(self):
+        self.tmp.cleanup()
+
+    def test_init_writes_python_scaffold(self):
+        target = self.root / "proj"
+        r = init_cmd.run(ctx(self.root, flags={"dir": str(target)}))
+        self.assertTrue((target / "pytest.ini").exists())
+        self.assertTrue((target / "conftest.py").exists())
+        self.assertTrue((target / "support/evidence.py").exists())
+        self.assertTrue((target / ".aat/config.json").exists())
+        self.assertIn("pytest.ini", r["data"]["written"])
+
+    def test_init_refuses_existing(self):
+        (self.root / "pytest.ini").write_text("[pytest]\n", encoding="utf-8")
+        with self.assertRaises(Exception) as e:
+            init_cmd.run(ctx(self.root, flags={}))
+        self.assertEqual(getattr(e.exception, "code", ""), "content.already-initialized")
+
+    def test_install_requires_target(self):
+        with self.assertRaises(Exception) as e:
+            install_cmd.run(ctx(self.root, flags={}))
+        self.assertEqual(getattr(e.exception, "code", ""), "usage.target-required")
+
+    def test_install_copies_to_dir(self):
+        dest = self.root / "skills"
+        r = install_cmd.run(ctx(self.root, flags={"to": str(dest)}))
+        self.assertTrue((dest / "aatpy" / "__init__.py").exists())
+        self.assertTrue((dest / "aatpy" / "SKILL.md").exists())
+        self.assertGreater(r["data"]["files"], 10)
+
+
+class AnchorTest(unittest.TestCase):
+    def test_role_name_is_high_stability(self):
+        a = to_anchor({"tag": "button", "text": "登录"}, 1, "index")
+        self.assertEqual(a["role"], "button")
+        self.assertEqual(a["stability"], "high")
+        self.assertIn("getByRole('button'", a["locator"])
+
+    def test_testid_fallback(self):
+        a = to_anchor({"tag": "div", "testid": "row"}, 1, "list")
+        self.assertIn("getByTestId('row')", a["locator"])
+
+    def test_dedupe_same_locator(self):
+        a = to_anchor({"tag": "button", "text": "登录"}, 1, "index")
+        b = to_anchor({"tag": "button", "text": "登录"}, 2, "index")
+        self.assertEqual(len(dedupe([a, b])), 1)
+
+
+if __name__ == "__main__":
+    unittest.main()

@@ -64,7 +64,10 @@ def run(ctx):
         raise env(f"没有测试目录 {tests_dir}", code="env.tests-missing", fix="先跑 aat gen")
 
     report_path = raw / "report.json"
-    cmd = runner.build_command(tests_dir, report_path, smoke=bool(flags.get("smoke")))
+    opts = (config.get("runner") or {}).get("options") or {}
+    artifacts = run_dir / "test-results"
+    cmd = runner.build_command(tests_dir, report_path, smoke=bool(flags.get("smoke")),
+                               output_dir=artifacts, tracing=opts.get("tracing"))
     started = time.time()
     proc = subprocess.run(cmd, cwd=root, capture_output=True, text=True,
                           env={**os.environ,
@@ -79,13 +82,18 @@ def run(ctx):
                   detail={"stderr": proc.stderr[-800:]})
 
     parts = runner.parse_parts(report_path, plan)
+    runner.collect_traces(artifacts, parts["cases"])
     evidence = _evidence(run_dir)
     for c in parts["cases"]:
         ev = evidence["byCase"].get(c["id"])
+        arts = c.setdefault("artifacts", {})
         if ev:
-            c["artifacts"] = {"shots": [f".aat/runs/{run_id}/shots/{s['file']}" for s in ev["shots"]],
-                              **({"events": f".aat/runs/{run_id}/events/{c['id']}.jsonl"} if "events" in ev else {})}
+            arts["shots"] = [f".aat/runs/{run_id}/shots/{s['file']}" for s in ev["shots"]]
+            if "events" in ev:
+                arts["events"] = f".aat/runs/{run_id}/events/{c['id']}.jsonl"
             c["shotIndex"] = ev["shots"]
+        if arts.get("trace"):
+            arts["trace"] = str(Path(arts["trace"]).resolve().relative_to(root).as_posix())
 
     doc = {
         "schemaVersion": 1,
