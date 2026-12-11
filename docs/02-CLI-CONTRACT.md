@@ -56,6 +56,8 @@ Windows PowerShell 里 `$HOME` 可用；`cmd.exe` 用 `%USERPROFILE%`。SKILL.md
 | `report` | 渲染交付物 + `--check` | 1 = 交付物不达交付标准 | **已实现** |
 | `log` | 查审计日志 | 1 = run-id 不存在 | **已实现** |
 | `version` | 打印版本与已实现命令（辅助，不计入 12 个契约命令） | 0 | **已实现** |
+| `install` | 把 skill 装到 CodeBuddy / DSH（辅助） | 1 = 已存在且没 `--force` | **已实现** |
+| `replay` | 回放某次运行的 trace（辅助） | 1 = 没有 trace / run-id 不存在 | **已实现** |
 
 ---
 

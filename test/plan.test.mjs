@@ -83,7 +83,7 @@ test('gen + verify：生成、通过校验，手改后被抓住', () => {
     // 证据助手：每个动作后截图，生成物里必须带 shot 调用与 helper
     assert.ok(files.some((f) => f.path === 'support/evidence.ts'), '缺少 evidence 助手');
     const spec = files.find((f) => f.path.endsWith('.spec.ts')).content;
-    assert.ok(spec.includes("import { shot } from '../support/evidence'"));
+    assert.ok(spec.includes("import { test, expect, shot } from '../support/evidence'"));
     assert.ok(spec.includes("await shot(page, 'CASE-01', 1,"), '每一步后应有截图调用');
     assert.ok(spec.includes("await shot(page, 'CASE-01', 99,"), '断言前应有截图调用');
     const { written } = writeFiles(root, files);

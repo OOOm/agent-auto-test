@@ -38,23 +38,38 @@ export function renderSummary({ run, triage, plan }) {
   }
   lines.push('');
 
-  lines.push('## 证据（逐步截图）');
+  lines.push('## 证据');
   lines.push('');
   const withShots = (run.cases ?? []).filter((c) => c.shotIndex?.length);
-  if (!withShots.length) {
-    lines.push('本轮没有截图。生成物里带了 `shot()` 才会截图；手工写的用例需要自己调用。');
+  const withArtifacts = (run.cases ?? []).filter((c) => c.artifacts && Object.keys(c.artifacts).length);
+  if (!withShots.length && !withArtifacts.length) {
+    lines.push('本轮没有证据。生成物里带 `shot()` 与证据 fixture 才会采集；手工写的用例需要自己调用。');
   } else {
-    lines.push('| 用例 | 步骤 | 截图 |');
-    lines.push('|---|---|---|');
-    for (const c of withShots) {
-      for (const s of c.shotIndex) {
-        lines.push(`| ${c.id} | ${s.step === 99 ? '断言前' : `第 ${s.step} 步`} | ${s.label} · [看截图](shots/${s.file}) |`);
-      }
+    lines.push('| 用例 | 步骤截图 | 网络/控制台 | Trace | 失败截图 |');
+    lines.push('|---|---|---|---|---|');
+    for (const c of run.cases ?? []) {
+      const shots = c.shotIndex?.length ? `${c.shotIndex.length} 张（见下）` : '—';
+      const ev = c.artifacts?.events ? `[事件流](../${c.artifacts.events})` : '—';
+      const tr = c.artifacts?.trace ? `[trace](../${c.artifacts.trace})` : '—';
+      const fs = c.artifacts?.failureShot ? `[截图](../${c.artifacts.failureShot})` : '—';
+      if (shots === '—' && ev === '—' && tr === '—' && fs === '—') continue;
+      lines.push(`| ${c.id} | ${shots} | ${ev} | ${tr} | ${fs} |`);
     }
     lines.push('');
-    lines.push(`截图目录：\`shots/\`（${withShots.reduce((n, c) => n + c.shotIndex.length, 0)} 张，来自 \`.aat/runs/${run.runId}/shots/\`）`);
+    if ((run.cases ?? []).some((c) => c.artifacts?.trace)) {
+      lines.push(`回放：\`aat replay ${run.runId}\`（或 \`npx playwright show-trace <trace 路径>\`，含每步 DOM 快照、网络、控制台）。`);
+      lines.push('');
+    }
+
+    for (const c of withShots) {
+      lines.push(`#### ${c.id} 截图`);
+      lines.push('');
+      for (const s of c.shotIndex) {
+        lines.push(`- ${s.step === 99 ? '断言前' : `第 ${s.step} 步`} · ${s.label} · [看截图](shots/${s.file})`);
+      }
+      lines.push('');
+    }
   }
-  lines.push('');
 
   lines.push('## 这一轮没测什么');
   lines.push('');

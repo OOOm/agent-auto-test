@@ -21,6 +21,7 @@ const MODULES = {
   run: () => import('./commands/run.mjs'),
   triage: () => import('./commands/triage.mjs'),
   report: () => import('./commands/report.mjs'),
+  replay: () => import('./commands/replay.mjs'),
 };
 
 /** 已规划、尚未实现（顺序即 docs/02 的命令清单顺序） */
