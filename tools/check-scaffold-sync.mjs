@@ -20,10 +20,12 @@ const DST = join(repoRoot, 'agent-auto-test/assets/scaffold');
 const asJson = process.argv.includes('--json');
 
 const IGNORE = new Set(['node_modules', 'test-results', 'test-report', 'playwright-report', '.aat', '.auth', '.git']);
-const IGNORE_FILES = [/^package-lock\.json$/, /^\.env$/, /\.log$/];
+// package-lock.json 不比对：模板不带锁，init 之后由用户的 `npm i` 生成自己的锁。
+// .DS_Store 是 macOS 的目录元数据，不比对（否则本地一打开 Finder 就误报）。
+const IGNORE_FILES = [/^package-lock\.json$/, /^\.env$/, /\.log$/, /^\.DS_Store$/];
 
 function walk(root, base = root, out = new Map()) {
-  for (const name of readdirSync(root)) {
+  for (const name of readdirSync(root).sort()) {
     if (IGNORE.has(name)) continue;
     const abs = join(root, name);
     const relPath = relative(base, abs).split('\\').join('/');
@@ -56,7 +58,7 @@ if (errors.length === 0) {
 if (asJson) {
   console.log(JSON.stringify({ ok: errors.length === 0, counts, errors }, null, 2));
 } else if (errors.length === 0) {
-  console.log(`OK：scaffold/ 与 assets/scaffold/ 一致（各 ${counts.src} 个文件）`);
+  console.log(`OK：scaffold/ 与 assets/scaffold/ 一致（各 ${counts.src} 个文件；package-lock.json 不比对）`);
 } else {
   console.log(`发现 ${errors.length} 处差异：`);
   for (const e of errors) console.log(`  - ${e.file}: ${e.msg}`);

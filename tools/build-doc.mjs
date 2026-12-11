@@ -393,9 +393,9 @@ const html = `<!doctype html>
         模块按 cli / core / adapters / schemas 分层，换测试栈只换适配器。
       </p>
       <div class="status">
-        <div class="card done"><b>已完成</b><span>docs 00–07 · references 6 篇 + 微软官方原文 · 测试工程 7/7 绿 · 安装脚本</span></div>
-        <div class="card spike"><b>验证件（不计入交付）</b><span>Excel/Word 解析器一版，23 项单测通过，等你评审 07 后决定转正或丢弃</span></div>
-        <div class="card todo"><b>未实现</b><span>aat 其余 11 个子命令、schemas/*.json、契约测试</span></div>
+        <div class="card done"><b>已完成</b><span>docs 00–08 · references 6 篇 + 微软官方原文 · 测试工程 7/7 绿 · 安装脚本</span></div>
+        <div class="card done"><b>已转正</b><span>Excel/Word 解析器（R1）：23 项单测通过，作为正式交付物维护</span></div>
+        <div class="card todo"><b>未实现</b><span>aat 其余 11 个子命令与 schemas/*.json（#5–#10）；契约测试留 v0.2</span></div>
         <div class="card ask"><b>等你拍板</b><span>列识别从严还是从宽 · 是否在 ingest 层做机械去重</span></div>
       </div>
       <div class="facts">
@@ -430,6 +430,20 @@ const html = `<!doctype html>
 </body>
 </html>
 `;
+
+const checkMode = process.argv.includes('--check');
+const strip = (t) => t.replace(/<span class="pill">生成于 <b>[^<]*<\/b><\/span>/, '<span class="pill">生成于 <b>·</b></span>');
+if (checkMode) {
+  let prev;
+  try { prev = readFileSync(outPath, 'utf8'); } catch { prev = null; }
+  if (prev === null) { console.error(`未找到 ${outPath}，先跑 node tools/build-doc.mjs`); process.exit(1); }
+  if (strip(prev) !== strip(html)) {
+    console.error('文档 HTML 已过期：md 改过但没重新生成。跑 node tools/build-doc.mjs 修正。');
+    process.exit(1);
+  }
+  console.log(`OK：${outPath} 与 docs/*.md 同步（忽略生成时间戳）`);
+  process.exit(0);
+}
 
 writeFileSync(outPath, html, 'utf8');
 const kb = (statSync(outPath).size / 1024).toFixed(0);

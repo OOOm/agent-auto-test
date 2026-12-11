@@ -1,41 +1,19 @@
 # 05 · 适配器与换栈
 
-三条缝隙，三个接口。**`core` 不认识任何具体技术**，只认识接口与 JSON。
+四条缝隙，四组接口（浏览器 / 执行器 / 报告 / 输入解析）。**`core` 不认识任何具体技术**，只认识接口与 JSON。
 
-## 接口（伪代码，TypeScript 风格）
+## 接口
 
-```ts
-// adapters/browser/index.ts
-interface Browser {
-  readonly capability: { snapshot: boolean; ariaSnapshot: boolean; storageState: boolean };
-  open(opts: { url: string; channel?: 'chrome' | 'msedge'; headed?: boolean }): Promise<void>;
-  goto(url: string): Promise<void>;
-  snapshot(opts?: { elementRef?: string; depth?: number }): Promise<Snapshot>;
-  /** 产生正式 locator 表达式；不允许调用方自己拼 */
-  locator(ref: string): Promise<{ expr: string; role?: string; name?: string }>;
-  eval(ref: string, fn: string): Promise<unknown>;
-  requests(): Promise<HttpRecord[]>;
-  saveState(path: string): Promise<void>;
-  loadState(path: string): Promise<void>;
-  close(): Promise<void>;
-}
+**接口签名以 `docs/08-IMPLEMENTATION.md` 的「四组接口」一节为准**（那里是落地版，含 `capability` 字段与降级规则）。本节只讲"为什么这么切"和"换栈时动哪里"。
 
-// adapters/runner/index.ts
-interface Runner {
-  readonly capability: { grep: boolean; repeat: boolean; shard: boolean; html: boolean; junit: boolean };
-  list(): Promise<{ id: string; title: string; file: string }[]>;
-  run(opts: { smoke?: boolean; tag?: string; case?: string; repeat?: number; workers?: number }):
-    Promise<{ exitCode: number; rawDir: string }>;
-  /** 把 runner 原生报告转成 03-DATA-MODEL 的 run 结构 */
-  readResults(rawDir: string): Promise<RunResults>;
-  artifacts(caseId: string): Promise<Artifact[]>;
-}
+四组接口的分工：
 
-// adapters/report/index.ts
-interface Reporter {
-  render(run: RunResults, triage: Triage, plan: Plan, outDir: string): Promise<{ files: string[] }>;
-}
-```
+| 接口 | 负责 | 不负责 |
+|---|---|---|
+| `Browser` | 打开页面、快照、生成 locator、读写登录态 | 判断点什么、断言什么 |
+| `Runner` | 列出/执行用例、把原生报告归一化 | 归因、渲染 |
+| `Reporter` | 把 run + triage 渲染成交付物 | 采集数据 |
+| `Parser` | 字节进、结构出 | 语义去重、取舍 |
 
 ## 现在的实现
 

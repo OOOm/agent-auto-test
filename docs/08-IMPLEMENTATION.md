@@ -18,7 +18,7 @@ agent-auto-test/
 │   │   ├── args.mjs                # argv 解析（全局 flag + 子命令 flag）
 │   │   ├── render.mjs              # 人读表格/文本（--json 时完全不走这里）
 │   │   └── commands/               # 一个子命令一个文件
-│   │       ├── version.mjs  doctor.mjs  init.mjs  log.mjs  ingest.mjs
+│   │       ├── version.mjs  doctor.mjs  init.mjs  log.mjs  ingest.mjs   # version 是辅助命令，不计入 12 个契约命令
 │   │       ├── recon.mjs    decide.mjs  plan.mjs   gen.mjs  verify.mjs
 │   │       └── run.mjs      triage.mjs  report.mjs
 │   ├── core/                       # 纯逻辑，无子进程、无浏览器
@@ -41,7 +41,9 @@ agent-auto-test/
 │   ├── templates/                  # spec.tpl / auth-setup.tpl / page-object.tpl / summary.tpl
 │   └── ...
 ├── schemas/                        # facts/plan/run/triage/decision/log 六份 JSON Schema
-└── assets/scaffold/                # aat init 拷进项目的工程模板
+├── assets/scaffold/                # aat init 拷进项目的工程模板
+├── tests/contract/                 # 契约测试：空壳 + 用例名（v0.2 填实现）
+└── ../../tools/                    # 仓库级检查脚本（check-layers/docs/scaffold-sync/labels/build-doc）
 ```
 
 **为什么 ingest 不放进 adapters**：它不接触浏览器、不接触测试执行，是纯"字节进、结构出"，与 `adapters/` 的"外部技术栈隔离"定位不同。它属于 `core` 的输入侧，但代码量大，独立成目录。
@@ -51,15 +53,15 @@ agent-auto-test/
 | 从 \ 到 | `core` | `adapters` | `cli` | Node 内置 | 外部库 |
 |---|---|---|---|---|---|
 | `core` | ✅ | ❌ | ❌ | ✅ | ❌ |
-| `adapters` | ✅（仅 `errors` / `paths`） | ❌ | ❌ | ✅ | ✅（只允许 `child_process` 调外部命令） |
+| `adapters` | ✅（仅 `errors` / `paths`） | ❌ | ❌ | ✅（含 `child_process`） | ✅（仅测试执行与报告解析所需，如 `@playwright/test` 产物） |
 | `cli` | ✅ | ✅ | ✅ | ✅ | ❌ |
-| `bin` | ❌ | ❌ | ✅（仅 `registry` / `errors`） | ✅ | ❌ |
+| `bin` | ✅（仅 `errors` / `audit`） | ❌ | ✅（仅 `registry` / `render`） | ✅ | ❌ |
 | `ingest` | ✅ | ❌ | ❌ | ✅ | ❌ |
 
 两条硬规则：
 
 1. **`core` 里出现 `child_process` / `playwright` 就是违规**——那说明有东西该进 adapter。
-2. **`process.exit()` 只能出现在 `bin/aat.mjs`**——命令通过返回退出码或抛 `AatError` 表达结果。
+2. **`process.exit()` 只能出现在 `bin/aat.mjs`**——命令通过**返回值**表达退出码，通过抛 `AatError` 表达错误。
 
 > `tools/check-layers.mjs`（#5 一起交付）用静态 import 扫描守住这两条，违规即 CI 红。
 
@@ -82,7 +84,7 @@ export class AatError extends Error {
 | `content.*` | 1 | 用例失败、lint 不过、`report --check` 不过 |
 | `env.*` | 3 | 没 node、没浏览器、`@playwright/cli` 缺失、基地址不通、`schemaVersion` 过新 |
 | `human.*` | 4 | 扫码、验证码、权限不足、需审批人 |
-| `internal.*` | 1 | 未预期异常（带 `fix="这是 bug，请附日志提 issue"`） |
+| `internal.*` | 1 | 未预期异常（带 `fix="这是 bug，请附日志提 issue"`）；与 `content.*` 同为 1，靠 `code` 区分，报告里要单列 |
 
 `fix` 必须是**一句可执行的话**（"把 `.aat/config.json` 的 `browser.channel` 改成 `msedge`"），不许写"请检查环境"。
 
@@ -100,18 +102,34 @@ export const meta = {
 export async function run(ctx) {
   // ctx = { flags, cwd, config, log, out }
   const probes = await probeAll(ctx);
-  return { data: { ok, blocking, probes } };   // 退出码默认 0；要非 0 就 throw AatError
+  return { data: { ok, blocking, probes }, exitCode: blocking.length ? EXIT.ENV : EXIT.OK };
 }
+
+// 返回值契约：{ data: any, exitCode?: number }，exitCode 缺省 0。
+// 非 0 退出码**不丢数据**：--json 时 data 照常输出到 stdout，
+// 这样 `aat run --json | jq .summary` 在有用例失败（exit 1）时仍然能解析。
 ```
 
 `bin/aat.mjs`：
 
 ```js
-const { meta, run } = await registry.load(command);
-const result = await withLog(ctx, command, () => run(ctx));
-render(ctx, result);        // --json 时只 print JSON.stringify(result.data)
-process.exitCode = 0;       // 非 0 只来自 AatError
+const { run } = await registry.load(command);
+let payload, exitCode = EXIT.OK;
+try {
+  const result = await withLog(ctx, command, () => run(ctx));   // withLog 来自 core/audit
+  payload = result.data;
+  exitCode = result.exitCode ?? EXIT.OK;
+} catch (err) {
+  if (!(err instanceof AatError)) throw err;
+  payload = err.payload ?? null;      // 有些错误（env/usage）带 data
+  exitCode = err.exitCode;
+  console.error(err.message);
+}
+render(ctx, payload);                  // --json → JSON.stringify(payload)；否则人读
+process.exitCode = exitCode;
 ```
+
+> 因此 `bin` 允许 import `core/audit`（`withLog`）与 `core/errors`（`AatError`/`EXIT`），不允许 import 领域模块。
 
 **`implemented` 由注册表算出**：`Object.keys(registry)` 减去显式标 `stub: true` 的项。`doctor --json` 直接输出它，不再手写常量（修 R7）。
 
@@ -198,17 +216,20 @@ argv
 | `cli/*` | 用 fixture 项目目录跑 `bin/aat.mjs`，断言退出码与 stdout JSON | 否（除 recon/run） |
 | `adapters/browser` | 本地演示页 `scaffold/fixtures/app` | 是 |
 | `adapters/runner` | 对演示工程跑冒烟 | 是 |
-| `contract/` | 空壳 + 用例名（v0.2 填） | 视情况 |
+| `tests/contract/` | 空壳 + 用例名（v0.2 填） | 视情况 |
+| `test/integration/` | 需要浏览器的用例，`AAT_E2E=1` 才跑；默认 `npm test` 不碰 | 是 |
 
 **离线可跑是硬约束**：`npm test` 不许依赖网络与浏览器；需要浏览器的测试放 `test/integration/`，用 `AAT_E2E=1` 显式开启。
 
 ## 与 00–07 的差异（本版修正）
 
-| 项 | 原文 | 本版 |
+| 项 | 修正前（v0 文档） | 本版（已同步到 00/04/05） |
 |---|---|---|
 | browser 驱动 | `playwright-cli`（npm 包名） | **`@playwright/cli`**（提供 `playwright-cli` 二进制）。`playwright-cli@0.262` 已废弃且无 bin |
 | 脱敏 | 硬规则，`--redacted` 默认 | **默认不脱敏**，`--redact` 可选（DECISION-003，测试环境） |
 | `implemented` | 手写常量 | 由注册表算出 |
+
+> 这张表是**变更记录**，不是"当前文档还没改"的意思；三行都已落到 00/04/05。
 
 ## v0.1 实现顺序
 

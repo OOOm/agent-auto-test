@@ -48,7 +48,7 @@ AI 做自动化测试翻车，几乎从不是"不会写 Playwright 代码"，而
 │   └─ audit      日志 · run-id · 截断           │
 ├─────────────────────────────────────────────┤
 │  adapters/   ← 唯一与外部技术栈接触的地方        │
-│   ├─ browser    playwright-cli │ mcp │ cdp    │
+│   ├─ browser    @playwright/cli │ mcp │ cdp   │
 │   ├─ runner     playwright-test │ pytest │ cypress │
 │   └─ report     markdown │ html │ junit       │
 ├─────────────────────────────────────────────┤
@@ -85,11 +85,11 @@ agent-auto-test/                       ← skill 本体（装到 ~/.codebuddy/sk
 
 `docs/` 与 `scaffold/` 属于本仓库，不进 skill 安装包：`docs/` 是工程文档，`scaffold/` 是 `assets/scaffold/` 的源。
 
-## 三条缝隙（换技术栈的落点）
+## 四条缝隙（换技术栈的落点）
 
 | 缝隙 | 接口 | 现在 | 以后可能换成 |
 |---|---|---|---|
-| 浏览器驱动 | `Browser`：`open/goto/snapshot/locator/eval/state` | `playwright-cli`（含 Windows 便携包） | Playwright MCP、CDP 直连、Selenium |
+| 浏览器驱动 | `Browser`：`open/goto/snapshot/locator/eval/state` | `@playwright/cli`（提供 `playwright-cli` 二进制，含 Windows 便携包） | Playwright MCP、CDP 直连、Selenium |
 | 测试执行 | `Runner`：`list/run/readResults` | `@playwright/test` v1.6x | pytest-playwright、Cypress、Jest+jsdom |
 | 报告渲染 | `Reporter`：`render(run, triage) → 文件路径` | markdown + playwright html | junit（给 Jenkins）、allure、企业指标平台 |
 | 输入解析 | `Parser`：`parse(buf) → 结构化` | 内置 zip+XML（零依赖） | 由 pandoc / 企业文档中台 / LLM 抽取替代（须产出同一 schema） |

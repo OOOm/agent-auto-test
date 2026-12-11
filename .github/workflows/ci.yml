@@ -22,11 +22,6 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: '24'
-      - name: 单元测试
-        run: npm test
-      - name: skill 自检
-        run: node tools/verify-skill.mjs
-      - name: 文档自检
-        run: node tools/check-docs.mjs
-      - name: 脚手架一致性
-        run: node tools/check-scaffold-sync.mjs
+      # 一条命令跑全部离线检查，避免 CI 与本地各维护一份清单
+      - name: 离线检查
+        run: npm run check

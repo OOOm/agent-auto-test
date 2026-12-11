@@ -169,7 +169,7 @@
     
   <div class="nav-group">
     <a class="nav-title" href="#doc-00-ARCHITECTURE">00 · 架构</a>
-    <ul class="nav-sub"><li><a href="#toc-00-ARCHITECTURE-0">一句话</a></li><li><a href="#toc-00-ARCHITECTURE-1">为什么这么分</a></li><li><a href="#toc-00-ARCHITECTURE-2">核心原则</a></li><li><a href="#toc-00-ARCHITECTURE-3">分层</a></li><li><a href="#toc-00-ARCHITECTURE-4">目录树（实现目标）</a></li><li><a href="#toc-00-ARCHITECTURE-5">三条缝隙（换技术栈的落点）</a></li><li><a href="#toc-00-ARCHITECTURE-6">失败模型</a></li><li><a href="#toc-00-ARCHITECTURE-7">与 skill 的关系</a></li><li><a href="#toc-00-ARCHITECTURE-8">非目标</a></li><li><a href="#toc-00-ARCHITECTURE-9">关键取舍</a></li></ul>
+    <ul class="nav-sub"><li><a href="#toc-00-ARCHITECTURE-0">一句话</a></li><li><a href="#toc-00-ARCHITECTURE-1">为什么这么分</a></li><li><a href="#toc-00-ARCHITECTURE-2">核心原则</a></li><li><a href="#toc-00-ARCHITECTURE-3">分层</a></li><li><a href="#toc-00-ARCHITECTURE-4">目录树（实现目标）</a></li><li><a href="#toc-00-ARCHITECTURE-5">四条缝隙（换技术栈的落点）</a></li><li><a href="#toc-00-ARCHITECTURE-6">失败模型</a></li><li><a href="#toc-00-ARCHITECTURE-7">与 skill 的关系</a></li><li><a href="#toc-00-ARCHITECTURE-8">非目标</a></li><li><a href="#toc-00-ARCHITECTURE-9">关键取舍</a></li></ul>
   </div>
   <div class="nav-group">
     <a class="nav-title" href="#doc-01-WORKFLOW">01 · 工作流</a>
@@ -189,7 +189,7 @@
   </div>
   <div class="nav-group">
     <a class="nav-title" href="#doc-05-ADAPTERS">05 · 适配器与换栈</a>
-    <ul class="nav-sub"><li><a href="#toc-05-ADAPTERS-0">接口（伪代码，TypeScript 风格）</a></li><li><a href="#toc-05-ADAPTERS-1">现在的实现</a></li><li><a href="#toc-05-ADAPTERS-2">输入解析这条缝隙的特别之处</a></li><li><a href="#toc-05-ADAPTERS-3">换栈手册</a></li><li><a href="#toc-05-ADAPTERS-4">契约测试（换栈的前置条件）</a></li><li><a href="#toc-05-ADAPTERS-5">能力降级原则</a></li><li><a href="#toc-05-ADAPTERS-6">版本</a></li></ul>
+    <ul class="nav-sub"><li><a href="#toc-05-ADAPTERS-0">接口</a></li><li><a href="#toc-05-ADAPTERS-1">现在的实现</a></li><li><a href="#toc-05-ADAPTERS-2">输入解析这条缝隙的特别之处</a></li><li><a href="#toc-05-ADAPTERS-3">换栈手册</a></li><li><a href="#toc-05-ADAPTERS-4">契约测试（换栈的前置条件）</a></li><li><a href="#toc-05-ADAPTERS-5">能力降级原则</a></li><li><a href="#toc-05-ADAPTERS-6">版本</a></li></ul>
   </div>
   <div class="nav-group">
     <a class="nav-title" href="#doc-06-ROADMAP">06 · 路线图</a>
@@ -213,15 +213,15 @@
         模块按 cli / core / adapters / schemas 分层，换测试栈只换适配器。
       </p>
       <div class="status">
-        <div class="card done"><b>已完成</b><span>docs 00–07 · references 6 篇 + 微软官方原文 · 测试工程 7/7 绿 · 安装脚本</span></div>
-        <div class="card spike"><b>验证件（不计入交付）</b><span>Excel/Word 解析器一版，23 项单测通过，等你评审 07 后决定转正或丢弃</span></div>
-        <div class="card todo"><b>未实现</b><span>aat 其余 11 个子命令、schemas/*.json、契约测试</span></div>
+        <div class="card done"><b>已完成</b><span>docs 00–08 · references 6 篇 + 微软官方原文 · 测试工程 7/7 绿 · 安装脚本</span></div>
+        <div class="card done"><b>已转正</b><span>Excel/Word 解析器（R1）：23 项单测通过，作为正式交付物维护</span></div>
+        <div class="card todo"><b>未实现</b><span>aat 其余 11 个子命令与 schemas/*.json（#5–#10）；契约测试留 v0.2</span></div>
         <div class="card ask"><b>等你拍板</b><span>列识别从严还是从宽 · 是否在 ingest 层做机械去重</span></div>
       </div>
       <div class="facts">
         <span class="pill"><b>9</b> 篇文档</span>
-        <span class="pill"><b>1471</b> 行</span>
-        <span class="pill">生成于 <b>2026年12月11日 10:27</b></span>
+        <span class="pill"><b>1470</b> 行</span>
+        <span class="pill">生成于 <b>2026年12月11日 10:35</b></span>
         <span class="pill">源文件：<b>docs/*.md</b></span>
         <span class="pill">单文件 · 无外链 · 可离线</span>
       </div>
@@ -263,7 +263,7 @@
 │   └─ audit      日志 · run-id · 截断           │
 ├─────────────────────────────────────────────┤
 │  adapters/   ← 唯一与外部技术栈接触的地方        │
-│   ├─ browser    playwright-cli │ mcp │ cdp    │
+│   ├─ browser    @playwright/cli │ mcp │ cdp   │
 │   ├─ runner     playwright-test │ pytest │ cypress │
 │   └─ report     markdown │ html │ junit       │
 ├─────────────────────────────────────────────┤
@@ -292,8 +292,8 @@
 ├── assets/scaffold/    ← 测试工程模板（已跑通 7/7）
 └── tests/              ← 对命令自身的测试（不需要浏览器的那部分必须离线可跑）</code></pre></figure>
 <p><code>docs/</code> 与 <code>scaffold/</code> 属于本仓库，不进 skill 安装包：<code>docs/</code> 是工程文档，<code>scaffold/</code> 是 <code>assets/scaffold/</code> 的源。</p>
-<h2 id="toc-00-ARCHITECTURE-5">三条缝隙（换技术栈的落点）</h2>
-<div class="table-wrap"><table><thead><tr><th>缝隙</th><th>接口</th><th>现在</th><th>以后可能换成</th></tr></thead><tbody><tr><td>浏览器驱动</td><td><code>Browser</code>：<code>open/goto/snapshot/locator/eval/state</code></td><td><code>playwright-cli</code>（含 Windows 便携包）</td><td>Playwright MCP、CDP 直连、Selenium</td></tr>
+<h2 id="toc-00-ARCHITECTURE-5">四条缝隙（换技术栈的落点）</h2>
+<div class="table-wrap"><table><thead><tr><th>缝隙</th><th>接口</th><th>现在</th><th>以后可能换成</th></tr></thead><tbody><tr><td>浏览器驱动</td><td><code>Browser</code>：<code>open/goto/snapshot/locator/eval/state</code></td><td><code>@playwright/cli</code>（提供 <code>playwright-cli</code> 二进制，含 Windows 便携包）</td><td>Playwright MCP、CDP 直连、Selenium</td></tr>
 <tr><td>测试执行</td><td><code>Runner</code>：<code>list/run/readResults</code></td><td><code>@playwright/test</code> v1.6x</td><td>pytest-playwright、Cypress、Jest+jsdom</td></tr>
 <tr><td>报告渲染</td><td><code>Reporter</code>：<code>render(run, triage) → 文件路径</code></td><td>markdown + playwright html</td><td>junit（给 Jenkins）、allure、企业指标平台</td></tr>
 <tr><td>输入解析</td><td><code>Parser</code>：<code>parse(buf) → 结构化</code></td><td>内置 zip+XML（零依赖）</td><td>由 pandoc / 企业文档中台 / LLM 抽取替代（须产出同一 schema）</td></tr></tbody></table></div>
@@ -815,40 +815,16 @@ aat log recurring --since 7d --json</code></pre></figure>
 <p>三种说法的可证伪程度，决定这套东西能不能进生产流程。</p>
   </section>
 <section class="doc" id="doc-05-ADAPTERS">
-    <div class="doc-meta"><span>05-ADAPTERS.md</span><span>111 行</span></div>
+    <div class="doc-meta"><span>05-ADAPTERS.md</span><span>89 行</span></div>
     <h1 id="h-0-05" data-doc="05-ADAPTERS">05 · 适配器与换栈</h1>
-<p>三条缝隙，三个接口。<strong><code>core</code> 不认识任何具体技术</strong>，只认识接口与 JSON。</p>
-<h2 id="toc-05-ADAPTERS-0">接口（伪代码，TypeScript 风格）</h2>
-<figure class="code"><pre><code class="lang-ts">// adapters/browser/index.ts
-interface Browser {
-  readonly capability: { snapshot: boolean; ariaSnapshot: boolean; storageState: boolean };
-  open(opts: { url: string; channel?: 'chrome' | 'msedge'; headed?: boolean }): Promise&lt;void&gt;;
-  goto(url: string): Promise&lt;void&gt;;
-  snapshot(opts?: { elementRef?: string; depth?: number }): Promise&lt;Snapshot&gt;;
-  /** 产生正式 locator 表达式；不允许调用方自己拼 */
-  locator(ref: string): Promise&lt;{ expr: string; role?: string; name?: string }&gt;;
-  eval(ref: string, fn: string): Promise&lt;unknown&gt;;
-  requests(): Promise&lt;HttpRecord[]&gt;;
-  saveState(path: string): Promise&lt;void&gt;;
-  loadState(path: string): Promise&lt;void&gt;;
-  close(): Promise&lt;void&gt;;
-}
-
-// adapters/runner/index.ts
-interface Runner {
-  readonly capability: { grep: boolean; repeat: boolean; shard: boolean; html: boolean; junit: boolean };
-  list(): Promise&lt;{ id: string; title: string; file: string }[]&gt;;
-  run(opts: { smoke?: boolean; tag?: string; case?: string; repeat?: number; workers?: number }):
-    Promise&lt;{ exitCode: number; rawDir: string }&gt;;
-  /** 把 runner 原生报告转成 03-DATA-MODEL 的 run 结构 */
-  readResults(rawDir: string): Promise&lt;RunResults&gt;;
-  artifacts(caseId: string): Promise&lt;Artifact[]&gt;;
-}
-
-// adapters/report/index.ts
-interface Reporter {
-  render(run: RunResults, triage: Triage, plan: Plan, outDir: string): Promise&lt;{ files: string[] }&gt;;
-}</code></pre></figure>
+<p>四条缝隙，四组接口（浏览器 / 执行器 / 报告 / 输入解析）。<strong><code>core</code> 不认识任何具体技术</strong>，只认识接口与 JSON。</p>
+<h2 id="toc-05-ADAPTERS-0">接口</h2>
+<p><strong>接口签名以 <code>docs/08-IMPLEMENTATION.md</code> 的「四组接口」一节为准</strong>（那里是落地版，含 <code>capability</code> 字段与降级规则）。本节只讲&quot;为什么这么切&quot;和&quot;换栈时动哪里&quot;。</p>
+<p>四组接口的分工：</p>
+<div class="table-wrap"><table><thead><tr><th>接口</th><th>负责</th><th>不负责</th></tr></thead><tbody><tr><td><code>Browser</code></td><td>打开页面、快照、生成 locator、读写登录态</td><td>判断点什么、断言什么</td></tr>
+<tr><td><code>Runner</code></td><td>列出/执行用例、把原生报告归一化</td><td>归因、渲染</td></tr>
+<tr><td><code>Reporter</code></td><td>把 run + triage 渲染成交付物</td><td>采集数据</td></tr>
+<tr><td><code>Parser</code></td><td>字节进、结构出</td><td>语义去重、取舍</td></tr></tbody></table></div>
 <h2 id="toc-05-ADAPTERS-1">现在的实现</h2>
 <div class="table-wrap"><table><thead><tr><th>缝隙</th><th>实现</th><th>位置</th><th>依赖</th></tr></thead><tbody><tr><td>Browser</td><td><code>@playwright/cli</code>（提供 <code>playwright-cli</code> 二进制；支持 Windows 便携包）</td><td><code>adapters/browser/playwright-cli.mjs</code></td><td><code>npm i -D @playwright/cli</code>，或便携包内置 node</td></tr>
 <tr><td>Runner</td><td><code>@playwright/test</code></td><td><code>adapters/runner/playwright-test.mjs</code></td><td>项目内 devDependency</td></tr>
@@ -983,7 +959,7 @@ cd &lt;svn 工作副本&gt; &amp;&amp; svn update
 # 然后跑
 aat ingest --source &lt;工作副本下的用例/手册目录&gt;</code></pre></figure>
 <p>理由：</p>
-<ul><li class="d0"><code>svn</code> 命令行不支持非交互式密码，写 <code>--password</code> 会让明文凭据进命令行历史与日志——违反 <code>04-AUDIT-LOG.md</code> 的脱敏硬规则</li>
+<ul><li class="d0"><code>svn</code> 命令行不支持非交互式密码，写 <code>--password</code> 会让明文凭据进命令行历史——无论日志是否脱敏，凭据都不该出现在 argv 里（见 <code>04-AUDIT-LOG.md</code> 的「凭据卫生」一节）</li>
 <li class="d0">公司机器上 svn 可能只在 TortoiseSVN 里，没有 CLI</li>
 <li class="d0">更新是人的动作，解析是命令的动作，边界清楚</li></ul>
 <p><code>ingest</code> 只在日志里记<strong>目录路径 + 每个文件的 sha256 + mtime</strong>，可复核&quot;跑的是哪一版&quot;，但不含任何凭据。</p>
@@ -1058,7 +1034,7 @@ Word 手册 ────┘</code></pre></figure>
 <p>解析产物是&quot;证据&quot;，不是&quot;答案&quot;。模型可以引用、可以标&quot;这条用例步骤不完整&quot;，但不许改 <code>cases.json</code>——它带 sha256，改了就是另一个输入版本。</p>
   </section>
 <section class="doc" id="doc-08-IMPLEMENTATION">
-    <div class="doc-meta"><span>08-IMPLEMENTATION.md</span><span>224 行</span></div>
+    <div class="doc-meta"><span>08-IMPLEMENTATION.md</span><span>245 行</span></div>
     <h1 id="h-0-08-v0-1" data-doc="08-IMPLEMENTATION">08 · 实现架构（v0.1）</h1>
 <blockquote>本文是 <code>docs/00-ARCHITECTURE.md</code> 的<strong>落地版</strong>：00 讲&quot;为什么要分层&quot;，本文讲&quot;文件放哪、谁能 import 谁、出错从哪出去&quot;。 冲突时以本文为准；本文改了要同步 00 的框图。</blockquote>
 <h2 id="toc-08-IMPLEMENTATION-0">一句话</h2>
@@ -1072,7 +1048,7 @@ Word 手册 ────┘</code></pre></figure>
 │   │   ├── args.mjs                # argv 解析（全局 flag + 子命令 flag）
 │   │   ├── render.mjs              # 人读表格/文本（--json 时完全不走这里）
 │   │   └── commands/               # 一个子命令一个文件
-│   │       ├── version.mjs  doctor.mjs  init.mjs  log.mjs  ingest.mjs
+│   │       ├── version.mjs  doctor.mjs  init.mjs  log.mjs  ingest.mjs   # version 是辅助命令，不计入 12 个契约命令
 │   │       ├── recon.mjs    decide.mjs  plan.mjs   gen.mjs  verify.mjs
 │   │       └── run.mjs      triage.mjs  report.mjs
 │   ├── core/                       # 纯逻辑，无子进程、无浏览器
@@ -1095,17 +1071,19 @@ Word 手册 ────┘</code></pre></figure>
 │   ├── templates/                  # spec.tpl / auth-setup.tpl / page-object.tpl / summary.tpl
 │   └── ...
 ├── schemas/                        # facts/plan/run/triage/decision/log 六份 JSON Schema
-└── assets/scaffold/                # aat init 拷进项目的工程模板</code></pre></figure>
+├── assets/scaffold/                # aat init 拷进项目的工程模板
+├── tests/contract/                 # 契约测试：空壳 + 用例名（v0.2 填实现）
+└── ../../tools/                    # 仓库级检查脚本（check-layers/docs/scaffold-sync/labels/build-doc）</code></pre></figure>
 <p><strong>为什么 ingest 不放进 adapters</strong>：它不接触浏览器、不接触测试执行，是纯&quot;字节进、结构出&quot;，与 <code>adapters/</code> 的&quot;外部技术栈隔离&quot;定位不同。它属于 <code>core</code> 的输入侧，但代码量大，独立成目录。</p>
 <h2 id="toc-08-IMPLEMENTATION-2">依赖规则（可被 CI 检查）</h2>
 <div class="table-wrap"><table><thead><tr><th>从 \ 到</th><th><code>core</code></th><th><code>adapters</code></th><th><code>cli</code></th><th>Node 内置</th><th>外部库</th></tr></thead><tbody><tr><td><code>core</code></td><td>✅</td><td>❌</td><td>❌</td><td>✅</td><td>❌</td></tr>
-<tr><td><code>adapters</code></td><td>✅（仅 <code>errors</code> / <code>paths</code>）</td><td>❌</td><td>❌</td><td>✅</td><td>✅（只允许 <code>child_process</code> 调外部命令）</td></tr>
+<tr><td><code>adapters</code></td><td>✅（仅 <code>errors</code> / <code>paths</code>）</td><td>❌</td><td>❌</td><td>✅（含 <code>child_process</code>）</td><td>✅（仅测试执行与报告解析所需，如 <code>@playwright/test</code> 产物）</td></tr>
 <tr><td><code>cli</code></td><td>✅</td><td>✅</td><td>✅</td><td>✅</td><td>❌</td></tr>
-<tr><td><code>bin</code></td><td>❌</td><td>❌</td><td>✅（仅 <code>registry</code> / <code>errors</code>）</td><td>✅</td><td>❌</td></tr>
+<tr><td><code>bin</code></td><td>✅（仅 <code>errors</code> / <code>audit</code>）</td><td>❌</td><td>✅（仅 <code>registry</code> / <code>render</code>）</td><td>✅</td><td>❌</td></tr>
 <tr><td><code>ingest</code></td><td>✅</td><td>❌</td><td>❌</td><td>✅</td><td>❌</td></tr></tbody></table></div>
 <p>两条硬规则：</p>
 <ol><li class="d0"><strong><code>core</code> 里出现 <code>child_process</code> / <code>playwright</code> 就是违规</strong>——那说明有东西该进 adapter。</li>
-<li class="d0"><strong><code>process.exit()</code> 只能出现在 <code>bin/aat.mjs</code></strong>——命令通过返回退出码或抛 <code>AatError</code> 表达结果。</li></ol>
+<li class="d0"><strong><code>process.exit()</code> 只能出现在 <code>bin/aat.mjs</code></strong>——命令通过<strong>返回值</strong>表达退出码，通过抛 <code>AatError</code> 表达错误。</li></ol>
 <blockquote><code>tools/check-layers.mjs</code>（#5 一起交付）用静态 import 扫描守住这两条，违规即 CI 红。</blockquote>
 <h2 id="toc-08-IMPLEMENTATION-3">错误模型</h2>
 <figure class="code"><pre><code class="lang-js">// core/errors.mjs
@@ -1119,7 +1097,7 @@ export class AatError extends Error {
 <tr><td><code>content.*</code></td><td>1</td><td>用例失败、lint 不过、<code>report --check</code> 不过</td></tr>
 <tr><td><code>env.*</code></td><td>3</td><td>没 node、没浏览器、<code>@playwright/cli</code> 缺失、基地址不通、<code>schemaVersion</code> 过新</td></tr>
 <tr><td><code>human.*</code></td><td>4</td><td>扫码、验证码、权限不足、需审批人</td></tr>
-<tr><td><code>internal.*</code></td><td>1</td><td>未预期异常（带 <code>fix=&quot;这是 bug，请附日志提 issue&quot;</code>）</td></tr></tbody></table></div>
+<tr><td><code>internal.*</code></td><td>1</td><td>未预期异常（带 <code>fix=&quot;这是 bug，请附日志提 issue&quot;</code>）；与 <code>content.*</code> 同为 1，靠 <code>code</code> 区分，报告里要单列</td></tr></tbody></table></div>
 <p><code>fix</code> 必须是<strong>一句可执行的话</strong>（&quot;把 <code>.aat/config.json</code> 的 <code>browser.channel</code> 改成 <code>msedge</code>&quot;），不许写&quot;请检查环境&quot;。</p>
 <h2 id="toc-08-IMPLEMENTATION-4">CLI 注册表与命令契约</h2>
 <figure class="code"><pre><code class="lang-js">// src/cli/commands/doctor.mjs
@@ -1133,13 +1111,28 @@ export const meta = {
 export async function run(ctx) {
   // ctx = { flags, cwd, config, log, out }
   const probes = await probeAll(ctx);
-  return { data: { ok, blocking, probes } };   // 退出码默认 0；要非 0 就 throw AatError
-}</code></pre></figure>
+  return { data: { ok, blocking, probes }, exitCode: blocking.length ? EXIT.ENV : EXIT.OK };
+}
+
+// 返回值契约：{ data: any, exitCode?: number }，exitCode 缺省 0。
+// 非 0 退出码**不丢数据**：--json 时 data 照常输出到 stdout，
+// 这样 `aat run --json | jq .summary` 在有用例失败（exit 1）时仍然能解析。</code></pre></figure>
 <p><code>bin/aat.mjs</code>：</p>
-<figure class="code"><pre><code class="lang-js">const { meta, run } = await registry.load(command);
-const result = await withLog(ctx, command, () =&gt; run(ctx));
-render(ctx, result);        // --json 时只 print JSON.stringify(result.data)
-process.exitCode = 0;       // 非 0 只来自 AatError</code></pre></figure>
+<figure class="code"><pre><code class="lang-js">const { run } = await registry.load(command);
+let payload, exitCode = EXIT.OK;
+try {
+  const result = await withLog(ctx, command, () =&gt; run(ctx));   // withLog 来自 core/audit
+  payload = result.data;
+  exitCode = result.exitCode ?? EXIT.OK;
+} catch (err) {
+  if (!(err instanceof AatError)) throw err;
+  payload = err.payload ?? null;      // 有些错误（env/usage）带 data
+  exitCode = err.exitCode;
+  console.error(err.message);
+}
+render(ctx, payload);                  // --json → JSON.stringify(payload)；否则人读
+process.exitCode = exitCode;</code></pre></figure>
+<blockquote>因此 <code>bin</code> 允许 import <code>core/audit</code>（<code>withLog</code>）与 <code>core/errors</code>（<code>AatError</code>/<code>EXIT</code>），不允许 import 领域模块。</blockquote>
 <p><strong><code>implemented</code> 由注册表算出</strong>：<code>Object.keys(registry)</code> 减去显式标 <code>stub: true</code> 的项。<code>doctor --json</code> 直接输出它，不再手写常量（修 R7）。</p>
 <h3 id="h-6-flag">全局 flag</h3>
 <div class="table-wrap"><table><thead><tr><th>flag</th><th>作用</th></tr></thead><tbody><tr><td><code>--json</code></td><td>stdout 只输出单行 JSON；诊断一律 stderr</td></tr>
@@ -1203,12 +1196,14 @@ interface Parser {
 <tr><td><code>cli/*</code></td><td>用 fixture 项目目录跑 <code>bin/aat.mjs</code>，断言退出码与 stdout JSON</td><td>否（除 recon/run）</td></tr>
 <tr><td><code>adapters/browser</code></td><td>本地演示页 <code>scaffold/fixtures/app</code></td><td>是</td></tr>
 <tr><td><code>adapters/runner</code></td><td>对演示工程跑冒烟</td><td>是</td></tr>
-<tr><td><code>contract/</code></td><td>空壳 + 用例名（v0.2 填）</td><td>视情况</td></tr></tbody></table></div>
+<tr><td><code>tests/contract/</code></td><td>空壳 + 用例名（v0.2 填）</td><td>视情况</td></tr>
+<tr><td><code>test/integration/</code></td><td>需要浏览器的用例，<code>AAT_E2E=1</code> 才跑；默认 <code>npm test</code> 不碰</td><td>是</td></tr></tbody></table></div>
 <p><strong>离线可跑是硬约束</strong>：<code>npm test</code> 不许依赖网络与浏览器；需要浏览器的测试放 <code>test/integration/</code>，用 <code>AAT_E2E=1</code> 显式开启。</p>
 <h2 id="toc-08-IMPLEMENTATION-9">与 00–07 的差异（本版修正）</h2>
-<div class="table-wrap"><table><thead><tr><th>项</th><th>原文</th><th>本版</th></tr></thead><tbody><tr><td>browser 驱动</td><td><code>playwright-cli</code>（npm 包名）</td><td><strong><code>@playwright/cli</code></strong>（提供 <code>playwright-cli</code> 二进制）。<code>playwright-cli@0.262</code> 已废弃且无 bin</td></tr>
+<div class="table-wrap"><table><thead><tr><th>项</th><th>修正前（v0 文档）</th><th>本版（已同步到 00/04/05）</th></tr></thead><tbody><tr><td>browser 驱动</td><td><code>playwright-cli</code>（npm 包名）</td><td><strong><code>@playwright/cli</code></strong>（提供 <code>playwright-cli</code> 二进制）。<code>playwright-cli@0.262</code> 已废弃且无 bin</td></tr>
 <tr><td>脱敏</td><td>硬规则，<code>--redacted</code> 默认</td><td><strong>默认不脱敏</strong>，<code>--redact</code> 可选（DECISION-003，测试环境）</td></tr>
 <tr><td><code>implemented</code></td><td>手写常量</td><td>由注册表算出</td></tr></tbody></table></div>
+<blockquote>这张表是<strong>变更记录</strong>，不是&quot;当前文档还没改&quot;的意思；三行都已落到 00/04/05。</blockquote>
 <h2 id="toc-08-IMPLEMENTATION-10">v0.1 实现顺序</h2>
 <div class="table-wrap"><table><thead><tr><th>批次</th><th>issue</th><th>产出</th></tr></thead><tbody><tr><td>PR-B</td><td>#5</td><td><code>bin</code> + <code>cli/</code> + <code>core/{errors,config,audit,paths}</code> + <code>doctor/init/log/version</code> + ingest 迁移</td></tr>
 <tr><td>PR-B</td><td>#6</td><td><code>schemas/*.json</code> + <code>core/validate.mjs</code></td></tr>
