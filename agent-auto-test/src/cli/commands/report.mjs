@@ -9,12 +9,13 @@ import { join } from 'node:path';
 import { content } from '../../core/errors.mjs';
 import { runsDir, toRel } from '../../core/paths.mjs';
 import { renderSummary, check } from '../../core/report.mjs';
+import { renderHtml } from '../../core/report-html.mjs';
 import { loadPlan } from './plan.mjs';
 
 export const meta = {
   name: 'report',
   summary: '渲染交付物 + --check',
-  usage: 'aat report [--run <run-id>] [--check] [--json]',
+  usage: 'aat report [--run <run-id>] [--check] [--html] [--json]',
 };
 
 const latest = (root) => {
@@ -24,6 +25,47 @@ const latest = (root) => {
   return ids.at(-1) ?? null;
 };
 const readdirSyncSafe = (d) => { try { return readdirSync(d); } catch { return []; } };
+
+/** 把复制到 test-report/evidence/ 的文件组装成渲染器要的视图模型 */
+function buildEvidenceModel({ runDoc, outDir }) {
+  const evRoot = join(outDir, 'evidence');
+  const byCase = {};
+  const readEvents = (caseId) => {
+    const src = join(evRoot, 'events', `${caseId}.jsonl`);
+    if (!existsSync(src)) return undefined;
+    let items = [];
+    try {
+      items = readFileSync(src, 'utf8').split('\n').filter(Boolean).map((l) => JSON.parse(l));
+    } catch {
+      items = [];
+    }
+    const errors = items.filter((e) => e.kind === 'pageerror' || (e.kind === 'console' && e.type === 'error')).length;
+    return { src: `evidence/events/${encodeURIComponent(caseId)}.jsonl`, total: items.length, errors, items };
+  };
+  for (const c of runDoc.cases ?? []) {
+    const entry = {};
+    const shotIdx = c.shotIndex ?? [];
+    const shots = shotIdx
+      .map((s) => ({ step: s.step, label: s.label, file: s.file, src: `evidence/shots/${encodeURIComponent(s.file)}` }))
+      .filter((s) => existsSync(join(evRoot, 'shots', s.file)));
+    if (shots.length) entry.shots = shots;
+
+    const events = readEvents(c.id);
+    if (events) entry.events = events;
+
+    if (c.artifacts?.trace) {
+      const src = `evidence/traces/${encodeURIComponent(c.id)}/trace.zip`;
+      entry.trace = { src, exists: existsSync(join(outDir, src)) };
+    }
+    if (c.artifacts?.failureShot) {
+      const base = String(c.artifacts.failureShot).split('/').pop();
+      const src = `evidence/traces/${encodeURIComponent(c.id)}/${encodeURIComponent(base)}`;
+      entry.failureShot = { src, exists: existsSync(join(outDir, src)) };
+    }
+    if (Object.keys(entry).length) byCase[c.id] = entry;
+  }
+  return { enabled: Boolean(runDoc.evidence?.enabled) || Object.keys(byCase).length > 0, byCase };
+}
 
 export async function run(ctx) {
   const runId = ctx.flags.run ?? latest(ctx.root);
@@ -62,13 +104,26 @@ export async function run(ctx) {
   writeFileSync(out, text, 'utf8');
 
   const problems = check({ run: runDoc, triage: triageDoc, plan, reportText: text });
+
+  // HTML 报告：只在 --html 时生成；闸门不过也照出（页面显著标注），失败不出报告是 markdown 时代的老口径
+  let htmlPath = null;
+  if (ctx.flags.html) {
+    rmSync(join(outDir, 'report.html'), { force: true });
+    const evidence = buildEvidenceModel({ runDoc, outDir });
+    const html = renderHtml({ run: runDoc, triage: triageDoc, plan, problems, checkRequested: Boolean(ctx.flags.check), evidence });
+    writeFileSync(join(outDir, 'report.html'), html, 'utf8');
+    htmlPath = toRel(ctx.root, join(outDir, 'report.html'));
+    ctx.log?.event('file.write', { path: htmlPath, bytes: Buffer.byteLength(html), kind: 'report-html' });
+  }
+
   return {
-    data: { runId, path: toRel(ctx.root, out), problems, ok: problems.length === 0 },
+    data: { runId, path: toRel(ctx.root, out), htmlPath, problems, ok: problems.length === 0 },
     exitCode: ctx.flags.check && problems.length ? 1 : 0,
   };
 }
 
 export function render(d) {
-  if (d.ok) return `报告已生成：${d.path}（交付闸门通过）`;
-  return [`报告已生成：${d.path}`, '', '交付闸门未通过，缺这些：', ...d.problems.map((p, i) => `  ${i + 1}. ${p}`)].join('\n');
+  const extra = d.htmlPath ? `\nHTML 报告：${d.htmlPath}` : '';
+  if (d.ok) return `报告已生成：${d.path}（交付闸门通过）${extra}`;
+  return [`报告已生成：${d.path}`, '交付闸门未通过，缺这些：', ...d.problems.map((p, i) => `  ${i + 1}. ${p}`)].join('\n') + extra;
 }

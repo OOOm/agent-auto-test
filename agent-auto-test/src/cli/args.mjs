@@ -5,7 +5,7 @@
  *   --json / --cwd <dir> / --dry-run / --no-log / --help 是所有命令通用
  *   其余 --key value 或 --key=value 原样收进 flags（camelCase）
  */
-const BOOL = new Set(['json', 'dry-run', 'no-log', 'help', 'probe', 'force', 'smoke', 'apply', 'check', 'follow', 'resume']);
+const BOOL = new Set(['json', 'dry-run', 'no-log', 'help', 'probe', 'force', 'smoke', 'apply', 'check', 'follow', 'resume', 'html']);
 
 const camel = (s) => s.replace(/-([a-z])/g, (_, c) => c.toUpperCase());
 

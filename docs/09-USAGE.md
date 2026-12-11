@@ -97,6 +97,8 @@ aat report --check                     # 不通过就不出报告
 ```
 
 产物在 `test-report/summary.md`（三段式：结果 / 失败归因 / 这一轮没测什么）。
+加 `--html` 还会出一份网页版 `test-report/report.html`：同一份数据，截图直接显示、事件流可展开、trace 可下载并给出回放命令。
+归档时把整个 `test-report/` 目录打包（HTML + `evidence/`），离线可打开，没有外链。
 
 ## 命令速查
 
