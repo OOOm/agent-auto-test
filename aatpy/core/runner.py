@@ -1,0 +1,84 @@
+"""执行与归一：跑 pytest，把结果变成 docs/03 里的 run 结构。
+
+只做两件事：拼命令、解析报告。判断留给调用方。
+"""
+import json
+import platform
+import re
+import subprocess
+import sys
+
+CASE_RE = re.compile(r"CASE-\d+")
+STATUS = {"passed": "passed", "failed": "failed", "error": "failed", "skipped": "skipped", "xfailed": "skipped", "xpassed": "passed"}
+
+
+def build_command(tests_dir: str, report_path, smoke: bool, extra=None) -> list[str]:
+    cmd = [sys.executable, "-m", "pytest", tests_dir,
+           "-q", "--json-report", f"--json-report-file={report_path}",
+           "-p", "no:cacheprovider"]
+    if smoke:
+        cmd += ["-m", "smoke"]
+    if extra:
+        cmd += list(extra)
+    return cmd
+
+
+def fingerprint(config: dict) -> dict:
+    try:
+        from importlib.metadata import version
+        pw = version("playwright")
+    except Exception:
+        pw = "unknown"
+    return {
+        "node": sys.version.split()[0],
+        "runner": f"pytest-playwright/{pw}",
+        "browser": (config.get("browser") or {}).get("channel", "chrome"),
+        "os": f"{platform.system().lower()}-{platform.machine()}",
+    }
+
+
+def parse_report(report: dict, plan: dict | None = None) -> dict:
+    """pytest-json-report → 我们的 cases/summary。"""
+    titles = {}
+    for c in (plan or {}).get("cases", []) or []:
+        titles[c.get("id")] = c.get("title") or c.get("id")
+
+    cases = []
+    for t in report.get("tests", []) or []:
+        nodeid = t.get("nodeid", "")
+        m = CASE_RE.search(nodeid)
+        case_id = m.group(0) if m else nodeid.rsplit("::", 1)[-1]
+        raw = t.get("outcome", "failed")
+        status = STATUS.get(raw, "failed")
+        call = t.get("call") or {}
+        setup = t.get("setup") or {}
+        longrepr = (call.get("longrepr") or setup.get("longrepr") or "") if status == "failed" else ""
+        first = str(longrepr).strip().splitlines()[0] if longrepr else ""
+        case = {
+            "id": case_id,
+            "title": titles.get(case_id) or nodeid.rsplit("::", 1)[-1],
+            "status": status,
+            "durationMs": int(round((t.get("duration") or 0) * 1000)),
+            "retries": 0,
+        }
+        if status == "failed":
+            case["error"] = {
+                "message": first[:500] or "pytest 失败（无 longrepr）",
+                "stackFirstLine": first[:800],
+                "signature": re.sub(r"\d+", "N", first)[:200],
+            }
+        cases.append(case)
+
+    summary = {
+        "total": len(cases),
+        "passed": sum(1 for c in cases if c["status"] == "passed"),
+        "failed": sum(1 for c in cases if c["status"] == "failed"),
+        "skipped": sum(1 for c in cases if c["status"] == "skipped"),
+        "flaky": 0,
+    }
+    return {"cases": cases, "summary": summary}
+
+
+def parse_parts(report_path, plan: dict | None = None) -> dict:
+    with open(report_path, encoding="utf-8") as fh:
+        return parse_report(json.load(fh), plan)
