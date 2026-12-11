@@ -50,7 +50,7 @@ class LocatorTest(unittest.TestCase):
 class FilesTest(unittest.TestCase):
     def test_plan_files_shape(self):
         files = {f["path"]: f for f in plan_files(PLAN, FACTS)}
-        spec = files["tests/登录与任务列表.py"]["content"]
+        spec = files["tests/test_登录与任务列表.py"]["content"]
         self.assertIn('page.get_by_role("button", name="登录").click()', spec)
         self.assertIn('expect(page.get_by_label("用户名")).to_have_text("用户名")', spec)
         self.assertIn('shot(page, "CASE-01", 1', spec)

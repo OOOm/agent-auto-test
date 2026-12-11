@@ -8,11 +8,12 @@ import re
 import subprocess
 import sys
 
-CASE_RE = re.compile(r"CASE-\d+")
+# pytest 的 nodeid 里是 test_case_01（下划线），归一时统一成 CASE-01
+CASE_RE = re.compile(r"CASE[-_](\d+)", re.IGNORECASE)
 STATUS = {"passed": "passed", "failed": "failed", "error": "failed", "skipped": "skipped", "xfailed": "skipped", "xpassed": "passed"}
 
 
-def build_command(tests_dir: str, report_path, smoke: bool, output_dir=None, tracing=None, extra=None) -> list[str]:
+def build_command(tests_dir: str, report_path, smoke: bool, output_dir=None, tracing=None, channel=None, base_url=None, extra=None) -> list[str]:
     cmd = [sys.executable, "-m", "pytest", tests_dir,
            "-q", "--json-report", f"--json-report-file={report_path}",
            "-p", "no:cacheprovider"]
@@ -20,6 +21,11 @@ def build_command(tests_dir: str, report_path, smoke: bool, output_dir=None, tra
         cmd += [f"--output={output_dir}"]
     if tracing:
         cmd += [f"--tracing={tracing}"]
+    if channel:
+        # 用系统已装的 Chrome：离线机器上不可能 playwright install
+        cmd += [f"--browser-channel={channel}"]
+    if base_url:
+        cmd += [f"--base-url={base_url}"]
     if smoke:
         cmd += ["-m", "smoke"]
     if extra:
@@ -30,16 +36,16 @@ def build_command(tests_dir: str, report_path, smoke: bool, output_dir=None, tra
 def collect_traces(output_dir, cases: list[dict]) -> None:
     """pytest-playwright 把 trace 落在 <output>/<test-name>/trace.zip；按 CASE 号挂回去。"""
     from pathlib import Path as _P
-    import re as _re
     base = _P(output_dir)
     if not base.is_dir():
         return
     by_id = {c["id"]: c for c in cases}
     for zip_path in base.rglob("trace.zip"):
-        m = _re.search(r"CASE-\d+", str(zip_path))
+        # pytest-playwright 会把目录名 slug 成小写（test-case-01-chromium），用同一个正则归一
+        m = CASE_RE.search(str(zip_path))
         if not m:
             continue
-        case = by_id.get(m.group(0))
+        case = by_id.get(f"CASE-{m.group(1)}")
         if not case:
             continue
         case.setdefault("artifacts", {})["trace"] = str(zip_path)
@@ -69,7 +75,7 @@ def parse_report(report: dict, plan: dict | None = None) -> dict:
     for t in report.get("tests", []) or []:
         nodeid = t.get("nodeid", "")
         m = CASE_RE.search(nodeid)
-        case_id = m.group(0) if m else nodeid.rsplit("::", 1)[-1]
+        case_id = f"CASE-{m.group(1)}" if m else nodeid.rsplit("::", 1)[-1]
         raw = t.get("outcome", "failed")
         status = STATUS.get(raw, "failed")
         call = t.get("call") or {}
