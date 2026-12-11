@@ -393,9 +393,9 @@ const html = `<!doctype html>
         模块按 cli / core / adapters / schemas 分层，换测试栈只换适配器。
       </p>
       <div class="status">
-        <div class="card done"><b>已完成</b><span>docs 00–08 · references 6 篇 + 微软官方原文 · 测试工程 7/7 绿 · 安装脚本</span></div>
+        <div class="card done"><b>已完成</b><span>docs 00–09 · 12 个子命令 · references 6 篇 + 微软官方原文 · 测试工程 7/7 绿</span></div>
         <div class="card done"><b>已转正</b><span>Excel/Word 解析器（R1）：23 项单测通过，作为正式交付物维护</span></div>
-        <div class="card todo"><b>未实现</b><span>aat 其余 11 个子命令与 schemas/*.json（#5–#10）；契约测试留 v0.2</span></div>
+        <div class="card todo"><b>v0.2</b><span>契约测试实现 · pytest 换栈演练 · log prune/recurring · Windows 便携包</span></div>
         <div class="card ask"><b>等你拍板</b><span>列识别从严还是从宽 · 是否在 ingest 层做机械去重</span></div>
       </div>
       <div class="facts">
