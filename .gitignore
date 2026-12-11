@@ -1,0 +1,19 @@
+# 运行时会话产物（含页面快照、trace 与绝对路径）
+.aat/
+
+# 依赖与测试产物
+node_modules/
+test-results/
+playwright-report/
+test-report/
+.auth/
+
+# 本地配置与凭据
+.env
+.env.*
+!.env.example
+*.pem
+storageState*.json
+
+.DS_Store
+*.log

@@ -1,0 +1,180 @@
+# 02 · CLI 契约
+
+`aat` 是一组幂等命令。**命令名与参数一旦发布就视为契约**，改要升 `schemaVersion` 并写迁移说明。
+
+## 调用方式
+
+```bash
+# 已加 PATH
+aat <command> [options]
+
+# 没加 PATH（公司机器常见）——永远可用，推荐写全
+node "$HOME/.codebuddy/skills/agentautotest/bin/aat.mjs" <command> [options]
+```
+
+Windows PowerShell 里 `$HOME` 可用；`cmd.exe` 用 `%USERPROFILE%`。SKILL.md 里统一写 `node <skill>/bin/aat.mjs`，避免依赖 PATH。
+
+## 全局约定
+
+| 项 | 约定 |
+|---|---|
+| 输出 | 默认人读表格；`--json` 输出单行对象到 stdout。**诊断信息一律 stderr**，避免污染 JSON |
+| 退出码 | `0` 成功 / `1` 内容不达标 / `2` 用法错误 / `3` 环境不满足 / `4` 需人工介入 |
+| 工作目录 | 默认 `process.cwd()`，可用 `--cwd` 指定项目根 |
+| 幂等 | 同输入重复执行 = 产物相同 + 日志多一条；`init/gen` 用 `--force` 才覆盖已存在文件 |
+| 干跑 | `--dry-run` 只打印将要做的动作与文件清单，不写盘 |
+| 日志 | 每条命令自动写 `.aat/logs/<run-id>.jsonl`，字段见 `04-AUDIT-LOG.md`；`--no-log` 仅用于测试 |
+| 配置 | `.aat/config.json`（项目级）+ 环境变量覆盖；缺省值见下 |
+
+`.aat/config.json` 最小形态：
+
+```json
+{
+  "schemaVersion": 1,
+  "baseUrl": "https://uat.example.com",
+  "browser": { "channel": "chrome", "cli": "D:\\tools\\playwright-cli-portable\\playwright-cli.cmd" },
+  "runner": { "kind": "playwright-test", "testDir": "tests" },
+  "report": { "kind": "markdown", "outDir": "test-report" },
+  "guards": { "maxP0": 8, "forbidPatterns": ["waitForTimeout", "networkidle", ".catch(() => {})"] }
+}
+```
+
+## 命令清单
+
+| 命令 | 一句话 | 退出码语义 | 状态 |
+|---|---|---|---|
+| `doctor` | 环境自检，逐项 probe | 3 = 有阻塞缺件 | 未实现 |
+| `ingest` | 解析 SVN 工作副本里的 Excel/Word | 1 = 一条用例都没解析出来 | **已实现** |
+| `init` | 把 scaffold 拷进项目 | 1 = 目标目录已有测试工程 |
+| `recon` | 探查页面，产出事实卡 | 4 = 需人工登录 |
+| `decide` | 落一条决策（唯一写入口） | 2 = 决策字段不全 |
+| `plan` | `plan lint` / `plan lock` | 1 = 清单不达标 |
+| `gen` | 由 plan + facts 渲染用例 | 1 = 渲染前置缺失 |
+| `verify` | 用例规范检查（禁模式、断言数、标签） | 1 = 违规 |
+| `run` | 调 runner 执行 | 1 = 有用例失败、3 = 环境、4 = 人工 |
+| `triage` | 规则初判失败原因 | 1 = 存在未定性 |
+| `report` | 渲染交付物 + `--check` | 1 = 交付物不达交付标准 |
+| `log` | 查审计日志 | 1 = run-id 不存在 |
+
+---
+
+## ingest
+
+```bash
+aat ingest --source <目录> [--probe] [--out .aat/sources] [--json]
+```
+
+`--source` 是 SVN 工作副本下的用例/手册目录（**由人 `svn update`，命令不碰凭据**）。递归扫描 `.xlsx`/`.docx`，跳过 `.svn`、`node_modules`、`~$` 锁文件。
+
+- `--probe`：只探测不落盘，输出每个 sheet 的表头行/认到的列/未识别列，以及手册的章节大纲和"引号文案候选"。**这是流程要求的一步**，列认错则后面全错。
+- 落盘：`.aat/sources/{cases,manual,index}.json`，`index.json` 记每个输入的 sha256 与 mtime。
+- 退出码 `1` 只用于"一个用例都没解析出来"；部分 sheet 失败只记 warning，仍退出 0。
+- 不支持 `.xls`/`.doc`（97-2003 二进制），直接退出码 2 要求另存。
+
+解析规则与已知限制见 `07-INPUTS.md`。
+
+## doctor
+
+```bash
+aat doctor [--json]
+```
+
+**探测项**（每项独立，互不阻塞）：node 版本、npm 可用性、`@playwright/test` 版本、浏览器可用性（chrome/msedge）、`playwright-cli` 或便携包路径、基地址连通性、HTTPS 证书、写权限、磁盘。
+
+输出要点：
+
+```json
+{ "ok": false, "blocking": ["browser"], "probes": [
+  { "name": "browser", "ok": false, "detail": "chrome 未找到；msedge 可用",
+    "fix": "把 .aat/config.json 的 browser.channel 改为 msedge" } ] }
+```
+
+规则：`fix` 必须是**可执行的一句话**，不许写"请检查环境"。`blocking` 非空 → 退出码 3。
+
+## init
+
+```bash
+aat init [--dir .] [--force] [--json]
+```
+
+拷 `assets/scaffold/` 到目标目录，跳过已存在文件（`--force` 覆盖）。跳过项要列出来。检测到已有 `playwright.config.*` 时默认拒绝并给 `--merge` 提示，不擅自改别人工程。
+
+## recon
+
+```bash
+aat recon --url <url> [--pages pages.json] [--resume] [--depth 4] [--json]
+```
+
+按 `pages.json` 里每个页面：`open → snapshot → 抽取 anchors → generate-locator → 记录 requests → state-save`。
+产出 `.aat/facts/<page>.json`，并在 stdout 给 `completeness` 分（有 locator 的 anchor 数 / 交互元素数）。`completeness < 0.8` 时命令仍退出 0，但 `next` 字段提示"再探一轮"。
+
+## decide
+
+```bash
+aat decide --kind <scope|case|triage|patch|stop> --file <json> [--json]
+```
+
+**模型唯一的写入口。** 校验：必填字段齐、引用可解析（`anchorId` 存在于 facts、`caseId` 存在于 plan、`evidence[]` 指向的文件真实存在）、`rationale` 非空且 ≥ 20 字符。通过则写入 `.aat/decisions/<kind>-<id>.json`，返回 `decisionId` 与 `inputsHash`。
+
+拒绝的典型：`rationale: "看起来没问题"`（太短、无信息）、`evidence: []`（无证据定性）。
+
+## plan
+
+```bash
+aat plan lint [--json]        # 规则校验，见 01-WORKFLOW 阶段 2
+aat plan lock [--json]        # 生成 sha256，冻结基线
+```
+
+`lint` 每条违规输出 `{rule, caseId, message, fixHint}`；`fixHint` 要能直接照着改。`lock` 之后任何 `gen` 都校验 hash 一致，防止"清单改了但没重新确认"。
+
+## gen
+
+```bash
+aat gen [--out tests] [--force] [--json]
+```
+
+只读 `plan.json`（已 lock）+ `facts/*.json`，渲染 spec/setup/page-object。写入清单（路径 + sha256）进日志。`--dry-run` 可看将写哪些文件。
+
+## verify
+
+```bash
+aat verify [--dir tests] [--json]
+```
+
+静态检查（**不需要浏览器，离线可跑**）：禁模式（`guards.forbidPatterns`）、每条 test 至少 1 个 `expect`、P0 必须有 `@smoke` 标签、`test.skip` 必须带原因、`.auth/` 是否被 gitignore、`gen` 产物是否被手改（sha256 与 plan 记录不符）。
+
+## run
+
+```bash
+aat run [--smoke] [--tag <tag>] [--case <id>] [--repeat <n>] [--workers <n>] [--json]
+```
+
+调 runner adapter；把结果归一化成统一 `results.json`（不暴露 Playwright 的 JSON 格式）；生成 `run-id`（`<yyyymmdd-HHmmss>-<4hex>`）；记录环境指纹。
+
+## triage
+
+```bash
+aat triage [--run <run-id>] [--json]         # 出候选与规则初判
+aat triage --apply [--json]                   # 合并模型 decide 结果，产出 .aat/triage.json
+```
+
+候选字段：`caseId / title / errorSignature / candidates[]（含置信度） / evidence[]`。`--apply` 后仍有 `class=未定性` → 退出码 1。
+
+## report
+
+```bash
+aat report [--run <run-id>] [--json]
+aat report --check [--json]
+```
+
+`--check` 校验交付标准：每条失败有定性、`notCovered` 非空、报告含环境指纹与 run-id、无 `自定义` 未审查项。任一项不过 → 退出码 1 并列出缺什么。
+
+## log
+
+```bash
+aat log list [--json]
+aat log show <run-id> [--follow] [--json]
+aat log decisions [--kind triage] [--json]
+```
+
+审计入口。`show` 用时间序还原一次完整流程（哪条命令、什么输入、什么产出、模型做了什么决策）。

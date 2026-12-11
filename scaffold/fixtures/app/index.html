@@ -1,0 +1,43 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8" />
+  <title>演示系统 · 登录</title>
+  <link rel="stylesheet" href="style.css" />
+</head>
+<body>
+  <main>
+    <h1>演示系统 · 登录</h1>
+    <form id="login-form" novalidate>
+      <label for="username">用户名</label>
+      <input id="username" name="username" autocomplete="username" />
+      <label for="password">密码</label>
+      <input id="password" name="password" type="password" autocomplete="current-password" />
+      <button type="submit">登录</button>
+    </form>
+    <div id="error" class="alert" role="alert" hidden></div>
+  </main>
+  <script src="app.js"></script>
+  <script>
+    const form = document.getElementById('login-form');
+    const error = document.getElementById('error');
+    form.addEventListener('submit', (event) => {
+      event.preventDefault();
+      const user = document.getElementById('username').value.trim();
+      const pass = document.getElementById('password').value;
+      if (!user || !pass) {
+        error.textContent = '请输入用户名和密码';
+        error.hidden = false;
+        return;
+      }
+      if (!window.demo.login(user, pass)) {
+        error.textContent = '用户名或密码错误';
+        error.hidden = false;
+        return;
+      }
+      error.hidden = true;
+      location.href = 'list.html';
+    });
+  </script>
+</body>
+</html>
