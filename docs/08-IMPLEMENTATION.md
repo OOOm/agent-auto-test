@@ -5,7 +5,7 @@
 
 ## 一句话
 
-> 三张架构图（分层 / 数据流 / 阶段）在 `docs/assets/architecture.html`，由 `node tools/render-arch.mjs` 生成。
+> 三张架构图（分层 / 数据流 / 阶段）在 `docs/assets/architecture.html`，由 `python tools/render_arch.py` 生成。
 
 `bin/aat.mjs` 只做三件事：读表、调命令、把错误翻成退出码。其余全部下沉到 `cli/`、`core/`、`adapters/`，并且**依赖方向只有向下**。
 
@@ -45,7 +45,7 @@ agent-auto-test/
 ├── schemas/                        # facts/plan/run/triage/decision/log 六份 JSON Schema
 ├── assets/scaffold/                # aat init 拷进项目的工程模板
 └── （仓库级）test/contract/       # 契约测试：空壳 + 用例名（v0.2.x 填实现；与单测同在 test/）
-（仓库根另有 `tools/`：check-layers / check-docs / check-scaffold-sync / check-labels / build-doc）
+（仓库根另有 `tools/`：check.py / check_docs.py / check_labels.py / build_doc.py / render_arch.py）
 ```
 
 **为什么 ingest 不放进 adapters**：它不接触浏览器、不接触测试执行，是纯"字节进、结构出"，与 `adapters/` 的"外部技术栈隔离"定位不同。它属于 `core` 的输入侧，但代码量大，独立成目录。
@@ -65,7 +65,7 @@ agent-auto-test/
 1. **`core` 里出现 `child_process` / `playwright` 就是违规**——那说明有东西该进 adapter。
 2. **`process.exit()` 只能出现在 `bin/aat.mjs`**——命令通过**返回值**表达退出码，通过抛 `AatError` 表达错误。
 
-> `tools/check-layers.mjs`（#5 一起交付）用静态 import 扫描守住这两条，违规即 CI 红。
+> `tools/check.py` 跑全部 unittest；依赖方向由代码评审与 `docs/08` 的目录约定守住。
 
 ## 错误模型
 

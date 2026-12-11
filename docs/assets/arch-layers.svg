@@ -13,65 +13,64 @@
 
   <g>
     <rect x="60" y="62" width="1120" height="76" rx="8" fill="#f6f8fa" stroke="#c9d1d9" stroke-width="1.2"/>
-    <text x="620" y="96" text-anchor="middle" font-size="15" font-weight="600" fill="#1f2328">模型（CodeBuddy 里的 AI）—— 只做决策，不写 locator、不改生成物</text>
-    <text x="620" y="115" text-anchor="middle" font-size="12.5" fill="#57606a">SKILL.md · references/ · plan.json（人确认的清单）</text>
+    <text x="620.0" y="96.0" text-anchor="middle" font-size="15" font-weight="600" fill="#1f2328">模型（CodeBuddy 里的 AI）—— 只做决策，不写 locator、不改生成物</text>
+    <text x="620.0" y="115.0" text-anchor="middle" font-size="12.5" fill="#57606a">SKILL.md · references/ · plan.json（人确认的清单）</text>
   </g>
 
-  <line x1="620" y1="138" x2="620" y2="168" stroke="#8b949e" stroke-width="1.4"
-         marker-end="url(#arrow)"/>
+  <line x1="620" y1="138" x2="620" y2="168" stroke="#8b949e" stroke-width="1.4"  marker-end="url(#arrow)"/>
 
   <g>
     <rect x="60" y="168" width="1120" height="64" rx="8" fill="#ffffff" stroke="#c9d1d9" stroke-width="1.2"/>
-    <text x="620" y="196" text-anchor="middle" font-size="15" font-weight="600" fill="#1f6feb">bin/aat.mjs</text>
-    <text x="620" y="215" text-anchor="middle" font-size="12.5" fill="#57606a">查表 · 兜底 · 渲染 · 收口退出码（全仓唯一 process.exit 出口）</text>
+    <text x="620.0" y="196.0" text-anchor="middle" font-size="15" font-weight="600" fill="#1f6feb">aatpy/__main__.py</text>
+    <text x="620.0" y="215.0" text-anchor="middle" font-size="12.5" fill="#57606a">入口 · 参数解析 · 渲染 · 收口退出码（全仓唯一 sys.exit 出口）</text>
   </g>
 
   <g>
     <rect x="60" y="244" width="1120" height="64" rx="8" fill="#ffffff" stroke="#c9d1d9" stroke-width="1.2"/>
-    <text x="620" y="272" text-anchor="middle" font-size="15" font-weight="600" fill="#1f6feb">cli/</text>
-    <text x="620" y="291" text-anchor="middle" font-size="12.5" fill="#57606a">命令注册表（implemented 由表算出）· 参数解析 · 人读渲染</text>
+    <text x="620.0" y="272.0" text-anchor="middle" font-size="15" font-weight="600" fill="#1f6feb">aatpy/cli/</text>
+    <text x="620.0" y="291.0" text-anchor="middle" font-size="12.5" fill="#57606a">命令注册表 · 参数解析 · 人读渲染</text>
   </g>
 
   <g>
     <rect x="60" y="320" width="1120" height="84" rx="8" fill="#ffffff" stroke="#c9d1d9" stroke-width="1.2"/>
-    <text x="620" y="358" text-anchor="middle" font-size="15" font-weight="600" fill="#1f6feb">core/</text>
-    <text x="620" y="377" text-anchor="middle" font-size="12.5" fill="#57606a">errors · paths · config · audit · validate · facts · plan · gen · verify · triage · report（纯逻辑，不碰子进程）</text>
+    <text x="620.0" y="358.0" text-anchor="middle" font-size="15" font-weight="600" fill="#1f6feb">aatpy/core/</text>
+    <text x="620.0" y="377.0" text-anchor="middle" font-size="12.5" fill="#57606a">errors · paths · config · audit · facts · plan · gen · verify · triage · report（纯逻辑）</text>
   </g>
 
   <g>
     <rect x="60" y="416" width="1120" height="84" rx="8" fill="#ffffff" stroke="#c9d1d9" stroke-width="1.2"/>
-    <text x="620" y="454" text-anchor="middle" font-size="15" font-weight="600" fill="#1f6feb">adapters/</text>
-    <text x="620" y="473" text-anchor="middle" font-size="12.5" fill="#57606a">browser（lib=playwright-core / cli=@playwright/cli）· runner（@playwright/test）· report（markdown）</text>
+    <text x="620.0" y="454.0" text-anchor="middle" font-size="15" font-weight="600" fill="#1f6feb">aatpy/adapters/</text>
+    <text x="620.0" y="473.0" text-anchor="middle" font-size="12.5" fill="#57606a">runner（pytest-playwright）· browser（playwright 同步 API）</text>
   </g>
 
   <g>
     <rect x="60" y="512" width="1120" height="56" rx="8" fill="#ffffff" stroke="#c9d1d9" stroke-width="1.2"/>
-    <text x="620" y="536" text-anchor="middle" font-size="15" font-weight="600" fill="#1f6feb">schemas/</text>
-    <text x="620" y="555" text-anchor="middle" font-size="12.5" fill="#57606a">6 份 JSON Schema：facts / plan / run / triage / decision / log</text>
+    <text x="620.0" y="536.0" text-anchor="middle" font-size="15" font-weight="600" fill="#1f6feb">schemas/</text>
+    <text x="620.0" y="555.0" text-anchor="middle" font-size="12.5" fill="#57606a">6 份 JSON Schema：facts / plan / run / triage / decision / log</text>
   </g>
 <text x="60" y="596" font-size="13" fill="#57606a" text-anchor="start" font-weight="600">产物（谁写谁负责，.aat/ 不进版本库）</text>
 
   <g>
     <rect x="60" y="604" width="268" height="58" rx="8" fill="#f6f8fa" stroke="#c9d1d9" stroke-width="1.2"/>
-    <text x="194" y="629" text-anchor="middle" font-size="13.5" font-weight="600" fill="#0a3069">.aat/facts/*.json</text>
-    <text x="194" y="648" text-anchor="middle" font-size="11.5" fill="#57606a">recon 写：带编号的锚点</text>
+    <text x="194.0" y="629.0" text-anchor="middle" font-size="13.5" font-weight="600" fill="#0a3069">.aat/facts/*.json</text>
+    <text x="194.0" y="648.0" text-anchor="middle" font-size="11.5" fill="#57606a">recon 写：带编号的锚点</text>
   </g>
 
   <g>
     <rect x="344" y="604" width="268" height="58" rx="8" fill="#f6f8fa" stroke="#c9d1d9" stroke-width="1.2"/>
-    <text x="478" y="629" text-anchor="middle" font-size="13.5" font-weight="600" fill="#0a3069">plan.json</text>
-    <text x="478" y="648" text-anchor="middle" font-size="11.5" fill="#57606a">人确认：测什么（唯一真相）</text>
+    <text x="478.0" y="629.0" text-anchor="middle" font-size="13.5" font-weight="600" fill="#0a3069">plan.json</text>
+    <text x="478.0" y="648.0" text-anchor="middle" font-size="11.5" fill="#57606a">人确认：测什么（唯一真相）</text>
   </g>
 
   <g>
     <rect x="628" y="604" width="268" height="58" rx="8" fill="#f6f8fa" stroke="#c9d1d9" stroke-width="1.2"/>
-    <text x="762" y="629" text-anchor="middle" font-size="13.5" font-weight="600" fill="#0a3069">tests/ · support/</text>
-    <text x="762" y="648" text-anchor="middle" font-size="11.5" fill="#57606a">gen 写：不许手改</text>
+    <text x="762.0" y="629.0" text-anchor="middle" font-size="13.5" font-weight="600" fill="#0a3069">tests/ · support/</text>
+    <text x="762.0" y="648.0" text-anchor="middle" font-size="11.5" fill="#57606a">gen 写：不许手改</text>
   </g>
 
   <g>
     <rect x="912" y="604" width="268" height="58" rx="8" fill="#f6f8fa" stroke="#c9d1d9" stroke-width="1.2"/>
-    <text x="1046" y="629" text-anchor="middle" font-size="13.5" font-weight="600" fill="#0a3069">test-report/</text>
-    <text x="1046" y="648" text-anchor="middle" font-size="11.5" fill="#57606a">report 写：三段式报告</text>
+    <text x="1046.0" y="629.0" text-anchor="middle" font-size="13.5" font-weight="600" fill="#0a3069">test-report/</text>
+    <text x="1046.0" y="648.0" text-anchor="middle" font-size="11.5" fill="#57606a">report 写：三段式报告</text>
   </g>
 </svg>

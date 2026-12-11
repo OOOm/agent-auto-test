@@ -236,7 +236,7 @@ v0.1 在开发机沙箱里 `playwright-cli` 的 daemon 会 `Target crashed`（DE
 离线部分（不需要浏览器）适合放进任何 CI：
 
 ```bash
-npm test && node tools/verify-skill.mjs && node tools/check-docs.mjs && node tools/check-layers.mjs
+python3 tools/check.py && python3 tools/check_docs.py
 ```
 
 需要浏览器的用 `AAT_E2E=1 node --test "test/integration/*.test.mjs"`，并确保机器上有 Chrome/Edge。

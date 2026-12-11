@@ -13,11 +13,11 @@
 </style></head>
 <body><div class="wrap">
   <h1>agent-auto-test · 架构图</h1>
-  <div class="sub">v0.2.0 · 生成于 tools/render-arch.mjs · 与 docs/08-IMPLEMENTATION.md 同源</div>
+  <div class="sub">v0.3.0 · 生成于 tools/render_arch.py · 与 docs/08-IMPLEMENTATION.md 同源</div>
   <figure><img src="arch-layers.svg" alt="分层架构">
-    <figcaption><b>分层</b>：模型只做决策；<code>bin</code> 只做查表与收口；<code>core</code> 不碰子进程；<code>adapters</code> 是唯一接触外部技术栈的地方。<code>tools/check-layers.mjs</code> 把这条规则变成可执行检查。</figcaption></figure>
+    <figcaption><b>分层</b>：模型只做决策；入口只做参数与收口；<code>core</code> 不碰子进程；<code>adapters</code> 是唯一接触外部技术栈的地方。</figcaption></figure>
   <figure><img src="arch-flow.svg" alt="一条命令的数据流">
-    <figcaption><b>数据流</b>：退出码由 <code>code</code> 前缀推导，命令不自己 <code>process.exit()</code>；<code>--json</code> 与失败路径都保证 stdout 可解析。</figcaption></figure>
+    <figcaption><b>数据流</b>：退出码由 <code>code</code> 前缀推导，命令不自己退出；<code>--json</code> 与失败路径都保证 stdout 可解析。</figcaption></figure>
   <figure><img src="arch-stages.svg" alt="阶段链路">
     <figcaption><b>阶段</b>：红框是硬停；<code>plan</code> 是唯一必须人过的关；<code>report</code> 不写"没测什么"就不出报告。</figcaption></figure>
 </div></body></html>

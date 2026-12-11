@@ -22,9 +22,8 @@ jobs:
       - uses: actions/setup-python@v5
         with:
           python-version: '3.12'
-      # 文档与架构图是两个仓库级工具（只生成/校验静态文件，不属于产品）
-      - uses: actions/setup-node@v4
-        with:
-          node-version: '24'
-      - name: 离线检查
-        run: npm run check
+      - name: 离线检查（纯 Python）
+        run: |
+          python tools/check.py
+          python tools/check_docs.py
+          python tools/check_labels.py

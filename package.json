@@ -4,14 +4,15 @@
   "type": "module",
   "description": "agent-auto-test · Python 版（离线可用，公司机无 Node 场景）",
   "scripts": {
-    "py:test": "python3 -m unittest discover -s tests-py -v",
-    "py:compile": "python3 -m compileall -q aatpy",
-    "docs:check": "node tools/check-docs.mjs",
-    "labels:check": "node tools/check-labels.mjs",
-    "arch": "node tools/render-arch.mjs",
+    "test": "python3 -m unittest discover -s tests-py -v",
+    "py:check": "python3 tools/check.py",
+    "docs": "python3 tools/build_doc.py",
+    "docs:check": "python3 tools/check_docs.py",
+    "labels:check": "python3 tools/check_labels.py",
+    "check": "python3 tools/check.py && python3 tools/check_docs.py && python3 tools/check_labels.py",
     "fixtures": "python3 tools/make-fixtures.py",
     "bundle": "python3 tools/build-offline-bundle.py --python 3.12",
-    "check": "node tools/check-py.mjs && node tools/check-docs.mjs && node tools/check-labels.mjs"
+    "arch": "python3 tools/render_arch.py"
   },
   "devDependencies": {
     "@playwright/cli": "^0.1.26",
