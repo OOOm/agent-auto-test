@@ -1,0 +1,95 @@
+"""报告渲染与交付闸门（Python 版，与 Node 版同结构）。"""
+from aatpy.core.plan import PlanError  # noqa: F401
+
+
+def render_markdown(run: dict, triage: dict | None, plan: dict | None) -> str:
+    s = run.get("summary") or {}
+    f = run.get("fingerprint") or {}
+    lines = [
+        f"# 测试报告 · {(plan or {}).get('feature', run.get('runId', ''))}",
+        "",
+        f"- run-id：`{run.get('runId')}`",
+        f"- 环境：{f.get('os', '-')} · {f.get('browser', '-')} · {f.get('runner', '-')} · Python {f.get('node', '-')}",
+        f"- 开始时间：{run.get('startedAt', '-')}",
+        f"- 结果：{s.get('total', 0)} 条，{s.get('passed', 0)} 通过 / {s.get('failed', 0)} 失败 / {s.get('skipped', 0)} 跳过",
+        "",
+        "## 结果",
+        "",
+        "| 用例 | 标题 | 状态 | 耗时 | 证据 |",
+        "|---|---|---|---|---|",
+    ]
+    for c in run.get("cases") or []:
+        ev = []
+        if c.get("artifacts", {}).get("shots"):
+            ev.append(f"{len(c['artifacts']['shots'])} 张截图")
+        if c.get("artifacts", {}).get("events"):
+            ev.append("事件流")
+        lines.append(f"| `{c['id']}` | {c.get('title', '')} | {c.get('status')} | {c.get('durationMs', 0)} ms | {'、'.join(ev) or '—'} |")
+
+    lines += ["", "## 失败归因", ""]
+    failed = [c for c in run.get("cases") or [] if c.get("status") == "failed"]
+    if not failed:
+        lines.append("无失败用例。")
+    elif not triage:
+        lines.append("有失败用例但没有归因（交付闸门会拒绝）：先跑 aatpy triage --apply。")
+    else:
+        lines += ["| 用例 | 定性 | 依据 | 建议动作 |", "|---|---|---|---|"]
+        for it in triage.get("items") or []:
+            lines.append(f"| `{it.get('caseId')}` | {it.get('class', '未定性')} | {it.get('rationale', '-')} | {it.get('action', '-')} |")
+
+    lines += ["", "## 这一轮没测什么", ""]
+    nc = (plan or {}).get("notCovered") or []
+    lines += [f"- **{n.get('what')}**：{n.get('reason')}" for n in nc] if nc else ["（空 —— 交付闸门会拒绝这样的报告）"]
+
+    lines += ["", "## 证据", ""]
+    lines += ["| 用例 | 步骤截图 | 事件流 | trace |", "|---|---|---|---|"]
+    for c in run.get("cases") or []:
+        a = c.get("artifacts") or {}
+        shots = f"{len(a['shots'])} 张（见下）" if a.get("shots") else "—"
+        events = "[事件流](evidence/events/%s.jsonl)" % c["id"] if a.get("events") else "—"
+        trace = "[trace](evidence/traces/%s/trace.zip)" % c["id"] if a.get("trace") else "—"
+        lines.append(f"| `{c['id']}` | {shots} | {events} | {trace} |")
+    for c in run.get("cases") or []:
+        shots = (c.get("artifacts") or {}).get("shots") or []
+        if not shots:
+            continue
+        lines += ["", f"### {c['id']}", ""]
+        for s in c.get("shotIndex") or []:
+            where = "断言前" if s.get("step") == 99 else f"第 {s.get('step')} 步"
+            lines.append(f"- {where} · {s.get('label', '')} · [看截图](evidence/shots/{s.get('file')})")
+    return "\n".join(lines) + "\n"
+
+
+def check(run: dict, triage: dict | None, plan: dict | None, report_text: str) -> list[str]:
+    problems = []
+    failed = [c for c in run.get("cases") or [] if c.get("status") == "failed"]
+
+    if triage and triage.get("runId") and triage.get("runId") != run.get("runId"):
+        problems.append(f"归因不是这一轮的（triage.runId={triage.get('runId')}，本轮 {run.get('runId')}）")
+
+    undetermined = [i for i in (triage or {}).get("items") or [] if not i.get("class") or i.get("class") == "未定性"]
+    if undetermined:
+        problems.append(f"有 {len(undetermined)} 条失败未定性：{', '.join(i['caseId'] for i in undetermined)}")
+
+    missing = [c for c in failed if not any(i.get("caseId") == c["id"] for i in (triage or {}).get("items") or [])]
+    if missing:
+        problems.append(f"有失败用例没进归因表：{', '.join(c['id'] for c in missing)}")
+
+    if not ((plan or {}).get("notCovered") or []):
+        problems.append('notCovered 为空：必须写清"这一轮没测什么"')
+
+    if run.get("runId") not in (report_text or ""):
+        problems.append("报告里没有 run-id（无法回溯）")
+    if "这一轮没测什么" not in (report_text or ""):
+        problems.append('报告缺少"这一轮没测什么"一节')
+
+    custom_unreviewed = [c for c in (plan or {}).get("cases") or []
+                         if (c.get("assert") or {}).get("type") == "custom" and c.get("needsHumanReview") is not True]
+    if custom_unreviewed:
+        problems.append(f"custom 断言未人审：{', '.join(c['id'] for c in custom_unreviewed)}")
+
+    if run.get("evidence", {}).get("enabled"):
+        no_shots = [c for c in failed if not (c.get("artifacts") or {}).get("shots")]
+        if no_shots:
+            problems.append(f"有失败用例没有截图：{', '.join(c['id'] for c in no_shots)}（必须给证据）")
+    return problems
