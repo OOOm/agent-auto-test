@@ -8,6 +8,8 @@ COMMANDS = {
     "gen": "aatpy.cli.commands.gen",
     "verify": "aatpy.cli.commands.verify",
     "run": "aatpy.cli.commands.run",
+    "triage": "aatpy.cli.commands.triage",
+    "decide": "aatpy.cli.commands.decide",
     "report": "aatpy.cli.commands.report",
     "plan": "aatpy.cli.commands.plan",
 }
