@@ -11,12 +11,30 @@
 
 **不适合**：接口测试、移动端、需要跨浏览器矩阵的团队（见 `docs/00` 非目标）。
 
+## 装到哪个客户端
+
+这套东西是「一个 CLI + 一份 SKILL.md」，凡能读 skill 的客户端都能用：
+
+| 客户端 | 装到哪 | 命令 |
+|---|---|---|
+| **CodeBuddy** | `~/.codebuddy/skills/` | `bash ./install.sh`（Windows：`.\install.ps1`） |
+| **DSH（DeepSeek Harness）** | `~/.dsh/skills/` | `bash ./install.sh --dsh`（Windows：`.\install.ps1 -Dsh`） |
+| 任意客户端 | 你指定的目录 | `bash ./install.sh --skills-dir <目录>` |
+| 只给某个项目用 | `<项目>/.codebuddy/skills/` 或 `<项目>/.dsh/skills/` | `--project <目录>` / `--skills-dir <目录>/.dsh/skills` |
+
+装完**重开一个会话**——客户端只在启动时扫描 skill 目录。之后在对话里直接说需求即可：
+
+> 用 agent-auto-test 给采购订单列表页写一套 E2E，先跑冒烟
+
+它会先跑 `aat doctor`，然后走「定范围 → 探查 → 清单 → 生成 → 执行 → 归因 → 交付」，
+每个判断都落 `aat decide`。**你也可以不经过模型，自己敲命令**——两者用的是同一条 CLI。
+
 ## 5 分钟上手
 
 ```bash
 # 1) 装 skill（用户级，所有项目可用）
-bash ./install.sh                 # macOS / Linux / Git Bash
-.\install.ps1                     # Windows PowerShell
+bash ./install.sh                 # CodeBuddy
+bash ./install.sh --dsh           # DSH
 node tools/verify-skill.mjs       # 自检：0 error / 0 warn
 
 # 2) 在一个空目录里起工程
