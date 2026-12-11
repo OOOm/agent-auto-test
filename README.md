@@ -9,7 +9,7 @@
 
 > **第一次用？直接看 [`docs/09-USAGE.md`](docs/09-USAGE.md)**：装它、跑它、看懂输出，五分钟。
 >
-> 当前版本 **v0.2.0**（证据与回放：逐步截图 / 事件流 / trace 回放 / HTML 报告），变更见 [`CHANGELOG.md`](CHANGELOG.md)。
+> 当前版本 **v0.3.0**（证据与回放：逐步截图 / 事件流 / trace 回放 / HTML 报告），变更见 [`CHANGELOG.md`](CHANGELOG.md)。
 
 ![架构](docs/assets/arch-layers.svg)
 
@@ -48,8 +48,8 @@ python tools/build-offline-bundle.py --python 3.12
 
 ### 已实现 vs 待迁移
 
-已实现 **8 个**：`version` `doctor` **`ingest`**（已转正，Excel/Word 解析）`plan` `gen` `verify` `run` `report`。
-待迁移 7 个：`recon` `triage` `decide` `log` `replay` `init` `install`（见 `docs/06-ROADMAP.md`）。
+**15 个命令全部可用**：`version` `doctor` `ingest` `plan` `gen` `verify` `run` `triage` `decide`
+`recon` `replay` `log` `init` `install` `report`。
 
 ### 自检
 
@@ -70,12 +70,12 @@ npm run py:test        # 只跑 Python 单测
 
 | 部分 | 状态 |
 |---|---|
-| Python 版 `aatpy/` | **主实现**：`version doctor plan gen verify run report ingest`（8 个），73 项 unittest |
+| Python 版 `aatpy/` | **唯一实现**：15 个命令，106 项 unittest |
 | `scaffold/` 测试工程 | **已跑通**：7/7 绿（登录态复用、搜索、分页、空态、必填校验、新建回显），作为被测样例 |
 | `docs/00–09` | 完成（输入源见 `07`，实现架构见 `08`，使用说明见 `09`） |
 | `test/fixtures/` | 真实样例：SVN 风格的 Excel 用例表 + Word 手册 |
 | 离线包 | **已可用**：`python tools/build-offline-bundle.py --python 3.12` 产出 Windows 一键装 zip |
-| 尚未迁移 | `recon triage decide log replay init install`（7 个，见 `docs/06-ROADMAP.md`） |
+| 端到端 | 实测：recon → plan → gen → run（系统 Chrome）→ 截图/trace → report --html | 
 
 命令全部就绪；`SKILL.md` 末尾仍保留一张「手工兜底」映射表，只用于命令缺失或环境装不上时的降级，且必须声明"这不是命令产物"。
 

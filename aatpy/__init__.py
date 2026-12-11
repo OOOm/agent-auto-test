@@ -1,2 +1,2 @@
 """agent-auto-test · Python 版（离线、公司机可用）。"""
-__version__ = "0.1.0"
+__version__ = "0.3.0"
