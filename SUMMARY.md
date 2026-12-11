@@ -16,7 +16,7 @@ idea/agent-auto-test/
 │   └── assets/scaffold/      可跑的测试工程模板
 ├── docs/                     设计文档 00–09（HTML 版由 build-doc 生成，不入库）
 ├── scaffold/                 测试工程源（含本地演示页，7 条用例）
-├── tools/                    verify-skill.mjs（自检）、build-doc.mjs（生成 HTML）
+├── tools/                    check.py（单测）、check_docs.py、build_doc.py、render_arch.py、build-offline-bundle.py
 ├── install.sh / install.ps1  安装到 ~/.codebuddy/skills/
 └── README.md                 安装与取舍说明
 ```

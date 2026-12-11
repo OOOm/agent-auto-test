@@ -35,7 +35,7 @@ AI 做自动化测试翻车，几乎从不是"不会写 Playwright 代码"，而
 ## 分层
 
 > 图：`docs/assets/arch-layers.svg`（分层）、`arch-flow.svg`（一条命令的数据流）、`arch-stages.svg`（八个阶段）。
-> 三者由 `node tools/render-arch.mjs` 生成，与 `docs/08-IMPLEMENTATION.md` 同源。
+> 三者由 `python tools/render_arch.py` 生成，与 `docs/08-IMPLEMENTATION.md` 同源。
 
 ```
 ┌─────────────────────────────────────────────┐

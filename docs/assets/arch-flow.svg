@@ -13,70 +13,63 @@
 
   <g>
     <rect x="60" y="80" width="128" height="66" rx="8" fill="#ffffff" stroke="#c9d1d9" stroke-width="1.2"/>
-    <text x="124" y="118" text-anchor="middle" font-size="13.5" font-weight="600" fill="#1f6feb">argv</text>
+    <text x="124.0" y="118.0" text-anchor="middle" font-size="13.5" font-weight="600" fill="#1f6feb">argv</text>
     
   </g>
 
-  <line x1="190" y1="113" x2="202" y2="113" stroke="#8b949e" stroke-width="1.4"
-         marker-end="url(#arrow)"/>
+  <line x1="190" y1="113" x2="202" y2="113" stroke="#8b949e" stroke-width="1.4"  marker-end="url(#arrow)"/>
 
   <g>
     <rect x="204" y="80" width="128" height="66" rx="8" fill="#ffffff" stroke="#c9d1d9" stroke-width="1.2"/>
-    <text x="268" y="109" text-anchor="middle" font-size="13.5" font-weight="600" fill="#1f6feb">args</text>
-    <text x="268" y="128" text-anchor="middle" font-size="11.5" fill="#57606a">解析</text>
+    <text x="268.0" y="109.0" text-anchor="middle" font-size="13.5" font-weight="600" fill="#1f6feb">args</text>
+    <text x="268.0" y="128.0" text-anchor="middle" font-size="11.5" fill="#57606a">解析</text>
   </g>
 
-  <line x1="334" y1="113" x2="346" y2="113" stroke="#8b949e" stroke-width="1.4"
-         marker-end="url(#arrow)"/>
+  <line x1="334" y1="113" x2="346" y2="113" stroke="#8b949e" stroke-width="1.4"  marker-end="url(#arrow)"/>
 
   <g>
     <rect x="348" y="80" width="128" height="66" rx="8" fill="#ffffff" stroke="#c9d1d9" stroke-width="1.2"/>
-    <text x="412" y="109" text-anchor="middle" font-size="13.5" font-weight="600" fill="#1f6feb">config</text>
-    <text x="412" y="128" text-anchor="middle" font-size="11.5" fill="#57606a">读取</text>
+    <text x="412.0" y="109.0" text-anchor="middle" font-size="13.5" font-weight="600" fill="#1f6feb">config</text>
+    <text x="412.0" y="128.0" text-anchor="middle" font-size="11.5" fill="#57606a">读取</text>
   </g>
 
-  <line x1="478" y1="113" x2="490" y2="113" stroke="#8b949e" stroke-width="1.4"
-         marker-end="url(#arrow)"/>
+  <line x1="478" y1="113" x2="490" y2="113" stroke="#8b949e" stroke-width="1.4"  marker-end="url(#arrow)"/>
 
   <g>
     <rect x="492" y="80" width="128" height="66" rx="8" fill="#eef4ff" stroke="#c9d1d9" stroke-width="1.2"/>
-    <text x="556" y="118" text-anchor="middle" font-size="13.5" font-weight="600" fill="#1f6feb">命令模块</text>
+    <text x="556.0" y="118.0" text-anchor="middle" font-size="13.5" font-weight="600" fill="#1f6feb">命令模块</text>
     
   </g>
 
-  <line x1="622" y1="113" x2="634" y2="113" stroke="#8b949e" stroke-width="1.4"
-         marker-end="url(#arrow)"/>
+  <line x1="622" y1="113" x2="634" y2="113" stroke="#8b949e" stroke-width="1.4"  marker-end="url(#arrow)"/>
 
   <g>
     <rect x="636" y="80" width="128" height="66" rx="8" fill="#ffffff" stroke="#c9d1d9" stroke-width="1.2"/>
-    <text x="700" y="118" text-anchor="middle" font-size="13.5" font-weight="600" fill="#1f6feb">core / adapters</text>
+    <text x="700.0" y="118.0" text-anchor="middle" font-size="13.5" font-weight="600" fill="#1f6feb">core / adapters</text>
     
   </g>
 
-  <line x1="766" y1="113" x2="778" y2="113" stroke="#8b949e" stroke-width="1.4"
-         marker-end="url(#arrow)"/>
+  <line x1="766" y1="113" x2="778" y2="113" stroke="#8b949e" stroke-width="1.4"  marker-end="url(#arrow)"/>
 
   <g>
     <rect x="780" y="80" width="128" height="66" rx="8" fill="#ffffff" stroke="#c9d1d9" stroke-width="1.2"/>
-    <text x="844" y="109" text-anchor="middle" font-size="13.5" font-weight="600" fill="#1f6feb">schema</text>
-    <text x="844" y="128" text-anchor="middle" font-size="11.5" fill="#57606a">校验</text>
+    <text x="844.0" y="109.0" text-anchor="middle" font-size="13.5" font-weight="600" fill="#1f6feb">schema</text>
+    <text x="844.0" y="128.0" text-anchor="middle" font-size="11.5" fill="#57606a">校验</text>
   </g>
 
-  <line x1="910" y1="113" x2="922" y2="113" stroke="#8b949e" stroke-width="1.4"
-         marker-end="url(#arrow)"/>
+  <line x1="910" y1="113" x2="922" y2="113" stroke="#8b949e" stroke-width="1.4"  marker-end="url(#arrow)"/>
 
   <g>
     <rect x="924" y="80" width="128" height="66" rx="8" fill="#ffffff" stroke="#c9d1d9" stroke-width="1.2"/>
-    <text x="988" y="109" text-anchor="middle" font-size="13.5" font-weight="600" fill="#1f6feb">audit.end</text>
-    <text x="988" y="128" text-anchor="middle" font-size="11.5" fill="#57606a">+ 渲染</text>
+    <text x="988.0" y="109.0" text-anchor="middle" font-size="13.5" font-weight="600" fill="#1f6feb">audit.end</text>
+    <text x="988.0" y="128.0" text-anchor="middle" font-size="11.5" fill="#57606a">+ 渲染</text>
   </g>
 
-  <line x1="1054" y1="113" x2="1066" y2="113" stroke="#8b949e" stroke-width="1.4"
-         marker-end="url(#arrow)"/>
+  <line x1="1054" y1="113" x2="1066" y2="113" stroke="#8b949e" stroke-width="1.4"  marker-end="url(#arrow)"/>
 
   <g>
     <rect x="1068" y="80" width="128" height="66" rx="8" fill="#ffffff" stroke="#c9d1d9" stroke-width="1.2"/>
-    <text x="1132" y="118" text-anchor="middle" font-size="13.5" font-weight="600" fill="#1f6feb">退出码</text>
+    <text x="1132.0" y="118.0" text-anchor="middle" font-size="13.5" font-weight="600" fill="#1f6feb">退出码</text>
     
   </g>
 <text x="60" y="184" font-size="13" fill="#57606a" text-anchor="start" font-weight="400">失败一律走 AatError：code 前缀决定退出码（usage 2 / content 1 / env 3 / human 4 / internal 1），诊断进 stderr。</text>

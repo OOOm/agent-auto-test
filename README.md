@@ -114,10 +114,10 @@ agent-auto-test/
 ├── scaffold/                         可跑工程源（含本地演示页 fixtures/app）
 ├── tools/                            零依赖检查脚本
 │   ├── verify-skill.mjs              skill 自检（frontmatter/引用/脚手架完整性）
-│   ├── check-docs.mjs                文档自检（编号/链接/过时说法/口径一致）
+│   ├── check_docs.py                 文档自检（编号/链接/过时说法/口径一致）
 │   ├── check-scaffold-sync.mjs       两份脚手架一致性
 │   ├── check-labels.mjs              标签与 .github/labels.yml 比对
-│   └── build-doc.mjs                 生成单文件 HTML（构建产物，不入库）
+│   └── build_doc.py                  生成单文件 HTML（构建产物，不入库）
 ├── .github/                          CI（离线检查）+ 标签源清单 + issue 模板
 ├── install.sh   install.ps1          安装脚本
 └── README.md
