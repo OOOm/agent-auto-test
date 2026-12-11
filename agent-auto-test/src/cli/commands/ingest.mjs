@@ -7,9 +7,8 @@
  */
 import { existsSync } from 'node:fs';
 import { resolve } from 'node:path';
-import { content, usage } from '../../core/errors.mjs';
+import { usage } from '../../core/errors.mjs';
 import { ingest as runIngest, probe as runProbe, loadConfig } from '../../ingest/index.mjs';
-import { table } from '../render.mjs';
 
 export const meta = {
   name: 'ingest',

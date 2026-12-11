@@ -7,12 +7,14 @@
 命令负责：探查 · 渲染用例 · 执行 · 归因初判 · 出报告 · 记日志
 ```
 
+> **第一次用？直接看 [`docs/09-USAGE.md`](docs/09-USAGE.md)**：装它、跑它、看懂输出，五分钟。
+
 ## 三份东西
 
 | 目录 | 是什么 | 谁用 |
 |---|---|---|
 | `agent-auto-test/` | skill 本体，装到 `~/.codebuddy/skills/` | CodeBuddy 的模型 |
-| `docs/` | 设计文档 00–08（架构/工作流/CLI 契约/数据模型/审计日志/适配器/路线图/输入源/实现架构） | 你和后来接手的人 |
+| `docs/` | 设计文档 00–09（架构/工作流/CLI 契约/数据模型/审计日志/适配器/路线图/输入源/实现架构/**使用说明**） | 你和后来接手的人 |
 | `scaffold/` | 可跑的测试工程源（`agent-auto-test/assets/scaffold/` 由它同步） | 被 `aat init` 拷进项目 |
 
 ## 安装
@@ -57,7 +59,7 @@ npm run check                 # 全量：单测 + skill 自检 + 文档自检 + 
 | `scaffold/` 测试工程 | **已跑通**：7/7 绿（登录态复用、搜索、分页、空态、必填校验、新建回显） |
 | `agent-auto-test/references/` 知识层 | 完成：用例清单、编码规约、失败归因、抖动隔离、公司环境、排障 |
 | `references/vendor/playwright-cli/` | 完成：微软官方原文 + NOTICE（Apache-2.0） |
-| `docs/00–08` | 完成（输入源见 `docs/07`，实现架构见 `docs/08`） |
+| `docs/00–09` | 完成（输入源见 `07`，实现架构见 `08`，使用说明见 `09`） |
 | `agent-auto-test/references/inputs.md` | 完成：用例池/手册怎么用、硬规则、常见坑 |
 | `aat ingest` | **已转正**（R1）：零依赖解析器 + 23 项单测，是正式交付物 |
 | `aat` 12 个子命令 | **已实现**（v0.1）：doctor/init/ingest/recon/decide/plan/gen/verify/run/triage/report/log（+ version） |
@@ -98,14 +100,14 @@ agent-auto-test/
 │   │   ├── inputs.md                  已有用例表/手册怎么导入与使用
 │   │   └── vendor/playwright-cli/     微软官方原文
 │   └── assets/scaffold/              被 aat init 拷进项目的工程模板
-├── docs/                             设计文档 00–08
+├── docs/                             设计文档 00–09
 ├── scaffold/                         可跑工程源（含本地演示页 fixtures/app）
 ├── tools/                            零依赖检查脚本
 │   ├── verify-skill.mjs              skill 自检（frontmatter/引用/脚手架完整性）
 │   ├── check-docs.mjs                文档自检（编号/链接/过时说法/口径一致）
 │   ├── check-scaffold-sync.mjs       两份脚手架一致性
 │   ├── check-labels.mjs              标签与 .github/labels.yml 比对
-│   └── build-doc.mjs                 生成单文件 HTML
+│   └── build-doc.mjs                 生成单文件 HTML（构建产物，不入库）
 ├── .github/                          CI（离线检查）+ 标签源清单 + issue 模板
 ├── install.sh   install.ps1          安装脚本
 └── README.md

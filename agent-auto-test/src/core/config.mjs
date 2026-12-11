@@ -4,9 +4,9 @@
  * 优先级：命令行参数 > 环境变量 > 配置文件 > 默认值。
  * 设计见 docs/02-CLI-CONTRACT.md 与 docs/08-IMPLEMENTATION.md。
  */
-import { existsSync, readFileSync, writeFileSync } from 'node:fs';
+import { existsSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { ensureDir, aatDir } from './paths.mjs';
+import { aatDir } from './paths.mjs';
 
 export const DEFAULTS = Object.freeze({
   schemaVersion: 1,
@@ -56,11 +56,4 @@ export function loadConfig(root, env = process.env) {
   if (env.AAT_REDACT_LOGS !== undefined) cfg.guards.redactLogs = env.AAT_REDACT_LOGS !== '0';
 
   return { config: cfg, exists, path: p, parseError: fromFile.__parseError ?? null };
-}
-
-export function saveConfig(root, cfg) {
-  ensureDir(aatDir(root));
-  const p = configPath(root);
-  writeFileSync(p, `${JSON.stringify(cfg, null, 2)}\n`, 'utf8');
-  return p;
 }

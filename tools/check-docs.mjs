@@ -147,12 +147,15 @@ for (const f of CONSISTENT) {
   }
 }
 
-// ---- 5. 生成的 HTML 是否过期 ----
-try {
-  execFileSync(process.execPath, [join(repoRoot, 'tools/build-doc.mjs'), '--check'], { stdio: 'pipe' });
-} catch (e) {
-  const msg = `${e.stderr?.toString?.() ?? ''}${e.stdout?.toString?.() ?? ''}`.trim().split('\n').slice(-2).join(' ');
-  errors.push({ file: 'docs/agent-auto-test-设计文档.html', msg: `与 md 不同步：${msg}` });
+// ---- 5. 生成的 HTML 是否与 md 同步（HTML 是构建产物，不入库；存在时必须是最新的）----
+const htmlPath = join(docsDir, 'agent-auto-test-设计文档.html');
+if (existsSync(htmlPath)) {
+  try {
+    execFileSync(process.execPath, [join(repoRoot, 'tools/build-doc.mjs'), '--check'], { stdio: 'pipe' });
+  } catch (e) {
+    const msg = `${e.stderr?.toString?.() ?? ''}${e.stdout?.toString?.() ?? ''}`.trim().split('\n').slice(-2).join(' ');
+    errors.push({ file: 'docs/agent-auto-test-设计文档.html', msg: `与 md 不同步：${msg}` });
+  }
 }
 
 // ---- 报告 ----

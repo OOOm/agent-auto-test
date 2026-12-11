@@ -50,7 +50,7 @@ aat recon --url http://127.0.0.1:4173/list.html --json | jq '.completeness'   # 
 ## M2 · 生成与执行（约 900 行）
 
 - `core/plan`：lint 规则（§01 阶段 2 的 5 条）+ lock（sha256）
-- `templates/spec.hbs`：从 plan 渲染，`assert.type` 词表 → matcher
+- `core/gen`：从 plan 渲染（直接拼代码，不引模板引擎；`assert.type` 词表 → matcher 的映射集中一处）
 - `core/gen`：幂等写入 + 手改检测（sha256 比对）
 - `verify`：`forbidPatterns` 扫描、断言数、`@smoke` 约束、`.auth/` gitignore 检查
 
@@ -96,14 +96,14 @@ aat run --json; aat triage --json | jq '.items[] | {caseId, class, ruleHits}'
 
 - `log prune --keep 30`、`log recurring --since 7d`
 - `tests/contract/` 三套契约测试（离线可跑）
-- 换栈演练：写 `adapters/runner/pytest.mjs` + `templates/spec.py.hbs`，跑通 M2 验收
+- 换栈演练：写 `adapters/runner/pytest.mjs` + 一份按栈分叉的生成器（`core/gen` 的 pytest 版本），跑通 M2 验收
 - eval：准备 5 条"应该被判 B 类"的历史 bug，跑一遍看 `triage` 命中率
 
 ## 现在的状态
 
 | 已有 | 状态 |
 |---|---|
-| `docs/00–08` 设计 | 完成（本文档 + 08 实现架构） |
+| `docs/00–09` 设计 | 完成（本文档 + 08 实现架构 + 09 使用说明） |
 | `scaffold/` 可跑测试工程 | **已验证**：7/7 绿，含登录态复用、搜索、分页、空态、校验、新建回显 |
 | `agent-auto-test/references/` 知识层 | 完成（清单/规约/归因/抖动/公司环境/排障） |
 | `references/vendor/playwright-cli/` | 完成（微软原文 + NOTICE，Apache-2.0） |

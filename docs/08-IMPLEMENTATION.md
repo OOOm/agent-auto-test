@@ -38,7 +38,6 @@ agent-auto-test/
 │   │   ├── runner/playwright-test.mjs
 │   │   └── report/markdown.mjs
 │   ├── ingest/                     # 已有（zip/xml/xlsx/docx/columns/index），只搬家不改契约
-│   ├── templates/                  # spec.tpl / auth-setup.tpl / page-object.tpl / summary.tpl
 │   └── ...
 ├── schemas/                        # facts/plan/run/triage/decision/log 六份 JSON Schema
 ├── assets/scaffold/                # aat init 拷进项目的工程模板
@@ -265,7 +264,7 @@ argv
 | PR-B | #5 | `bin` + `cli/` + `core/{errors,config,audit,paths}` + `doctor/init/log/version` + ingest 迁移 |
 | PR-B | #6 | `schemas/*.json` + `core/validate.mjs` |
 | PR-B | #7 | `adapters/browser/playwright-cli` + `core/facts` + `recon` + `decide` |
-| PR-C | #8 | `core/{plan,gen,verify}` + `cli/commands/{plan,gen,verify}` + `templates/` |
+| PR-C | #8 | `core/{plan,gen,verify}` + `cli/commands/{plan,gen,verify}`（spec 由 `core/gen` 直接拼，不用模板引擎） |
 | PR-C | #9 | `adapters/runner/playwright-test` + `core/run` + `cli/commands/run` |
 | PR-C | #10 | `core/{triage,report}` + `adapters/report/markdown` + 两个命令 |
 | PR-C | #11 | 黄金路径复跑 + 文档同步 + tag |

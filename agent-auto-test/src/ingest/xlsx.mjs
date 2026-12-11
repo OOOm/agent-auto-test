@@ -7,8 +7,8 @@
  *   - 有跨行合并单元格（"所属模块"合并两行很常见）
  *   - 列名不统一 → 走 columns.mjs 的同义词表
  */
-import { readZip, readText, findEntry } from './zip.mjs';
-import { parseXml, child, children, findAll, first, localName, leafText } from './xml.mjs';
+import { readZip, readText } from './zip.mjs';
+import { parseXml, child, children, findAll, first, leafText } from './xml.mjs';
 import { matchHeaderRow, normalizePriority, splitSteps } from './columns.mjs';
 
 const HEADER_SCAN_ROWS = 12;

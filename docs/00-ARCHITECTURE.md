@@ -77,7 +77,7 @@ agent-auto-test/                       ← skill 本体（装到 ~/.codebuddy/sk
 │   ├── core/           sources/ facts/ plan/ run/ triage/ decide/ audit/
 │   ├── ingest/         zip · xml · columns · xlsx · docx · index（已实现，零依赖）
 │   ├── adapters/       browser/ runner/ report/
-│   └── templates/      spec.hbs、config.hbs、summary.hbs
+│   └── gen.mjs         由 plan + facts 直接拼出 spec（不引模板引擎）
 ├── schemas/            *.schema.json（facts/plan/triage/decision/log）
 ├── assets/scaffold/    ← 测试工程模板（已跑通 7/7）
 └── tests/              ← 对命令自身的测试（不需要浏览器的那部分必须离线可跑）
