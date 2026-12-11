@@ -20,17 +20,36 @@ CASE_REQUIRED = ["id", "title", "priority", "steps", "assert"]
 
 
 class PlanError(Exception):
-    """plan.json 读不出来（缺失 / 坏 JSON）。"""
+    """plan.json 读不出来。"""
+
+
+class PlanMissing(PlanError):
+    """文件不存在。"""
+
+
+class PlanBadJson(PlanError):
+    """不是合法 JSON。"""
+
+
+SCHEMA_TOO_NEW = 1
 
 
 def load_plan(root: Path) -> dict:
     p = Path(root) / "plan.json"
     if not p.exists():
-        raise PlanError(f"没有 plan.json：{p}")
+        raise PlanMissing(f"没有 plan.json：{p}")
     try:
-        return json.loads(p.read_text(encoding="utf-8"))
+        data = json.loads(p.read_text(encoding="utf-8"))
     except json.JSONDecodeError as e:
-        raise PlanError(f"plan.json 不是合法 JSON：{e.msg}（第 {e.lineno} 行）")
+        raise PlanBadJson(f"plan.json 不是合法 JSON：{e.msg}（第 {e.lineno} 行）")
+    version = data.get("schemaVersion") if isinstance(data, dict) else None
+    if isinstance(version, int) and version > SCHEMA_TOO_NEW:
+        raise PlanSchemaTooNew(f"plan 的 schemaVersion={version} 比本工具支持的 {SCHEMA_TOO_NEW} 新")
+    return data
+
+
+class PlanSchemaTooNew(PlanError):
+    """schemaVersion 比工具新：属于环境问题（exit 3），不是内容问题。"""
 
 
 def _anchor_ids(case: dict) -> list[str]:
@@ -145,18 +164,48 @@ def lint(plan, facts=None, config=None) -> list[dict]:
     return violations
 
 
-def js_json(obj) -> str:
-    """等价于 JS 的 JSON.stringify：保持键序、无空格、整数值浮点不带 .0。"""
-    def norm(v):
-        if isinstance(v, dict):
-            return {str(k): norm(x) for k, x in v.items()}
-        if isinstance(v, list):
-            return [norm(x) for x in v]
-        if isinstance(v, float) and v.is_integer():
-            return int(v)
-        return v
+def js_number(x: float) -> str:
+    """按 JS 的 Number.toString 规则格式化：决定用不用指数、指数怎么写。"""
+    if x != x or x in (float("inf"), float("-inf")):
+        return "null"                      # JSON.stringify(NaN|Infinity) === "null"
+    if x == 0:
+        return "0"                         # 含 -0
+    if x == int(x) and abs(x) < 1e21:
+        return str(int(x))                 # 1.0 → "1"
+    s = repr(x)
+    if "e" in s or "E" in s:
+        mant, exp = s.lower().split("e")
+        e = int(exp)
+        if -7 < e < 21:                    # JS 在 |x|∈[1e-6, 1e21) 用十进制
+            return format(x, "f").rstrip("0").rstrip(".")
+        return f"{mant}e{'+' if e >= 0 else '-'}{abs(e)}"   # JS: 1e+21 / 1e-7
+    return s
 
-    return json.dumps(norm(obj), ensure_ascii=False, separators=(",", ":"))
+
+def js_json(obj) -> str:
+    """等价于 JS 的 JSON.stringify：保持键序、无空格、数字按 JS 规则。"""
+    def enc(v):
+        if v is None:
+            return "null"
+        if v is True:
+            return "true"
+        if v is False:
+            return "false"
+        if isinstance(v, str):
+            return json.dumps(v, ensure_ascii=False)
+        if isinstance(v, int):
+            return str(v)
+        if isinstance(v, float):
+            return js_number(v)
+        if isinstance(v, list):
+            return "[" + ",".join(enc(x) for x in v) + "]"
+        if isinstance(v, dict):
+            return "{" + ",".join(
+                json.dumps(str(k), ensure_ascii=False) + ":" + enc(x) for k, x in v.items()
+            ) + "}"
+        return json.dumps(str(v), ensure_ascii=False)
+
+    return enc(obj)
 
 
 def plan_hash(plan) -> str:
