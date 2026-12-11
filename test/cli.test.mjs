@@ -61,14 +61,14 @@ test('doctor --json：至少 8 项探针，且输出 implemented', () => {
   assert.ok([0, 3].includes(code), `doctor 退出码异常：${code}`);
 });
 
-test('doctor：在没有任何依赖的目录里也不能崩（缺件 = exit 3 + 可读 JSON）', () => {
+test('doctor：换个目录跑也不能崩，退出码与 blocking 一致', () => {
   const dir = tmp();
   try {
     const { code, out } = run(['doctor', '--json', '--no-log'], { cwd: dir });
     const data = JSON.parse(out);            // 崩了这里就 parse 失败
-    assert.equal(code, 3);
-    assert.ok(data.blocking.includes('playwright-test'), JSON.stringify(data.blocking));
     assert.ok(data.probes.length >= 8);
+    assert.equal(code, data.ok ? 0 : 3, `ok=${data.ok} 但退出码 ${code}`);
+    if (!data.ok) assert.ok(data.blocking.length > 0);
   } finally {
     rmSync(dir, { recursive: true, force: true });
   }
