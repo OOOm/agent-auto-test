@@ -97,6 +97,20 @@ test('闸门不过时仍然产出 HTML（页面标注未通过，退出码 1）'
   }
 });
 
+test('--html 之后再跑不带 --html：旧 report.html 必须清理（不能指向新证据）', () => {
+  const root = project();
+  try {
+    run(['report', '--html', '--json', '--no-log'], root);
+    assert.ok(existsSync(join(root, 'test-report/report.html')));
+    run(['report', '--json', '--no-log'], root);
+    assert.equal(existsSync(join(root, 'test-report/report.html')), false);
+    const data = JSON.parse(run(['report', '--json', '--no-log'], root).out);
+    assert.equal('htmlPath' in data, false, '未请求 HTML 时不应出现 htmlPath');
+  } finally {
+    rmSync(root, { recursive: true, force: true });
+  }
+});
+
 test('幂等：同输入两次生成，HTML 字节一致', () => {
   const root = project();
   try {

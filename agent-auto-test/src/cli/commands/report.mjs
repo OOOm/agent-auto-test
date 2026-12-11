@@ -54,7 +54,8 @@ function buildEvidenceModel({ runDoc, outDir }) {
     if (events) entry.events = events;
 
     if (c.artifacts?.trace) {
-      const src = `evidence/traces/${encodeURIComponent(c.id)}/trace.zip`;
+      const base = String(c.artifacts.trace).split('/').pop();
+      const src = `evidence/traces/${encodeURIComponent(c.id)}/${encodeURIComponent(base)}`;
       entry.trace = { src, exists: existsSync(join(outDir, src)) };
     }
     if (c.artifacts?.failureShot) {
@@ -84,6 +85,8 @@ export async function run(ctx) {
   // 每轮重建，避免上一轮的截图/trace 混进来（报告要能对得上 run-id）
   rmSync(evDst, { recursive: true, force: true });
   rmSync(join(outDir, 'shots'), { recursive: true, force: true });
+  // 旧 HTML 必须一起清：否则不带 --html 重跑时，页面还指着上一轮的 run-id 与新证据
+  rmSync(join(outDir, 'report.html'), { force: true });
   const copyInto = (srcDir, sub) => {
     if (!existsSync(srcDir)) return;
     const dst = join(evDst, sub);
@@ -106,9 +109,8 @@ export async function run(ctx) {
   const problems = check({ run: runDoc, triage: triageDoc, plan, reportText: text });
 
   // HTML 报告：只在 --html 时生成；闸门不过也照出（页面显著标注），失败不出报告是 markdown 时代的老口径
-  let htmlPath = null;
+  let htmlPath;
   if (ctx.flags.html) {
-    rmSync(join(outDir, 'report.html'), { force: true });
     const evidence = buildEvidenceModel({ runDoc, outDir });
     const html = renderHtml({ run: runDoc, triage: triageDoc, plan, problems, checkRequested: Boolean(ctx.flags.check), evidence });
     writeFileSync(join(outDir, 'report.html'), html, 'utf8');
@@ -117,7 +119,7 @@ export async function run(ctx) {
   }
 
   return {
-    data: { runId, path: toRel(ctx.root, out), htmlPath, problems, ok: problems.length === 0 },
+    data: { runId, path: toRel(ctx.root, out), ...(htmlPath ? { htmlPath } : {}), problems, ok: problems.length === 0 },
     exitCode: ctx.flags.check && problems.length ? 1 : 0,
   };
 }

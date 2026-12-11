@@ -23,7 +23,12 @@ const clip = (s, n) => {
   return t.length > n ? `${t.slice(0, n)}…（已截断，共 ${t.length} 字符）` : t;
 };
 
-const stripId = (title, id) => String(title ?? '').replace(new RegExp(`^${id}\\s*[:：]?\\s*`), '');
+const stripId = (title, id) => {
+  const t = String(title ?? '');
+  const prefix = String(id ?? '');
+  if (!prefix || !t.startsWith(prefix)) return t;
+  return t.slice(prefix.length).replace(/^\s*[:：]?\s*/, '');
+};
 
 const fmtTime = (ts) => {
   try {
@@ -46,6 +51,7 @@ function headerBlock({ run, plan }) {
     ['提交', `${f.gitCommit || '-'}${dirty}`],
     ['环境', `${f.os ?? '-'} · ${f.browser ?? '-'} · node ${f.node ?? '-'} · runner ${f.runner ?? '-'}`],
     ['基地址指纹', f.baseUrlHash ?? '-'],
+    ['命令', run.command ?? '-'],
     ['开始时间', fmtTime(run.startedAt)],
     ['耗时', run.durationMs ? `${(run.durationMs / 1000).toFixed(1)} s` : '-'],
   ];
@@ -116,23 +122,41 @@ function notCoveredBlock({ plan }) {
   return `<ul>${items.map((n) => `<li><b>${escapeHtml(n.what ?? '')}</b>：${escapeHtml(n.reason ?? '')}</li>`).join('')}</ul>`;
 }
 
+const MAX_EVENTS_RENDER = 200;
+
 function eventsBlock(ev) {
   if (!ev) return '';
   const items = ev.items ?? [];
-  const rows = items.slice(0, 200).map((e) => {
+  const shown = items.slice(0, MAX_EVENTS_RENDER);
+  const rows = shown.map((e) => {
     const kind = `${e.kind ?? ''}${e.type ? `/${e.type}` : ''}`;
     const detail = e.kind === 'request' || e.kind === 'response'
       ? `${e.method ?? ''} ${e.url ?? ''}${e.status ? ` → ${e.status}` : ''}`
       : (e.text ?? '');
     const bad = e.kind === 'pageerror' || (e.kind === 'console' && e.type === 'error');
-    return `<tr class="${bad ? 'row-bad' : ''}"><td class="num-cell">${Number(e.t ?? 0)}</td><td>${escapeHtml(kind)}</td><td class="wrap">${escapeHtml(clip(detail, 200))}</td></tr>`;
+    return `<tr class="${bad ? 'row-bad' : ''}"><td class="num-cell">${Number(e.t ?? 0)}</td><td>${escapeHtml(kind)}</td><td class="text">${escapeHtml(clip(detail, 200))}</td></tr>`;
   }).join('');
-  const trunc = (ev.total ?? 0) > items.length || ev.truncated
-    ? `<p class="hint">已截断：共 ${escapeHtml(ev.total ?? items.length)} 条，完整见 <code>${escapeHtml(ev.src ?? '')}</code></p>`
-    : '';
   if (!items.length) return '<p class="hint">本轮没有网络/控制台事件。</p>';
-  return `<details><summary>事件流（${escapeHtml(ev.total ?? items.length)} 条 · ${escapeHtml(ev.errors ?? 0)} 个错误）</summary>
-    <table class="grid tight"><thead><tr><th>t(ms)</th><th>类型</th><th>内容</th></tr></thead><tbody>${rows}</tbody></table>${trunc}</details>`;
+  const truncated = items.length > shown.length || Boolean(ev.truncated);
+  const fullLink = ev.src
+    ? `<p class="hint">完整事件流：<a href="${escapeHtml(ev.src)}">${escapeHtml(ev.src.split('/').pop())}</a>（${escapeHtml(items.length)} 条）</p>`
+    : '';
+  const trunc = truncated
+    ? `<p class="hint">页内只渲染前 ${MAX_EVENTS_RENDER} 条，其余请看上面的完整文件。</p>`
+    : '';
+  return `<details><summary>事件流（${escapeHtml(items.length)} 条 · ${escapeHtml(ev.errors ?? 0)} 个错误）</summary>
+    <table class="grid tight"><thead><tr><th>t(ms)</th><th>类型</th><th>内容</th></tr></thead><tbody>${rows}</tbody></table>${trunc}${fullLink}</details>`;
+}
+
+function failuresBlock({ run }) {
+  const failed = (run.cases ?? []).filter((c) => c.status === 'failed');
+  if (!failed.length) return '<p class="hint">无失败用例。</p>';
+  return failed.map((c) => `<details class="err" open>
+    <summary>${escapeHtml(c.id)} 错误详情</summary>
+    <p class="text">${escapeHtml(clip(c.error?.message ?? '（没有错误信息）', 500))}</p>
+    ${c.error?.stackFirstLine ? `<pre><code>${escapeHtml(clip(c.error.stackFirstLine, 800))}</code></pre>` : ''}
+    ${c.error?.signature ? `<p class="hint">指纹：${escapeHtml(clip(c.error.signature, 200))}</p>` : ''}
+  </details>`).join('');
 }
 
 function evidenceBlock({ run, evidence }) {
@@ -162,7 +186,7 @@ function evidenceBlock({ run, evidence }) {
 
     const err = c.error
       ? `<details class="err"><summary>错误详情</summary>
-           <p class="wrap">${escapeHtml(clip(c.error.message, 500))}</p>
+           <p class="text">${escapeHtml(clip(c.error.message, 500))}</p>
            <pre><code>${escapeHtml(clip(c.error.stackFirstLine, 800))}</code></pre>
            <p class="hint">指纹：${escapeHtml(clip(c.error.signature, 200))}</p>
          </details>`
@@ -172,10 +196,8 @@ function evidenceBlock({ run, evidence }) {
       <h3>${escapeHtml(c.id)} · ${escapeHtml(clip(stripId(c.title, c.id), 100))} <span class="pill ${statusClass(c.status)}">${escapeHtml(statusText(c.status))}</span></h3>
       ${(ev.shots ?? []).length ? `<h4>步骤截图</h4><div class="shots">${figs}</div>` : '<p class="hint">没有步骤截图。</p>'}
       ${failureShot}
-      <h4>事件流</h4>
-      ${eventsBlock(ev.events)}
+      ${ev.events ? `<h4>事件流</h4>${eventsBlock(ev.events)}` : ''}
       ${trace}
-      ${err}
     </section>`;
   }).join('');
 }
@@ -204,7 +226,7 @@ table.grid th,table.grid td{border:1px solid var(--line);padding:7px 10px;text-a
 table.grid th{background:var(--soft);font-weight:600}
 table.grid.tight td,table.grid.tight th{padding:4px 8px}
 .num-cell{text-align:right;font-variant-numeric:tabular-nums;white-space:nowrap}
-.wrap{white-space:pre-wrap;overflow-wrap:anywhere}
+.text{white-space:pre-wrap;overflow-wrap:anywhere}
 .row-bad td{background:#fff5f5}
 .pill{display:inline-block;padding:1px 8px;border-radius:999px;font-size:12px;font-weight:600;border:1px solid}
 .pill.ok{color:var(--ok);border-color:#b7e4b7;background:#eaffea}
@@ -222,7 +244,7 @@ code{font-family:ui-monospace,SFMono-Regular,Menlo,monospace;font-size:.9em}
 .hint{color:var(--muted);font-size:13px}
 .bad-text{color:var(--bad);font-weight:600}
 footer{margin-top:48px;padding-top:14px;border-top:1px solid var(--line);color:var(--muted);font-size:12px}
-@media print{.wrap{padding:0}section.case{break-inside:avoid}details{open:true}}
+@media print{.wrap{padding:0}section.case{break-inside:avoid}}
 `;
 
 /**
@@ -243,6 +265,8 @@ export function renderHtml({ run, triage, plan, problems = [], checkRequested = 
 ${meta}
 <div class="nums">${nums}</div>
 <p class="hint">通过率 ${escapeHtml(rate)}</p>
+
+<h2>交付闸门</h2>
 ${gateBlock({ problems, checkRequested })}
 
 <h2>结果</h2>
@@ -254,13 +278,16 @@ ${triageBlock({ run, triage })}
 <h2>这一轮没测什么</h2>
 ${notCoveredBlock({ plan })}
 
+<h2>失败详情</h2>
+${failuresBlock({ run })}
+
 <h2>证据</h2>
 ${evidenceBlock({ run, evidence })}
 
 <footer>
 run-id <code>${escapeHtml(run.runId ?? '')}</code> · runner ${escapeHtml(run.fingerprint?.runner ?? '-')} ·
 由 <code>aat report --html</code> 生成 · 归档请整体打包 <code>test-report/</code> 目录（HTML + evidence/）·
-证据中缺少的文件会标"缺失"，不会产生死链
+只为真实存在的证据文件生成链接，不会出现死链
 </footer>
 </div></body></html>`;
 }

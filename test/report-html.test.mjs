@@ -80,6 +80,26 @@ test('没传 --check 时明确说明退出码不代表闸门', () => {
   assert.match(html, /未传 --check/);
 });
 
+test('事件流超过 200 条：明确说截断，并给完整文件链接', () => {
+  const items = Array.from({ length: 250 }, (_, i) => ({ kind: 'console', type: 'log', text: `line ${i}` }));
+  const html = renderHtml({
+    run: run(), triage, plan, problems: [], checkRequested: false,
+    evidence: { enabled: true, byCase: { 'CASE-02': { events: { src: 'evidence/events/CASE-02.jsonl', total: 250, errors: 0, items } } } },
+  });
+  assert.match(html, /页内只渲染前 200 条/);
+  assert.match(html, /href="evidence\/events\/CASE-02\.jsonl"/);
+});
+
+test('失败用例即使没有证据，错误详情也要出现', () => {
+  const html = renderHtml({
+    run: run(), triage, plan, problems: [], checkRequested: false,
+    evidence: { enabled: false, byCase: {} },
+  });
+  assert.match(html, /<h2>失败详情<\/h2>/);
+  assert.match(html, /CASE-02 错误详情/);
+  assert.match(html, /expect failed/);
+});
+
 test('trace 给了可复制命令；缺失时不产生链接', () => {
   const withTrace = renderHtml({
     run: run(), triage, plan, problems: [], checkRequested: false,
