@@ -1,0 +1,52 @@
+name: 任务（Mission 下的子 issue）
+description: 一件可独立验收的实现/文档工作
+title: ""
+labels: []
+body:
+  - type: markdown
+    attributes:
+      value: |
+        一个任务 = 一条分支 = 一个 PR 条目。写完请由 Owner-Agent 打标签（type/ lane/ risk/）并挂到 Mission 下。
+  - type: textarea
+    id: oneline
+    attributes:
+      label: 一句话
+      description: 这件事解决什么问题，不要写技术方案
+      placeholder: 让它自己看清页面，而不是猜选择器
+    validations:
+      required: true
+  - type: textarea
+    id: why
+    attributes:
+      label: 为什么需要
+      description: 不做会怎样；现在的具体问题是什么
+    validations:
+      required: true
+  - type: textarea
+    id: usage
+    attributes:
+      label: 做完之后怎么用
+      description: 用户能敲哪条命令、看到什么
+    validations:
+      required: true
+  - type: textarea
+    id: done
+    attributes:
+      label: 怎么算做完
+      description: 可执行命令 + 期望输出（贴代码块）
+    validations:
+      required: true
+  - type: textarea
+    id: details
+    attributes:
+      label: 给开发看的细节
+      description: 路径、接口、退出码（可折叠，放 `<details>` 里）
+    validations:
+      required: false
+  - type: input
+    id: depends
+    attributes:
+      label: 依赖
+      description: 依赖哪些 issue（#n）或外部条件
+    validations:
+      required: false

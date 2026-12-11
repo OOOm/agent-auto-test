@@ -16,7 +16,7 @@
 ## M0 · 骨架（约 400 行）
 
 - `bin/aat.mjs`：子命令注册、`--json`、退出码映射、`--dry-run`
-- `core/audit`：run-id 生成、JSONL 追加、`seq` 单调、脱敏
+- `core/audit`：run-id 生成、JSONL 追加、`seq` 单调、截断；`--redact` 可选（DECISION-003）
 - `adapters/runner/playwright-test` 只实现 `list()`（够 `doctor` 用）
 - `.aat/config.json` 读写与默认值
 
@@ -103,15 +103,15 @@ aat run --json; aat triage --json | jq '.items[] | {caseId, class, ruleHits}'
 
 | 已有 | 状态 |
 |---|---|
-| `docs/00–06` 设计 | 完成（本文档） |
+| `docs/00–08` 设计 | 完成（本文档 + 08 实现架构） |
 | `scaffold/` 可跑测试工程 | **已验证**：7/7 绿，含登录态复用、搜索、分页、空态、校验、新建回显 |
 | `agent-auto-test/references/` 知识层 | 完成（清单/规约/归因/抖动/公司环境/排障） |
 | `references/vendor/playwright-cli/` | 完成（微软原文 + NOTICE，Apache-2.0） |
 | `agent-auto-test/SKILL.md` | 已按"调命令 + 落决策"改写 |
 | `docs/07-INPUTS.md` 输入源设计 | 完成 |
-| `schemas/` | **未实现**（JSON Schema 文件本身还没落地，结构暂以本文档为准） |
-| `bin/` `src/` 其余命令 | **未实现**（M0–M3） |
-| `ingest` 可行性验证件 | 曾写过一版能跑的解析器（23 项单测），**不计入交付**：等 `07-INPUTS.md` 评审确认后再决定是否转正 |
+| `schemas/` | **未实现**（#6 落地，结构暂以本文档为准） |
+| `bin/` `src/` 其余命令 | **未实现**（M0–M3，见 #5–#10） |
+| `ingest` | **已转正**（R1）：零依赖解析器 + 23 项单测，作为正式交付物维护 |
 
 ## 文档与实现不一致时的规矩
 

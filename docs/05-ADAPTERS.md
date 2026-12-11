@@ -41,10 +41,12 @@ interface Reporter {
 
 | 缝隙 | 实现 | 位置 | 依赖 |
 |---|---|---|---|
-| Browser | `playwright-cli`（支持 Windows 便携包，`--config` 指 chrome/msedge） | `adapters/browser/playwright-cli.mjs` | 便携包内置 node，或全局 `playwright-cli` |
+| Browser | `@playwright/cli`（提供 `playwright-cli` 二进制；支持 Windows 便携包） | `adapters/browser/playwright-cli.mjs` | `npm i -D @playwright/cli`，或便携包内置 node |
 | Runner | `@playwright/test` | `adapters/runner/playwright-test.mjs` | 项目内 devDependency |
 | Reporter | markdown（`summary.md`）+ 直通 runner 的 html | `adapters/report/markdown.mjs` | 无 |
 | Parser | 内置 zip + XML（零依赖） | `ingest/{zip,xml,xlsx,docx}.mjs` | Node 自带 `zlib` |
+
+> **包名陷阱**：npm 上的 `playwright-cli` 已废弃（`package.json` 明写 "use @playwright/cli instead"，且**没有 bin**），装了也跑不起来。真包是 **`@playwright/cli`**，安装后提供 `playwright-cli` 命令。
 
 选 `playwright-cli` 而不是直接用 `page.*` 的原因：它把每次动作的等价 Playwright 代码和 a11y 快照都吐出来了，正好是 `recon` 和 `gen` 的原料——**官方已经写好的东西不再重写**，`references/vendor/playwright-cli/` 就是它的手册。
 

@@ -45,7 +45,7 @@ AI 做自动化测试翻车，几乎从不是"不会写 Playwright 代码"，而
 │   ├─ run        执行结果（归一化）             │
 │   ├─ triage     归因候选 + 规则初判            │
 │   ├─ decide     决策记录 · 理由 · 证据引用     │
-│   └─ audit      日志 · run-id · 脱敏           │
+│   └─ audit      日志 · run-id · 截断           │
 ├─────────────────────────────────────────────┤
 │  adapters/   ← 唯一与外部技术栈接触的地方        │
 │   ├─ browser    playwright-cli │ mcp │ cdp    │

@@ -12,7 +12,7 @@
 | 目录 | 是什么 | 谁用 |
 |---|---|---|
 | `agent-auto-test/` | skill 本体，装到 `~/.codebuddy/skills/` | CodeBuddy 的模型 |
-| `docs/` | 设计文档 00–07（架构/工作流/CLI 契约/数据模型/审计日志/适配器/路线图/输入源） | 你和后来接手的人 |
+| `docs/` | 设计文档 00–08（架构/工作流/CLI 契约/数据模型/审计日志/适配器/路线图/输入源/实现架构） | 你和后来接手的人 |
 | `scaffold/` | 可跑的测试工程源（`agent-auto-test/assets/scaffold/` 由它同步） | 被 `aat init` 拷进项目 |
 
 ## 安装
@@ -38,7 +38,8 @@ cp -R agent-auto-test ~/.codebuddy/skills/
 装完自检：
 
 ```bash
-node tools/verify-skill.mjs
+node tools/verify-skill.mjs   # skill 自身（frontmatter/引用/脚手架）
+npm run check                 # 全量：单测 + skill 自检 + 文档自检 + 脚手架一致性
 ```
 
 ## 在 CodeBuddy 里怎么用
@@ -58,8 +59,8 @@ node tools/verify-skill.mjs
 | `references/vendor/playwright-cli/` | 完成：微软官方原文 + NOTICE（Apache-2.0） |
 | `docs/00–07` | 完成（输入源设计见 `docs/07-INPUTS.md`） |
 | `agent-auto-test/references/inputs.md` | 完成：用例池/手册怎么用、硬规则、常见坑 |
-| `aat ingest` 可行性验证件 | 写过一版零依赖解析器（23 项单测通过），**不计入交付结论**；等 `07-INPUTS.md` 评审后决定转正或丢弃 |
-| `bin/aat.mjs` 其余 11 个子命令 + `schemas/` | **未实现**，见 `docs/06-ROADMAP.md` 的 M0–M3 |
+| `aat ingest` | **已转正**（R1）：零依赖解析器 + 23 项单测，是正式交付物 |
+| `bin/aat.mjs` 其余 11 个子命令 + `schemas/` | **未实现**，见 `docs/06-ROADMAP.md` 的 M0–M3（#5–#10） |
 
 命令未就绪前，`SKILL.md` 末尾有一张「手工兜底」映射表，模型照它走，且必须声明"这不是命令产物"。
 
@@ -95,9 +96,15 @@ agent-auto-test/
 │   │   ├── inputs.md                  已有用例表/手册怎么导入与使用
 │   │   └── vendor/playwright-cli/     微软官方原文
 │   └── assets/scaffold/              被 aat init 拷进项目的工程模板
-├── docs/                             设计文档 00–07
+├── docs/                             设计文档 00–08
 ├── scaffold/                         可跑工程源（含本地演示页 fixtures/app）
-├── tools/verify-skill.mjs            skill 自检（frontmatter/引用/脚手架完整性）
+├── tools/                            零依赖检查脚本
+│   ├── verify-skill.mjs              skill 自检（frontmatter/引用/脚手架完整性）
+│   ├── check-docs.mjs                文档自检（编号/链接/过时说法/口径一致）
+│   ├── check-scaffold-sync.mjs       两份脚手架一致性
+│   ├── check-labels.mjs              标签与 .github/labels.yml 比对
+│   └── build-doc.mjs                 生成单文件 HTML
+├── .github/                          CI（离线检查）+ 标签源清单 + issue 模板
 ├── install.sh   install.ps1          安装脚本
 └── README.md
 ```
@@ -117,4 +124,4 @@ agent-auto-test/
 - CLI 尚未实现，当前只有"薄壳 + 手工兜底"。
 - 只覆盖 Web UI（Playwright），接口测试、移动端不在范围内。
 - `references/playwright-conventions.md` 绑定 Playwright 语义；换栈时 `templates/` 与这份规约需要分叉。
-- 日志脱敏靠黑名单（`token|password|secret|authorization`），不能替代代码评审。
+- 日志默认**不脱敏**（测试环境，DECISION-003）；`--redact` 可选，接入非测试环境前必须打开。

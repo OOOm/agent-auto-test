@@ -14,7 +14,7 @@ idea/agent-auto-test/
 │   ├── SKILL.md              薄壳：只讲"什么时候调哪个命令、什么情况必须停"
 │   ├── references/           判断依据（6 篇）+ vendor/playwright-cli（微软官方原文）
 │   └── assets/scaffold/      可跑的测试工程模板
-├── docs/                     设计文档 00–07 + 单文件 HTML 版
+├── docs/                     设计文档 00–08 + 单文件 HTML 版
 ├── scaffold/                 测试工程源（含本地演示页，7 条用例）
 ├── tools/                    verify-skill.mjs（自检）、build-doc.mjs（生成 HTML）
 ├── install.sh / install.ps1  安装到 ~/.codebuddy/skills/
@@ -27,7 +27,7 @@ idea/agent-auto-test/
 
 **2. 命令化 + 退出码语义。** 12 个子命令，每个都有 `--json` 契约。退出码 `0` 成功 / `1` 内容不达标 / `2` 用法错 / `3` 环境缺件 / `4` 需人工介入。**3 和 4 是硬停**——弱模型最危险的行为就是在环境缺件时自己发明绕过方案。
 
-**3. 可审计。** JSONL 只追加，`runId + seq` 缺号即损坏；`plan.json` 冻结 sha256；日志脱敏（URL 只留 path、凭据字段直接打码）。要能回答"这条用例谁决定加的、当时看的哪份证据"。
+**3. 可审计。** JSONL 只追加，`runId + seq` 缺号即损坏；`plan.json` 冻结 sha256；日志默认原样记录（测试环境，`--redact` 可选）。要能回答"这条用例谁决定加的、当时看的哪份证据"。
 
 **4. 模块可换。** 浏览器驱动 / 测试执行器 / 报告渲染 / 文档解析 四条缝隙各是一个 adapter，`core` 不认识 Playwright。换 pytest 只加 adapter + 改配置一行。
 
@@ -57,20 +57,21 @@ idea/agent-auto-test/
 | 踩到并修掉的坑 | `video: 'retain-on-failure'` 要下载 ffmpeg，公司机器必挂 → 改 `off`，证据用 trace + 失败截图 |
 | `references/` 知识层 | 完成：用例清单、编码规约、失败归因、抖动隔离、公司环境、排障、输入源 |
 | 微软官方内核 | 原样收录（Apache-2.0，附 NOTICE + LICENSE） |
-| 设计文档 | 完成 00–07，自检 0 error / 0 warn |
+| 设计文档 | 完成 00–08，`node tools/check-docs.mjs` 0 error |
 | 安装 | `install.sh` 用假 HOME 验证过，重复安装被正确拒绝（退出码 1） |
 
 ## 未实现
 
-- `aat` 的其余 11 个子命令（`doctor/recon/plan/gen/verify/run/triage/report/log` 等）
+- `aat` 的其余 11 个子命令（`doctor/recon/plan/gen/verify/run/triage/report/log` 等），见 issue #5–#10
 - `schemas/*.json`（当前以 `docs/03-DATA-MODEL.md` 为准）
 - 契约测试（`tests/contract/`）
 
-## 三件事等你定
+## 两件事等你定
 
 1. **列识别从严还是从宽**：关键列（标题/步骤/预期）缺失时，是"跳过该列继续"还是"整表拒绝"？
 2. **ingest 层要不要机械去重**：同一功能在多个 sheet 各写一遍是常态时，解析层按"编号+标题"去重并出报告，还是全部推给 `plan` 阶段？
-3. **那版解析器怎么处理**：我越界写的 Excel/Word 解析器（23 项单测通过）现在是验证件，转正还是丢弃？
+
+> 原本的第三件"那版解析器怎么处理"已定：**转正**为正式交付物（R1），23 项单测作为回归护栏。
 
 ## 怎么用
 
@@ -96,11 +97,12 @@ node tools/verify-skill.mjs
 | `docs/01-WORKFLOW.md` | 八阶段（ingest → report），每阶段"谁决策/跑什么/产出/日志/从哪退回" |
 | `docs/02-CLI-CONTRACT.md` | 12 个子命令的参数、JSON 输出、退出码、状态 |
 | `docs/03-DATA-MODEL.md` | sources/facts/plan/run/triage/decision/log 七组结构 + 断言词表 |
-| `docs/04-AUDIT-LOG.md` | 事件词表、必记项、脱敏规则、审计查询 |
+| `docs/04-AUDIT-LOG.md` | 事件词表、必记项、日志内容与留存、审计查询 |
 | `docs/05-ADAPTERS.md` | adapter 接口、契约测试、换栈手册 |
 | `docs/06-ROADMAP.md` | M0–M4，每级带验收命令 |
 | `docs/07-INPUTS.md` | SVN 接入、Excel/Word 解析规则、已知限制 |
-| `docs/agent-auto-test-设计文档.html` | 上面 8 篇合并成的单文件 HTML（可离线看、可打印） |
+| `docs/08-IMPLEMENTATION.md` | 目录级依赖规则、四组接口、`AatError` 错误模型、命令注册表 |
+| `docs/agent-auto-test-设计文档.html` | 上面 9 篇合并成的单文件 HTML（可离线看、可打印） |
 
 文档改了重跑 `node tools/build-doc.mjs` 更新 HTML。
 

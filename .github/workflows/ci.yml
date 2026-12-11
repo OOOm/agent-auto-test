@@ -1,0 +1,32 @@
+name: ci
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  offline:
+    name: offline checks
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+      - name: 单元测试
+        run: npm test
+      - name: skill 自检
+        run: node tools/verify-skill.mjs
+      - name: 文档自检
+        run: node tools/check-docs.mjs
+      - name: 脚手架一致性
+        run: node tools/check-scaffold-sync.mjs

@@ -72,18 +72,32 @@
 | `triage` | `rule.hit`（哪条规则命中哪条用例）、与模型定性的分歧 |
 | `report` | 输入 run-id + triage 版本、输出文件、`--check` 结果 |
 
-## 脱敏（硬规则）
+## 日志内容（默认原样，`--redact` 可选）
 
-**日志里永远不出现**：Cookie/Authorization 头、`storageState` 内容、密码、完整 URL 查询串里的 token、页面正文全文。
+> DECISION-003：本工具的验收只在**公司测试环境**跑，日志的价值（复现、对账、审计）高于泄漏风险，所以默认写原样。
 
-做法：
+默认写入：
 
-- URL 只记 `origin + path`，query 记 key 不记 value（`?id=***`）
-- 请求/响应体只存 sha256 + 大小 + 前 200 字符（且过 `secrets` 黑名单：`token|password|passwd|secret|authorization`）
-- 页面快照、截图存 `.aat/runs/`，日志只记路径
-- `aat log show --redacted`（默认）与 `--raw`（需显式 `--i-am-aware`）两档
+- 完整 URL（含 query）、方法、状态码、耗时
+- 请求/响应体：截断到 2KB
+- 页面快照、截图、trace：**只记路径**，不内联
 
-这条不写在文档里、只靠实现自觉，就一定会漏。所以 `verify` 会扫日志文件做一次黑名单检测，`--check` 里作为一项。
+无论是否开 `--redact`，以下**永远不进日志**（与脱敏无关，是体积与凭据卫生）：
+
+- 页面正文全文
+- 截图 / 视频二进制
+- `storageState` 文件内容（只记路径）
+- `.env` 里读到的值
+
+`--redact` 打开时（或配置 `guards.redactLogs: true`）：
+
+- URL 只留 `origin + path`，query 只留 key
+- 请求/响应体只留 sha256 + 长度
+- key 命中 `token|password|passwd|secret|authorization` 的值整体替换为 `***`
+
+`aat log show` 默认按原样读（`--raw`）；`--redact` 只在**写入时**生效——历史日志不可改。
+
+`verify` 对日志的黑名单扫描降为**提示项**（`notice` 事件），不参与 `--check` 退出码。
 
 ## 留存与体积
 

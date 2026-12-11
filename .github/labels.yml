@@ -1,0 +1,75 @@
+# 标签源清单（5 轴）
+#
+# 这是**源**，不是导入文件：GitHub 没有 labels.yml 的语义。
+# 改色/改名/新增请改这里，然后跑 `node tools/check-labels.mjs` 与远端比对。
+# 新增一个值属于协议变更，要走 Mission + DECISION，不许在交付过程中随手加。
+labels:
+  # ---- 类型（恰好一个）----
+  - name: type/feature
+    color: "5C2D91"
+    description: 新能力或协议扩展
+  - name: type/bugfix
+    color: "5C2D91"
+    description: 修复错误行为
+  - name: type/security
+    color: "5C2D91"
+    description: 安全相关变更
+  - name: type/refactor
+    color: "5C2D91"
+    description: 不改行为的重构
+  - name: type/research
+    color: "5C2D91"
+    description: 产出结论而非代码
+  - name: type/release
+    color: "5C2D91"
+    description: 发布、打包或对外可见动作
+
+  # ---- 环节（恰好一个）----
+  - name: lane/discovery
+    color: "1D76DB"
+    description: 需求、价值、非目标
+  - name: lane/review
+    color: "1D76DB"
+    description: Packet、威胁模型、验收
+  - name: lane/delivery
+    color: "1D76DB"
+    description: 实现、测试、证据
+  - name: lane/specialist
+    color: "1D76DB"
+    description: 临时专家在岗期间
+
+  # ---- 风险（恰好一个）----
+  - name: risk/low
+    color: "2E7D32"
+    description: 可逆、局部、有测试覆盖
+  - name: risk/medium
+    color: "E4A11B"
+    description: 跨模块或需要迁移
+  - name: risk/high
+    color: "D64545"
+    description: 安全、数据或对外行为
+  - name: risk/critical
+    color: "8B0000"
+    description: 不可逆：发布、删数据、改权限或历史
+
+  # ---- 临时专家（至多一个，在岗期间）----
+  - name: hire/ui
+    color: "795548"
+    description: 临时 UI 专家在岗
+  - name: hire/architect
+    color: "795548"
+    description: 临时架构专家在岗
+  - name: hire/dba
+    color: "795548"
+    description: 临时 DBA 在岗
+
+  # ---- 待决策（至多一个打开）----
+  - name: decision/needed
+    color: "FBCA04"
+    description: 等待人类决策
+  - name: decision/approved
+    color: "0E8A16"
+    description: 已批准，可继续
+  - name: decision/rejected
+    color: "B60205"
+    description: 已否决，停止推进
