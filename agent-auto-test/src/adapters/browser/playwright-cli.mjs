@@ -62,9 +62,12 @@ export function createBrowserCli(ctx) {
 
     async goto(url) { await call(['goto', url]); },
 
+    async title() { return (await call(['eval', 'document.title'])).trim(); },
+
     async url() { return (await call(['eval', 'location.href'])).trim(); },
 
-    async snapshot() {
+    async snapshot({ depth } = {}) {
+      void depth;
       const yaml = await call(['snapshot']);
       const refs = [...yaml.matchAll(/\[ref=([a-z0-9]+)\]\s*([a-z]+)\s*"([^"]*)"/gi)]
         .map((m) => ({ ref: m[1], role: m[2], name: m[3] }));

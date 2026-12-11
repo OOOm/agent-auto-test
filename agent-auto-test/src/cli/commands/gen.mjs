@@ -10,6 +10,7 @@ import { content } from '../../core/errors.mjs';
 import { ensureDir, aatDir } from '../../core/paths.mjs';
 import { planFiles, writeFiles, assertLockMatches } from '../../core/gen.mjs';
 import { loadPlan, loadFacts } from './plan.mjs';
+import { checkVersion } from '../../core/validate.mjs';
 
 export const meta = {
   name: 'gen',
@@ -18,7 +19,7 @@ export const meta = {
 };
 
 export async function run(ctx) {
-  const plan = loadPlan(ctx.root);
+  const plan = checkVersion(loadPlan(ctx.root));
   const facts = loadFacts(ctx.root);
   if (!facts.length) {
     throw content('没有事实卡，无法渲染 locator', { code: 'facts-missing', fix: '先跑 aat recon --url <url>' });

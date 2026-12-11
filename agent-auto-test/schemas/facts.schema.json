@@ -3,33 +3,103 @@
   "$id": "https://agent-auto-test/schemas/facts.schema.json",
   "title": "facts（页面事实卡）",
   "type": "object",
-  "required": ["schemaVersion", "generatedAt", "page", "url", "anchors"],
+  "required": [
+    "schemaVersion",
+    "generatedAt",
+    "page",
+    "url",
+    "anchors"
+  ],
   "properties": {
-    "schemaVersion": { "const": 1 },
-    "generatedAt": { "type": "string", "pattern": "^\\d{4}-\\d{2}-\\d{2}T" },
-    "page": { "type": "string" },
-    "url": { "type": "string" },
-    "title": { "type": "string" },
+    "schemaVersion": {
+      "const": 1
+    },
+    "generatedAt": {
+      "type": "string",
+      "pattern": "^\\d{4}-\\d{2}-\\d{2}T"
+    },
+    "page": {
+      "type": "string"
+    },
+    "url": {
+      "type": "string"
+    },
+    "title": {
+      "type": "string"
+    },
     "anchors": {
       "type": "array",
       "items": {
         "type": "object",
-        "required": ["id", "locator", "role", "name", "source"],
+        "required": [
+          "id",
+          "locator",
+          "role",
+          "name",
+          "source"
+        ],
         "properties": {
-          "id": { "type": "string", "pattern": "^anchor-[a-z0-9-]+$" },
-          "locator": { "type": "string" },
-          "role": { "type": "string" },
-          "name": { "type": "string" },
-          "source": { "type": "string" },
-          "stability": { "enum": ["high", "medium", "low"] },
-          "note": { "type": "string" }
+          "id": {
+            "type": "string",
+            "pattern": "^anchor-[a-z0-9-]+$"
+          },
+          "locator": {
+            "type": "string"
+          },
+          "role": {
+            "type": "string"
+          },
+          "name": {
+            "type": "string"
+          },
+          "source": {
+            "type": "string"
+          },
+          "stability": {
+            "enum": [
+              "high",
+              "medium",
+              "low"
+            ]
+          },
+          "note": {
+            "type": "string"
+          },
+          "locatorSource": {
+            "enum": [
+              "inferred",
+              "generate-locator",
+              "manual"
+            ]
+          }
         }
       }
     },
-    "unstable": { "type": "array", "items": { "type": "object" } },
-    "async": { "type": "array", "items": { "type": "object" } },
-    "texts": { "type": "object" },
-    "requests": { "type": "array", "items": { "type": "object" } },
-    "completeness": { "type": "number", "minimum": 0, "maximum": 1 }
+    "unstable": {
+      "type": "array",
+      "items": {
+        "type": "object"
+      }
+    },
+    "async": {
+      "type": "array",
+      "items": {
+        "type": "object"
+      }
+    },
+    "texts": {
+      "type": "object"
+    },
+    "requests": {
+      "type": "array",
+      "items": {
+        "type": "object"
+      }
+    },
+    "completeness": {
+      "type": "number",
+      "minimum": 0,
+      "maximum": 1
+    }
   }
 }

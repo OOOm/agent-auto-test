@@ -72,7 +72,13 @@ export function createBrowserLib(ctx) {
       return page ? page.url() : '';
     },
 
-    async snapshot({ file } = {}) {
+    async title() {
+      return page ? page.title() : '';
+    },
+
+    async snapshot({ file, depth } = {}) {
+      // lib 形态没有 CLI 的 --depth 语义，这里记录但忽略（capability 里已声明）
+      void depth;
       const p = ensure();
       const elements = await p.evaluate(COLLECT);
       let yaml = '';
@@ -84,14 +90,16 @@ export function createBrowserLib(ctx) {
       return { file: file ?? null, elements, yaml };
     },
 
-    async locator(ref) {
-      // lib 形态下 locator 由 core/facts 生成；这里只做"回读校验"用
+    async locator(expr) {
+      // facts 里存的是「page. 之后的表达式」（如 getByRole('button', {name:'登录'})），
+      // 不是 CSS 选择器——直接丢给 page.locator() 会解析失败。
       const p = ensure();
       try {
-        const count = await p.locator(ref).count();
-        return { expr: ref, found: count > 0, count };
-      } catch {
-        return { expr: ref, found: false, count: 0 };
+        const loc = Function('page', `return page.${expr}`)(p);
+        const count = await loc.count();
+        return { expr, found: count > 0, count };
+      } catch (e) {
+        return { expr, found: false, count: 0, error: String(e.message).split('\n')[0] };
       }
     },
 

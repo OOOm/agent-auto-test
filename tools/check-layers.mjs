@@ -58,11 +58,15 @@ for (const abs of files) {
   checked += 1;
   const text = readFileSync(abs, 'utf8');
 
-  for (const m of text.matchAll(/(?:import\s[^'"]*from\s*|import\s*\(\s*|require\s*\(\s*)['"]([^'"]+)['"]/g)) {
+  for (const m of text.matchAll(/(?:import\s[^'"]*from\s*|import\s*\(\s*|require\s*\(\s*|export\s[^'"]*from\s*)['"]([^'"]+)['"]/g)) {
     const spec = m[1];
     if (ALLOW[layer].forbid.includes(spec)) {
       errors.push({ file: rel, msg: `${layer} 层禁止使用 ${spec}` });
       continue;
+    }
+    // process.exit 只能出现在 bin（docs/08 硬规则 2）
+    if (layer !== 'bin' && /\bprocess\.exit\s*\(/.test(text)) {
+      errors.push({ file: rel, msg: `${layer} 层不允许调用 process.exit（退出码只能由 bin 收口）` });
     }
     if (!spec.startsWith('.')) continue; // node 内置或裸模块，交给 forbid 规则
     const target = relative(SKILL, resolve(dirname(abs), spec)).split(sep).join('/');

@@ -73,6 +73,8 @@ export function buildFacts(input) {
   const seen = new Set();
   const anchors = [];
   const unstable = [];
+  // id 必须全局唯一（docs/03）：带上页面前缀，否则多页 facts 会互相覆盖
+  const pageSlug = String(input.page ?? 'page').toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '') || 'page';
 
   for (const el of input.elements) {
     const loc = locatorFor(el);
@@ -80,13 +82,14 @@ export function buildFacts(input) {
     if (seen.has(dedupeKey)) continue;
     seen.add(dedupeKey);
 
-    const id = `anchor-${anchors.length + 1}`;
+    const id = `anchor-${pageSlug}-${anchors.length + 1}`;
     anchors.push({
       id,
       locator: loc.expr,
       role: loc.role || '',
       name: loc.name || '',
       source: input.snapshotFile ?? 'dom',
+      locatorSource: 'inferred',
       stability: loc.kind,
       note: loc.kind === 'low' ? '只能按标签兜底，改版容易挂；plan 阶段需要人看' : '',
     });

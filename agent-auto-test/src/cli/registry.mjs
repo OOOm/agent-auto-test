@@ -17,12 +17,13 @@ const MODULES = {
   plan: () => import('./commands/plan.mjs'),
   gen: () => import('./commands/gen.mjs'),
   verify: () => import('./commands/verify.mjs'),
+  run: () => import('./commands/run.mjs'),
+  triage: () => import('./commands/triage.mjs'),
+  report: () => import('./commands/report.mjs'),
 };
 
 /** 已规划、尚未实现（顺序即 docs/02 的命令清单顺序） */
-export const PLANNED = [
-  'run', 'triage', 'report',
-];
+export const PLANNED = [];
 
 export const implemented = () => Object.keys(MODULES).sort();
 export const isPlanned = (name) => PLANNED.includes(name);

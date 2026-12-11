@@ -1,0 +1,72 @@
+/**
+ * 交付物：summary.md + 交付闸门 --check。
+ *
+ * 闸门强制两件事：每条失败有定性；notCovered 非空（"这轮没测什么"必须写）。
+ */
+const pct = (n, d) => (d ? `${((n / d) * 100).toFixed(0)}%` : '0%');
+
+export function renderSummary({ run, triage, plan }) {
+  const s = run.summary ?? {};
+  const lines = [];
+  lines.push(`# 测试报告 · ${plan?.feature ?? run.runId}`);
+  lines.push('');
+  lines.push(`- run-id：\`${run.runId}\``);
+  lines.push(`- 提交：\`${run.fingerprint?.gitCommit ?? '-'}\`${run.fingerprint?.gitDirty ? '（工作区有未提交改动）' : ''}`);
+  lines.push(`- 环境：${run.fingerprint?.os ?? '-'} · ${run.fingerprint?.browser ?? '-'} · node ${run.fingerprint?.node ?? '-'} · runner ${run.fingerprint?.runner ?? '-'}`);
+  lines.push(`- 耗时：${((run.durationMs ?? 0) / 1000).toFixed(1)} s`);
+  lines.push('');
+  lines.push('## 结果');
+  lines.push('');
+  lines.push('| 总数 | 通过 | 失败 | 跳过 | 抖动 |');
+  lines.push('|---|---|---|---|---|');
+  lines.push(`| ${s.total ?? 0} | ${s.passed ?? 0} | ${s.failed ?? 0} | ${s.skipped ?? 0} | ${s.flaky ?? 0} |`);
+  lines.push('');
+  lines.push(`通过率 ${pct(s.passed ?? 0, s.total ?? 0)}。`);
+  lines.push('');
+
+  lines.push('## 失败归因');
+  lines.push('');
+  const failed = (triage?.items ?? []);
+  if (!failed.length) {
+    lines.push('无失败用例。');
+  } else {
+    lines.push('| 用例 | 定性 | 依据 | 规则命中 | 建议动作 |');
+    lines.push('|---|---|---|---|---|');
+    for (const it of failed) {
+      lines.push(`| ${it.caseId} ${it.title ?? ''} | ${it.class ?? '未定性'} | ${(it.rationale ?? '').slice(0, 80)} | ${(it.ruleHits ?? []).join(', ') || '-'} | ${it.action ?? '-'} |`);
+    }
+  }
+  lines.push('');
+
+  lines.push('## 这一轮没测什么');
+  lines.push('');
+  if ((plan?.notCovered ?? []).length) {
+    for (const n of plan.notCovered) lines.push(`- **${n.what}**：${n.reason}`);
+  } else {
+    lines.push('（空 —— 交付闸门会拒绝这样的报告）');
+  }
+  lines.push('');
+  return lines.join('\n');
+}
+
+/** 六条交付校验 */
+export function check({ run, triage, plan, reportText }) {
+  const problems = [];
+  const failedCases = (run.cases ?? []).filter((c) => c.status === 'failed');
+
+  const undetermined = (triage?.items ?? []).filter((i) => !i.class || i.class === '未定性');
+  if (undetermined.length) problems.push(`有 ${undetermined.length} 条失败未定性：${undetermined.map((i) => i.caseId).join(', ')}`);
+
+  const missing = failedCases.filter((c) => !(triage?.items ?? []).some((i) => i.caseId === c.id));
+  if (missing.length) problems.push(`有失败用例没进归因表：${missing.map((c) => c.id).join(', ')}`);
+
+  if (!(plan?.notCovered ?? []).length) problems.push('notCovered 为空：必须写清"这一轮没测什么"');
+
+  if (!reportText?.includes(run.runId)) problems.push('报告里没有 run-id（无法回溯）');
+  if (!reportText?.includes('这一轮没测什么')) problems.push('报告缺少"这一轮没测什么"一节');
+
+  const customUnreviewed = (plan?.cases ?? []).filter((c) => c.assert?.type === 'custom' && c.needsHumanReview !== true);
+  if (customUnreviewed.length) problems.push(`custom 断言未人审：${customUnreviewed.map((c) => c.id).join(', ')}`);
+
+  return problems;
+}

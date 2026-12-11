@@ -6,11 +6,12 @@
  *   rationale ≥ 20 字符。通过则写 .aat/decisions/<kind>-<id>.json 并返回 inputsHash。
  */
 import { existsSync, readFileSync, readdirSync, writeFileSync } from 'node:fs';
-import { join, resolve } from 'node:path';
+import { join, resolve, relative, isAbsolute } from 'node:path';
 import { content, usage } from '../../core/errors.mjs';
 import { decisionsDir, ensureDir, factsDir, logsDir, toRel } from '../../core/paths.mjs';
 import { sha256 } from '../../core/audit.mjs';
-import { validate, loadSchema } from '../../core/validate.mjs';
+import { existsSync as exists, statSync } from 'node:fs';
+import { validate, loadSchema, checkVersion } from '../../core/validate.mjs';
 
 export const meta = {
   name: 'decide',
@@ -45,21 +46,23 @@ function knownAnchors(root) {
 
 function planCaseIds(root) {
   const file = join(root, 'plan.json');
-  if (!existsSync(file)) return null;
+  if (!existsSync(file)) return { ok: false, reason: '没有 plan.json' };
   try {
-    const doc = JSON.parse(readFileSync(file, 'utf8'));
-    return new Set((doc.cases ?? []).map((c) => c.id));
-  } catch {
-    return null;
+    const doc = checkVersion(JSON.parse(readFileSync(file, 'utf8')));
+    return { ok: true, ids: new Set((doc.cases ?? []).map((c) => c.id)) };
+  } catch (e) {
+    return { ok: false, reason: `plan.json 不可用：${e.message}` };
   }
 }
 
-const collectRefs = (obj, key, out = []) => {
+const collectRefs = (obj, key, out = [], bad = []) => {
   if (!obj || typeof obj !== 'object') return out;
-  if (Array.isArray(obj)) { obj.forEach((v) => collectRefs(v, key, out)); return out; }
+  if (Array.isArray(obj)) { obj.forEach((v) => collectRefs(v, key, out, bad)); return out; }
   for (const [k, v] of Object.entries(obj)) {
-    if (k === key && typeof v === 'string') out.push(v);
-    else collectRefs(v, key, out);
+    if (k === key) {
+      if (typeof v === 'string') out.push(v);
+      else bad.push(v);          // 数字/数组/对象一律算非法引用
+    } else collectRefs(v, key, out, bad);
   }
   return out;
 };
@@ -92,17 +95,37 @@ export async function run(ctx) {
       fix: '把 trace / requests.json / 截图 的相对路径写进 evidence[]',
     });
   }
+  const evidenceHashes = [];
   for (const e of evidence) {
-    if (!existsSync(resolve(ctx.root, e))) {
-      throw usage(`evidence 指向的文件不存在：${e}`, {
-        code: 'evidence-missing',
-        fix: '写相对项目根的真实路径，例如 .aat/runs/<run-id>/trace.zip',
+    if (typeof e !== 'string' || isAbsolute(e)) {
+      throw usage(`evidence 必须是相对项目根的路径：${String(e)}`, {
+        code: 'evidence-bad',
+        fix: '例如 .aat/runs/<run-id>/results.json；绝对路径一律拒绝',
       });
     }
+    const abs = resolve(ctx.root, e);
+    const relToRoot = relative(ctx.root, abs);
+    if (relToRoot.startsWith('..') || isAbsolute(relToRoot)) {
+      throw usage(`evidence 越出项目根：${e}`, { code: 'evidence-outside', fix: '只引用项目内的文件' });
+    }
+    if (!existsSync(abs) || !statSync(abs).isFile()) {
+      throw usage(`evidence 不是项目内的文件：${e}`, {
+        code: 'evidence-missing',
+        fix: '指向真实存在的文件，例如 .aat/runs/<run-id>/results.json',
+      });
+    }
+    evidenceHashes.push({ path: e, sha256: sha256(readFileSync(abs)) });
   }
 
   const anchors = knownAnchors(ctx.root);
-  const anchorRefs = collectRefs(payload, 'anchorId');
+  const badAnchors = [];
+  const anchorRefs = collectRefs(payload, 'anchorId', [], badAnchors);
+  if (badAnchors.length) {
+    throw usage(`anchorId 必须是字符串：${JSON.stringify(badAnchors[0])}`, {
+      code: 'anchor-bad-type',
+      fix: '写 facts 里的 id 字符串，例如 "anchor-index-2"',
+    });
+  }
   if (anchorRefs.length) {
     if (!anchors) {
       throw usage('还没有事实卡，无法校验 anchorId', {
@@ -121,12 +144,16 @@ export async function run(ctx) {
 
   const caseRefs = collectRefs(payload, 'caseId');
   if (caseRefs.length) {
-    const ids = planCaseIds(ctx.root);
-    if (ids) {
-      const missing = caseRefs.filter((id) => !ids.has(id));
-      if (missing.length) {
-        throw usage(`caseId 不在 plan.json 里：${missing.join(', ')}`, { code: 'case-unknown', fix: '先在 plan.json 里登记这条用例' });
-      }
+    const known = planCaseIds(ctx.root);
+    if (!known.ok) {
+      throw content(`无法校验 caseId：${known.reason}`, {
+        code: 'plan-unavailable',
+        fix: '先写 plan.json（并 aat plan lock）；case/triage 决策必须能对上清单',
+      });
+    }
+    const missing = caseRefs.filter((id) => !known.ids.has(id));
+    if (missing.length) {
+      throw usage(`caseId 不在 plan.json 里：${missing.join(', ')}`, { code: 'case-unknown', fix: '先在 plan.json 里登记这条用例' });
     }
   }
 
@@ -142,21 +169,22 @@ export async function run(ctx) {
       }
     }
   }
-  const inputsHash = `sha256:${sha256(JSON.stringify(inputs))}`;
+  const inputsHash = `sha256:${sha256(JSON.stringify([...inputs, ...evidenceHashes]))}`;
 
   const seq = readdirSync(existsSync(decisionsDir(ctx.root)) ? decisionsDir(ctx.root) : ctx.root)
     .filter((f) => f.startsWith(`${kind}-`)).length + 1;
   const decisionId = `${kind}-${String(seq).padStart(2, '0')}-${Math.random().toString(16).slice(2, 6)}`;
+  const { rationale: _r, evidence: _e, supersedes: _s, payload: inner, ...rest } = payload;
   const doc = {
     schemaVersion: 1,
     decisionId,
     kind,
     createdAt: new Date().toISOString(),
     inputsHash,
-    payload,
+    payload: inner ?? rest,      // 文件里可以直接写 payload:{...}，也可以平铺
     rationale,
     evidence,
-    supersedes: payload.supersedes ?? null,
+    supersedes: _s ?? null,
   };
 
   const { valid, errors } = validate(doc, loadSchema('decision'));
@@ -167,17 +195,17 @@ export async function run(ctx) {
     });
   }
 
-  const dir = ensureDir(decisionsDir(ctx.root));
-  const out = join(dir, `${decisionId}.json`);
-  writeFileSync(out, `${JSON.stringify(doc, null, 2)}\n`, 'utf8');
+  const out = join(decisionsDir(ctx.root), `${decisionId}.json`);
+  if (!ctx.flags.dryRun) {
+    ensureDir(decisionsDir(ctx.root));
+    writeFileSync(out, `${JSON.stringify(doc, null, 2)}\n`, 'utf8');
+    ensureDir(logsDir(ctx.root));
+    writeFileSync(join(logsDir(ctx.root), 'decisions.jsonl'),
+      `${JSON.stringify({ ts: doc.createdAt, decisionId, kind, rationale, inputsHash })}\n`, { flag: 'a' });
+    ctx.log?.event('decision.record', { decisionId, kind, inputsHash, path: toRel(ctx.root, out) });
+  }
 
-  const logFile = join(logsDir(ctx.root), 'decisions.jsonl');
-  ensureDir(logsDir(ctx.root));
-  writeFileSync(logFile, `${JSON.stringify({ ts: doc.createdAt, decisionId, kind, rationale, inputsHash })}\n`,
-    { flag: 'a' });
-  ctx.log?.event('decision.record', { decisionId, kind, inputsHash, path: toRel(ctx.root, out) });
-
-  return { data: { decisionId, inputsHash, path: toRel(ctx.root, out), kind } };
+  return { data: { decisionId, inputsHash, path: toRel(ctx.root, out), kind, dryRun: Boolean(ctx.flags.dryRun) } };
 }
 
 export function render(d) {

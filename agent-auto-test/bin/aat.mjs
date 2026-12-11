@@ -20,6 +20,14 @@ function help() {
     ['init', '把测试工程模板拷进项目'],
     ['ingest', '解析 Excel/Word 用例与手册'],
     ['log', '查审计日志：list / show <run-id> / decisions'],
+    ['recon', '探查页面，产出事实卡（需登录时 exit 4）'],
+    ['decide', '落一条决策（唯一写入口）'],
+    ['plan', 'plan lint / plan lock'],
+    ['gen', '由 plan + facts 渲染用例'],
+    ['verify', '用例规范检查'],
+    ['run', '调 runner 执行'],
+    ['triage', '失败归因：规则初判 + apply'],
+    ['report', '渲染交付物 + --check'],
   ];
   const planned = PLANNED.map((p) => `· ${p}（未实现）`).join('\n');
   return [
@@ -52,6 +60,7 @@ async function main(argv) {
   let ctx = null;
   let mod = null;
   let logger = null;
+  let errorEvent = null;
 
   try {
     const { command, flags, positional } = parse(argv);
@@ -92,11 +101,20 @@ async function main(argv) {
         detail: { stack: String(err?.stack ?? '').split('\n').slice(0, 6) },
         fix: '这是 bug，请把 .aat/logs/ 下的日志附上提 issue',
       });
-    payload = e.detail ?? null;
+    errorEvent = { code: e.code, message: e.message, fix: e.fix, detail: e.detail ?? null };
     exitCode = e.exitCode;
     logger?.end(exitCode, { error: e.code });
-    console.error(`${e.code}: ${e.message}`);
-    if (e.fix) console.error(`修复：${e.fix}`);
+  }
+
+  if (errorEvent) {
+    // 失败时只输出错误本身：不让命令的成功 renderer 去读一个错误载荷
+    // 诊断一律进 stderr（人读），--json 时额外把结构化错误写到 stdout
+    console.error(`${errorEvent.code}: ${errorEvent.message}`);
+    if (errorEvent.fix) console.error(`修复：${errorEvent.fix}`);
+    if (ctx?.flags?.json) {
+      process.stdout.write(`${JSON.stringify({ error: errorEvent })}\n`);
+    }
+    return exitCode;
   }
 
   if (ctx) render(ctx, mod, payload);

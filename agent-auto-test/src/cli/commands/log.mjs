@@ -25,7 +25,7 @@ function listRuns(root) {
   const dir = logsDir(root);
   if (!existsSync(dir)) return [];
   return readdirSync(dir)
-    .filter((f) => f.endsWith('.jsonl'))
+    .filter((f) => f.endsWith('.jsonl') && f !== 'decisions.jsonl')
     .sort()
     .map((f) => {
       const events = readJsonl(join(dir, f));

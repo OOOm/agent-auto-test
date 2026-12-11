@@ -35,7 +35,7 @@ test('去重：同一条 locator 只留一个锚点', () => {
     ],
   });
   assert.equal(doc.anchors.length, 2);
-  assert.deepEqual(doc.anchors.map((a) => a.id), ['anchor-1', 'anchor-2']);
+  assert.deepEqual(doc.anchors.map((a) => a.id), ['anchor-p-1', 'anchor-p-2']);
 });
 
 test('completeness：低稳定度锚点会拉低完整度并进 unstable', () => {
@@ -58,5 +58,5 @@ test('产物形状满足 facts schema 的必要字段', () => {
   for (const k of ['schemaVersion', 'generatedAt', 'page', 'url', 'anchors', 'completeness']) {
     assert.ok(k in doc, `缺 ${k}`);
   }
-  assert.ok(doc.anchors[0].id.startsWith('anchor-'));
+  assert.ok(doc.anchors[0].id.startsWith('anchor-p-'));
 });

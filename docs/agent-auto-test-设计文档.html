@@ -220,8 +220,8 @@
       </div>
       <div class="facts">
         <span class="pill"><b>9</b> 篇文档</span>
-        <span class="pill"><b>1512</b> 行</span>
-        <span class="pill">生成于 <b>2026年12月11日 10:54</b></span>
+        <span class="pill"><b>1514</b> 行</span>
+        <span class="pill">生成于 <b>2026年12月11日 11:10</b></span>
         <span class="pill">源文件：<b>docs/*.md</b></span>
         <span class="pill">单文件 · 无外链 · 可离线</span>
       </div>
@@ -415,7 +415,7 @@ Excel/Word 环境    事实卡   用例清单  用例    结果    归因       
 我不想动的东西：[例如&quot;不装依赖&quot;&quot;不改 .env 的账号&quot;]</code></pre></figure>
   </section>
 <section class="doc" id="doc-02-CLI-CONTRACT">
-    <div class="doc-meta"><span>02-CLI-CONTRACT.md</span><span>184 行</span></div>
+    <div class="doc-meta"><span>02-CLI-CONTRACT.md</span><span>186 行</span></div>
     <h1 id="h-0-02-cli" data-doc="02-CLI-CONTRACT">02 · CLI 契约</h1>
 <p><code>aat</code> 是一组幂等命令。<strong>命令名与参数一旦发布就视为契约</strong>，改要升 <code>schemaVersion</code> 并写迁移说明。</p>
 <h2 id="toc-02-CLI-CONTRACT-0">调用方式</h2>
@@ -451,9 +451,9 @@ node &quot;$HOME/.codebuddy/skills/agent-auto-test/bin/aat.mjs&quot; &lt;command
 <tr><td><code>plan</code></td><td><code>plan lint</code> / <code>plan lock</code></td><td>1 = 清单不达标</td><td><strong>已实现</strong></td></tr>
 <tr><td><code>gen</code></td><td>由 plan + facts 渲染用例</td><td>1 = 渲染前置缺失</td><td><strong>已实现</strong></td></tr>
 <tr><td><code>verify</code></td><td>用例规范检查（禁模式、断言数、标签）</td><td>1 = 违规</td><td><strong>已实现</strong></td></tr>
-<tr><td><code>run</code></td><td>调 runner 执行</td><td>1 = 有用例失败、3 = 环境、4 = 人工</td><td></td></tr>
-<tr><td><code>triage</code></td><td>规则初判失败原因</td><td>1 = 存在未定性</td><td></td></tr>
-<tr><td><code>report</code></td><td>渲染交付物 + <code>--check</code></td><td>1 = 交付物不达交付标准</td><td></td></tr>
+<tr><td><code>run</code></td><td>调 runner 执行</td><td>1 = 有用例失败、3 = 环境、4 = 人工</td><td><strong>已实现</strong></td></tr>
+<tr><td><code>triage</code></td><td>规则初判失败原因</td><td>1 = 存在未定性</td><td><strong>已实现</strong></td></tr>
+<tr><td><code>report</code></td><td>渲染交付物 + <code>--check</code></td><td>1 = 交付物不达交付标准</td><td><strong>已实现</strong></td></tr>
 <tr><td><code>log</code></td><td>查审计日志</td><td>1 = run-id 不存在</td><td><strong>已实现</strong></td></tr>
 <tr><td><code>version</code></td><td>打印版本与已实现命令（辅助，不计入 12 个契约命令）</td><td>0</td><td><strong>已实现</strong></td></tr></tbody></table></div>
 <hr />
@@ -482,7 +482,8 @@ node &quot;$HOME/.codebuddy/skills/agent-auto-test/bin/aat.mjs&quot; &lt;command
 <p>按 <code>pages.json</code> 里每个页面：<code>open → snapshot → 抽取 anchors → generate-locator → 记录 requests → state-save</code>。 产出 <code>.aat/facts/&lt;page&gt;.json</code>，并在 stdout 给 <code>completeness</code> 分（有 locator 的 anchor 数 / 交互元素数）。<code>completeness &lt; 0.8</code> 时命令仍退出 0，但 <code>next</code> 字段提示&quot;再探一轮&quot;。</p>
 <h2 id="toc-02-CLI-CONTRACT-7">decide</h2>
 <figure class="code"><pre><code class="lang-bash">aat decide --kind &lt;scope|case|triage|patch|stop&gt; --file &lt;json&gt; [--json]</code></pre></figure>
-<p><strong>模型唯一的写入口。</strong> 校验：必填字段齐、引用可解析（<code>anchorId</code> 存在于 facts、<code>caseId</code> 存在于 plan、<code>evidence[]</code> 指向的文件真实存在）、<code>rationale</code> 非空且 ≥ 20 字符。通过则写入 <code>.aat/decisions/&lt;kind&gt;-&lt;id&gt;.json</code>，返回 <code>decisionId</code> 与 <code>inputsHash</code>。</p>
+<p><strong>模型唯一的写入口。</strong> 决策是<strong>事件</strong>（append-only），同输入再跑一次会多一条记录，不承诺幂等——历史不删，<code>supersedes</code> 负责覆盖关系。</p>
+<p>校验：必填字段齐、引用可解析（<code>anchorId</code> 存在于 facts、<code>caseId</code> 存在于 plan、<code>evidence[]</code> 指向的文件真实存在）、<code>rationale</code> 非空且 ≥ 20 字符。通过则写入 <code>.aat/decisions/&lt;kind&gt;-&lt;id&gt;.json</code>，返回 <code>decisionId</code> 与 <code>inputsHash</code>。</p>
 <p>拒绝的典型：<code>rationale: &quot;看起来没问题&quot;</code>（太短、无信息）、<code>evidence: []</code>（无证据定性）。</p>
 <h2 id="toc-02-CLI-CONTRACT-8">plan</h2>
 <figure class="code"><pre><code class="lang-bash">aat plan lint [--json]        # 规则校验，见 01-WORKFLOW 阶段 2

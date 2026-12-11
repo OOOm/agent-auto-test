@@ -30,8 +30,8 @@ test('version --json：implemented 由注册表算出', () => {
   const { code, out } = run(['version', '--json']);
   assert.equal(code, 0);
   const data = JSON.parse(out);
-  assert.deepEqual(data.implemented.sort(), ['decide', 'doctor', 'gen', 'ingest', 'init', 'log', 'plan', 'recon', 'verify', 'version']);
-  assert.ok(data.planned.includes('run'));
+  assert.deepEqual(data.implemented.sort(), ['decide', 'doctor', 'gen', 'ingest', 'init', 'log', 'plan', 'recon', 'report', 'run', 'triage', 'verify', 'version']);
+  assert.deepEqual(data.planned, []);   // v0.1 的 12 个命令已全部实现
 });
 
 test('未知子命令 → exit 2，且给出可用命令', () => {
@@ -40,11 +40,14 @@ test('未知子命令 → exit 2，且给出可用命令', () => {
   assert.match(err, /usage\.unknown-command/);
 });
 
-test('已规划但未实现 → exit 2，不许假装成功', () => {
-  for (const cmd of ['run', 'triage', 'report']) {
-    const { code, err } = run([cmd]);
-    assert.equal(code, 2, `${cmd} 应该 exit 2`);
-    assert.match(err, /usage\.not-implemented/);
+test('未实现的命令（若将来有）必须 exit 2，不许假装成功', () => {
+  // 现在 12 个命令全部实现；这条守卫的是注册表的语义，不是当前状态
+  const { out } = run(['version', '--json']);
+  const { planned } = JSON.parse(out);
+  for (const cmd of planned) {
+    const r = run([cmd]);
+    assert.equal(r.code, 2, `${cmd} 应该 exit 2`);
+    assert.match(r.err, /usage\.not-implemented/);
   }
 });
 
@@ -140,9 +143,30 @@ test('ingest --probe：对 fixture 目录能认出 sheet 与列（不落盘）',
   }
 });
 
-test('--json 失败时 stdout 仍是单行 JSON（消费方能解析）', () => {
-  const { out } = run(['nope', '--json']);
-  const data = JSON.parse(out);
-  assert.ok(Array.isArray(data.implemented));
-  assert.equal(data.command, 'nope');
+test('--json 失败时 stdout 是结构化错误，stderr 也有人读诊断', () => {
+  const { out, err } = run(['nope', '--json']);
+  const { error } = JSON.parse(out);
+  assert.equal(error.code, 'usage.unknown-command');
+  assert.match(err, /usage\.unknown-command/);
+});
+
+test('log show / decisions 真的按子命令走（不是永远 list）', () => {
+  const dir = tmp();
+  try {
+    run(['version', '--json'], { cwd: dir });
+    const list = JSON.parse(run(['log', 'list', '--json', '--no-log'], { cwd: dir }).out);
+    const runId = list.runs[0].runId;
+
+    const show = run(['log', 'show', runId, '--json', '--no-log'], { cwd: dir });
+    assert.equal(show.code, 0);
+    assert.equal(JSON.parse(show.out).events[0].event, 'command.start');
+
+    const missing = run(['log', 'show', 'nope-0000', '--json', '--no-log'], { cwd: dir });
+    assert.equal(missing.code, 1);
+
+    const bad = run(['log', 'bogus', '--json', '--no-log'], { cwd: dir });
+    assert.equal(bad.code, 2);
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
 });

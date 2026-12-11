@@ -51,9 +51,9 @@ Windows PowerShell 里 `$HOME` 可用；`cmd.exe` 用 `%USERPROFILE%`。SKILL.md
 | `plan` | `plan lint` / `plan lock` | 1 = 清单不达标 | **已实现** |
 | `gen` | 由 plan + facts 渲染用例 | 1 = 渲染前置缺失 | **已实现** |
 | `verify` | 用例规范检查（禁模式、断言数、标签） | 1 = 违规 | **已实现** |
-| `run` | 调 runner 执行 | 1 = 有用例失败、3 = 环境、4 = 人工 |
-| `triage` | 规则初判失败原因 | 1 = 存在未定性 |
-| `report` | 渲染交付物 + `--check` | 1 = 交付物不达交付标准 |
+| `run` | 调 runner 执行 | 1 = 有用例失败、3 = 环境、4 = 人工 | **已实现** |
+| `triage` | 规则初判失败原因 | 1 = 存在未定性 | **已实现** |
+| `report` | 渲染交付物 + `--check` | 1 = 交付物不达交付标准 | **已实现** |
 | `log` | 查审计日志 | 1 = run-id 不存在 | **已实现** |
 | `version` | 打印版本与已实现命令（辅助，不计入 12 个契约命令） | 0 | **已实现** |
 
@@ -117,7 +117,9 @@ aat recon --url <url> [--pages pages.json] [--resume] [--depth 4] [--json]
 aat decide --kind <scope|case|triage|patch|stop> --file <json> [--json]
 ```
 
-**模型唯一的写入口。** 校验：必填字段齐、引用可解析（`anchorId` 存在于 facts、`caseId` 存在于 plan、`evidence[]` 指向的文件真实存在）、`rationale` 非空且 ≥ 20 字符。通过则写入 `.aat/decisions/<kind>-<id>.json`，返回 `decisionId` 与 `inputsHash`。
+**模型唯一的写入口。** 决策是**事件**（append-only），同输入再跑一次会多一条记录，不承诺幂等——历史不删，`supersedes` 负责覆盖关系。
+
+校验：必填字段齐、引用可解析（`anchorId` 存在于 facts、`caseId` 存在于 plan、`evidence[]` 指向的文件真实存在）、`rationale` 非空且 ≥ 20 字符。通过则写入 `.aat/decisions/<kind>-<id>.json`，返回 `decisionId` 与 `inputsHash`。
 
 拒绝的典型：`rationale: "看起来没问题"`（太短、无信息）、`evidence: []`（无证据定性）。
 
