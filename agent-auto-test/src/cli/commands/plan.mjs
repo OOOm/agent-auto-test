@@ -8,7 +8,7 @@ import { join } from 'node:path';
 import { content, usage } from '../../core/errors.mjs';
 import { ensureDir, factsDir, aatDir } from '../../core/paths.mjs';
 import { lint, lock } from '../../core/plan.mjs';
-import { validate, loadSchema } from '../../core/validate.mjs';
+import { validate, loadSchema, checkVersion } from '../../core/validate.mjs';
 
 export const meta = {
   name: 'plan',
@@ -24,17 +24,20 @@ export function loadPlan(root) {
       fix: '在项目根写 plan.json（结构见 docs/03-DATA-MODEL.md），或按 references/test-design-checklist.md 先设计清单',
     });
   }
+  let doc;
   try {
-    return JSON.parse(readFileSync(p, 'utf8'));
+    doc = JSON.parse(readFileSync(p, 'utf8'));
   } catch (e) {
     throw content(`plan.json 不是合法 JSON：${e.message}`, { code: 'plan-bad-json', fix: '检查引号与逗号' });
   }
+  return checkVersion(doc);   // 版本过新 → env.*（exit 3），不要包成内容错误
 }
 
 export function loadFacts(root) {
   const dir = factsDir(root);
   if (!existsSync(dir)) return [];
-  return readdirSync(dir).filter((f) => f.endsWith('.json')).map((f) => JSON.parse(readFileSync(join(dir, f), 'utf8')));
+  return readdirSync(dir).filter((f) => f.endsWith('.json'))
+    .map((f) => checkVersion(JSON.parse(readFileSync(join(dir, f), 'utf8'))));
 }
 
 export async function run(ctx) {

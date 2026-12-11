@@ -5,6 +5,8 @@
  * 所以 locator 的生成规则必须集中在这一个文件里，recon 之外不许产生表达式。
  */
 
+import { createHash } from 'node:crypto';
+
 const ROLE_BY_TAG = {
   a: 'link',
   button: 'button',
@@ -74,7 +76,10 @@ export function buildFacts(input) {
   const anchors = [];
   const unstable = [];
   // id 必须全局唯一（docs/03）：带上页面前缀，否则多页 facts 会互相覆盖
-  const pageSlug = String(input.page ?? 'page').toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '') || 'page';
+  const rawPage = String(input.page ?? 'page');
+  const ascii = rawPage.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '');
+  // 中文/非 ASCII 页名 slug 后可能为空，全部撞成 "page" → 加短哈希保证跨页唯一
+  const pageSlug = ascii || `p${createHash('sha1').update(rawPage).digest('hex').slice(0, 6)}`;
 
   for (const el of input.elements) {
     const loc = locatorFor(el);

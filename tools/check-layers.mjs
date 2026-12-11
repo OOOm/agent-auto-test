@@ -22,7 +22,7 @@ const SKILL = join(repoRoot, 'agent-auto-test');
 const asJson = process.argv.includes('--json');
 
 const ALLOW = {
-  core: { prefixes: ['src/core/'], builtins: true, forbid: ['node:child_process', 'child_process', 'playwright', '@playwright/cli'] },
+  core: { prefixes: ['src/core/'], builtins: true, forbid: ['node:child_process', 'child_process', 'playwright', 'playwright-core', '@playwright/cli', '@playwright/test'] },
   adapters: { prefixes: ['src/core/', 'src/adapters/'], builtins: true, forbid: [] },
   cli: { prefixes: ['src/core/', 'src/adapters/', 'src/ingest/', 'src/cli/'], builtins: true, forbid: [] },
   ingest: { prefixes: ['src/core/', 'src/ingest/'], builtins: true, forbid: [] },
@@ -47,6 +47,14 @@ const layerOf = (rel) => {
   return null;
 };
 
+/** 去掉注释与模板字符串，避免把"生成的代码里出现的 import"当成真依赖 */
+function stripNonCode(text) {
+  return text
+    .replace(/\/\*[\s\S]*?\*\//g, '')
+    .replace(/^\s*\/\/.*$/gm, '')
+    .replace(/`(?:\\.|[^`\\])*`/g, '``');
+}
+
 const files = [...walk(join(SKILL, 'bin')), ...walk(join(SKILL, 'src'))];
 const errors = [];
 let checked = 0;
@@ -56,17 +64,18 @@ for (const abs of files) {
   const layer = layerOf(rel);
   if (!layer) continue;
   checked += 1;
-  const text = readFileSync(abs, 'utf8');
+  const text = stripNonCode(readFileSync(abs, 'utf8'));
 
-  for (const m of text.matchAll(/(?:import\s[^'"]*from\s*|import\s*\(\s*|require\s*\(\s*|export\s[^'"]*from\s*)['"]([^'"]+)['"]/g)) {
+  // 硬规则 2：process.exit 只能出现在 bin（与有没有 import 无关）
+  if (layer !== 'bin' && /\bprocess\.exit\s*\(/.test(text)) {
+    errors.push({ file: rel, msg: `${layer} 层不允许调用 process.exit（退出码只能由 bin 收口）` });
+  }
+
+  for (const m of text.matchAll(/(?:import\s[^'"]*from\s*|import\s+|import\s*\(\s*|require\s*\(\s*|export\s[^'"]*from\s*)['"]([^'"]+)['"]/g)) {
     const spec = m[1];
     if (ALLOW[layer].forbid.includes(spec)) {
       errors.push({ file: rel, msg: `${layer} 层禁止使用 ${spec}` });
       continue;
-    }
-    // process.exit 只能出现在 bin（docs/08 硬规则 2）
-    if (layer !== 'bin' && /\bprocess\.exit\s*\(/.test(text)) {
-      errors.push({ file: rel, msg: `${layer} 层不允许调用 process.exit（退出码只能由 bin 收口）` });
     }
     if (!spec.startsWith('.')) continue; // node 内置或裸模块，交给 forbid 规则
     const target = relative(SKILL, resolve(dirname(abs), spec)).split(sep).join('/');

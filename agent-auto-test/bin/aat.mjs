@@ -65,7 +65,11 @@ async function main(argv) {
   try {
     const { command, flags, positional } = parse(argv);
     if (!command) {
-      process.stdout.write(`${help()}\n`);
+      if (flags.json) {
+        process.stdout.write(`${JSON.stringify({ usage: 'aat <command> [options]', commands: implemented(), planned: PLANNED })}\n`);
+      } else {
+        process.stdout.write(`${help()}\n`);
+      }
       return flags.help ? EXIT.OK : EXIT.USAGE;
     }
 

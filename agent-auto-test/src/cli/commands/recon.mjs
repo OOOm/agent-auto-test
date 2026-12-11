@@ -80,7 +80,8 @@ async function verifyAnchors(browser, doc) {
 
 export async function run(ctx) {
   const pages = loadPages(ctx, ctx.flags.url);
-  const dir = ensureDir(factsDir(ctx.root));
+  const dir = factsDir(ctx.root);
+  if (!ctx.flags.dryRun) ensureDir(dir);
   const browser = createBrowser(ctx);
   const results = [];
   const stateFile = join(ctx.root, '.aat/state.json');

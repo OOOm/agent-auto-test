@@ -8,6 +8,7 @@
  * 设计见 docs/08-IMPLEMENTATION.md 与 docs/03-DATA-MODEL.md。
  */
 import { readFileSync, readdirSync } from 'node:fs';
+import { AatError } from './errors.mjs';
 import { join, dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
@@ -104,15 +105,15 @@ export function assertValid(name, value, errFactory) {
  */
 export const SUPPORTED_SCHEMA_VERSION = 1;
 
-export function checkVersion(doc, errFactory) {
+export function checkVersion(doc) {
   const v = doc?.schemaVersion;
   if (v === undefined) return doc;
   if (v > SUPPORTED_SCHEMA_VERSION) {
-    const msg = `schemaVersion=${v} 比当前工具支持的 ${SUPPORTED_SCHEMA_VERSION} 新，请升级 aat`;
-    if (errFactory) throw errFactory(msg);
-    const e = new Error(msg);
-    e.code = 'env.schema-too-new';
-    throw e;
+    throw new AatError(
+      'env.schema-too-new',
+      `schemaVersion=${v} 比当前工具支持的 ${SUPPORTED_SCHEMA_VERSION} 新，请升级 aat`,
+      { fix: '升级 skill（install.sh / install.ps1），或把产物换回旧版本；不要硬读新格式', detail: { found: v, supported: SUPPORTED_SCHEMA_VERSION } },
+    );
   }
   return doc;
 }

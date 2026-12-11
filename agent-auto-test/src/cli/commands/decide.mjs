@@ -51,6 +51,8 @@ function planCaseIds(root) {
     const doc = checkVersion(JSON.parse(readFileSync(file, 'utf8')));
     return { ok: true, ids: new Set((doc.cases ?? []).map((c) => c.id)) };
   } catch (e) {
+    // 版本过新是环境问题（exit 3），不要降级成"内容不达标"（exit 1）
+    if (e?.code?.startsWith('env.')) throw e;
     return { ok: false, reason: `plan.json 不可用：${e.message}` };
   }
 }
@@ -142,7 +144,28 @@ export async function run(ctx) {
     }
   }
 
-  const caseRefs = collectRefs(payload, 'caseId');
+  const badCases = [];
+  const caseRefs = collectRefs(payload, 'caseId', [], badCases);
+  if (badCases.length) {
+    throw usage(`caseId 必须是字符串：${JSON.stringify(badCases[0])}`, {
+      code: 'case-bad-type',
+      fix: '写 plan 里的 CASE-nn 字符串，例如 "CASE-07"',
+    });
+  }
+  if (kind === 'case' || kind === 'triage') {
+    if (!caseRefs.length) {
+      throw usage(`${kind} 决策必须带 caseId`, {
+        code: 'case-required',
+        fix: '在 payload 里写 caseId: "CASE-07"',
+      });
+    }
+    if (kind === 'triage' && !['A', 'B', 'C', '未定性'].includes(payload.class ?? payload.payload?.class)) {
+      throw usage('triage 决策必须带 class ∈ A | B | C | 未定性', {
+        code: 'class-required',
+        fix: '写清定性：A 用例错 / B 产品坏 / C 环境抖 / 未定性',
+      });
+    }
+  }
   if (caseRefs.length) {
     const known = planCaseIds(ctx.root);
     if (!known.ok) {
@@ -209,5 +232,6 @@ export async function run(ctx) {
 }
 
 export function render(d) {
+  if (d.dryRun) return `[dry-run] 未写盘：${d.kind} 决策 ${d.decisionId}`;
   return `已记录决策 ${d.decisionId}\n  文件：${d.path}\n  inputsHash：${d.inputsHash}\n${d.kind === 'triage' ? '  下一步：aat triage --apply' : ''}`;
 }
