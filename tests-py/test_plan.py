@@ -1,0 +1,102 @@
+"""Python 版 plan 校验（标准库 unittest，不依赖 pytest）。"""
+import json
+import subprocess
+import sys
+import tempfile
+import unittest
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parents[1]
+OTHER = "search paging boundary validation permission flow"
+
+GOOD = {
+    "schemaVersion": 1, "feature": "演示",
+    "notCovered": [{"what": OTHER, "reason": "本轮不测"}],
+    "cases": [{"id": "CASE-01", "title": "可用", "priority": "P0", "category": "render",
+               "steps": [{"action": "goto", "value": "/"}],
+               "assert": {"type": "visible", "anchorId": "anchor-1"}}],
+}
+
+
+def run_cli(args, cwd):
+    return subprocess.run([sys.executable, "-m", "aatpy", *args], cwd=cwd, capture_output=True,
+                          text=True, env={"PYTHONPATH": str(ROOT), "PATH": "/usr/bin:/bin:/usr/local/bin"})
+
+
+class PlanCommandTest(unittest.TestCase):
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.dir = Path(self.tmp.name)
+        (self.dir / ".aat/facts").mkdir(parents=True)
+        (self.dir / ".aat/facts/index.json").write_text(json.dumps({
+            "page": "index", "url": "http://x/",
+            "anchors": [{"id": "anchor-1", "locator": "getByRole('button')", "stability": "high"}],
+        }), encoding="utf-8")
+
+    def tearDown(self):
+        self.tmp.cleanup()
+
+    def write(self, plan):
+        (self.dir / "plan.json").write_text(json.dumps(plan, ensure_ascii=False), encoding="utf-8")
+
+    def test_clean_plan_passes(self):
+        self.write(GOOD)
+        r = run_cli(["plan", "lint"], self.dir)
+        self.assertEqual(r.returncode, 0, r.stderr)
+
+    def test_rules_cover_the_same_set_as_node(self):
+        self.write({"schemaVersion": 1, "feature": "坏", "cases": [
+            {"id": "X", "title": "t", "priority": "P9", "steps": [{"action": "sleep"}]}]})
+        r = run_cli(["plan", "lint", "--json"], self.dir)
+        self.assertEqual(r.returncode, 1)
+        rules = {v["rule"] for v in json.loads(r.stdout)["violations"]}
+        for rule in ("case.id", "case.priority", "assert.missing", "step.action", "coverage.category", "schema"):
+            self.assertIn(rule, rules)
+
+    def test_lock_writes_hash_and_refuses_dirty(self):
+        self.write(GOOD)
+        r = run_cli(["plan", "lock", "--json"], self.dir)
+        self.assertEqual(r.returncode, 0, r.stderr)
+        data = json.loads(r.stdout)
+        self.assertTrue(data["hash"].startswith("sha256:"))
+        doc = json.loads((self.dir / ".aat/plan.lock.json").read_text(encoding="utf-8"))
+        self.assertEqual(doc["hash"], data["hash"])
+        self.assertIn("lockedAt", doc)
+
+        self.write(dict(GOOD, cases=[]))
+        self.assertEqual(run_cli(["plan", "lock"], self.dir).returncode, 1)
+
+    def test_hash_matches_node_algorithm(self):
+        """JS 的 JSON.stringify 保留键序、浮点 1.0 输出成 1；Python 必须一致。"""
+        self.write(GOOD)
+        data = json.loads(run_cli(["plan", "lock", "--json"], self.dir).stdout)
+        import hashlib
+        canon = json.dumps(GOOD, ensure_ascii=False, separators=(",", ":"))
+        self.assertEqual(data["hash"], "sha256:" + hashlib.sha256(canon.encode()).hexdigest())
+
+    def test_bad_json_is_a_content_error(self):
+        (self.dir / "plan.json").write_text("{not json", encoding="utf-8")
+        r = run_cli(["plan", "lint", "--json"], self.dir)
+        self.assertEqual(r.returncode, 1)
+        self.assertEqual(json.loads(r.stdout)["error"]["code"], "content.plan-bad-json")
+
+    def test_unknown_subcommand_is_usage(self):
+        self.write(GOOD)
+        r = run_cli(["plan", "nope"], self.dir)
+        self.assertEqual(r.returncode, 2)
+
+
+class ErrorContractTest(unittest.TestCase):
+    def test_unknown_command_is_usage(self):
+        with tempfile.TemporaryDirectory() as d:
+            self.assertEqual(run_cli(["nope"], d).returncode, 2)
+
+    def test_internal_code_exits_1(self):
+        from aatpy.core.errors import AatError
+        self.assertEqual(AatError("internal.boom", "x").exit_code, 1)
+        self.assertEqual(AatError("env.boom", "x").exit_code, 3)
+        self.assertEqual(AatError("unknown", "x").exit_code, 1)
+
+
+if __name__ == "__main__":
+    unittest.main()
