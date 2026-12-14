@@ -1,5 +1,36 @@
 """报告渲染与交付闸门（Python 版，与 Node 版同结构）。"""
-from aatpy.core.plan import PlanError  # noqa: F401
+from aatpy.core.plan import PlanError, case_asserts  # noqa: F401
+
+
+def _join_setup_tail(parts: list[str]) -> str:
+    return f"（{'，'.join(parts)}）" if parts else ""
+
+
+def render_setup_markdown(run: dict) -> list[str]:
+    """准备步骤（`results.json.setup`）：只引用 runId/browserSessionId，不含凭据。"""
+    setup = run.get("setup")
+    if not isinstance(setup, dict) or not setup:
+        return []
+    lines = ["", "## 准备步骤（setup）", ""]
+    login = setup.get("login")
+    if isinstance(login, dict) and login.get("runId"):
+        extra = []
+        if login.get("browserSessionId"):
+            extra.append(f"browserSessionId `{login['browserSessionId']}`")
+        if login.get("save"):
+            extra.append(f"保存到 `{login['save']}`")
+        lines.append(f"- 登录：run-id `{login['runId']}`{_join_setup_tail(extra)}")
+    for item in setup.get("recon") or []:
+        if not isinstance(item, dict) or not item.get("runId"):
+            continue
+        extra = []
+        if item.get("browserSessionId"):
+            extra.append(f"browserSessionId `{item['browserSessionId']}`")
+        lines.append(f"- 页面事实卡 `{item.get('page', '-')}`：run-id `{item['runId']}`"
+                     f"{_join_setup_tail(extra)}")
+    if len(lines) == 3:
+        return []
+    return lines
 
 
 def render_markdown(run: dict, triage: dict | None, plan: dict | None, trace_ids=None) -> str:
@@ -31,6 +62,8 @@ def render_markdown(run: dict, triage: dict | None, plan: dict | None, trace_ids
         if c.get("artifacts", {}).get("events"):
             ev.append("事件流")
         lines.append(f"| `{c['id']}` | {c.get('title', '')} | {c.get('status')} | {c.get('durationMs', 0)} ms | {'、'.join(ev) or '—'} |")
+
+    lines += render_setup_markdown(run)
 
     lines += ["", "## 失败归因", ""]
     failed = [c for c in run.get("cases") or [] if c.get("status") == "failed"]
@@ -95,7 +128,9 @@ def check(run: dict, triage: dict | None, plan: dict | None, report_text: str) -
         problems.append('报告缺少"这一轮没测什么"一节')
 
     custom_unreviewed = [c for c in (plan or {}).get("cases") or []
-                         if (c.get("assert") or {}).get("type") == "custom" and c.get("needsHumanReview") is not True]
+                         if isinstance(c, dict)
+                         and any(a.get("type") == "custom" for a in case_asserts(c))
+                         and c.get("needsHumanReview") is not True]
     if custom_unreviewed:
         problems.append(f"custom 断言未人审：{', '.join(c['id'] for c in custom_unreviewed)}")
 

@@ -70,10 +70,37 @@ class PlanSchemaTooNew(PlanError):
     """schemaVersion 比工具新：属于环境问题（exit 3），不是内容问题。"""
 
 
+def case_asserts(case: dict) -> list[dict]:
+    """把 case.assert 归一成断言列表：单对象 → [obj]；数组 → 其中的 dict 元素；缺失/非法 → []。
+
+    单源 helper：lint / gen / gen_node / verify / report / setup_refs 都用它，
+    避免每处各写一份「对象还是数组」的判断。
+    """
+    a = (case or {}).get("assert")
+    if isinstance(a, dict):
+        return [a]
+    if isinstance(a, list):
+        return [x for x in a if isinstance(x, dict)]
+    return []
+
+
+DEFAULT_LANGUAGE = "python"
+
+
+def custom_language(assertion: dict) -> str:
+    """custom 断言的 language：省略/空 → 'python'；否则原样返回（合法性由 lint 负责）。"""
+    lang = (assertion or {}).get("language")
+    if lang in (None, ""):
+        return DEFAULT_LANGUAGE
+    return str(lang)
+
+
 def _anchor_ids(case: dict) -> list[str]:
-    ids = [s.get("anchorId") for s in (case.get("steps") or []) if s.get("anchorId")]
-    if (case.get("assert") or {}).get("anchorId"):
-        ids.append(case["assert"]["anchorId"])
+    ids = [s.get("anchorId") for s in (case.get("steps") or [])
+           if isinstance(s, dict) and s.get("anchorId")]
+    for a in case_asserts(case):
+        if a.get("anchorId"):
+            ids.append(a["anchorId"])
     return ids
 
 

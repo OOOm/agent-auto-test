@@ -53,8 +53,9 @@ class CliDriverTest(unittest.TestCase):
 
 
 class ReconCliTest(unittest.TestCase):
-    def test_recon_via_cli_writes_same_facts(self):
+    def test_recon_via_cli_writes_same_facts_and_keeps_session(self):
         from aatpy.cli.commands import recon
+        from aatpy.core.browser_session import browser_session_id as recon_session_id
         import tempfile
 
         nodes = [{"tag": "button", "role": "button", "text": "查询", "visible": True,
@@ -64,29 +65,44 @@ class ReconCliTest(unittest.TestCase):
             (root / ".aat").mkdir()
             (root / ".aat" / "config.json").write_text(
                 json.dumps({"browser": {"driver": "cli", "cli": "fake-cli"}}), encoding="utf-8")
+            created = []
 
             class FakeDriver:
                 def __init__(self, *a, **k):
-                    pass
-                def open(self, url, headed=False):
-                    pass
-                def run_code(self, js):
+                    self.session = k.get("session")
+                    self.closed = False
+                    created.append(self)
+
+                def navigate(self, url, headed=False):
+                    return True
+
+                def current_url(self, timeout=15):
+                    return "http://x/"
+
+                def run_code(self, js, timeout=None):
                     if "COLLECT" in js or "querySelectorAll" in js:
                         return nodes
                     return "标题"
+
                 def screenshot(self, path):
                     Path(path).write_bytes(b"\x89PNG\r\n\x1a\n")
+
                 def close(self):
-                    pass
+                    self.closed = True
 
             with mock.patch("aatpy.core.clidriver.CliDriver", FakeDriver):
-                r = recon.run({"root": root, "flags": {"url": "http://x/", "driver": "cli"}, "sub": None})
+                r = recon.run({"root": root, "flags": {"url": "http://x/", "driver": "cli",
+                                                       "session": "login"}, "sub": None})
             facts = json.loads((root / ".aat" / "facts" / "x.json").read_text(encoding="utf-8"))
             self.assertEqual(facts["driver"], "cli")
             self.assertEqual(facts["title"], "标题")
             self.assertEqual(len(facts["anchors"]), 1)
             self.assertEqual(facts["anchors"][0]["rect"], {"x": 1, "y": 2, "w": 3, "h": 4})
             self.assertTrue((root / ".aat" / "facts" / "x.png").is_file())
+            self.assertEqual(facts["browserSession"], "login")
+            self.assertEqual(facts["browserSessionId"], recon_session_id("login"))
+            self.assertEqual(created[-1].session, "login", "recon 必须把 --session 传给 CLI（修旧 bug）")
+            self.assertFalse(created[-1].closed, "recon 成功也不许隐式 close 会话")
 
 
 if __name__ == "__main__":

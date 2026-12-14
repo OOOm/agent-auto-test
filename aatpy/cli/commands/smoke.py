@@ -19,7 +19,7 @@ from aatpy.core.config import load_config
 from aatpy.core.errors import EXIT, content, usage
 
 meta = {"name": "smoke", "summary": "页面清单冒烟（生成 → 跑 → 出报告）",
-        "usage": "aatpy smoke (--pages <json> | --from-facts <page>) [--report] [--json]"}
+        "usage": "aatpy smoke (--pages <json> | --from-facts <page>) [--name <feature>] [--smoke] [--headed] [--json]"}
 
 
 def _pages_from_file(path: Path) -> list[dict]:
@@ -124,7 +124,7 @@ def run(ctx):
 
     gen_cmd.run({**ctx, "flags": {k: v for k, v in flags.items() if k in ("force",)}})
     verify_cmd.run({**ctx, "flags": {}})
-    result = run_cmd.run({**ctx, "flags": {k: v for k, v in flags.items() if k in ("smoke", "headed", "session")}})
+    result = run_cmd.run({**ctx, "flags": {k: v for k, v in flags.items() if k in ("smoke", "headed")}})
     summary = (result.get("data") or {}).get("summary") or {}
 
     report_path = None

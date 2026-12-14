@@ -3,35 +3,33 @@
 为什么有它：真实工作里 90% 是"点一下、看看、截个图"。以前只能写一次性 JS 脚本，
 既不可复用也进不了报告。do 把这些动作变成命令，证据落在 `.aat/explore/<ts>/`。
 
+浏览器会话跨命令续用：同一个 `--session`（默认 `browser.cliSession` 或 `default`）后续命令
+接同一个浏览器；`do` 成功与失败都不隐式关闭会话，收尾用 `do close`。
+每个语义动作同时写一条 `.aat/logs/<runId>.jsonl` 的 `browser.action`（`--no-log` 时无）。
+
 只做"探索"该有的事：不冻结清单、不出报告——要固化就去写 plan。
 """
 import json
 import time
 from pathlib import Path
 
+from aatpy.core.audit import BrowserAudit
+from aatpy.core.browser_session import resolve_session
 from aatpy.core.clidriver import CliDriver
 from aatpy.core.config import load_config
 from aatpy.core.errors import EXIT, AatError, env, usage
 
-meta = {"name": "do", "summary": "探索动作（goto/click/fill/press/shot/snapshot）",
-        "usage": "aatpy do <goto|click|fill|press|shot|snapshot> [参数...] [--session <名>] [--json]"}
+ACTIONS = ("goto", "attach", "click", "fill", "press", "shot", "snapshot", "dialog", "close")
+ACTION_FIX = ("aatpy do goto <url> | attach [--url <url>] | click <文字> | fill <标签> <值> | "
+              "press [键] | shot [名] | snapshot | dialog dismiss|accept | close")
+
+meta = {"name": "do", "summary": "探索动作（goto/attach/click/fill/press/shot/snapshot/dialog/close）",
+        "usage": "aatpy do <goto|attach|click|fill|press|shot|snapshot|dialog|close> [参数...] "
+                 "[--session <名>] [--headed] [--url <url>] [--json]"}
 
 
-def _client(root: Path, flags: dict) -> CliDriver:
-    cfg = load_config(root) or {}
-    browser = cfg.get("browser") or {}
-    return CliDriver(browser.get("cli") or None, session=flags.get("session") or browser.get("cliSession"))
-
-
-def _ensure_open(cli, action, fn):
-    """会话没开时先 open 一次再重试——用户不必记住顺序。"""
-    try:
-        return fn()
-    except Exception as e:
-        if "is not open" not in str(e):
-            raise
-        cli.open("about:blank", headed=False)
-        return fn()
+def _client(browser: dict, session: str) -> CliDriver:
+    return CliDriver(browser.get("cli") or None, session=session)
 
 
 def run(ctx):
@@ -40,95 +38,249 @@ def run(ctx):
     parts = [p for p in (ctx.get("positional") or []) if p != "do"]
     action = parts[0] if parts else None
     if not action:
-        raise usage("要做什么动作？", code="usage.missing-arg",
-                    fix="aatpy do goto <url> | click <文字> | fill <标签> <值> | press <键> | shot | snapshot")
+        raise usage("要做什么动作？", code="usage.missing-arg", fix=ACTION_FIX)
+    if action not in ACTIONS:
+        raise usage(f"不认识的动作：{action}", code="usage.bad-value", fix=ACTION_FIX)
 
-    cli = _client(root, flags)
+    config = load_config(root) or {}
+    browser = config.get("browser") or {}
+    session_name, session_id, source = resolve_session(flags, config)
+    log = ctx.get("log")
+    audit = BrowserAudit(log, browser_session=session_name,
+                         browser_session_id=session_id, driver="cli")
+    run_id = audit.run_id
+    audit.session(source)
+
+    cli = _client(browser, session_name)
     out_dir = root / ".aat" / "explore" / time.strftime("%Y%m%d-%H%M%S")
     out_dir.mkdir(parents=True, exist_ok=True)
-    log = out_dir / "actions.jsonl"
+    explore_file = out_dir / "actions.jsonl"
+    dir_rel = out_dir.relative_to(root).as_posix()
+
+    def rel(path: Path) -> str:
+        return path.relative_to(root).as_posix()
 
     def record(kind: str, **kw) -> None:
-        with log.open("a", encoding="utf-8") as f:
-            f.write(json.dumps({"kind": kind, **kw}, ensure_ascii=False) + "\n")
+        row = {"kind": kind, **kw, "runId": run_id,
+               "browserSessionId": session_id, "browserSession": session_name}
+        with explore_file.open("a", encoding="utf-8") as fh:
+            fh.write(json.dumps(row, ensure_ascii=False) + "\n")
+
+    def session_fields() -> dict:
+        return {"session": session_name, "browserSessionId": session_id, "runId": run_id}
+
+    def ensure_open(fn):
+        """会话没开时先 open 一次再重试——用户不必记住顺序；隐式 open 也进审计。"""
+        try:
+            return fn()
+        except Exception as e:
+            if "is not open" not in str(e).lower():
+                raise
+            try:
+                cli.open("about:blank", headed=False)
+            except Exception as oe:
+                audit.action("open", ok=False, target="about:blank",
+                             reason="ensure-open", error=str(oe))
+                raise
+            audit.action("open", target="about:blank", opened=True, reason="ensure-open")
+            record("open", url="about:blank", reason="ensure-open")
+            return fn()
 
     try:
         if action == "goto":
             url = parts[1] if len(parts) > 1 else flags.get("url")
-            if not url:
+            if not url or url is True:
                 raise usage("goto 需要 URL", code="usage.missing-arg", fix="aatpy do goto http://...")
-            cli.open(url, headed=bool(flags.get("headed")))
+            try:
+                opened = cli.navigate(url, headed=bool(flags.get("headed")))
+            except Exception as e:
+                audit.action("open", ok=False, target=url, error=str(e))
+                raise
             shot = out_dir / "goto.png"
-            cli.screenshot(shot)
-            record("goto", url=url, shot=str(shot.relative_to(root)))
-            return {"data": {"action": "goto", "url": url, "shot": str(shot.relative_to(root)),
-                             "dir": str(out_dir.relative_to(root))}, "exitCode": EXIT["OK"]}
+            try:
+                cli.screenshot(shot)
+            except Exception as e:
+                audit.action("open" if opened else "goto", ok=False, target=url,
+                             opened=opened, error=str(e))
+                raise
+            shot_rel = rel(shot)
+            audit.action("open" if opened else "goto", target=url, opened=opened, evidence=shot_rel)
+            record("goto", url=url, shot=shot_rel, opened=opened)
+            return {"data": {"action": "goto", "url": url, "shot": shot_rel, "dir": dir_rel,
+                             "opened": opened, **session_fields()}, "exitCode": EXIT["OK"]}
+
+        if action == "attach":
+            want_url = flags.get("url")
+            if want_url is True:
+                raise usage("--url 需要一个 URL", code="usage.bad-value",
+                            fix="aatpy do attach --url http://...")
+            try:
+                current = cli.current_url()
+            except AatError as e:
+                audit.action("attach", ok=False, target=want_url, error=str(e))
+                raise
+            except Exception as e:
+                audit.action("attach", ok=False, target=want_url, error=str(e))
+                raise env(f"会话探测失败：{e}", code="env.session-unavailable",
+                          fix=f"若有弹窗先 aatpy do dialog dismiss --session {session_name}；"
+                              "再确认 browser.cli 可用")
+            if current is not None:
+                audit.action("attach", target=current, opened=False)
+                record("attach", url=current, opened=False)
+                return {"data": {"action": "attach", "url": current, "opened": False,
+                                 **session_fields()}, "exitCode": EXIT["OK"]}
+            if not want_url:
+                audit.action("attach", ok=False, error="browser is not open")
+                raise env(f"会话 {session_name} 没有打开的页面", code="env.browser-not-open",
+                          fix=f"aatpy do attach --url <url> --session {session_name} 打开新页，"
+                              f"或 aatpy do goto <url> --session {session_name}")
+            try:
+                cli.open(want_url, headed=bool(flags.get("headed")))
+            except Exception as e:
+                audit.action("attach", ok=False, target=want_url, opened=True, error=str(e))
+                raise
+            audit.action("attach", target=want_url, opened=True)
+            record("attach", url=want_url, opened=True)
+            return {"data": {"action": "attach", "url": want_url, "opened": True,
+                             **session_fields()}, "exitCode": EXIT["OK"]}
 
         if action == "click":
             text = parts[1] if len(parts) > 1 else None
             if not text:
                 raise usage("click 需要元素文字", code="usage.missing-arg",
                             fix='aatpy do click "查询"')
-            _ensure_open(cli, action, lambda: cli.run_code(
-                f"async page => {{ await page.getByText({json.dumps(text, ensure_ascii=False)}).first().click(); return 1; }}"))
-            shot = out_dir / f"click-{len(list(out_dir.glob('click-*.png'))) + 1}.png"
-            cli.screenshot(shot)
-            record("click", text=text, shot=str(shot.relative_to(root)))
-            return {"data": {"action": "click", "text": text, "shot": str(shot.relative_to(root)),
-                             "dir": str(out_dir.relative_to(root))}, "exitCode": EXIT["OK"]}
+            target = str(text)[:200]
+            try:
+                ensure_open(lambda: cli.run_code(
+                    f"async page => {{ await page.getByText({json.dumps(text, ensure_ascii=False)}).first().click(); return 1; }}"))
+                shot = out_dir / f"click-{len(list(out_dir.glob('click-*.png'))) + 1}.png"
+                cli.screenshot(shot)
+            except Exception as e:
+                audit.action("click", ok=False, target=target, error=str(e))
+                raise
+            shot_rel = rel(shot)
+            audit.action("click", target=target, evidence=shot_rel)
+            record("click", text=text, shot=shot_rel)
+            return {"data": {"action": "click", "text": text, "shot": shot_rel, "dir": dir_rel,
+                             **session_fields()}, "exitCode": EXIT["OK"]}
 
         if action == "fill":
             if len(parts) < 3:
                 raise usage("fill 需要 标签 和 值", code="usage.missing-arg",
                             fix='aatpy do fill "请输入用户名" 010400')
             label, value = parts[1], parts[2]
-            _ensure_open(cli, action, lambda: cli.run_code(
-                "async page => { await page.getByPlaceholder(%s).fill(%s); return 1; }"
-                % (json.dumps(label, ensure_ascii=False), json.dumps(value, ensure_ascii=False))))
+            try:
+                ensure_open(lambda: cli.run_code(
+                    "async page => { await page.getByPlaceholder(%s).fill(%s); return 1; }"
+                    % (json.dumps(label, ensure_ascii=False), json.dumps(value, ensure_ascii=False))))
+            except Exception as e:
+                audit.action("fill", ok=False, target=str(label)[:200], error=str(e))
+                raise
+            audit.action("fill", target=str(label)[:200])
             record("fill", label=label, value="***")
-            return {"data": {"action": "fill", "label": label,
-                             "dir": str(out_dir.relative_to(root))}, "exitCode": EXIT["OK"]}
+            return {"data": {"action": "fill", "label": label, "dir": dir_rel,
+                             **session_fields()}, "exitCode": EXIT["OK"]}
 
         if action == "press":
             key = parts[1] if len(parts) > 1 else "Enter"
-            _ensure_open(cli, action, lambda: cli.run_code(
-                f"async page => {{ await page.keyboard.press({json.dumps(key)}); return 1; }}"))
+            try:
+                ensure_open(lambda: cli.run_code(
+                    f"async page => {{ await page.keyboard.press({json.dumps(key)}); return 1; }}"))
+            except Exception as e:
+                audit.action("press", ok=False, target=key, error=str(e))
+                raise
+            audit.action("press", target=key)
             record("press", key=key)
-            return {"data": {"action": "press", "key": key,
-                             "dir": str(out_dir.relative_to(root))}, "exitCode": EXIT["OK"]}
+            return {"data": {"action": "press", "key": key, "dir": dir_rel,
+                             **session_fields()}, "exitCode": EXIT["OK"]}
 
         if action == "shot":
             name = parts[1] if len(parts) > 1 else f"shot-{len(list(out_dir.glob('shot-*.png'))) + 1}"
             shot = out_dir / f"{name}.png"
-            _ensure_open(cli, action, lambda: cli.screenshot(shot))
-            record("shot", shot=str(shot.relative_to(root)))
-            return {"data": {"action": "shot", "shot": str(shot.relative_to(root)),
-                             "dir": str(out_dir.relative_to(root))}, "exitCode": EXIT["OK"]}
+            try:
+                ensure_open(lambda: cli.screenshot(shot))
+            except Exception as e:
+                audit.action("shot", ok=False, error=str(e))
+                raise
+            shot_rel = rel(shot)
+            audit.action("shot", target=shot_rel, evidence=shot_rel)
+            record("shot", shot=shot_rel)
+            return {"data": {"action": "shot", "shot": shot_rel, "dir": dir_rel,
+                             **session_fields()}, "exitCode": EXIT["OK"]}
 
         if action == "snapshot":
-            url = _ensure_open(cli, action, lambda: cli.run_code("async page => await page.url()")) or ""
-            title = cli.run_code("async page => await page.title()") or ""
-            nodes = cli.run_code(
-                "async page => JSON.stringify(await page.evaluate(() => "
-                "[...document.querySelectorAll('a,button,input,select,[role],table,h1,h2,h3')]"
-                ".filter(e => e.offsetWidth || e.offsetHeight)"
-                ".map(e => ({tag: e.tagName.toLowerCase(), text: (e.innerText || e.getAttribute('placeholder') || '').trim().slice(0, 40)})))))") or []
-            (out_dir / "snapshot.json").write_text(json.dumps(nodes, ensure_ascii=False, indent=2), encoding="utf-8")
+            try:
+                url = ensure_open(lambda: cli.run_code("async page => await page.url()")) or ""
+                title = cli.run_code("async page => await page.title()") or ""
+                nodes = cli.run_code(
+                    "async page => JSON.stringify(await page.evaluate(() => "
+                    "[...document.querySelectorAll('a,button,input,select,[role],table,h1,h2,h3')]"
+                    ".filter(e => e.offsetWidth || e.offsetHeight)"
+                    ".map(e => ({tag: e.tagName.toLowerCase(), text: (e.innerText || e.getAttribute('placeholder') || '').trim().slice(0, 40)})))))") or []
+            except Exception as e:
+                audit.action("snapshot", ok=False, error=str(e))
+                raise
+            snap = out_dir / "snapshot.json"
+            snap.write_text(json.dumps(nodes, ensure_ascii=False, indent=2), encoding="utf-8")
+            snap_rel = rel(snap)
+            audit.action("snapshot", target=url, count=len(nodes), evidence=snap_rel)
             record("snapshot", url=url, count=len(nodes))
             return {"data": {"action": "snapshot", "url": url, "title": title, "nodes": len(nodes),
-                             "path": str((out_dir / "snapshot.json").relative_to(root)),
-                             "dir": str(out_dir.relative_to(root))}, "exitCode": EXIT["OK"]}
+                             "path": snap_rel, "dir": dir_rel, **session_fields()},
+                    "exitCode": EXIT["OK"]}
 
-        raise usage(f"不认识的动作：{action}", code="usage.bad-value",
-                    fix="goto / click / fill / press / shot / snapshot")
+        if action == "dialog":
+            mode = parts[1] if len(parts) > 1 else None
+            if not mode:
+                raise usage("dialog 需要模式", code="usage.missing-arg",
+                            fix="aatpy do dialog dismiss 或 aatpy do dialog accept")
+            if mode not in ("dismiss", "accept"):
+                raise usage(f"不认识的 dialog 模式：{mode}", code="usage.bad-value",
+                            fix="只支持 dismiss / accept：aatpy do dialog dismiss")
+            audit_action = "dialog-dismiss" if mode == "dismiss" else "dialog-accept"
+            try:
+                cli.dialog(mode)
+            except AatError as e:
+                audit.action(audit_action, ok=False, mode=mode, error=str(e))
+                raise
+            except Exception as e:
+                audit.action(audit_action, ok=False, mode=mode, error=str(e))
+                raise env(f"处理弹窗失败（{mode}）：{e}", code="env.do-failed",
+                          fix=f"先 aatpy do attach --session {session_name} 或 "
+                              f"aatpy do snapshot --session {session_name} 确认页面；弹窗可能已经消失")
+            audit.action(audit_action, mode=mode)
+            record("dialog", mode=mode)
+            return {"data": {"action": "dialog", "mode": mode, **session_fields()},
+                    "exitCode": EXIT["OK"]}
+
+        if action == "close":
+            # 幂等：CliDriver.close 吞异常；会话本来就没开也算收尾成功
+            cli.close()
+            audit.action("close")
+            record("close")
+            return {"data": {"action": "close", "closed": True, **session_fields()},
+                    "exitCode": EXIT["OK"]}
+
+        raise usage(f"不认识的动作：{action}", code="usage.bad-value", fix=ACTION_FIX)
     except AatError:
         raise                       # usage/content 原样冒上去，别裹成 env
     except Exception as e:
         record("error", action=action, error=str(e)[:300])
-        raise env(f"动作失败：{e}", code="env.do-failed", fix="看 .aat/explore/ 下的 actions.jsonl")
+        raise env(f"动作失败：{e}", code="env.do-failed",
+                  fix=f"先 aatpy do attach --session {session_name} 或 aatpy do snapshot 看页面；"
+                      "弹窗先 aatpy do dialog dismiss；再看 .aat/explore/ 下的 actions.jsonl")
 
 
 def render(d):
+    action = d.get("action")
+    sess = f"{d.get('session', '-')}（{d.get('browserSessionId', '-')}）"
+    if action == "dialog":
+        return f"已处理弹窗：{d.get('mode')}\n  会话：{sess}"
+    if action == "close":
+        return f"已关闭浏览器会话：{sess}"
+    if action == "attach":
+        verb = "已在会话中打开" if d.get("opened") else "已附着会话"
+        return f"{verb}：{d.get('url')}\n  会话：{sess}"
     if d.get("url"):
         return f"已打开：{d['url']}\n  截图：{d.get('shot', '-')}\n  证据目录：{d['dir']}"
     if d.get("nodes") is not None:

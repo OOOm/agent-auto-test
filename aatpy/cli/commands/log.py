@@ -4,7 +4,7 @@ from pathlib import Path
 
 from aatpy.core.errors import EXIT, content, usage
 
-meta = {"name": "log", "summary": "查审计日志", "usage": "aatpy log [list|show <run-id>|decisions] [--kind <k>] [--json]"}
+meta = {"name": "log", "summary": "查审计日志", "usage": "aatpy log [list|show <run-id>|decisions] [--session <名|id>] [--kind <k>] [--json]"}
 
 
 def _events(file: Path) -> list[dict]:
@@ -17,6 +17,14 @@ def _events(file: Path) -> list[dict]:
         except json.JSONDecodeError:
             out.append({"event": "parse.error", "raw": line})
     return out
+
+
+def _first_non_empty(events: list[dict], key: str):
+    for e in events:
+        value = e.get(key)
+        if value:
+            return value
+    return None
 
 
 def _runs(root: Path) -> list[dict]:
@@ -37,6 +45,10 @@ def _runs(root: Path) -> list[dict]:
             "exitCode": (end or {}).get("exitCode"),
             "events": len(ev),
             "incomplete": end is None,
+            "browserSessionId": _first_non_empty(ev, "browserSessionId"),
+            "browserSession": _first_non_empty(ev, "browserSession"),
+            "browserActions": sum(1 for e in ev if e.get("event") == "browser.action"),
+            "humanInterventions": sum(1 for e in ev if e.get("event") == "human.intervention"),
         })
     return runs
 
@@ -60,7 +72,15 @@ def run(ctx):
     sub = ctx.get("sub") or "list"
 
     if sub == "list":
-        return {"data": {"runs": _runs(root)}, "exitCode": EXIT["OK"]}
+        runs = _runs(root)
+        session = ctx["flags"].get("session")
+        if session is not None:
+            if isinstance(session, bool) or not isinstance(session, str) or not session.strip():
+                raise usage("--session 需要一个会话名或 browserSessionId", code="usage.bad-value",
+                            fix="如 aatpy log list --session login 或 --session bs-0123456789ab")
+            runs = [r for r in runs
+                    if r.get("browserSessionId") == session or r.get("browserSession") == session]
+        return {"data": {"runs": runs}, "exitCode": EXIT["OK"]}
 
     if sub == "show":
         run_id = ctx["positional"][2] if len(ctx["positional"]) > 2 else ctx["flags"].get("run")
@@ -89,7 +109,10 @@ def render(d):
         lines = [f"{len(d['runs'])} 次运行：", ""]
         for r in d["runs"][-15:]:
             mark = "未收口" if r["incomplete"] else f"exit {r['exitCode']}"
-            lines.append(f"  {r['runId']}  {r['command']:<10} {mark:<10} {r['events']} 条事件  {r['startedAt']}")
+            tail = ""
+            if r.get("browserSessionId"):
+                tail = f"  session={r['browserSessionId']} actions={r.get('browserActions', 0)} human={r.get('humanInterventions', 0)}"
+            lines.append(f"  {r['runId']}  {r['command']:<10} {mark:<10} {r['events']} 条事件  {r['startedAt']}{tail}")
         return "\n".join(lines)
     if "decisions" in d:
         if not d["decisions"]:
@@ -98,5 +121,9 @@ def render(d):
     lines = [f"run {d['runId']}：{len(d['events'])} 条事件", ""]
     for e in d["events"]:
         extra = e.get("error") or e.get("path") or e.get("step") or ""
+        bits = [f"{k}={e[k]}" for k in ("action", "target", "kind", "phase", "mode", "browserSessionId")
+                if e.get(k)]
+        if bits:
+            extra = (extra + " " if extra else "") + " ".join(bits)
         lines.append(f"  seq={e.get('seq', '-'):<3} {e.get('event', '?'):<16} {extra}")
     return "\n".join(lines)

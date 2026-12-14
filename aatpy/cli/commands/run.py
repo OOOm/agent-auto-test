@@ -14,6 +14,7 @@ from aatpy.core.config import load_config
 from aatpy.core.errors import EXIT, content, env, usage
 from aatpy.core.facts import load_facts
 from aatpy.core.plan import PlanError, load_plan
+from aatpy.core.setup_refs import collect_setup
 
 meta = {"name": "run", "summary": "执行用例并归一结果", "usage": "aatpy run [--smoke] [--json]"}
 
@@ -132,6 +133,9 @@ def run(ctx):
     if runner_kind == "playwright-node" or flags.get("driver") == "node":
         from aatpy.core.node_runner import run_node
         results, code = run_node(root, run_dir, config, headed=headed)
+        setup = collect_setup(root, plan)
+        if setup:
+            results["setup"] = setup
         (run_dir / "results.json").write_text(json.dumps(results, ensure_ascii=False, indent=2) + "\n",
                                               encoding="utf-8")
         summary = results["summary"]
@@ -197,6 +201,9 @@ def run(ctx):
     }
     if collect_error is not None:
         doc["collectError"] = collect_error
+    setup = collect_setup(root, plan)
+    if setup:
+        doc["setup"] = setup
     (run_dir / "results.json").write_text(json.dumps(doc, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
 
     if collect_error is not None:

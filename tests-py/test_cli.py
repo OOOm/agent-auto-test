@@ -843,7 +843,7 @@ class ReconExtraCliTest(unittest.TestCase):
             self.assertEqual(rc, 3, err)
             self.assertEqual(json.loads(out)["error"]["code"], "env.playwright-missing")
             self.assertIn("导入 playwright 失败", err)
-            self.assertIn("requirements.txt", err)
+            self.assertIn("requirements-pytest.txt", err)
 
 
 class DoctorExtraCliTest(unittest.TestCase):
@@ -1079,7 +1079,8 @@ class CaptchaLoginTest(unittest.TestCase):
                 instance.element_screenshot.return_value = True
                 instance.run_code.return_value = {"url": "http://x/#/login", "keys": 0, "pwd": 1}
                 rc, out, err = run_cli(["login", "--url", "http://x/#/login", "--session", "login",
-                                        "--captcha-selector", "#captcha",
+                                        "--captcha-selector", "#captchaImg",
+                                        "--captcha-input", "#code", "--submit", "#ok",
                                         "--cwd", d, "--no-log"])
             self.assertEqual(rc, 4, err)
             self.assertIn("human.captcha-required", err)
@@ -1089,24 +1090,43 @@ class CaptchaLoginTest(unittest.TestCase):
             self.assertIn("captcha.png", q["image"])
             self.assertIn("--captcha", q["then"])
             self.assertIn("--session login", q["then"])
+            self.assertEqual(q["captchaSelector"], "#captchaImg")
+            self.assertEqual(q["captchaInput"], "#code")
+            self.assertEqual(q["submit"], "#ok")
+            self.assertTrue(q["browserSessionId"].startswith("bs-"))
 
     def test_given_captcha_fills_without_reopen(self):
         from unittest.mock import patch as _patch
         with tempfile.TemporaryDirectory() as d:
+            root = Path(d)
+            write_json(root / ".aat" / "login" / "question.json", {
+                "kind": "captcha", "image": ".aat/login/captcha.png", "url": "http://x/#/login",
+                "session": "login", "captchaSelector": "#captchaImg", "captchaInput": "#code",
+                "submit": "#ok", "save": "auth.json",
+            })
             seq = [{"url": "http://x/#/login", "keys": 0, "pwd": 1},
+                   {"url": "http://x/#/login", "keys": 0, "pwd": 1},
                    {"url": "http://x/#/home", "keys": 2, "pwd": 0}]
             with _patch("aatpy.cli.commands.login.CliDriver") as drv, \
                  _patch("aatpy.cli.commands.login.time.sleep", lambda s: None):
                 instance = drv.return_value
                 instance.run_code.side_effect = lambda js: seq.pop(0) if seq else {"url": "http://x/#/home", "keys": 2, "pwd": 0}
+                instance.element_screenshot.return_value = True
                 instance.save_state.side_effect = lambda p: Path(p).write_text("{}", encoding="utf-8")
-                rc, out, err = run_cli(["login", "--url", "http://x/#/login", "--session", "login",
-                                        "--captcha", "1870", "--captcha-input", "#code",
-                                        "--submit", "#ok", "--save", "auth.json",
+                rc, out, err = run_cli(["login", "--session", "login",
+                                        "--captcha", "1870", "--save", "auth.json",
                                         "--cwd", d, "--no-log", "--json"])
             self.assertEqual(rc, 0, err)
             instance.open.assert_not_called()          # 续跑不能重新导航，否则验证码变了
-            self.assertTrue((Path(d) / "auth.json").is_file())
+            js_calls = " ".join(str(c) for c in instance.run_code.call_args_list)
+            self.assertIn("1870", js_calls, "续跑要把 --captcha 答案填进页面")
+            self.assertIn("#ok", js_calls, "续跑要点击 submit")
+            self.assertTrue((root / "auth.json").is_file())
+            self.assertFalse((root / ".aat" / "login" / "question.json").exists(), "成功后删除 question")
+            state = read_json(root / ".aat" / "login" / "state.json")
+            self.assertEqual(state["mode"], "login")
+            self.assertEqual(state["save"], "auth.json")
+            self.assertNotIn("1870", json.dumps(state, ensure_ascii=False))
 
     def test_user_password_selectors_filled(self):
         from unittest.mock import patch as _patch
