@@ -70,6 +70,21 @@ class VerifyTest(unittest.TestCase):
                   needsHumanReview=True)
         self.assertEqual(run(ctx(self.root))["exitCode"], 0)
 
+    def test_array_custom_without_snippet_is_flagged(self):
+        self.plan([{"type": "url", "pattern": "/list"},
+                   {"type": "custom", "snippet": "  ", "language": "python"}], needsHumanReview=True)
+        r = run(ctx(self.root))
+        self.assertEqual(r["exitCode"], 1)
+        hits = [v for v in r["data"]["violations"] if v["rule"] == "spec.custom-snippet"]
+        self.assertEqual(len(hits), 1)
+        self.assertIn("CASE-01", hits[0]["message"])
+
+        self.plan([{"type": "url", "pattern": "/list"},
+                   {"type": "custom", "snippet": "expect(page.locator('#a')).to_be_visible()"}],
+                  needsHumanReview=True)
+        r = run(ctx(self.root))
+        self.assertNotIn("spec.custom-snippet", {v["rule"] for v in r["data"]["violations"]})
+
 
 if __name__ == "__main__":
     unittest.main()

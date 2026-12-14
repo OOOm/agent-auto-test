@@ -11,7 +11,7 @@ import json
 import re
 from pathlib import Path
 
-from aatpy.core.plan import ANCHOR_REQUIRED, plan_hash
+from aatpy.core.plan import ANCHOR_REQUIRED, case_asserts, custom_language, plan_hash
 
 FORBIDDEN_HINT = "不要手改"
 SLUG_STRIP = re.compile(r"[^\w\u4e00-\u9fff]+")
@@ -107,6 +107,10 @@ def assert_code(assertion: dict, anchors: dict, case_id: str) -> str:
             f"{kind} 断言没有 anchorId，gen 不生成 expect(None)：{case_id}",
             fix="先跑 aatpy recon 拿到锚点，再在 plan 的 assert.anchorId 里引用它")
     if kind == "custom":
+        if custom_language(assertion) == "js":
+            raise UnsupportedAssert(
+                f"用例 {case_id} 的 custom 断言是 JS 代码，Python 执行器不支持",
+                fix="把 runner.kind 改成 playwright-node，或把 custom 的 language 改为 python")
         snippet = str(assertion.get("snippet") or "").strip("\n")
         if not snippet.strip():
             raise UnsupportedAssert(
@@ -116,6 +120,10 @@ def assert_code(assertion: dict, anchors: dict, case_id: str) -> str:
         return "    # custom 断言（needsHumanReview）：原样来自 plan.assert.snippet\n" + body
 
     loc = anchor_expr(anchors[assertion["anchorId"]]) if assertion.get("anchorId") else None
+    if kind == "contains":
+        return f'    expect(page.locator("body")).to_contain_text({py_str(assertion.get("expected"))})'
+    if kind == "notContains":
+        return f'    expect(page.locator("body")).not_to_contain_text({py_str(assertion.get("expected"))})'
 
     if kind == "visible":
         return f"    expect({loc}).to_be_visible()"
@@ -191,9 +199,14 @@ def render_case(case: dict, anchors: dict) -> str:
         code, label = step_code(step, anchors, cid)
         lines.append(code)
         lines.append(f"    shot(page, {py_str(cid)}, {i + 1}, {py_str('完成：' + label)})")
-    a = case.get("assert") or {}
-    lines.append(f"    shot(page, {py_str(cid)}, 99, {py_str('断言前：' + str(a.get('type')))})")
-    lines.append(assert_code(a, anchors, cid))
+    assertions = case_asserts(case)
+    if not assertions:
+        raise UnsupportedAssert(f"用例 {cid} 没有断言",
+                                fix="给 case 写 assert（对象或非空数组），没有断言的用例不算用例")
+    kinds = "+".join(str(one.get("type") or "assert") for one in assertions)
+    lines.append(f"    shot(page, {py_str(cid)}, 99, {py_str('断言前：' + kinds)})")
+    for one in assertions:
+        lines.append(assert_code(one, anchors, cid))
     return "\n".join(lines)
 
 
@@ -222,7 +235,10 @@ def plan_files(plan: dict, facts: list[dict]) -> list[dict]:
 
     used_pages = {c.get("page") for c in plan.get("cases") or [] if c.get("page")}
     used_anchors = {s.get("anchorId") for c in plan.get("cases") or [] for s in (c.get("steps") or []) if s.get("anchorId")}
-    used_anchors |= {c["assert"]["anchorId"] for c in plan.get("cases") or [] if (c.get("assert") or {}).get("anchorId")}
+    for c in plan.get("cases") or []:
+        for one in case_asserts(c):
+            if one.get("anchorId"):
+                used_anchors.add(one["anchorId"])
 
     lines = ["# 由 aat gen 生成 —— 不要手改。", "from playwright.sync_api import Page", "",
              f"class {pascal(name)}Page:", "    def __init__(self, page: Page):", "        self.page = page", ""]

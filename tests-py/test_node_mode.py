@@ -52,6 +52,41 @@ class GenNodeTest(unittest.TestCase):
                 "id": "CASE-05", "title": "x", "steps": [],
                 "assert": {"type": "visible", "anchorId": "nope"}}), [{"anchors": []}], "")
 
+    def test_contains_and_array_render(self):
+        files = gen_node.plan_files(self._plan({
+            "id": "CASE-06", "title": "数组", "steps": [{"action": "goto", "value": "/list"}],
+            "assert": [
+                {"type": "contains", "expected": "订单列表"},
+                {"type": "notContains", "expected": "无权限"},
+                {"type": "visible", "anchorId": "a1"},
+            ]}), [{"anchors": list(ANCHORS.values())}], "")
+        spec = files[0]["content"]
+        self.assertIn("await expect(page.locator('body')).toContainText(\"订单列表\");", spec)
+        self.assertIn("await expect(page.locator('body')).not.toContainText(\"无权限\");", spec)
+        self.assertIn("断言前：contains+notContains+visible", spec)
+        self.assertEqual(spec.count('await shot(page, "CASE-06", 99'), 1)
+
+    def test_js_custom_rendered_with_two_space_indent(self):
+        files = gen_node.plan_files(self._plan({
+            "id": "CASE-07", "title": "js custom", "steps": [],
+            "assert": {"type": "custom", "language": "js",
+                       "snippet": "const t = await page.title();\nawait expect(page.locator('#ok')).toHaveText('ok');"},
+            "needsHumanReview": True}), [{"anchors": []}], "")
+        spec = files[0]["content"]
+        self.assertIn("  // custom 断言（needsHumanReview）：原样来自 plan.assert.snippet", spec)
+        self.assertIn("  const t = await page.title();", spec)
+        self.assertIn("  await expect(page.locator('#ok')).toHaveText('ok');", spec)
+
+    def test_python_custom_refused_by_node(self):
+        for assertion in ({"type": "custom", "snippet": "assert True"},
+                          {"type": "custom", "language": "python", "snippet": "assert True"}):
+            with self.assertRaises(gen_node.GenError) as caught:
+                gen_node.plan_files(self._plan({
+                    "id": "CASE-08", "title": "py custom", "steps": [],
+                    "assert": assertion, "needsHumanReview": True}), [{"anchors": []}], "")
+            self.assertIn("Python 代码，Node 执行器不支持", str(caught.exception))
+            self.assertIn('language: "js"', caught.exception.fix)
+
 
 class ReportMapTest(unittest.TestCase):
     REPORT = {"suites": [{"specs": [

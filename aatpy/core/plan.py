@@ -30,6 +30,7 @@ CATEGORY_ALIASES = {
 }
 from aatpy.core.vocab import ACTION_NAMES as ACTIONS
 from aatpy.core.vocab import ASSERTS as _ASSERTS
+from aatpy.core.vocab import CUSTOM_LANGUAGES, DEFAULT_CUSTOM_LANGUAGE
 NEEDS_EXPECTED = {k for k, v in _ASSERTS.items() if v["expected"]}
 PRIORITIES = ["P0", "P1", "P2", "P3"]
 CASE_ID = re.compile(r"^CASE-\d+$")
@@ -84,14 +85,11 @@ def case_asserts(case: dict) -> list[dict]:
     return []
 
 
-DEFAULT_LANGUAGE = "python"
-
-
 def custom_language(assertion: dict) -> str:
     """custom 断言的 language：省略/空 → 'python'；否则原样返回（合法性由 lint 负责）。"""
     lang = (assertion or {}).get("language")
     if lang in (None, ""):
-        return DEFAULT_LANGUAGE
+        return DEFAULT_CUSTOM_LANGUAGE
     return str(lang)
 
 
@@ -136,10 +134,23 @@ def schema_violations(plan) -> list[dict]:
             add(f"优先级必须是 {'/'.join(PRIORITIES)} 之一：{c['priority']!r}", "补 priority")
         if "steps" in c and not isinstance(c["steps"], list):
             add(f"用例 {cid} 的 steps 必须是数组", "step 是 [{action, ...}]")
-        if "assert" in c and not isinstance(c["assert"], dict):
-            add(f"用例 {cid} 的 assert 必须是对象", '如 {"type":"visible","anchorId":"x"}')
-        elif isinstance(c.get("assert"), dict) and "type" not in c["assert"]:
-            add(f"用例 {cid} 的 assert 缺少 type", "写断言类型")
+        if "assert" in c:
+            a = c["assert"]
+            if isinstance(a, dict):
+                if "type" not in a:
+                    add(f"用例 {cid} 的 assert 缺少 type", "写断言类型")
+            elif isinstance(a, list):
+                if not a:
+                    add(f"用例 {cid} 的 assert 数组不能为空", "至少写一条断言，或改回单对象")
+                for i, item in enumerate(a, start=1):
+                    if not isinstance(item, dict):
+                        add(f"用例 {cid} 的 assert 数组第 {i} 项必须是对象",
+                            '如 [{"type":"visible","anchorId":"x"},{"type":"url","pattern":"/list"}]')
+                    elif "type" not in item:
+                        add(f"用例 {cid} 的 assert 数组第 {i} 项缺少 type", "写断言类型")
+            else:
+                add(f"用例 {cid} 的 assert 必须是对象或断言数组",
+                    '如 {"type":"visible","anchorId":"x"} 或 [{...},{...}]')
     return out
 
 
@@ -163,6 +174,8 @@ def lint(plan, facts=None, config=None) -> list[dict]:
         return violations
 
     for c in cases:
+        if not isinstance(c, dict):
+            continue
         cid = c.get("id") or "(无 id)"
         if not c.get("id") or not CASE_ID.match(str(c["id"])):
             push("case.id", cid, "用例 id 必须形如 CASE-01", "改成 CASE-01、CASE-02…")
@@ -174,29 +187,64 @@ def lint(plan, facts=None, config=None) -> list[dict]:
                  '锚点先 recon 再引用')
 
         a = c.get("assert")
-        kind = a.get("type") if isinstance(a, dict) else None
-        if not a or not kind:
+        assertions = case_asserts(c)
+        if not a or not isinstance(a, (dict, list)) or (isinstance(a, list) and not a):
             push("assert.missing", cid, "没有断言（没有断言的用例不算用例）",
                  '加 assert: { type: "text", anchorId: "anchor-3", expected: "…" }')
-        elif kind in UNSUPPORTED_TYPES:
-            push("assert.unsupported", cid,
-                 f"断言类型 {kind} 还没实现：lint 放行的话 gen 只会生成必红的占位代码",
-                 "改用 text/count/url 断言，或等 Python 版实现 api/poll（见 docs/03）")
-        elif kind not in ASSERT_TYPES:
-            push("assert.type", cid, f"断言类型 {kind} 不在词表：{'|'.join(ASSERT_TYPES)}",
-                 "换一个词表内的类型，或走 custom + needsHumanReview")
-        else:
-            if kind in ANCHOR_REQUIRED and not a.get("anchorId"):
+        elif isinstance(a, dict) and not a.get("type"):
+            push("assert.missing", cid, "没有断言（没有断言的用例不算用例）",
+                 '加 assert: { type: "text", anchorId: "anchor-3", expected: "…" }')
+        elif isinstance(a, list):
+            if not assertions:
+                push("assert.missing", cid, "没有断言（没有断言的用例不算用例）",
+                     '加 assert: { type: "text", anchorId: "anchor-3", expected: "…" }')
+            for idx, item in enumerate(a, start=1):
+                if isinstance(item, dict) and not item.get("type"):
+                    push("assert.missing", cid, f"assert 数组第 {idx} 条缺少 type",
+                         '给每条断言写 type，如 {"type":"visible","anchorId":"x"}')
+
+        for pos, one in enumerate(assertions, start=1):
+            kind = one.get("type")
+            if not kind:
+                continue                       # 缺 type 已在上面报 assert.missing
+            label = f"第 {pos} 条断言：" if isinstance(a, list) else ""
+            if kind in UNSUPPORTED_TYPES:
+                push("assert.unsupported", cid,
+                     f"{label}断言类型 {kind} 还没实现：lint 放行的话 gen 只会生成必红的占位代码",
+                     "改用 text/count/url 断言，或等 Python 版实现 api/poll（见 docs/03）")
+                continue
+            if kind not in ASSERT_TYPES:
+                push("assert.type", cid, f"{label}断言类型 {kind} 不在词表：{'|'.join(ASSERT_TYPES)}",
+                     "换一个词表内的类型，或走 custom + needsHumanReview")
+                continue
+            if kind in ANCHOR_REQUIRED and not one.get("anchorId"):
                 push("assert.anchor", cid,
-                     f"{kind} 断言必须有 anchorId（没有锚点时 gen 会生成 expect(None)）",
+                     f"{label}{kind} 断言必须有 anchorId（没有锚点时 gen 会生成 expect(None)）",
                      "先跑 aatpy recon 拿到锚点 id，再在 assert.anchorId 里引用它")
-            if kind in NEEDS_EXPECTED and a.get("expected") in (None, ""):
-                push("assert.expected", cid, f"{kind} 断言必须有 expected", "写预期值；不确定就说明还没想清楚")
-            if kind == "url" and not (a.get("pattern") or a.get("expected")):
-                push("assert.expected", cid, "url 断言必须有 pattern", '写 pattern，如 "**/list.html" 或 "re:^/order/.*$"')
-            if kind == "custom" and not (isinstance(a.get("snippet"), str) and a["snippet"].strip()):
-                push("assert.snippet", cid, "custom 断言必须有非空 snippet（人工写好的断言代码）",
-                     "把人工写好的断言代码放进 assert.snippet，gen 会原样插进 tests/；评审时由人确认")
+            if kind in ("contains", "notContains"):
+                exp = one.get("expected")
+                if exp is None or exp == "":
+                    push("assert.expected", cid, f"{label}{kind} 断言必须有 expected",
+                         "写页面正文里要包含 / 不包含的那段文本")
+                elif not isinstance(exp, str):
+                    push("assert.expected", cid,
+                         f"{label}{kind} 断言的 expected 必须是字符串（页面正文文本）",
+                         '写一个非空字符串，如 "订单列表"')
+            elif kind in NEEDS_EXPECTED and one.get("expected") in (None, ""):
+                push("assert.expected", cid, f"{label}{kind} 断言必须有 expected",
+                     "写预期值；不确定就说明还没想清楚")
+            if kind == "url" and not (one.get("pattern") or one.get("expected")):
+                push("assert.expected", cid, f"{label}url 断言必须有 pattern",
+                     '写 pattern，如 "**/list.html" 或 "re:^/order/.*$"')
+            if kind == "custom":
+                if not (isinstance(one.get("snippet"), str) and one["snippet"].strip()):
+                    push("assert.snippet", cid, f"{label}custom 断言必须有非空 snippet（人工写好的断言代码）",
+                         '把人工写好的断言代码放进 assert.snippet，gen 会原样插进 tests/；'
+                         'language: "js" 时才渲染为 JS，评审时由人确认')
+                lang = one.get("language")
+                if lang not in (None, "") and lang not in CUSTOM_LANGUAGES:
+                    push("assert.language", cid, f"{label}custom 断言的 language 不认识：{lang!r}",
+                         "language 只能是 python 或 js；省略=python")
 
         for anchor_id in _anchor_ids(c):
             if known and anchor_id not in known:
@@ -206,14 +254,30 @@ def lint(plan, facts=None, config=None) -> list[dict]:
         if c.get("priority") not in PRIORITIES:
             push("case.priority", cid, f"优先级 {c.get('priority') or '(空)'} 不在 P0–P3", "补 priority，冒烟集只放 P0")
 
-        if (a or {}).get("type") == "custom" and c.get("needsHumanReview") is not True:
+        if any(one.get("type") == "custom" for one in assertions) and c.get("needsHumanReview") is not True:
             push("assert.custom", cid, "custom 断言必须标 needsHumanReview: true", "标上，并在评审时由人看代码片段")
 
         for i, s in enumerate(c.get("steps") or []):
-            if s.get("action") not in ACTIONS:
+            if isinstance(s, dict) and s.get("action") not in ACTIONS:
                 push("step.action", cid, f"第 {i + 1} 步的 action={s.get('action')} 不在词表", f"用 {'|'.join(ACTIONS)}")
 
-    covered = {c.get("category") for c in cases if c.get("category")}
+    custom_langs = set()
+    for c in cases:
+        if not isinstance(c, dict):
+            continue
+        for one in case_asserts(c):
+            if one.get("type") != "custom":
+                continue
+            lang = custom_language(one)
+            if lang in CUSTOM_LANGUAGES:
+                custom_langs.add(lang)
+    if len(custom_langs) > 1:
+        push("assert.custom-language", None,
+             f"同一个 plan 的 custom 断言混用了多种语言：{'、'.join(sorted(custom_langs))}",
+             "同一个 plan 的 custom 断言只能用一种语言（python 或 js，与 runner.kind 对应）；"
+             "拆成两个 plan 或统一 language")
+
+    covered = {c.get("category") for c in cases if isinstance(c, dict) and c.get("category")}
     declared = [(n.get("what") or "").strip() for n in (plan.get("notCovered") or [])]
     tokens = "、".join(CATEGORIES)
     for cat in CATEGORIES:
@@ -224,7 +288,7 @@ def lint(plan, facts=None, config=None) -> list[dict]:
              f"覆盖类别 {cat} 既没有用例也没写进 notCovered",
              f"补一条 category={cat} 的用例，或在 notCovered 里写「{names[1]}」这类说明；可选类别：{tokens}")
 
-    p0 = sum(1 for c in cases if c.get("priority") == "P0")
+    p0 = sum(1 for c in cases if isinstance(c, dict) and c.get("priority") == "P0")
     if p0 > max_p0:
         push("smoke.too-many", None, f"P0 用例 {p0} 条，超过冒烟上限 {max_p0}",
              "把次要的降成 P1；冒烟集要能 5 分钟内跑完")

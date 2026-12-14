@@ -51,16 +51,14 @@ class RenderParityTest(unittest.TestCase):
 
     def test_every_assert_type_agrees(self):
         for kind, spec in ASSERTS.items():
-            if spec.get("node") is False:
-                continue        # 语言专属（custom 的 snippet 是 Python）
+            if kind == "custom":
+                continue        # custom 按 language 单独断言（见 test_custom_language_agrees）
             with self.subTest(kind=kind):
                 assertion = {"type": kind, "anchorId": "a1" if spec["anchor"] else ""}
                 if spec["expected"]:
                     assertion["expected"] = 1 if kind in ("count", "rowCount") else "x"
                 if spec["pattern"]:
                     assertion["pattern"] = "**/list.html"
-                if kind == "custom":
-                    assertion["snippet"] = "assert True"
                 py_ok, ts_ok = self.both(case_with([{"action": "goto", "value": "/"}], assertion))
                 self.assertEqual(py_ok, ts_ok, f"{kind}：Python={py_ok} TS={ts_ok}")
 
@@ -81,13 +79,31 @@ class RenderParityTest(unittest.TestCase):
         self.assertFalse(py_ok)
         self.assertFalse(ts_ok)
 
-    def test_custom_is_declared_python_only(self):
-        """custom 的 snippet 是 Python 代码：Python 能渲染、TS 明确拒绝，且这个词表里有标记。"""
-        py_ok, ts_ok = self.both(case_with([{"action": "goto", "value": "/"}],
-                                          {"type": "custom", "anchorId": "a1", "snippet": "assert True"}))
-        self.assertTrue(py_ok)
-        self.assertFalse(ts_ok)
-        self.assertFalse(ASSERTS["custom"].get("node", True))
+    def test_custom_language_agrees(self):
+        """custom 按 language 分流：python 只在 Python 渲染、js 只在 Node 渲染；缺省按 python。"""
+        cases = [
+            ({"type": "custom", "snippet": "assert True"}, True, False),
+            ({"type": "custom", "language": "python", "snippet": "assert True"}, True, False),
+            ({"type": "custom", "language": "js", "snippet": "await expect(page).toHaveURL(/x/);"},
+             False, True),
+        ]
+        for assertion, py_want, ts_want in cases:
+            with self.subTest(assertion=assertion):
+                py_ok, ts_ok = self.both(case_with([{"action": "goto", "value": "/"}], assertion))
+                self.assertEqual((py_ok, ts_ok), (py_want, ts_want))
+        self.assertEqual(ASSERTS["custom"].get("languages"), ["python", "js"])
+        self.assertTrue(ASSERTS["custom"].get("node", False))
+        self.assertFalse(ASSERTS["custom"]["anchor"], "custom 不再强制锚点")
+
+    def test_assert_arrays_agree(self):
+        case = case_with([{"action": "goto", "value": "/"}], [
+            {"type": "url", "pattern": "**/list.html"},
+            {"type": "contains", "expected": "订单列表"},
+            {"type": "notContains", "expected": "无权限"},
+            {"type": "visible", "anchorId": "a1"},
+        ])
+        py_ok, ts_ok = self.both(case)
+        self.assertEqual((py_ok, ts_ok), (True, True))
 
     def test_unknown_action_rejected_by_both(self):
         py_ok, ts_ok = self.both(case_with(

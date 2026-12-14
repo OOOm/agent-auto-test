@@ -8,6 +8,7 @@ import json
 from pathlib import Path
 
 from aatpy.core.gen import UnsupportedAssert, is_smoke, slug
+from aatpy.core.plan import case_asserts, custom_language
 
 GenError = UnsupportedAssert
 
@@ -48,9 +49,23 @@ def assert_code(assertion: dict, anchors: dict, case_id: str) -> str:
         if not pattern:
             raise GenError(f"用例 {case_id} 的 url 断言缺 pattern")
         return f"  await expect(page).toHaveURL(new RegExp({js_str(_glob_to_regex(str(pattern)))}));"
+    if kind == "contains":
+        return f"  await expect(page.locator('body')).toContainText({js_str(assertion.get('expected'))});"
+    if kind == "notContains":
+        return f"  await expect(page.locator('body')).not.toContainText({js_str(assertion.get('expected'))});"
     if kind == "custom":
-        raise GenError(f"用例 {case_id} 的 custom 断言是 Python 代码，Node 执行器不支持",
-                       )
+        lang = custom_language(assertion)
+        if lang != "js":
+            raise GenError(
+                f"用例 {case_id} 的 custom 断言是 Python 代码，Node 执行器不支持",
+                fix='给 custom 断言加 language: "js" 并改写为 JS 片段；或把 runner.kind 改成 pytest '
+                    "并安装 requirements-pytest.txt")
+        snippet = str(assertion.get("snippet") or "").strip("\n")
+        if not snippet.strip():
+            raise GenError(f"用例 {case_id} 的 custom 断言没有 snippet",
+                           fix='把人工写好的 JS 片段放进 plan 的 assert.snippet（language: "js"）')
+        body = "\n".join("  " + line if line.strip() else "" for line in snippet.splitlines())
+        return ("  // custom 断言（needsHumanReview）：原样来自 plan.assert.snippet\n" + body)
     raise GenError(f"用例 {case_id} 的断言类型 {kind} 在 Node 执行器里还不支持")
 
 
@@ -102,8 +117,14 @@ def render_case(case: dict, anchors: dict) -> str:
         lines += step_lines(step, anchors, case_id, i)
         label = f"完成：{step.get('action')} {step.get('anchorId') or step.get('value') or ''}".strip()
         lines.append(f"  await shot(page, {js_str(case_id)}, {i + 1}, {js_str(label)});")
-    lines.append(f"  await shot(page, {js_str(case_id)}, 99, {js_str('断言前：' + str((case.get('assert') or {}).get('type', 'assert')))});")
-    lines.append(assert_code(case.get("assert") or {}, anchors, case_id))
+    assertions = case_asserts(case)
+    if not assertions:
+        raise GenError(f"用例 {case_id} 没有断言",
+                       fix="给 case 写 assert（对象或非空数组），没有断言的用例不算用例")
+    kinds = "+".join(str(one.get("type") or "assert") for one in assertions)
+    lines.append(f"  await shot(page, {js_str(case_id)}, 99, {js_str('断言前：' + kinds)});")
+    for one in assertions:
+        lines.append(assert_code(one, anchors, case_id))
     lines.append("});")
     return "\n".join(lines)
 
