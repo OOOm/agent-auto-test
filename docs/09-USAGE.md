@@ -28,7 +28,7 @@
 把安装包丢给它就行——比如在 CodeBuddy 里说：
 
 ```
-这个包你装一下：D:\share\agent-auto-test-v0.4.0-python-3.12-win_amd64.zip
+这个包你装一下：D:\share\agent-auto-test-v0.4.1-python-3.12-win_amd64.zip
 装完把环境自检结果给我
 ```
 
@@ -195,6 +195,30 @@ cd sessions\20261214-101530-订单冒烟
 - 会话目录不自动清理：要归档就把整个目录打包（含 `test-report/` 和 `.aat/`），要删就整个删
 - 不在会话目录里也能跑（老工程兼容），只是 `doctor` 和 `pipeline` 会多一行提示
 
+## 需要登录的页面怎么测
+
+`recon` 和 `run` 都支持 Playwright 的登录态文件（`storageState`）：
+
+1. 用 CLI 存一份（浏览器里登录一次）：
+
+```bash
+npx -y @playwright/cli -s=auth open https://你的站点
+# 在打开的浏览器里手工登录
+npx -y @playwright/cli -s=auth state-save auth-state.json
+npx -y @playwright/cli -s=auth close
+```
+
+2. 让工具用它：
+
+```json
+{ "browser": { "authState": "auth-state.json" } }
+```
+
+- `recon` 会把 cookie 与 localStorage **注入**当前会话（不用 CLI 的 `state-load`——那条在已开会话上会挂住）
+- `gen` 生成的 `playwright.config.ts` 会带上 `storageState`，`run` 直接复用
+
+> `auth-state.json` 里有登录凭据，**不要提交到版本库**。
+
 ## 公司机被 Device Guard / 应用控制拦截怎么办
 
 两种拦截，原因不同：
@@ -264,4 +288,4 @@ aatpy.cmd pipeline --check                :: 一条命令：gen → verify → r
 
 退出码：`0` 通过 · `1` 内容不达标 · `2` 用法错 · `3` 环境问题 · `4` 需要人工（已定义，当前没有命令会返回）。
 
-> 最后核对：v0.4.0 · 2026-12-14 · 对应 aatpy 17 命令 / 251 测试
+> 最后核对：v0.4.1 · 2026-12-14 · 对应 aatpy 17 命令 / 251 测试

@@ -130,7 +130,8 @@ def evidence_ts() -> str:
     return (Path(__file__).resolve().parents[1] / "templates" / "evidence.ts").read_text(encoding="utf-8")
 
 
-def config_ts(base_url: str) -> str:
+def config_ts(base_url: str, auth_state: str | None = None) -> str:
+    state_line = (f"    storageState: {js_str(auth_state)},\n" if auth_state else "")
     return f"""// 由 aatpy gen 生成（Node 执行器）—— 改了会被下次 gen 覆盖
 import {{ defineConfig }} from '@playwright/test';
 
@@ -140,7 +141,7 @@ export default defineConfig({{
     baseURL: {js_str(base_url)},
     channel: process.env.AAT_BROWSER_CHANNEL || 'chrome',
     trace: 'retain-on-failure',
-  }},
+{state_line}  }},
   reporter: [['json', {{ outputFile: 'test-results/report.json' }}]],
 }});
 """

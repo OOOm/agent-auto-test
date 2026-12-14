@@ -171,12 +171,22 @@ PYTHONPATH="$DIR" exec python3 -m aatpy "$@"
 
 LAUNCHER_CMD = """@echo off
 setlocal
+chcp 65001 >nul
+set "PYTHONIOENCODING=utf-8"
+set "PYTHONUTF8=1"
 set "PYTHONPATH=%~dp0;%PYTHONPATH%"
+rem 安装时写入的模式文件：决定解释器与随包 Node 依赖（venv 被拦 / 被拦机器）
+if exist "%~dp0aatpy-mode.cmd" call "%~dp0aatpy-mode.cmd"
+if defined AATPY_DEPS set "PYTHONPATH=%AATPY_DEPS%;%PYTHONPATH%"
 if exist "%~dp0.venv\\Scripts\\python.exe" (
   "%~dp0.venv\\Scripts\\python.exe" -m aatpy %*
-) else (
-  python -m aatpy %*
+  exit /b %errorlevel%
 )
+if defined AATPY_PY (
+  "%AATPY_PY%" -m aatpy %*
+  exit /b %errorlevel%
+)
+python -m aatpy %*
 """
 
 
@@ -220,6 +230,24 @@ def run(ctx):
     (dest / "SKILL.md").write_text(SKILL_MD, encoding="utf-8")
     assets += write_launchers(dest)
 
+    # 随包 Node 依赖：有就整目录带过去，技能目录才真自包含（run 需要 @playwright/test）
+    node_src = source_root / "node" / "node_modules"
+    copied_node = False
+    if node_src.is_dir():
+        node_dst = dest / "node" / "node_modules"
+        if node_dst.exists():
+            shutil.rmtree(node_dst)
+        node_dst.parent.mkdir(parents=True, exist_ok=True)
+        shutil.copytree(node_src, node_dst, symlinks=False,
+                        ignore=shutil.ignore_patterns("__pycache__", "*.pyc", "*.map", "*.md"))
+        copied_node = True
+    # 模式文件用 %~dp0 字面量：拷走后仍相对技能目录，不会指向临时解压目录
+    mode = ["@echo off"]
+    if copied_node:
+        mode.append('set "AATPY_NODE=%~dp0node\\node_modules"')
+    (dest / "aatpy-mode.cmd").write_text("\r\n".join(mode) + "\r\n", encoding="utf-8", newline="")
+    assets.append("aatpy-mode.cmd")
+
     copied_venv = False
     if flags.get("with-venv"):
         src_venv = source_root / ".venv"
@@ -235,7 +263,8 @@ def run(ctx):
         copied_venv = True
 
     return {"data": {"dest": str(dest), "files": len(list((dest / "aatpy").rglob("*.py"))),
-                     "assets": assets, "venv": copied_venv}, "exitCode": EXIT["OK"]}
+                     "assets": assets, "venv": copied_venv, "node": copied_node},
+            "exitCode": EXIT["OK"]}
 
 
 def render(d):
@@ -243,6 +272,8 @@ def render(d):
              f"  资源：{', '.join(d.get('assets') or [])}"]
     if d.get("venv"):
         lines.append("  运行环境：已随包复制 .venv（技能目录自包含）")
+    if d.get("node"):
+        lines.append("  Node 依赖：已随包复制 node/node_modules（离线跑用例够用）")
     lines += ["", "用法（技能目录自带启动器，不用记 python 路径）：",
               f"  Windows      {d['dest']}\\aatpy.cmd <command>",
               f"  macOS/Linux  {d['dest']}/aatpy.sh <command>"]

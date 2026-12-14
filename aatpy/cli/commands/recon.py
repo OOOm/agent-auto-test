@@ -22,8 +22,10 @@ def run(ctx):
     driver = flags.get("driver") or browser_cfg.get("driver") or "cli"
     page_name = page_slug(flags.get("name") or url.rstrip("/").split("/")[-1] or "page")
 
+    auth_state = flags.get("auth-state") or browser_cfg.get("authState")
     if driver == "cli":
-        return _recon_cli(root, url, page_name, browser_cfg, headed=bool(flags.get("headed")))
+        return _recon_cli(root, url, page_name, browser_cfg, headed=bool(flags.get("headed")),
+                          auth_state=auth_state)
 
     try:
         from playwright.sync_api import sync_playwright
@@ -64,7 +66,8 @@ def run(ctx):
     return {"data": {**facts, "path": str(out.relative_to(root).as_posix())}, "exitCode": EXIT["OK"]}
 
 
-def _recon_cli(root: Path, url: str, page_name: str, browser_cfg: dict, headed: bool = False) -> dict:
+def _recon_cli(root: Path, url: str, page_name: str, browser_cfg: dict, headed: bool = False,
+               auth_state: str | None = None) -> dict:
     """用 @playwright/cli 探页面：run-code 跑同一份 COLLECT_JS，截图交给 CLI。"""
     from aatpy.core.clidriver import CliDriver, CliError
 
@@ -73,7 +76,16 @@ def _recon_cli(root: Path, url: str, page_name: str, browser_cfg: dict, headed: 
     shot_abs = root / shot_rel
     shot_abs.parent.mkdir(parents=True, exist_ok=True)
     try:
-        cli.open(url, headed=headed)
+        if auth_state:
+            state_file = Path(auth_state)
+            if not state_file.is_absolute():
+                state_file = root / state_file
+            if not state_file.is_file():
+                raise env(f"找不到登录态文件：{auth_state}", code="env.auth-state-missing",
+                          fix="先用 playwright-cli state-save 存一份，或用 --auth-state 指定路径")
+            cli.apply_storage_state(state_file, url)
+        else:
+            cli.open(url, headed=headed)
         nodes = cli.run_code(f"async page => {{ return JSON.stringify(await page.evaluate({COLLECT_JS})); }}") or []
         title = cli.run_code("async page => await page.title()") or ""
         cli.screenshot(shot_abs)

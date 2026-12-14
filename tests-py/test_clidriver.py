@@ -126,3 +126,27 @@ class VendoredNodeTest(unittest.TestCase):
             with mock.patch.object(node_runner.subprocess, "run", side_effect=fake):
                 node_runner.run_node(root, root / "run", {})
             self.assertEqual(seen["cmd"][:2], ["node", str(cli)])
+
+
+class StorageStateTest(unittest.TestCase):
+    """登录态注入：不依赖 CLI 的 state-load（那条会挂）。"""
+
+    def test_apply_storage_state_injects_cookies_and_localstorage(self):
+        import json
+        import tempfile
+        from aatpy.core.clidriver import CliDriver
+        state = {"cookies": [{"name": "sid", "value": "x", "domain": "h", "path": "/"}],
+                 "origins": [{"origin": "http://h", "localStorage": [{"name": "token", "value": "t"}]}]}
+        with tempfile.TemporaryDirectory() as d:
+            p = Path(d) / "auth-state.json"
+            p.write_text(json.dumps(state), encoding="utf-8")
+            drv = CliDriver(["fake"])
+            calls = []
+            with mock.patch.object(drv, "_run", side_effect=lambda *a, **k: calls.append(a) or ""), \
+                 mock.patch.object(drv, "run_code", side_effect=lambda js: calls.append(("js", js)) or None):
+                drv.apply_storage_state(p, "http://h/page")
+            joined = " ".join(str(c) for c in calls)
+            self.assertIn("open", joined)
+            self.assertIn("addCookies", joined)
+            self.assertIn("localStorage.setItem", joined)
+            self.assertIn("goto", joined)

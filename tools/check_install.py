@@ -80,6 +80,28 @@ def check_zip(zip_path: Path, workdir: Path) -> list[str]:
     return problems
 
 
+def check_skill_install(workdir: Path) -> list[str]:
+    """在解包目录里跑一次 install --to，确认技能目录自带 node/ 与 mode 文件。"""
+    problems: list[str] = []
+    skills = workdir / "selfcheck-skills"
+    proc = subprocess.run([sys.executable, "-m", "aatpy", "install", "--to", str(skills), "--name", "aat"],
+                          cwd=workdir, capture_output=True, text=True,
+                          env={"PYTHONPATH": str(workdir), "PATH": "/usr/bin:/bin:/usr/local/bin"})
+    if proc.returncode != 0:
+        return [f"install 自检失败：{(proc.stderr or proc.stdout).strip()[:150]}"]
+    dest = skills / "aat"
+    for rel in ("SKILL.md", "aatpy.cmd", "aatpy.sh", "aatpy-mode.cmd"):
+        if not (dest / rel).exists():
+            problems.append(f"技能目录缺 {rel}")
+    mode = dest / "aatpy-mode.cmd"
+    if mode.is_file() and "%~dp0" not in mode.read_text(encoding="utf-8", errors="ignore"):
+        problems.append("aatpy-mode.cmd 没有用 %~dp0 相对路径（拷走后会失效）")
+    if (workdir / "node" / "node_modules" / "@playwright" / "test").is_dir():
+        if not (dest / "node" / "node_modules" / "@playwright" / "test").is_dir():
+            problems.append("install 没把 node/ 复制进技能目录（run 会找不到 @playwright/test）")
+    return problems
+
+
 def check_runs(workdir: Path) -> list[str]:
     """解包目录里真跑一次：venv 缺、.deps 缺时也应该能出 version。"""
     problems: list[str] = []
@@ -113,7 +135,7 @@ def main() -> int:
 
     with tempfile.TemporaryDirectory() as d:
         work = Path(d)
-        problems = check_zip(path, work) + check_runs(work)
+        problems = check_zip(path, work) + check_runs(work) + check_skill_install(work)
 
     if problems:
         print(f"✘ 安装自检失败（{path.name}）：")
