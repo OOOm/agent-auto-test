@@ -68,7 +68,7 @@ def _recon_cli(root: Path, url: str, page_name: str, browser_cfg: dict) -> dict:
     """用 @playwright/cli 探页面：run-code 跑同一份 COLLECT_JS，截图交给 CLI。"""
     from aatpy.core.clidriver import CliDriver, CliError
 
-    cli = CliDriver(browser_cfg.get("cli") or "", timeout=int(browser_cfg.get("timeout") or 120))
+    cli = CliDriver(browser_cfg.get("cli") or None, timeout=int(browser_cfg.get("timeout") or 120))
     shot_rel = f".aat/facts/{page_name}.png"
     shot_abs = root / shot_rel
     shot_abs.parent.mkdir(parents=True, exist_ok=True)

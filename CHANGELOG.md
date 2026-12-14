@@ -2,6 +2,19 @@
 
 本项目按 [SemVer](https://semver.org/lang/zh-CN/) 打 tag：`0.x` 阶段 **次版本号**用于新能力，**修订号**用于修 bug。
 
+## v0.3.8（2026-12-14）· 真离线：Node 依赖随包
+
+v0.3.7 虽然不再依赖 greenlet，但 `run` 仍要 `npx playwright`（要联网）。这一版把
+`@playwright/test` 与 `@playwright/cli` 打进包：
+
+- 离线包新增 `node/node_modules/`（约 8 MB 压缩后）
+- `install.cmd` 写入 `AATPY_NODE`；`run` 直接把随包 `node_modules` 接到项目（目录联接 → 软链 → 复制）
+- `recon` 优先用随包 CLI（`node` 直接跑 `playwright-cli.js`），不经过 npx
+- `run` 用项目里 `@playwright/test/cli.js` 启动，**避免两份 playwright 导致 "No tests found"**
+- `check_install.py` 新增两条断言：包内必须含这两个 CLI，且 install.cmd 写了 `AATPY_NODE`
+
+实测（解包后禁用 npm）：recon 出 4 个锚点、run 1 条通过。
+
 ## v0.3.7（2026-12-14）· 默认不再需要 greenlet
 
 **默认路线翻转**：新建工程默认走 Node 执行器 + CLI 探页面，Python Playwright 变成可选。

@@ -24,7 +24,9 @@ ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT))
 
 REQUIRED = ("SKILL.md", "USAGE.md", "requirements.txt", "install.cmd", "aatpy.cmd", "IT-WHITELIST.md")
-INSTALL_CMD_MUST = ("AATPY_DEPS", "--codebuddy", "--with-venv")
+INSTALL_CMD_MUST = ("AATPY_DEPS", "AATPY_NODE", "--codebuddy", "--with-venv")
+NODE_REQUIRED = ("node/node_modules/@playwright/test/cli.js",
+                 "node/node_modules/@playwright/cli/playwright-cli.js")
 
 
 def find_zip() -> Path | None:
@@ -41,6 +43,9 @@ def check_zip(zip_path: Path, workdir: Path) -> list[str]:
     for rel in REQUIRED:
         if rel not in names:
             problems.append(f"缺文件：{rel}")
+    for rel in NODE_REQUIRED:
+        if rel not in names:
+            problems.append(f"缺 Node 依赖：{rel}（离线跑不了用例）")
     # 核心零依赖后 wheels/ 可以为空；只有 requirements.txt 列了依赖时才要求有 wheel
     req = workdir / "requirements.txt"
     if req.is_file():

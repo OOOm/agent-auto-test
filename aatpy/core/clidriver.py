@@ -2,8 +2,13 @@
 
 CLI 的 `run-code` 能在它的 Node 环境里跑任意 Playwright JS，
 所以我们用「Python 编排 + JS 执行」：Python 负责流程与证据，浏览器动作交给 CLI。
+
+命令解析成**列表**（Windows 路径常带空格，拼字符串会被拆坏）：
+- 随包带了 vendored 的 `@playwright/cli` → 直接 `node <包>/playwright-cli.js`
+- 否则按配置的命令（默认 `npx -y @playwright/cli`）
 """
 import json
+import os
 import shlex
 import subprocess
 from pathlib import Path
@@ -13,23 +18,37 @@ from aatpy.core.errors import env
 DEFAULT_CLI = "npx -y @playwright/cli"
 
 
+def vendored_cli(node_root: str | None = None) -> list[str] | None:
+    """随包的 @playwright/cli；没有就返回 None。"""
+    node_root = node_root or os.environ.get("AATPY_NODE") or ""
+    if not node_root:
+        return None
+    js = Path(node_root) / "@playwright" / "cli" / "playwright-cli.js"
+    return ["node", str(js)] if js.is_file() else None
+
+
+def resolve_command(configured: str | None = None, node_root: str | None = None) -> list[str]:
+    return vendored_cli(node_root) or shlex.split(configured or DEFAULT_CLI)
+
+
 class CliError(Exception):
     pass
 
 
 class CliDriver:
-    def __init__(self, command: str = DEFAULT_CLI, timeout: int = 120):
-        self.command = command or DEFAULT_CLI
+    def __init__(self, command: str | list[str] | None = None, timeout: int = 120,
+                 node_root: str | None = None):
+        self.argv = list(command) if isinstance(command, list) else resolve_command(command, node_root)
         self.timeout = timeout
 
     def _run(self, *args: str, timeout: int | None = None) -> str:
-        cmd = shlex.split(self.command) + list(args)
+        cmd = list(self.argv) + list(args)
         try:
             proc = subprocess.run(cmd, capture_output=True, text=True,
                                   timeout=timeout or self.timeout)
         except FileNotFoundError:
-            raise env(f"找不到 CLI 命令：{self.command}", code="env.cli-missing",
-                      fix="确认装了 Node，或把 browser.cli 设成 npx -y @playwright/cli")
+            raise env(f"找不到 CLI 命令：{cmd[0]}", code="env.cli-missing",
+                      fix="确认装了 Node（或随包 node/ 目录完整），也可在 .aat/config.json 写 browser.cli")
         except subprocess.TimeoutExpired:
             raise env(f"CLI 超时（>{timeout or self.timeout}s）：{' '.join(args[:2])}",
                       code="env.cli-timeout", fix="调大 .aat/config.json 的 browser.timeout")
@@ -40,7 +59,7 @@ class CliDriver:
     def open(self, url: str) -> None:
         self._run("open", url)
 
-    def run_code(self, js: str) -> dict | list | str | None:
+    def run_code(self, js: str):
         """跑一段 `async page => {...}`，返回它的返回值（CLI 会打印成 JSON 字符串）。"""
         out = self._run("run-code", js)
         for line in out.splitlines():
