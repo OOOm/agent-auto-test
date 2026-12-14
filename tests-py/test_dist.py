@@ -11,13 +11,20 @@ sys.path.insert(0, str(ROOT / "tools"))
 from check_dist import expected_commands, find_zip, verify  # noqa: E402
 
 
-def build_zip(path: Path, commands, extra=("requirements.txt", "install.cmd", "aatpy.cmd", "USAGE.md", "SKILL.md")) -> Path:
+WHEELS = ("pytest-8.4.2-py3-none-any.whl", "pytest_playwright-0.10.0-py3-none-any.whl",
+          "playwright-1.66.0-py3-none-win_amd64.whl", "colorama-0.4.6-py2.py3-none-any.whl")
+
+
+def build_zip(path: Path, commands, extra=("requirements.txt", "install.cmd", "aatpy.cmd", "USAGE.md", "SKILL.md"),
+              wheels=WHEELS) -> Path:
     with zipfile.ZipFile(path, "w") as z:
         z.writestr("aatpy/cli/commands/__init__.py", "")
         for name in commands:
             z.writestr(f"aatpy/cli/commands/{name}.py", "")
         for name in extra:
             z.writestr(name, "")
+        for whl in wheels:
+            z.writestr(f"wheels/{whl}", "")
     return path
 
 
@@ -26,6 +33,22 @@ class CheckDistTest(unittest.TestCase):
         with tempfile.TemporaryDirectory() as d:
             path = build_zip(Path(d) / "ok.zip", expected_commands())
             self.assertEqual(verify(path), [])
+
+    def test_missing_windows_wheel_is_reported(self):
+        """v0.3.2 的教训：缺 colorama，Windows 上 pytest 装不上。"""
+        with tempfile.TemporaryDirectory() as d:
+            path = Path(d) / "nowheel.zip"
+            with zipfile.ZipFile(path, "w") as z:
+                z.writestr("aatpy/cli/commands/__init__.py", "")
+                for name in expected_commands():
+                    z.writestr(f"aatpy/cli/commands/{name}.py", "")
+                for name in ("requirements.txt", "install.cmd", "aatpy.cmd", "USAGE.md", "SKILL.md"):
+                    z.writestr(name, "")
+                z.writestr("wheels/pytest-8.4.2-py3-none-any.whl", "")
+                z.writestr("wheels/pytest_playwright-0.10.0-py3-none-any.whl", "")
+                z.writestr("wheels/playwright-1.66.0-py3-none-win_amd64.whl", "")
+            problems = "\n".join(verify(path))
+            self.assertIn("wheels/ 缺依赖：colorama", problems)
 
     def test_missing_skill_md_is_reported(self):
         """v0.3.1 的教训：包缺 SKILL.md，客户端就认不出这是技能。"""

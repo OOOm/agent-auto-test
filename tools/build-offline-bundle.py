@@ -15,6 +15,9 @@ import zipfile
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
+
+# 目标机 sys_platform == win32 时才需要、在宿主机求值会被跳过的依赖
+WINDOWS_ONLY = ("colorama",)
 DIST = ROOT / "dist"
 TOOLS = Path(__file__).resolve().parent
 sys.path.insert(0, str(TOOLS))
@@ -117,6 +120,12 @@ def build(py_version: str, platform_tag: str, out: Path) -> Path:
     run([sys.executable, "-m", "pip", "download", "-r", str(ROOT / "requirements.txt"),
          "--platform", platform_tag, "--python-version", py_version,
          "--only-binary=:all:", "-d", str(wheels)])
+    # pip 按**宿主机**求值 environment marker（`sys_platform == "win32"` 在 mac 上被跳过），
+    # 所以 Windows 专属依赖要单独拉，否则目标机离线装 pytest 会缺包。
+    for extra in WINDOWS_ONLY:
+        run([sys.executable, "-m", "pip", "download", extra, "--no-deps",
+             "--platform", platform_tag, "--python-version", py_version,
+             "--only-binary=:all:", "-d", str(wheels)])
 
     shutil.copytree(ROOT / "aatpy", stage / "aatpy",
                     ignore=shutil.ignore_patterns("__pycache__", "*.pyc"))
