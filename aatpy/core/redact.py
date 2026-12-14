@@ -3,7 +3,8 @@
 只做两件事，业务数据不动：
 
 1. URL 的 userinfo（`user:pass@`）一律去掉；path 原样保留（路径本身是定位信息）
-2. query 参数名命中凭据词表时，值换成 `***`；其它参数（如 phone）原样保留
+2. query 参数名命中凭据词表时，值换成 `***`；其它参数（如 phone）原样保留。
+   对 **fragment / hash 路由**（`#/home?token=...`、`#access_token=...`）同样生效。
 
 `redact_record` / `redact_jsonl` 给证据与日志用：递归处理字符串里的 URL，
 并对命中 `CREDENTIAL_KEYS` 的字段整体打码。
@@ -34,8 +35,23 @@ def _redact_query(query: str) -> str:
     return "&".join(out)
 
 
+def _redact_fragment(fragment: str) -> str:
+    """fragment / hash 路由里的 query 也按同一词表脱敏；路由段（`/login`）不动。
+
+    - `#/home?token=TOK&phone=1` → `#/home?token=***&phone=1`
+    - `#access_token=TOK&token_type=bearer` → `#access_token=***&token_type=bearer`
+    - `#/login` / `#section` → 原样
+    """
+    if not fragment:
+        return fragment
+    if "?" in fragment:
+        route, query = fragment.split("?", 1)
+        return route + "?" + _redact_query(query)
+    return _redact_query(fragment)
+
+
 def redact_url(url: str) -> str:
-    """去 userinfo + 参数名级脱敏；path 不动。解析失败整体记 `***`。"""
+    """去 userinfo + 参数名级脱敏（query 与 fragment/hash query）；path 不动。解析失败整体记 `***`。"""
     try:
         parts = urlsplit(url)
     except ValueError:
@@ -44,7 +60,8 @@ def redact_url(url: str) -> str:
     if parts.scheme and not netloc:
         return "***"  # 有 scheme 没 host，解析不了
     query = _redact_query(parts.query)
-    return urlunsplit((parts.scheme, netloc, parts.path, query, parts.fragment))
+    fragment = _redact_fragment(parts.fragment)
+    return urlunsplit((parts.scheme, netloc, parts.path, query, fragment))
 
 
 def redact_text(text: str) -> str:
@@ -130,18 +147,98 @@ def _secret_variants(values) -> list[str]:
     return sorted(variants, key=len, reverse=True)
 
 
-def scrub_text(text, values=()) -> str:
-    """清洗错误文本：已知敏感值（密码/验证码答案/账号等）及其转义形式 → `***`，再洗 URL 凭据。
+def _add_secret(found: set[str], value, min_len: int = 3) -> None:
+    if not isinstance(value, str) or not value:
+        return
+    for variant in (value, unquote_plus(value)):
+        if variant and len(variant) >= min_len:
+            found.add(variant)
 
-    用于外部 CLI 的错误文本（CLI 可能在 stderr 里回显 `run-code` 的 JS 源码，里面带填充值）。
+
+def url_secrets(url) -> list[str]:
+    """从 URL 里提取可能被错误文本回显的凭据片段（R7，含无 scheme 的片段与转义形式）。
+
+    覆盖：
+    - userinfo：username / password 及 percent-decode 形式；以及
+      `user:pass@host`、`user@host`、`pass@host` 组合——urllib 的 InvalidURL 会把
+      `pass@host` 当“port”片段回显（如 `nonnumeric port: 'secret@fake.example'`）；
+    - query 与 fragment/hash 路由 query 中敏感参数的值（raw + decoded；非凭据如 phone 不收）；
+    - 返回按长度倒序去重；`<3` 的短值不单独收集（避免把错误文本里的常见字符全洗掉）。
+    """
+    if not isinstance(url, str) or not url:
+        return []
+    found: set[str] = set()
+    try:
+        parts = urlsplit(url)
+    except ValueError:
+        return []
+    netloc = parts.netloc
+    if not netloc:
+        # 容忍无 scheme 的 `user:pass@host/path?token=...`：只看第一段
+        head = parts.path.split("/", 1)[0]
+        if "@" in head:
+            netloc = head
+    if "@" in netloc:
+        userinfo, _, hostport = netloc.rpartition("@")
+        host = hostport.rsplit(":", 1)[0] if hostport.count(":") == 1 else hostport
+        host = host.split(":", 1)[0] if ":" in host and not host.startswith("[") else host
+        raw_user, raw_pass = (userinfo.split(":", 1) + [""])[:2]
+        users = {raw_user, unquote_plus(raw_user)}
+        passes = {raw_pass, unquote_plus(raw_pass)}
+        for value in list(users) + list(passes):
+            _add_secret(found, value)
+        hosts = {h for h in (host, hostport) if h}
+        for user in users:
+            for password in passes:
+                for h in hosts:
+                    combos = []
+                    if user and password:
+                        combos += [f"{user}:{password}@{h}", f"{password}@{h}", f"{user}@{h}"]
+                    elif user:
+                        combos += [f"{user}@{h}"]
+                    for combo in combos:
+                        _add_secret(found, combo, min_len=4)
+    queries = [parts.query]
+    frag = parts.fragment
+    if "?" in frag:
+        queries.append(frag.split("?", 1)[1])
+    elif "=" in frag:
+        queries.append(frag)
+    for query in queries:
+        for seg in (query or "").split("&"):
+            raw_key, eq, raw_val = seg.partition("=")
+            if not eq:
+                continue
+            if unquote_plus(raw_key).strip().lower() not in SENSITIVE_PARAMS:
+                continue
+            _add_secret(found, raw_val)
+    return sorted(found, key=len, reverse=True)
+
+
+def scrub_text(text, values=()) -> str:
+    """清洗错误文本：已知敏感值（密码/验证码答案/账号/URL 片段等）及其转义形式 → `***`，URL 凭据一并脱敏。
+
+    用于外部 CLI 的错误文本（CLI 可能在 stderr 里回显 `run-code` 的 JS 源码，里面带填充值，
+    或只回显无 scheme 的 `secret@host` / `token=...` 片段）。
+
+    完整 URL 先按 URL 规则脱敏并占位，再做值替换：避免 `user:pass@host` 组合把 host 也洗掉
+    （保留诊断意义），同时让 URL 之外的 scheme-less 片段照常被替换。
     值按长度倒序替换，避免短值先把长值切碎；空值/非字符串忽略。
     """
     if not isinstance(text, str) or not text:
         return text
-    out = text
+    urls: list[str] = []
+
+    def _stash(match):
+        urls.append(redact_url(match.group(0)))
+        return f"\x00AATURL{len(urls) - 1}\x00"
+
+    out = _URL_RE.sub(_stash, text) if "://" in text else text
     for variant in _secret_variants(values):
         out = out.replace(variant, "***")
-    return redact_text(out)
+    for index, url in enumerate(urls):
+        out = out.replace(f"\x00AATURL{index}\x00", url)
+    return out
 
 
 def scrub_exception(exc, values=()):
@@ -166,8 +263,12 @@ def scrub_exception(exc, values=()):
     return exc
 
 
-def redact_jsonl(src, dst) -> None:
-    """把 events JSONL 脱敏后写到 dst：老 run 里的脏数据也在这里洗一遍。"""
+def redact_jsonl(src, dst, secrets=()) -> None:
+    """把 events JSONL 脱敏后写到 dst：老 run 里的脏数据也在这里洗一遍。
+
+    `secrets`：调用方已知的敏感值（如 baseUrl 的 userinfo/query/fragment 片段），
+    连无 scheme 的 `secret@host` / `token=...` 回显也一并清洗（R7）。
+    """
     src, dst = Path(src), Path(dst)
     dst.parent.mkdir(parents=True, exist_ok=True)
     lines = []
@@ -175,8 +276,9 @@ def redact_jsonl(src, dst) -> None:
         if not line.strip():
             continue
         try:
-            lines.append(json.dumps(redact_record(json.loads(line)), ensure_ascii=False))
+            out = json.dumps(redact_record(json.loads(line)), ensure_ascii=False)
+            lines.append(scrub_text(out, secrets) if secrets else out)
         except (json.JSONDecodeError, TypeError):
-            # 坏行：保留原文供排查，但至少把文本里的 URL 洗掉
-            lines.append(redact_text(line))
+            # 坏行：保留原文供排查，但至少把文本里的 URL / 已知凭据片段洗掉
+            lines.append(scrub_text(line, secrets) if secrets else redact_text(line))
     dst.write_text("\n".join(lines) + ("\n" if lines else ""), encoding="utf-8")

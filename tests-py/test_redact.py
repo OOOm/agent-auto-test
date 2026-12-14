@@ -38,7 +38,10 @@ class UrlTest(unittest.TestCase):
     def test_template_uses_same_rule(self):
         for url in (DIRTY_URL, "https://u:p@h/x", "https://h/a?key=k&ok=1",
                     "https://h/a?access_token=abc&pwd=x", "http://[::1/x",
-                    "/api/x?token=SECRET&phone=1"):
+                    "/api/x?token=SECRET&phone=1",
+                    "https://h/#/home?token=FRAG&phone=13800138000",
+                    "https://h/#access_token=FRAG&token_type=bearer",
+                    "https://h/#/login", "https://h/path#section"):
             self.assertEqual(tpl.redact_url(url), core_redact.redact_url(url), url)
 
 
@@ -77,6 +80,114 @@ class EvidenceCollectorTest(unittest.TestCase):
             self.assertNotIn("SECRET", text)
             self.assertNotIn("alice:S3cretPwd", text)
 
+    def test_fragment_credentials_redacted_in_events(self):
+        """R8：hash 路由/ fragment 里的 token 也不进事件流（但路由与 phone 保留）。"""
+        class FragReq:
+            resource_type = "xhr"
+            method = "GET"
+            url = "https://site.example/#/home?token=FRAGTOK123&phone=13800138000"
+
+        class FragMsg:
+            type = "error"
+            text = "failed at https://site.example/#/home?token=FRAGTOK123&phone=13800138000"
+
+        with tempfile.TemporaryDirectory() as d:
+            old = os.environ.get("AAT_EVIDENCE_DIR")
+            os.environ["AAT_EVIDENCE_DIR"] = d
+            try:
+                collector = tpl._Collector(self._Page())
+                collector._on_request(FragReq())
+                collector._on_console(FragMsg())
+                collector.write("CASE-01")
+            finally:
+                if old is None:
+                    os.environ.pop("AAT_EVIDENCE_DIR", None)
+                else:
+                    os.environ["AAT_EVIDENCE_DIR"] = old
+            text = (Path(d) / "CASE-01.jsonl").read_text(encoding="utf-8")
+        self.assertNotIn("FRAGTOK123", text)
+        self.assertIn("#/home?token=***", text)
+        self.assertIn("phone=13800138000", text)
+
+
+class FragmentUrlTest(unittest.TestCase):
+    """R8：hash 路由 / fragment 里的敏感 query 键也按同一词表打码。"""
+
+    def test_hash_route_query_redacted(self):
+        self.assertEqual(
+            core_redact.redact_url("https://site.example/#/home?token=TOK&phone=13800138000"),
+            "https://site.example/#/home?token=***&phone=13800138000")
+        self.assertEqual(
+            core_redact.redact_url("https://site.example/path#access_token=TOK&token_type=bearer"),
+            "https://site.example/path#access_token=***&token_type=bearer")
+        self.assertEqual(
+            core_redact.redact_url("https://u:p@site.example/#/home?token=TOK&x=1"),
+            "https://site.example/#/home?token=***&x=1")
+
+    def test_plain_fragments_are_preserved(self):
+        self.assertEqual(core_redact.redact_url("https://site.example/#/login"),
+                         "https://site.example/#/login")
+        self.assertEqual(core_redact.redact_url("https://site.example/path#section"),
+                         "https://site.example/path#section")
+        self.assertEqual(core_redact.redact_url("https://site.example/#/home?phone=13800138000"),
+                         "https://site.example/#/home?phone=13800138000")
+
+    def test_redact_text_handles_fragment_url(self):
+        out = core_redact.redact_text(
+            "redirect https://site.example/#/home?token=FRAGTOK&phone=1 failed")
+        self.assertNotIn("FRAGTOK", out)
+        self.assertIn("https://site.example/#/home?token=***&phone=1", out)
+
+
+class UrlSecretsTest(unittest.TestCase):
+    """R7：从 URL 提取无 scheme 也会被回显的凭据片段（userinfo/query/fragment）。"""
+
+    def test_userinfo_and_query_values_collected(self):
+        url = "https://alice:secret@fake.example/?token=TOK&x=1&phone=13800138000"
+        got = core_redact.url_secrets(url)
+        self.assertIn("alice", got)
+        self.assertIn("secret", got)
+        self.assertIn("TOK", got)
+        self.assertIn("secret@fake.example", got, "InvalidURL 会把 pass@host 当 port 片段回显")
+        self.assertIn("alice:secret@fake.example", got)
+        self.assertNotIn("13800138000", got, "非凭据参数 phone 不收集")
+        self.assertEqual(got, sorted(got, key=len, reverse=True))
+        msg = core_redact.scrub_text("connect failed for " + url, got)
+        self.assertIn("https://fake.example/?token=***&x=1&phone=13800138000", msg)
+        self.assertNotIn("secret@fake.example", msg)
+
+    def test_percent_encoded_and_fragment_values(self):
+        got = core_redact.url_secrets("https://u:p%40ss@h.example/?token=a%20b&phone=1")
+        self.assertIn("p%40ss", got)
+        self.assertIn("p@ss", got)
+        self.assertIn("a b", got)
+        self.assertIn("a%20b", got)
+        frag = core_redact.url_secrets("https://site.example/#/home?token=FRAGTOK&phone=111")
+        self.assertEqual(frag, ["FRAGTOK"])
+        acc = core_redact.url_secrets("https://site.example/#access_token=ACC123&token_type=bearer")
+        self.assertEqual(acc, ["ACC123"], "token_type 不是凭据参数")
+        self.assertEqual(core_redact.url_secrets("https://site.example/#/login"), [])
+        self.assertEqual(core_redact.url_secrets("https://site.example/order/list?phone=138"), [])
+        self.assertEqual(core_redact.url_secrets(""), [])
+
+    def test_scrub_text_scheme_less_fragments_and_host_preserved(self):
+        values = core_redact.url_secrets(
+            "https://alice:secret@fake.example/login?token=TOK&x=1&phone=13800138000")
+        invalid = core_redact.scrub_text(
+            "InvalidURL: nonnumeric port: 'secret@fake.example'", values)
+        self.assertNotIn("secret@fake.example", invalid)
+        self.assertIn("InvalidURL", invalid)
+        echo = core_redact.scrub_text("Error: unauthorized token=TOK while phone=13800138000", values)
+        self.assertEqual(echo, "Error: unauthorized token=*** while phone=13800138000")
+        full = core_redact.scrub_text(
+            "Error: open failed for https://alice:secret@fake.example/login?token=TOK&x=1", values)
+        self.assertEqual(full, "Error: open failed for https://fake.example/login?token=***&x=1",
+                         "完整 URL 保持 host，只脱 userinfo/token（不被组合片段整段吃掉）")
+
+    def test_short_tokens_not_collected(self):
+        self.assertEqual(core_redact.url_secrets("https://h/?token=ab"), [])
+        self.assertEqual(core_redact.url_secrets(None), [])
+
 
 class ReportCopyTest(unittest.TestCase):
     def test_old_dirty_events_are_redacted_before_copy(self):
@@ -104,6 +215,44 @@ class ReportCopyTest(unittest.TestCase):
             self.assertNotIn("SECRET", copied)
             self.assertNotIn("alice:S3cretPwd", copied)
             self.assertIn("phone=13800138000", copied)
+
+
+    def test_report_scrubs_base_url_secrets_in_summary_and_html(self):
+        """R7 扫尾：report 写 summary.md / report.html 前按 baseUrl 凭据再洗一遍（含 case title/error）。"""
+        run_id = "20261214-120000-urls"
+        base = "https://alice:secret@fake.example/?token=TOK&phone=13800138000"
+        with tempfile.TemporaryDirectory() as d:
+            root = Path(d)
+            (root / ".aat").mkdir()
+            (root / ".aat" / "config.json").write_text(json.dumps({"baseUrl": base}), encoding="utf-8")
+            run_dir = root / ".aat" / "runs" / run_id
+            (run_dir / "events").mkdir(parents=True)
+            (run_dir / "events" / "CASE-01.jsonl").write_text(json.dumps({
+                "schemaVersion": 1, "kind": "console",
+                "text": "failed at secret@fake.example token=TOK phone=13800138000",
+            }, ensure_ascii=False) + "\n", encoding="utf-8")
+            (run_dir / "results.json").write_text(json.dumps({
+                "schemaVersion": 1, "runId": run_id, "startedAt": "2026-12-14T12:00:00+08:00",
+                "fingerprint": {"os": "darwin-arm64"},
+                "summary": {"total": 1, "passed": 0, "failed": 1, "skipped": 0},
+                "cases": [{
+                    "id": "CASE-01",
+                    "title": "打开 https://alice:secret@fake.example/x?token=TOK&phone=13800138000",
+                    "status": "failed",
+                    "error": {"message": "boom https://alice:secret@fake.example/x?token=TOK&phone=13800138000"},
+                }],
+            }), encoding="utf-8")
+            r = subprocess.run([sys.executable, "-m", "aatpy", "report", "--html", "--json"],
+                               cwd=root, capture_output=True, text=True, env={"PYTHONPATH": str(ROOT)})
+            self.assertEqual(r.returncode, 0, r.stderr)
+            summary = (root / "test-report" / "summary.md").read_text(encoding="utf-8")
+            html = (root / "test-report" / "report.html").read_text(encoding="utf-8")
+            events = (root / "test-report" / "evidence" / "events" / "CASE-01.jsonl").read_text(encoding="utf-8")
+        for text in (summary, html, events):
+            for bad in ("alice", "secret", "TOK", "secret@fake.example"):
+                self.assertNotIn(bad, text)
+            self.assertIn("token=***", text)
+            self.assertIn("phone=13800138000", text)
 
 
 class DefaultLogTest(unittest.TestCase):
@@ -264,6 +413,21 @@ class MainOutputSanitizationTest(unittest.TestCase):
         data = json.loads(out)
         self.assertEqual(data["url"], "https://h/x?token=***&ok=1")
         self.assertIn("phone=13800138000", data["note"], "非凭据 query 参数不误伤")
+
+    def test_fragment_credentials_redacted_in_output(self):
+        class Mod:
+            @staticmethod
+            def run(ctx):
+                return {"data": {"url": "https://alice:secret@h/#/home?token=TOK&phone=1"},
+                        "exitCode": 0}
+
+        rc, out, err = self._run(Mod, ["version", "--json", "--no-log"])
+        self.assertEqual(rc, 0, err)
+        self.assertNotIn("alice", out)
+        self.assertNotIn("secret", out)
+        self.assertNotIn("TOK", out)
+        data = json.loads(out)
+        self.assertEqual(data["url"], "https://h/#/home?token=***&phone=1")
 
     def test_internal_error_redacts_url(self):
         class Mod:

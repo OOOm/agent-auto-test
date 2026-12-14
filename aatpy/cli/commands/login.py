@@ -23,7 +23,7 @@ from aatpy.core.browser_session import resolve_session
 from aatpy.core.clidriver import CliDriver, CliError
 from aatpy.core.config import load_config
 from aatpy.core.errors import EXIT, AatError, env, usage
-from aatpy.core.redact import redact_url, scrub_exception, scrub_text
+from aatpy.core.redact import redact_url, scrub_exception, scrub_text, url_secrets
 
 meta = {"name": "login", "summary": "登录一次：验证码问人一次，之后无头自动跑",
         "usage": "aatpy login --url <登录页> [--session <名>] [--save <文件>] [--timeout <秒>] "
@@ -360,9 +360,13 @@ def run(ctx):
                         fix=f"补上 {want}；先跑一次带全参数的 login 让 question.json 记住它们，"
                             "续跑时只需 --captcha <答案>")
 
-    # R1：本次运行可能进入 CLI 错误文本（回显 run-code JS）的已知敏感值。
-    # 密码/验证码答案必须零出现；账号按 docs/04 不进 browser.action.error / --json / stderr。
+    # R1/R7：本次运行可能进入 CLI 错误文本（回显 run-code JS 或 `secret@host` 片段）的已知敏感值。
+    # 密码/验证码答案必须零出现；账号按 docs/04 不进 browser.action.error / --json / stderr；
+    # 登录页 URL 的 userinfo/query/fragment 凭据值也并入清洗集合。
     secret_values = [v for v in (password, answer, user_val) if isinstance(v, str) and v]
+    for item in url_secrets(url if isinstance(url, str) else ""):
+        if item not in secret_values:
+            secret_values.append(item)
 
     # ---- 审计与浏览器（以上全部校验在启动浏览器之前完成）
     log = ctx.get("log")

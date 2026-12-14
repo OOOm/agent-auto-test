@@ -79,11 +79,15 @@ def _run_code(state: dict, js: str) -> None:
     if "querySelectorAll" in js:
         if state.get("fail_collect_echo"):
             _fail("Error: collect failed on " + str(state.get("url") or "") + " code=" + js)
+        if state.get("collect_fail_message"):
+            _fail(str(state["collect_fail_message"]))
         _emit(state.get("nodes") or [])
         return
     if "await page.url()" in js:
         if state.get("fail_current_url_echo"):
             _fail("Error: CLI failed on " + str(state.get("url") or "") + " while reading current URL")
+        if state.get("current_url_fail_message"):
+            _fail(str(state["current_url_fail_message"]))
         _emit(state.get("url", ""))
         return
     if "page.title()" in js:
@@ -171,6 +175,8 @@ def main(argv) -> int:
             _fail("Error: browser failed to launch")
         if state.get("fail_open_echo"):
             _fail("Error: open failed for " + url)
+        if state.get("open_fail_message"):
+            _fail(str(state["open_fail_message"]))
         state["open"] = True
         state["closed"] = False
         state["url"] = url
@@ -184,6 +190,8 @@ def main(argv) -> int:
         url = next((a for a in rest if not a.startswith("-")), "")
         if state.get("fail_goto_echo"):
             _fail("Error: goto failed for " + url)
+        if state.get("goto_fail_message"):
+            _fail(str(state["goto_fail_message"]))
         state["url"] = url
         state["goto_count"] = int(state.get("goto_count") or 0) + 1
         _save(state_path, state)

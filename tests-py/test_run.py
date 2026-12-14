@@ -188,5 +188,99 @@ class RunDriverOverrideTest(unittest.TestCase):
             self.assertFalse((root / ".aat" / "runs").exists(), "用法错误不应先建 run 目录")
 
 
+class RunUrlSecretScrubTest(unittest.TestCase):
+    """R7 扫尾：site-unreachable / collectError.stderr / case error / results.json 不含 URL 凭据。"""
+
+    DIRTY = "https://alice:secret@fake.example/x?token=TOK&phone=13800138000"
+
+    def test_real_invalid_url_userinfo_not_in_site_unreachable(self):
+        with tempfile.TemporaryDirectory() as d:
+            root = Path(d)
+            (root / "tests").mkdir()
+            (root / ".aat").mkdir()
+            (root / ".aat" / "config.json").write_text(json.dumps({
+                "baseUrl": "https://alice:secret@fake.example/?token=TOK&phone=13800138000",
+                "runner": {"kind": "pytest"},
+            }), encoding="utf-8")
+            with patch.object(run_cmd.subprocess, "run", side_effect=AssertionError("不应跑 pytest")):
+                with self.assertRaises(AatError) as caught:
+                    run_cmd.run({"root": root, "flags": {}, "sub": None,
+                                 "positional": [], "command": "run"})
+            e = caught.exception
+            self.assertEqual((e.code, e.exit_code), ("env.site-unreachable", 3))
+            for bad in ("alice", "secret", "TOK", "secret@fake.example"):
+                self.assertNotIn(bad, e.message)
+            self.assertIn("https://fake.example/?token=***&phone=13800138000", e.message)
+
+    def test_pytest_collect_error_stderr_scrubbed(self):
+        with tempfile.TemporaryDirectory() as d:
+            (Path(d) / "tests").mkdir()
+            with patch.object(run_cmd.subprocess, "run",
+                              side_effect=_fake_pytest([], 5, "fatal at " + self.DIRTY)):
+                with self.assertRaises(AatError):
+                    run_cmd.run(_ctx(d))
+            text = json.dumps(_results(d)["collectError"], ensure_ascii=False)
+        for bad in ("alice", "secret", "TOK"):
+            self.assertNotIn(bad, text)
+        self.assertIn("token=***", text)
+        self.assertIn("phone=13800138000", text)
+
+    def test_pytest_case_error_longrepr_scrubbed(self):
+        with tempfile.TemporaryDirectory() as d:
+            (Path(d) / "tests").mkdir()
+            tests = [{"nodeid": "tests/test_x.py::test_case_01_fail", "outcome": "failed",
+                      "duration": 0.1, "call": {"longrepr": "assert failed at " + self.DIRTY}}]
+            with patch.object(run_cmd.subprocess, "run", side_effect=_fake_pytest(tests, 1)):
+                result = run_cmd.run(_ctx(d))
+            self.assertEqual(result["exitCode"], 1)
+            err = _results(d)["cases"][0]["error"]
+            text = json.dumps(err, ensure_ascii=False)
+        for bad in ("alice", "secret", "TOK"):
+            self.assertNotIn(bad, text)
+        self.assertIn("token=***", text)
+        self.assertIn("phone=13800138000", text)
+
+    def test_missing_report_detail_stderr_scrubbed(self):
+        with tempfile.TemporaryDirectory() as d:
+            (Path(d) / "tests").mkdir()
+            proc = _Proc(1, "No module named pytest at " + self.DIRTY)
+            with patch.object(run_cmd.subprocess, "run", return_value=proc):
+                with self.assertRaises(AatError) as caught:
+                    run_cmd.run(_ctx(d))
+        e = caught.exception
+        self.assertEqual(e.code, "env.run-report-missing")
+        text = json.dumps(e.detail, ensure_ascii=False)
+        for bad in ("alice", "secret", "TOK"):
+            self.assertNotIn(bad, text)
+        self.assertIn("token=***", text)
+
+    def test_node_case_error_and_title_scrubbed_in_results(self):
+        with tempfile.TemporaryDirectory() as d:
+            root = Path(d)
+            (root / "tests").mkdir()
+            (root / ".aat").mkdir()
+            (root / ".aat" / "config.json").write_text(json.dumps({
+                "runner": {"kind": "playwright-node"}}), encoding="utf-8")
+            fake = {
+                "schemaVersion": 1, "runId": "R-URL", "startedAt": "2026-12-14T10:00:00+08:00",
+                "durationMs": 1, "command": {"kind": "playwright-node", "argv": []},
+                "fingerprint": {"runner": "playwright-node"},
+                "evidence": {"enabled": True, "source": "runner"},
+                "summary": {"total": 1, "passed": 0, "failed": 1, "skipped": 0, "flaky": 0},
+                "cases": [{"id": "CASE-01", "title": "打开 " + self.DIRTY, "status": "failed",
+                           "durationMs": 1, "retries": 0,
+                           "error": "boom at " + self.DIRTY}],
+            }
+            with patch("aatpy.core.node_runner.run_node", return_value=(fake, 1)):
+                result = run_cmd.run({"root": root, "flags": {}, "sub": None,
+                                      "positional": [], "command": "run"})
+            self.assertEqual(result["exitCode"], 1)
+            text = json.dumps(_results(root), ensure_ascii=False)
+        for bad in ("alice", "secret", "TOK"):
+            self.assertNotIn(bad, text)
+        self.assertIn("token=***", text)
+        self.assertIn("phone=13800138000", text)
+
+
 if __name__ == "__main__":
     unittest.main()

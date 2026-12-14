@@ -220,19 +220,60 @@ class RealProbeTest(unittest.TestCase):
     """真实探针函数本身的离线行为（不依赖本机环境）。"""
 
     def test_probe_target_redacts_url_credentials(self):
-        """G8：baseUrl 里的 userinfo / 凭据 query 不进 doctor 的 detail（--json/文本输出）。"""
+        """G8/R7：baseUrl 里的 userinfo / 凭据 query 不进 doctor 的 detail；why 里的无 scheme 片段也清洗。"""
         with tempfile.TemporaryDirectory() as d:
             root = Path(d)
             (root / ".aat").mkdir()
             (root / ".aat" / "config.json").write_text(json.dumps({
-                "baseUrl": "https://alice:secret@fake.example/?token=TOK&x=1"
+                "baseUrl": "https://alice:secret@fake.example/?token=TOK&phone=13800138000"
             }), encoding="utf-8")
-            with patch("aatpy.core.net.reachable", return_value=(False, "连接超时")):
+            with patch("aatpy.core.net.reachable",
+                       return_value=(False, "InvalidURL: nonnumeric port: 'secret@fake.example'")):
                 p = doctor_cmd.probe_target({"root": root})
         self.assertFalse(p["ok"])
-        for bad in ("alice", "secret", "TOK"):
+        for bad in ("alice", "secret", "TOK", "secret@fake.example"):
             self.assertNotIn(bad, p["detail"])
-        self.assertIn("https://fake.example/?token=***&x=1", p["detail"])
+        self.assertIn("https://fake.example/?token=***&phone=13800138000", p["detail"])
+        self.assertIn("InvalidURL", p["detail"])
+
+    def test_probe_target_real_reachable_invalid_url_scrubs_scheme_less_fragment(self):
+        """R7：不 mock reachable，使用真实 urllib InvalidURL（非数字端口 'secret@fake.example'）。"""
+        base = "https://alice:secret@fake.example/?token=TOK&phone=13800138000"
+        with tempfile.TemporaryDirectory() as d:
+            root = Path(d)
+            (root / ".aat").mkdir()
+            (root / ".aat" / "config.json").write_text(json.dumps({"baseUrl": base}), encoding="utf-8")
+            p = doctor_cmd.probe_target({"root": root})     # 不 mock！
+        self.assertFalse(p["ok"])
+        for bad in ("alice", "secret", "TOK", "secret@fake.example"):
+            self.assertNotIn(bad, p["detail"])
+        self.assertIn("https://fake.example/?token=***&phone=13800138000", p["detail"])
+        self.assertIn("InvalidURL", p["detail"])
+        self.assertIn("phone=13800138000", p["detail"])
+
+    def test_doctor_cli_real_target_scrubs_scheme_less_fragment(self):
+        """R7：doctor --json / 文本输出（真实 probe_target + 其他探针打桩）不含 baseUrl 凭据片段。"""
+        base = "https://alice:secret@fake.example/?token=TOK&phone=13800138000"
+        orig_target = doctor_cmd.probe_target
+        with tempfile.TemporaryDirectory() as d:
+            root = Path(d)
+            (root / ".aat").mkdir()
+            (root / ".aat" / "config.json").write_text(json.dumps({
+                "baseUrl": base, "browser": {"driver": "cli"},
+                "runner": {"kind": "playwright-node"},
+            }), encoding="utf-8")
+            with patched(), patch.object(doctor_cmd, "probe_target", side_effect=orig_target):
+                out, err = io.StringIO(), io.StringIO()
+                with redirect_stdout(out), redirect_stderr(err):
+                    rc = main(["doctor", "--cwd", str(root), "--json", "--no-log"])
+        self.assertEqual(rc, 0, out.getvalue() + err.getvalue())
+        data = json.loads(out.getvalue())
+        target = next(p for p in data["probes"] if p["name"] == "target")
+        text = out.getvalue() + err.getvalue() + json.dumps(target, ensure_ascii=False)
+        for bad in ("alice", "secret", "TOK", "secret@fake.example"):
+            self.assertNotIn(bad, text)
+        self.assertIn("https://fake.example/?token=***&phone=13800138000", target["detail"])
+        self.assertIn("phone=13800138000", target["detail"])
 
     def test_probe_node_runs_version_with_utf8_and_detects_missing(self):
         with patch.object(doctor_cmd.shutil, "which", return_value="/usr/bin/node"), \

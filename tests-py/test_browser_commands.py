@@ -38,6 +38,16 @@ AUTH_FILE = "recon-auth.json"
 # G8：带 userinfo + 凭据 query 的 URL；脱敏后应为 https://fake.example/login?token=***&x=1
 DIRTY_URL = "https://alice:secret@fake.example/login?token=TOK&x=1"
 SAFE_URL = "https://fake.example/login?token=***&x=1"
+# R6/R7/R8：path / hash 路由 / 无 scheme 回显片段
+DIRTY_PATH_URL = "https://alice:secret@site.example/order/list?token=SECRETTOKEN123&phone=13800138000"
+SAFE_PATH_URL = "https://site.example/order/list?token=***&phone=13800138000"
+DIRTY_FRAG_URL = "https://alice:secret@site.example/#/home?token=FRAGTOK789&phone=13800138000"
+SAFE_FRAG_URL = "https://site.example/#/home?token=***&phone=13800138000"
+FRAG_LOGIN_URL = "https://alice:secret@site.example/#/login?token=FRAGTOK789&phone=13800138000"
+SAFE_LOGIN_URL = "https://site.example/#/login?token=***&phone=13800138000"
+INVALID_URL_MSG = "Error: InvalidURL: nonnumeric port: 'secret@fake.example'"
+TOKEN_ECHO_MSG = "Error: unauthorized token=SECRETTOK456"
+TOKEN_ECHO_URL = "https://site.example/home?token=SECRETTOK456&phone=13800138000"
 
 
 def run_cli(argv):
@@ -168,7 +178,7 @@ class FakeCliBase(unittest.TestCase):
         """会落盘的文本产物：日志 / 探索证据 / login 问题与状态 / run 结果 / 报告。"""
         bases = [self.root / ".aat" / "logs", self.root / ".aat" / "explore",
                  self.root / ".aat" / "login", self.root / ".aat" / "runs",
-                 self.root / "test-report"]
+                 self.root / ".aat" / "facts", self.root / "test-report"]
         out = []
         for base in bases:
             if base.is_dir():
@@ -191,6 +201,14 @@ class FakeCliBase(unittest.TestCase):
                 if secret and secret in (text or ""):
                     hits.append(f"{label} 含明文 {secret!r}")
         self.assertEqual(hits, [], "凭据不得落盘/回显：" + "；".join(hits))
+
+    def assert_no_secret_paths(self, *secrets):
+        hits = []
+        for path in self.root.rglob("*"):
+            for secret in secrets:
+                if secret and secret in path.name:
+                    hits.append(f"{path.relative_to(self.root)} 文件名含 {secret!r}")
+        self.assertEqual(hits, [], "文件名/路径不得含凭据：" + "；".join(hits))
 
     def explore_rows(self):
         rows = []
@@ -1335,6 +1353,239 @@ class LoginCommandTest(FakeCliBase):
 
 
 # ---------------------------------------------------------------- 审计链 / log 查询
+
+
+class ReconDefaultPageNameTest(FakeCliBase):
+    """R6：recon 默认 page 名只取 path / hash 路由末段，userinfo/query/fragment query 不参与。"""
+
+    def test_default_page_name_helper_cases(self):
+        from aatpy.core.anchors import page_name_from_url, page_slug
+        cases = {
+            "http://x/": "x",
+            "http://fake/#/list": "list",
+            "https://alice:secret@site.example/": "site-example",
+            "https://alice:secret@site.example/order/list?token=SECRETTOKEN123&phone=13800138000": "list",
+            "https://alice:secret@site.example/#/login?token=TOK": "login",
+            "https://alice:secret@site.example/#/orders/detail?token=TOK": "detail",
+            "https://site.example/?token=TOK": "site-example",
+            "http://127.0.0.1:4173/": "127-0-0-1-4173",
+            "https://site.example/index.html#/login": "login",
+            "https://site.example/order/list#section": "list",
+            "https://site.example/#access_token=TOK&token_type=bearer": "site-example",
+            "http://x/index.html": "index-html",
+        }
+        for url, want in cases.items():
+            with self.subTest(url=url):
+                self.assertEqual(page_slug(page_name_from_url(url)), want)
+        self.assertEqual(page_name_from_url(""), "")
+        self.assertEqual(page_name_from_url("http://[::1/x"), "")
+
+    def test_recon_default_page_names_matrix(self):
+        """不传 --name：path / hash 路由 / host 回退与 URL 凭据脱敏（含 phone 保留）。"""
+        matrix = [
+            ("http://fake/#/list", "list", (), "http://fake/#/list"),
+            ("http://x/", "x", (), "http://x/"),
+            (DIRTY_PATH_URL, "list", ("alice", "secret", "SECRETTOKEN123", "TOK"), SAFE_PATH_URL),
+            (FRAG_LOGIN_URL, "login", ("alice", "secret", "FRAGTOK789", "TOK"), SAFE_LOGIN_URL),
+            ("https://site.example/?token=TOK&phone=13800138000", "site-example",
+             ("TOK",), "https://site.example/?token=***&phone=13800138000"),
+        ]
+        for url, page, secrets, safe_url in matrix:
+            with self.subTest(url=url):
+                self.patch_state(open=False, url="", nodes=NODES)
+                rc, out, err = self.invoke("recon", "--url", url, "--json")
+                self.assertEqual(rc, 0, err)
+                data = json.loads(out)
+                self.assertEqual(data["page"], page)
+                self.assertEqual(data["path"], f".aat/facts/{page}.json")
+                self.assertEqual(data["screenshot"], f".aat/facts/{page}.png")
+                self.assertEqual(data["url"], safe_url)
+                facts = self.read_json(self.root / ".aat" / "facts" / f"{page}.json")
+                self.assertEqual(facts["url"], safe_url)
+                self.assert_no_secret(*secrets, texts=(out, err))
+                self.assert_no_secret_paths(*secrets)
+                if "phone=" in url:
+                    self.assertIn("phone=13800138000", data["url"])
+                shot_actions = [a for a in self.actions(self.last_run_id) if a["action"] == "shot"]
+                self.assertEqual(shot_actions[0]["target"], f".aat/facts/{page}.png")
+
+    def test_recon_without_name_collect_failure_no_leak(self):
+        self.patch_state(open=True, url=DIRTY_PATH_URL, fail_collect_echo=True)
+        rc, out, err = self.invoke("recon", "--url", DIRTY_PATH_URL, "--json")
+        self.assertEqual(rc, 3, err)
+        self.assertEqual(json.loads(out)["error"]["code"], "env.cli-failed")
+        self.assert_no_secret("alice", "secret", "SECRETTOKEN123", "TOK", texts=(out, err))
+        self.assert_no_secret_paths("alice", "secret", "SECRETTOKEN123", "TOK")
+        facts_dir = self.root / ".aat" / "facts"
+        self.assertEqual(list(facts_dir.iterdir()) if facts_dir.is_dir() else [], [],
+                         "失败时不应写出 facts 文件（文件名也不得带凭据）")
+        actions = self.actions(self.last_run_id)
+        failed = next(a for a in actions if a["ok"] is False)
+        self.assertEqual(failed["action"], "collect")
+        self.assertIn("token=***", failed["error"])
+        self.assertNotIn("alice", json.dumps(actions, ensure_ascii=False))
+
+    def test_recon_without_name_no_log_open_failure_no_leak(self):
+        self.patch_state(open=False, open_fail_message=INVALID_URL_MSG)
+        rc, out, err = self.invoke("recon", "--url", "https://alice:secret@fake.example/home?token=TOK",
+                                   "--no-log", "--json")
+        self.assertEqual(rc, 3, err)
+        self.assertEqual(json.loads(out)["error"]["code"], "env.cli-failed")
+        self.assertIn("InvalidURL", err)
+        self.assert_no_secret("alice", "secret", "TOK", "secret@fake.example", texts=(out, err))
+        self.assert_no_secret_paths("alice", "secret", "TOK", "secret@fake.example")
+        self.assertFalse((self.root / ".aat" / "logs").exists(), "--no-log 不建日志目录")
+
+    def test_recon_explicit_name_that_is_dirty_url_is_sanitized(self):
+        self.patch_state(open=False, url="")
+        rc, out, err = self.invoke("recon", "--url", DIRTY_PATH_URL, "--name", DIRTY_PATH_URL, "--json")
+        self.assertEqual(rc, 0, err)
+        data = json.loads(out)
+        self.assertEqual((data["page"], data["path"]), ("list", ".aat/facts/list.json"))
+        self.assert_no_secret("alice", "secret", "SECRETTOKEN123", "TOK", texts=(out, err))
+        self.assert_no_secret_paths("alice", "secret", "SECRETTOKEN123", "TOK")
+
+
+class FragmentEchoSweepTest(FakeCliBase):
+    """R7 矩阵：无 scheme 凭据片段（InvalidURL `secret@host` / `token=...`）经 fake CLI 回显。"""
+
+    CASES = [
+        ("invalidurl", "https://alice:secret@fake.example/home?token=TOK",
+         INVALID_URL_MSG, ("alice", "secret", "TOK", "secret@fake.example")),
+        ("token", TOKEN_ECHO_URL, TOKEN_ECHO_MSG,
+         ("SECRETTOK456",)),
+    ]
+
+    def _commands(self, url, no_log=False):
+        tail = ["--no-log", "--json"] if no_log else ["--json"]
+        return {
+            "do goto": ["do", "goto", url, *tail],
+            "do attach": ["do", "attach", "--url", url, *tail],
+            "recon": ["recon", "--url", url, *tail],
+            "login": ["login", "--url", url, "--session", "login",
+                      "--user-selector", "#user", "--user", "010400",
+                      "--password-selector", "#pwd", "--password-env", "AAT_SWEEP_PW",
+                      "--save", "auth-state.json", *tail],
+        }
+
+    CODES = {"do goto": "env.do-failed", "do attach": "env.do-failed",
+             "recon": "env.cli-failed", "login": "env.login-failed"}
+
+    def _run_matrix(self, no_log=False):
+        for label, url, message, secrets in self.CASES:
+            for cmd_label, argv in self._commands(url, no_log=no_log).items():
+                with self.subTest(case=label, cmd=cmd_label):
+                    self.patch_state(open=False, url="", open_fail_message=message)
+                    rc, out, err = self.invoke(*argv, env={"AAT_SWEEP_PW": "SweepSecret!88"})
+                    self.assertEqual(rc, 3, err)
+                    self.assertEqual(json.loads(out)["error"]["code"], self.CODES[cmd_label])
+                    self.assert_no_secret(*secrets, "SweepSecret!88", texts=(out, err))
+                    self.assert_no_secret_paths(*secrets)
+                    self.assertIn("***", out + err)
+                    if cmd_label == "login":
+                        # 账号按 DECISION-003 仅保留在 command.start.argv；错误载荷/其他产物不得含
+                        self.assertNotIn("010400", out + err)
+                        self.assertNotIn("SweepSecret!88", out + err)
+                        for path in self.all_text_artifacts():
+                            if path.parent.name == "logs":
+                                continue
+                            self.assertNotIn("010400", path.read_text(encoding="utf-8", errors="ignore"))
+                        browser = [e for e in self.events(self.last_run_id)
+                                   if e.get("event") in ("browser.action", "human.intervention")]
+                        self.assertNotIn("010400", json.dumps(browser, ensure_ascii=False))
+
+    def test_fragment_echo_never_leaks_across_commands(self):
+        self._run_matrix(no_log=False)
+
+    def test_fragment_echo_no_log_never_leaks(self):
+        self._run_matrix(no_log=True)
+        self.assertFalse((self.root / ".aat" / "logs").exists(), "--no-log 不建日志目录")
+
+
+class FragmentAndExploreRedactionTest(FakeCliBase):
+    """R8 fragment/hash query 与 R9 explore 文本字段（click.text/fill.label/press.key）脱敏。"""
+
+    def test_do_goto_fragment_credentials_redacted(self):
+        self.patch_state(open=False, url="")
+        rc, out, err = self.invoke("do", "goto", DIRTY_FRAG_URL, "--json")
+        self.assertEqual(rc, 0, err)
+        data = json.loads(out)
+        self.assertEqual(data["url"], SAFE_FRAG_URL)
+        row = next(r for r in self.explore_rows() if r["kind"] == "goto")
+        self.assertEqual(row["url"], SAFE_FRAG_URL)
+        action = self.actions(self.last_run_id)[0]
+        self.assertEqual(action["target"], SAFE_FRAG_URL)
+        argv = self.events(self.last_run_id)[0]["argv"]
+        self.assertTrue(any(SAFE_FRAG_URL in str(x) for x in argv))
+        self.assert_no_secret("alice", "secret", "FRAGTOK789", "TOK", texts=(out, err))
+        self.assertIn("phone=13800138000", out)
+
+    def test_do_click_url_text_redacted_in_explore_and_output(self):
+        self.patch_state(open=True, url=HOME_URL)
+        dirty_text = "https://alice:secret@site.example/x?token=TOK&phone=13800138000"
+        rc, out, err = self.invoke("do", "click", dirty_text, "--json")
+        self.assertEqual(rc, 0, err)
+        data = json.loads(out)
+        self.assertEqual(data["text"], "https://site.example/x?token=***&phone=13800138000")
+        row = next(r for r in self.explore_rows() if r["kind"] == "click")
+        self.assertEqual(row["text"], "https://site.example/x?token=***&phone=13800138000")
+        self.assert_no_secret("alice", "secret", "TOK", texts=(out, err))
+        self.assertIn("phone=13800138000", out)
+
+    def test_do_fill_url_label_redacted_in_explore_and_output(self):
+        self.patch_state(open=True, url=HOME_URL)
+        label = "https://alice:secret@site.example/label?token=TOK"
+        rc, out, err = self.invoke("do", "fill", label, "MyVal!99", "--json")
+        self.assertEqual(rc, 0, err)
+        data = json.loads(out)
+        self.assertEqual(data["label"], "https://site.example/label?token=***")
+        row = next(r for r in self.explore_rows() if r["kind"] == "fill")
+        self.assertEqual((row["label"], row["value"]), ("https://site.example/label?token=***", "***"))
+        self.assert_no_secret("alice", "secret", "TOK", "MyVal!99", texts=(out, err))
+
+    def test_do_press_url_key_redacted(self):
+        self.patch_state(open=True, url=HOME_URL)
+        key = "https://alice:secret@site.example/x?token=TOK"
+        rc, out, err = self.invoke("do", "press", key, "--json")
+        self.assertEqual(rc, 0, err)
+        data = json.loads(out)
+        self.assertEqual(data["key"], "https://site.example/x?token=***")
+        row = next(r for r in self.explore_rows() if r["kind"] == "press")
+        self.assertEqual(row["key"], "https://site.example/x?token=***")
+        self.assert_no_secret("alice", "secret", "TOK", texts=(out, err))
+
+    def test_do_shot_url_like_name_uses_route_segment(self):
+        self.patch_state(open=True, url=HOME_URL)
+        rc, out, err = self.invoke(
+            "do", "shot", "https://alice:secret@site.example/report?token=TOK", "--json")
+        self.assertEqual(rc, 0, err)
+        data = json.loads(out)
+        self.assertEqual(data["shot"].rsplit("/", 1)[-1], "report.png")
+        self.assert_no_secret("alice", "secret", "TOK", texts=(out, err))
+        self.assert_no_secret_paths("alice", "secret", "TOK")
+
+    def test_login_question_url_fragment_redacted(self):
+        self.patch_state(open=False, url="", captcha_present=True)
+        rc, out, err = self.invoke(
+            "login", "--url", FRAG_LOGIN_URL, "--session", "login",
+            "--captcha-selector", "#captchaImg", "--captcha-input", "#captcha",
+            "--submit", "#loginBtn", "--save", "auth-state.json", "--json")
+        self.assertEqual(rc, 4, err)
+        q = self.read_json(self.root / ".aat" / "login" / "question.json")
+        self.assertEqual(q["url"], SAFE_LOGIN_URL)
+        self.assert_no_secret("alice", "secret", "FRAGTOK789", "TOK", texts=(out, err))
+        self.assert_no_secret_paths("alice", "secret", "FRAGTOK789", "TOK")
+
+    def test_login_save_only_fragment_url_redacted(self):
+        self.patch_state(open=True, url=DIRTY_FRAG_URL)
+        rc, out, err = self.invoke("login", "--save-only", "--session", "login",
+                                   "--save", "auth.json", "--json")
+        self.assertEqual(rc, 0, err)
+        data = json.loads(out)
+        self.assertEqual(data["url"], SAFE_FRAG_URL)
+        state = self.read_json(self.root / ".aat" / "login" / "state.json")
+        self.assertEqual(state["url"], SAFE_FRAG_URL)
+        self.assert_no_secret("alice", "secret", "FRAGTOK789", "TOK", texts=(out, err))
 
 
 class AuditChainTest(FakeCliBase):

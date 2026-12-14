@@ -88,7 +88,7 @@ PYTHONPATH=<本 skill 目录> python3 -m aatpy <command>
 - `aatpy do dialog dismiss --session <名>` / `aatpy do dialog accept --session <名>`：显式处理 alert/confirm（对应 CLI 的 `dialog-dismiss` / `dialog-accept`）；**不隐式 accept**，失败报 `env.do-failed` 不吞
 - `aatpy do close --session <名>`：收尾关闭（幂等）；`recon` / `do` / `login` 成功与失败都**不隐式关闭**会话
 - 出错后会话仍在：下一步可直接继续，或 `do attach` / `do goto <url>` 恢复
-- `recon` 复用已开会话：已开用 `goto` 保留 `sessionStorage`，未开才 `open`
+- `recon` 复用已开会话：已开用 `goto` 保留 `sessionStorage`，未开才 `open`；不传 `--name` 时默认 `page` 只取 URL 的 hash 路由 / path 末段（userinfo、query、fragment 内 query 不参与；都没有时取 host[:port]），文件名/audit/输出不带凭据
 
 ### 登录：验证码续跑 + 密码安全
 
@@ -109,7 +109,7 @@ PYTHONPATH=<本 skill 目录> python3 -m aatpy <command>
 
 - 9 个动作：`goto` `attach` `click` `fill` `press` `shot` `snapshot` `dialog` `close`
 - `aatpy do goto <url>` / `do click <文字>` / `do fill <标签> <值>` / `do press [键]` / `do shot [名]` / `do snapshot`
-- 证据落 `.aat/explore/<ts>/`（截图/快照 + `actions.jsonl`，含 `runId` / `browserSessionId` / `browserSession`；`fill` 的值记 `***`）
+- 证据落 `.aat/explore/<ts>/`（截图/快照 + `actions.jsonl`，含 `runId` / `browserSessionId` / `browserSession`；`fill` 的值记 `***`；`click.text`/`fill.label`/`press.key` 等字段里的 URL 凭据同样打码；`do shot` 名若写成 URL 只取路由末段）
 - 未开会话时 `click`/`fill`/`press`/`shot`/`snapshot` 会先隐式 `open about:blank` 再重试（隐式 open 也进审计）
 
 ### 审计（`.aat/logs/<runId>.jsonl`）
@@ -119,9 +119,10 @@ PYTHONPATH=<本 skill 目录> python3 -m aatpy <command>
 - 人工节点写 `human.intervention`（`captcha requested|resolved|timeout`、`manual-login completed|timeout`）
 - `browserSessionId` = `bs-` + sha256(会话名)[:12]，同名跨命令一致；`aatpy log list --session <名|id>` 可按会话过滤；`log show <runId>` 可还原动作与介入
 - `browser.action` **不记**填充值/密码/验证码答案/页面全文；`--no-log` 完全不碰 `.aat/logs/`（`.aat/explore/` 证据照写，`runId:null`）
-- 错误文本回显 CLI 输出前先清洗：`login` 清洗密码/验证码答案/账号（含 JSON/JS 转义）与 URL 凭据，且 `is not open` 分类用原始 CLI 文本；`do fill` 的值在 `command.start.argv`、audit、explore、stderr、`--json` 里一律 `***`；`recon --auth-state` 的 `addCookies`/`addInitScript` 失败只回显步骤摘要（不回显 JS/CLI 原文），超时只报子命令名；`question.json`/`state.json`/facts/explore 里的 URL 也脱敏
-- URL 凭据（userinfo / `token=` 等凭据 query）在**所有**输出（`--json`、stderr、audit、explore、facts、`question.json`/`state.json`、doctor/run 的 URL 消息）一律打码为 `***`；非凭据参数（如 `phone=`）保留；`--no-log` 下 explore/facts 也按同规则脱敏
-- `run` / `smoke` 执行期证据在 `.aat/runs/<runId>/`；准备步骤通过 `results.json.setup` 与报告「准备步骤」引用 setup runId
+- 错误文本回显 CLI 输出前先清洗：`login` 清洗密码/验证码答案/账号（含 JSON/JS 转义）与 URL 凭据，且 `is not open` 分类用原始 CLI 文本；`do fill` 的值在 `command.start.argv`、audit、explore、stderr、`--json` 里一律 `***`；`recon --auth-state` 的 `addCookies`/`addInitScript` 只回显步骤摘要（不回显 JS/CLI 原文）、`open`/`goto` 只留清洗后的 URL/错误、超时只报子命令名；`question.json`/`state.json`/facts/explore 里的 URL 也脱敏
+- URL 凭据（userinfo / 凭据 query / **fragment/hash 路由 query**，以及 CLI/urllib 只回显的无 scheme 片段 `secret@host`、`token=...`）在**所有**输出（`--json`、stderr、audit、explore、facts、`question.json`/`state.json`、`run` 的 results 错误、`report` 的 summary/HTML、doctor/run 的 URL 消息）一律打码为 `***`；非凭据参数（如 `phone=`）保留；`--no-log` 下 explore/facts 也按同规则脱敏
+- 边界：页面正文（snapshot 节点、facts 锚点 `name`/`locator`、explore 文本非 URL 部分）、`--url` 的 path 段保留业务/定位原文；执行期 `.aat/runs/<id>/events` 的 Node 原始事件与 `trace.zip` 属原始证据（`report` 复制 events 时再脱敏，trace 不自动脱敏，外发前自审）
+- `run` / `smoke` 执行期证据在 `.aat/runs/<runId>/`；`results.json` 的 `collectError.stderr`/`cases[].error` 写盘前清洗；准备步骤通过 `results.json.setup` 与报告「准备步骤」引用 setup runId
 
 ## 第一次：装与自检（你可以自己做）
 

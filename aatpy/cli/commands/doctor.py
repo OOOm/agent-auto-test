@@ -214,16 +214,17 @@ def probe_pytest_playwright():
 def probe_target(ctx):
     from aatpy.core.config import load_config
     from aatpy.core.net import reachable
-    from aatpy.core.redact import redact_text, redact_url
+    from aatpy.core.redact import redact_url, scrub_text, url_secrets
     base = (load_config(ctx["root"]) or {}).get("baseUrl")
     if not base:
         return {"name": "target", "ok": True, "blocking": False,
                 "detail": "没配 baseUrl（跳过连通性检查）", "fix": ""}
     ok, why = reachable(base)
     demo = base.rstrip("/") == "http://127.0.0.1:4173"
+    # R7：why 可能回显无 scheme 的凭据片段；reachable 已清洗，这里再用 URL 值兜底
+    detail = scrub_text(f"{redact_url(base)} → {why}", url_secrets(base))
     return {"name": "target", "ok": ok, "blocking": False,
-            "detail": redact_text(f"{redact_url(base)} → {why}")
-                      + ("（还是演示默认地址，记得改成你的站点）" if demo else ""),
+            "detail": detail + ("（还是演示默认地址，记得改成你的站点）" if demo else ""),
             "fix": "" if ok else "站点连不上：确认地址/端口、是否要走 VPN、服务是否已启动"}
 
 

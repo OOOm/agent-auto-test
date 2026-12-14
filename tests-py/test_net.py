@@ -29,6 +29,16 @@ class ReachTest(unittest.TestCase):
     def test_no_base_url(self):
         self.assertFalse(reachable("")[0])
 
+    def test_invalid_url_userinfo_does_not_leak_in_why(self):
+        """R7：真实 urllib 的 InvalidURL 会回显 `secret@host`（无 scheme）；why 必须已清洗。"""
+        url = "https://alice:secret@fake.example/?token=TOK&phone=13800138000"
+        ok, why = reachable(url, timeout=1)
+        self.assertFalse(ok)
+        self.assertIn("InvalidURL", why)
+        for bad in ("alice", "secret", "TOK", "secret@fake.example"):
+            self.assertNotIn(bad, why)
+        self.assertIn("***", why)
+
 
 class PipelineTest(unittest.TestCase):
     def _ctx(self, root, **flags):

@@ -13,12 +13,13 @@ import json
 import time
 from pathlib import Path
 
+from aatpy.core.anchors import page_name_from_url
 from aatpy.core.audit import BrowserAudit
 from aatpy.core.browser_session import resolve_session
 from aatpy.core.clidriver import CliDriver
 from aatpy.core.config import load_config
 from aatpy.core.errors import EXIT, AatError, env, usage
-from aatpy.core.redact import redact_url, scrub_exception, scrub_text
+from aatpy.core.redact import redact_record, redact_url, scrub_exception, scrub_text, url_secrets
 
 ACTIONS = ("goto", "attach", "click", "fill", "press", "shot", "snapshot", "dialog", "close")
 ACTION_FIX = ("aatpy do goto <url> | attach [--url <url>] | click <文字> | fill <标签> <值> | "
@@ -64,20 +65,32 @@ def run(ctx):
     def record(kind: str, **kw) -> None:
         row = {"kind": kind, **kw, "runId": run_id,
                "browserSessionId": session_id, "browserSession": session_name}
+        # R9：explore 不经过 Logger/main 兜底——所有字符串字段（click.text / fill.label /
+        # press.key / url / error 等）在这里统一过 redact_record（URL 凭据 + fragment）。
+        row = redact_record(row)
         with explore_file.open("a", encoding="utf-8") as fh:
             fh.write(json.dumps(row, ensure_ascii=False) + "\n")
 
     def session_fields() -> dict:
         return {"session": session_name, "browserSessionId": session_id, "runId": run_id}
 
-    # R2：fill 的值可能进 CLI 错误文本（回显 run-code JS）；包装前先按它清洗。
+    # R2/R7：本次动作涉及的值（fill 值、URL 的 userinfo/query/fragment 片段等）也可能是
+    # CLI 错误回显的片段（含无 scheme 的 `secret@host`）；执行前收集，统一清洗 audit/输出。
     secret_values: list[str] = []
+
+    def add_secrets(values) -> None:
+        for value in values or ():
+            if isinstance(value, str) and value and value not in secret_values:
+                secret_values.append(value)
+
+    if isinstance(flags.get("url"), str):
+        add_secrets(url_secrets(flags.get("url")))
 
     def scrub(text) -> str:
         return scrub_text(text, secret_values)
 
     def safe_exc(exc):
-        """把异常换成文本已清洗的同类异常（G8：URL 凭据 / fill 值 / JS 回显不进任何输出）。"""
+        """把异常换成文本已清洗的同类异常（G8/R7：URL 凭据片段 / fill 值 / JS 回显不进任何输出）。"""
         return scrub_exception(exc, secret_values)
 
     def ensure_open(fn):
@@ -103,6 +116,7 @@ def run(ctx):
             url = parts[1] if len(parts) > 1 else flags.get("url")
             if not url or url is True:
                 raise usage("goto 需要 URL", code="usage.missing-arg", fix="aatpy do goto http://...")
+            add_secrets(url_secrets(url))
             shown = redact_url(url)
             try:
                 opened = cli.navigate(url, headed=bool(flags.get("headed")))
@@ -129,6 +143,8 @@ def run(ctx):
             if want_url is True:
                 raise usage("--url 需要一个 URL", code="usage.bad-value",
                             fix="aatpy do attach --url http://...")
+            if isinstance(want_url, str):
+                add_secrets(url_secrets(want_url))
             shown_want = redact_url(want_url) if isinstance(want_url, str) else want_url
             try:
                 current = cli.current_url()
@@ -143,6 +159,7 @@ def run(ctx):
                           fix=f"若有弹窗先 aatpy do dialog dismiss --session {session_name}；"
                               "再确认 browser.cli 可用")
             if current is not None:
+                add_secrets(url_secrets(current))
                 shown_current = redact_url(current)
                 audit.action("attach", target=shown_current, opened=False)
                 record("attach", url=shown_current, opened=False)
@@ -170,7 +187,9 @@ def run(ctx):
             if not text:
                 raise usage("click 需要元素文字", code="usage.missing-arg",
                             fix='aatpy do click "查询"')
-            target = str(text)[:200]
+            add_secrets(url_secrets(text) if "://" in str(text) else [])
+            shown_text = scrub(str(text))
+            target = shown_text[:200]
             try:
                 ensure_open(lambda: cli.run_code(
                     f"async page => {{ await page.getByText({json.dumps(text, ensure_ascii=False)}).first().click(); return 1; }}"))
@@ -182,8 +201,8 @@ def run(ctx):
                 raise safe from None
             shot_rel = rel(shot)
             audit.action("click", target=target, evidence=shot_rel)
-            record("click", text=text, shot=shot_rel)
-            return {"data": {"action": "click", "text": text, "shot": shot_rel, "dir": dir_rel,
+            record("click", text=shown_text, shot=shot_rel)
+            return {"data": {"action": "click", "text": shown_text, "shot": shot_rel, "dir": dir_rel,
                              **session_fields()}, "exitCode": EXIT["OK"]}
 
         if action == "fill":
@@ -191,7 +210,11 @@ def run(ctx):
                 raise usage("fill 需要 标签 和 值", code="usage.missing-arg",
                             fix='aatpy do fill "请输入用户名" 010400')
             label, value = parts[1], parts[2]
-            secret_values = [value] if isinstance(value, str) and value else []
+            add_secrets([value] if isinstance(value, str) else [])
+            if "://" in str(label):
+                add_secrets(url_secrets(label))
+            shown_label = scrub(str(label))
+            target = shown_label[:200]
             try:
                 ensure_open(lambda: cli.run_code(
                     "async page => { await page.getByPlaceholder(%s).fill(%s); return 1; }"
@@ -199,29 +222,38 @@ def run(ctx):
             except Exception as e:
                 # CLI 报错可能把 run-code 的 JS 原样回显：先清洗值，再进 audit / explore / stderr / --json
                 safe = scrub_exception(e, secret_values)
-                audit.action("fill", ok=False, target=str(label)[:200], error=scrub(str(safe)))
+                audit.action("fill", ok=False, target=target, error=scrub(str(safe)))
                 raise safe from None
-            audit.action("fill", target=str(label)[:200])
-            record("fill", label=label, value="***")
-            return {"data": {"action": "fill", "label": label, "dir": dir_rel,
+            audit.action("fill", target=target)
+            record("fill", label=shown_label, value="***")
+            return {"data": {"action": "fill", "label": shown_label, "dir": dir_rel,
                              **session_fields()}, "exitCode": EXIT["OK"]}
 
         if action == "press":
             key = parts[1] if len(parts) > 1 else "Enter"
+            add_secrets(url_secrets(key) if "://" in str(key) else [])
+            shown_key = scrub(str(key))
             try:
                 ensure_open(lambda: cli.run_code(
                     f"async page => {{ await page.keyboard.press({json.dumps(key)}); return 1; }}"))
             except Exception as e:
                 safe = safe_exc(e)
-                audit.action("press", ok=False, target=key, error=scrub(str(safe)))
+                audit.action("press", ok=False, target=shown_key, error=scrub(str(safe)))
                 raise safe from None
-            audit.action("press", target=key)
-            record("press", key=key)
-            return {"data": {"action": "press", "key": key, "dir": dir_rel,
+            audit.action("press", target=shown_key)
+            record("press", key=shown_key)
+            return {"data": {"action": "press", "key": shown_key, "dir": dir_rel,
                              **session_fields()}, "exitCode": EXIT["OK"]}
 
         if action == "shot":
-            name = parts[1] if len(parts) > 1 else f"shot-{len(list(out_dir.glob('shot-*.png'))) + 1}"
+            raw_name = parts[1] if len(parts) > 1 else None
+            if isinstance(raw_name, str) and "://" in raw_name:
+                # R6/R7：shot 名若写成 URL，只取 hash 路由 / path 末段，别让凭据进文件名
+                name = page_name_from_url(raw_name) or "shot"
+            elif raw_name is not None:
+                name = str(raw_name)
+            else:
+                name = f"shot-{len(list(out_dir.glob('shot-*.png'))) + 1}"
             shot = out_dir / f"{name}.png"
             try:
                 ensure_open(lambda: cli.screenshot(shot))
@@ -248,6 +280,7 @@ def run(ctx):
                 safe = safe_exc(e)
                 audit.action("snapshot", ok=False, error=scrub(str(safe)))
                 raise safe from None
+            add_secrets(url_secrets(url))
             shown_snap = redact_url(url)
             snap = out_dir / "snapshot.json"
             snap.write_text(json.dumps(nodes, ensure_ascii=False, indent=2), encoding="utf-8")

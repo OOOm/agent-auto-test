@@ -11,12 +11,12 @@ screenshot → close）；`--auth-state` 仍不生效（既有缺口，见 docs/
 import json
 from pathlib import Path
 
-from aatpy.core.anchors import COLLECT_JS, dedupe, page_slug, to_anchor
+from aatpy.core.anchors import COLLECT_JS, dedupe, page_name_from_url, page_slug, to_anchor
 from aatpy.core.audit import BrowserAudit
 from aatpy.core.browser_session import resolve_session
 from aatpy.core.config import load_config
 from aatpy.core.errors import EXIT, AatError, env, usage
-from aatpy.core.redact import auth_state_secrets, redact_url, scrub_exception, scrub_text
+from aatpy.core.redact import auth_state_secrets, redact_url, scrub_exception, scrub_text, url_secrets
 
 meta = {"name": "recon", "summary": "探查页面，产出锚点事实卡",
         "usage": "aatpy recon --url <url> [--name <page>] [--session <名>] [--driver <cli|pytest>] "
@@ -34,7 +34,14 @@ def run(ctx):
     browser_cfg = config.get("browser") or {}
     channel = browser_cfg.get("channel", "chrome")
     driver = flags.get("driver") or browser_cfg.get("driver") or "cli"
-    page_name = page_slug(flags.get("name") or url.rstrip("/").split("/")[-1] or "page")
+    # R6：默认 page 名只从 URL 的 hash 路由 / path 末段取（userinfo/query/fragment query 不参与）；
+    # 显式 --name 若本身是 URL，也按同一规则取路由名，避免凭据进文件名/audit。
+    raw_name = flags.get("name")
+    if isinstance(raw_name, str) and raw_name.strip():
+        source = page_name_from_url(raw_name) if "://" in raw_name else raw_name
+        page_name = page_slug(source or raw_name)
+    else:
+        page_name = page_slug(page_name_from_url(url) or "page")
     auth_state = flags.get("auth-state") or browser_cfg.get("authState")
     session_name, session_id, source = resolve_session(flags, config)
     log = ctx.get("log")
@@ -92,14 +99,21 @@ def _recon_cli(root: Path, url: str, page_name: str, browser_cfg: dict, *, heade
             except Exception:
                 auth_secrets = []
 
+    # R7：URL 的 userinfo / 凭据 query / fragment query 值（含无 scheme 的 `secret@host` 片段）
+    # 也要并进清洗集合——外部 CLI 可能只回显这些片段。auth-state 值一并复用。
+    secret_values = list(auth_secrets)
+    for item in url_secrets(url):
+        if item not in secret_values:
+            secret_values.append(item)
+
     def cli_error(action_name: str, exc: Exception, **fields):
-        """记 audit 并返回要抛出的异常：文本统一清洗（auth-state 值 + URL 凭据）。
+        """记 audit 并返回要抛出的异常：文本统一清洗（auth-state 值 + URL 凭据片段）。
 
         - CliError → 包成 env.cli-failed（保留原错误码语义）；
         - AatError（CLI 超时/缺失等）→ 清洗后的同类型异常原样上抛（保留 env.cli-timeout 等）。
         """
-        safe = scrub_exception(exc, auth_secrets)
-        text = scrub_text(str(safe), auth_secrets)
+        safe = scrub_exception(exc, secret_values)
+        text = scrub_text(str(safe), secret_values)
         audit.action(action_name, ok=False, error=text, **fields)
         if isinstance(safe, CliError):
             return env(f"playwright-cli 执行失败：{text}", code="env.cli-failed",
@@ -190,9 +204,10 @@ def _recon_pytest(root: Path, url: str, page_name: str, browser_cfg: dict, *, ch
             browser.close()
             audit.action("close")
     except Exception as e:
-        text = scrub_text(str(e))
+        url_secret_values = url_secrets(url)
+        text = scrub_text(str(e), url_secret_values)
         audit.action(step, ok=False, target=redact_url(url), error=text)
-        raise env(f"打不开浏览器（channel={channel}）：{scrub_text(str(e).splitlines()[0])}",
+        raise env(f"打不开浏览器（channel={channel}）：{scrub_text(str(e).splitlines()[0], url_secret_values)}",
                   code="env.browser-launch",
                   fix="确认本机装了 Chrome（或把 browser.channel 改成 msedge）")
 

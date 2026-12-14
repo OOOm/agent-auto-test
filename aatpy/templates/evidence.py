@@ -4,7 +4,7 @@
 1. 证据是记录，不是断言：写证据失败绝不让用例失败
 2. 有上限：事件最多 3000 条，文本截断
 3. 只在真有事件时才落文件，不留空 JSONL
-4. 凭据不过夜：写盘前去掉 URL userinfo、把 token/password 等参数值换成 `***`
+4. 凭据不过夜：写盘前去掉 URL userinfo、把 token/password 等参数值换成 `***`（含 fragment/hash 路由里的 query）
 """
 import json
 import os
@@ -37,8 +37,18 @@ def _redact_query(query: str) -> str:
     return "&".join(out)
 
 
+def _redact_fragment(fragment: str) -> str:
+    """fragment / hash 路由里的 query 也按同一词表脱敏；路由段不动。"""
+    if not fragment:
+        return fragment
+    if "?" in fragment:
+        route, query = fragment.split("?", 1)
+        return route + "?" + _redact_query(query)
+    return _redact_query(fragment)
+
+
 def redact_url(url: str) -> str:
-    """去 userinfo + query 参数名级脱敏；path 不动（路径本身是定位信息）。"""
+    """去 userinfo + 参数名级脱敏（query 与 fragment/hash query）；path 不动（路径本身是定位信息）。"""
     try:
         parts = urlsplit(url)
     except ValueError:
@@ -46,7 +56,8 @@ def redact_url(url: str) -> str:
     netloc = parts.netloc.rpartition("@")[2]
     if parts.scheme and not netloc:
         return "***"  # 有 scheme 没 host，解析不了
-    return urlunsplit((parts.scheme, netloc, parts.path, _redact_query(parts.query), parts.fragment))
+    return urlunsplit((parts.scheme, netloc, parts.path, _redact_query(parts.query),
+                       _redact_fragment(parts.fragment)))
 
 
 def redact_text(text: str) -> str:
