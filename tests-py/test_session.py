@@ -211,10 +211,21 @@ class SessionHintTest(unittest.TestCase):
         shutil.copy2(session_dir / ".aat" / "config.json", plain / ".aat" / "config.json") \
             if (plain / ".aat").is_dir() else (plain / ".aat").mkdir(parents=True) or shutil.copy2(
                 session_dir / ".aat" / "config.json", plain / ".aat" / "config.json")
-        before = doctor_cmd.run(ctx(plain, sub=None))
-        after = doctor_cmd.run(ctx(session_dir, sub=None))
+        # 探针全部打桩为绿：doctor 必须离线可测（不调用本机 npx / 真实依赖）
+        from unittest import mock
+        probe = lambda name, blocking=True: {"name": name, "ok": True, "blocking": blocking,
+                                             "detail": "ok", "fix": ""}
+        with mock.patch.object(doctor_cmd, "probe_python", return_value=probe("python")), \
+                mock.patch.object(doctor_cmd, "probe_browser", return_value=probe("browser")), \
+                mock.patch.object(doctor_cmd, "probe_cli", return_value=probe("browser-driver")), \
+                mock.patch.object(doctor_cmd, "probe_node", return_value=probe("node")), \
+                mock.patch.object(doctor_cmd, "probe_playwright_test", return_value=probe("playwright-test")), \
+                mock.patch.object(doctor_cmd, "probe_target", return_value=probe("target", False)):
+            before = doctor_cmd.run(ctx(plain, sub=None))
+            after = doctor_cmd.run(ctx(session_dir, sub=None))
         self.assertEqual(before["exitCode"], after["exitCode"], "提示不能改退出码")
-        self.assertEqual(len(before["data"]["probes"]), 5, "不能把提示做成 probe")
+        self.assertEqual(len(before["data"]["probes"]), 6, "默认矩阵 6 探针；不能把提示做成 probe")
+        self.assertEqual(len(after["data"]["probes"]), 6)
         self.assertFalse(before["data"]["session"]["ok"])
         self.assertEqual(before["data"]["session"]["hint"], session_cmd.SESSION_HINT)
         self.assertTrue(after["data"]["session"]["ok"])
