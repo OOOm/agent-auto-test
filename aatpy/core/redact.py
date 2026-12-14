@@ -116,8 +116,10 @@ def redact_label(label, secrets=()) -> str:
 
     - `fill`/`upload`/`select`：锚点 ID 保留，其余 arg 整段 `***`（保留值/路径不泄漏）；
     - `press`：锚点 ID / 标准键（含修饰组合）/ 单字符保留，其余 `***`；
-    - `goto`/`waitForResponse`/`click`/`check`/`hover`：保留诊断，仅走 URL（①/③）+已知凭据清洗；
-    - `断言前：…` 与自由文本：仅 URL/已知凭据清洗，不结构遮罩业务文本；
+    - `goto`/`waitForResponse`/`click`/`check`/`hover`：保留诊断，URL/已知凭据清洗按 old-main 语义
+      （完整/绝对 URL 与已知值整段 `***`；相对/嵌套 URL 片段为 N8 ①/③ accepted residual，
+      不做结构遮罩/不递归）；
+    - `断言前：…` 与自由文本：仅 old-main URL/已知凭据清洗，不结构遮罩业务文本；
     - 幂等、不剥 JS、不删除标签、不改其他字段语义。
     """
     if not isinstance(label, str):
