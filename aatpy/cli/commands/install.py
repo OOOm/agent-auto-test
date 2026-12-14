@@ -4,7 +4,7 @@ from pathlib import Path
 
 from aatpy.core.errors import EXIT, content, usage
 
-meta = {"name": "install", "summary": "装到 skills 目录", "usage": "aatpy install (--dsh | --codebuddy | --to <目录>) [--name <目录名>] [--force] [--json]"}
+meta = {"name": "install", "summary": "装到 skills 目录", "usage": "aatpy install (--dsh | --codebuddy | --to <目录>) [--name <目录名>] [--with-venv] [--force] [--json]"}
 
 HOME = Path.home()
 TARGETS = {"dsh": HOME / ".dsh" / "skills", "codebuddy": HOME / ".codebuddy" / "skills"}
@@ -24,8 +24,21 @@ description: 给 Web 页面或业务流程写、跑、修端到端自动化测�
 
 ## 命令
 
+本技能目录自带运行环境时，用目录里的启动器（**不用记 python 路径**）：
+
+```bat
+:: Windows
+<本目录>\aatpy.cmd <command>
+```
+
 ```bash
-# 本目录下有 .venv（推荐）
+# macOS / Linux
+<本目录>/aatpy.sh <command>
+```
+
+没有启动器时退回手动方式：
+
+```bash
 PYTHONPATH=<本 skill 目录> <本 skill 目录>/.venv/bin/python -m aatpy <command>
 
 # 没有 .venv 时，用你自己的 Python（先装本目录的 requirements.txt）
@@ -133,6 +146,33 @@ def _asset_sources(root: Path) -> list[tuple[Path, str]]:
     return [(requirements, "requirements.txt"), (usage, "USAGE.md")]
 
 
+LAUNCHER_SH = """#!/bin/sh
+# 由 aatpy install 生成：优先用技能目录自带的 .venv
+DIR=$(cd "$(dirname "$0")" && pwd)
+if [ -x "$DIR/.venv/bin/python" ]; then
+  PYTHONPATH="$DIR" exec "$DIR/.venv/bin/python" -m aatpy "$@"
+fi
+PYTHONPATH="$DIR" exec python3 -m aatpy "$@"
+"""
+
+LAUNCHER_CMD = """@echo off
+setlocal
+set "PYTHONPATH=%~dp0;%PYTHONPATH%"
+if exist "%~dp0.venv\\Scripts\\python.exe" (
+  "%~dp0.venv\\Scripts\\python.exe" -m aatpy %*
+) else (
+  python -m aatpy %*
+)
+"""
+
+
+def write_launchers(dest: Path) -> list[str]:
+    (dest / "aatpy.sh").write_text(LAUNCHER_SH, encoding="utf-8")
+    (dest / "aatpy.sh").chmod(0o755)
+    (dest / "aatpy.cmd").write_text(LAUNCHER_CMD, encoding="utf-8", newline="\r\n")
+    return ["aatpy.sh", "aatpy.cmd"]
+
+
 def run(ctx):
     flags = ctx["flags"]
     pick = "dsh" if flags.get("dsh") else "codebuddy" if flags.get("codebuddy") else None
@@ -164,12 +204,35 @@ def run(ctx):
         shutil.copy2(asset_src, dest / asset_name)
         assets.append(asset_name)
     (dest / "SKILL.md").write_text(SKILL_MD, encoding="utf-8")
+    assets += write_launchers(dest)
+
+    copied_venv = False
+    if flags.get("with-venv"):
+        src_venv = source_root / ".venv"
+        if not src_venv.is_dir():
+            raise content("找不到 .venv，无法随包复制", code="content.venv-missing",
+                          fix="先跑 install.cmd（或 python -m venv .venv && pip install -r requirements.txt）")
+        dst_venv = dest / ".venv"
+        if dst_venv.exists():
+            shutil.rmtree(dst_venv)
+        # 复制运行环境：目标机装不了依赖时，这一步让技能目录真正开箱可用
+        shutil.copytree(src_venv, dst_venv, symlinks=True,
+                        ignore=shutil.ignore_patterns("__pycache__", "*.pyc"))
+        copied_venv = True
+
     return {"data": {"dest": str(dest), "files": len(list((dest / "aatpy").rglob("*.py"))),
-                     "assets": assets}, "exitCode": EXIT["OK"]}
+                     "assets": assets, "venv": copied_venv}, "exitCode": EXIT["OK"]}
 
 
 def render(d):
-    return (f"已安装：{d['dest']}\n  aatpy/*.py：{d['files']}\n"
-            f"  requirements.txt / USAGE.md：已复制\n"
-            f"用法：PYTHONPATH=<这个目录> <这个目录>/.venv/bin/python -m aatpy <command>\n"
-            f"（没有 .venv 就用你自己的 python3，先 pip install -r requirements.txt）")
+    lines = [f"已安装：{d['dest']}", f"  aatpy/*.py：{d['files']}",
+             f"  资源：{', '.join(d.get('assets') or [])}"]
+    if d.get("venv"):
+        lines.append("  运行环境：已随包复制 .venv（技能目录自包含）")
+    lines += ["", "用法（技能目录自带启动器，不用记 python 路径）：",
+              f"  Windows      {d['dest']}\\aatpy.cmd <command>",
+              f"  macOS/Linux  {d['dest']}/aatpy.sh <command>"]
+    if not d.get("venv"):
+        lines.append("  （没有 .venv 时会退回系统 python3，需先 pip install -r requirements.txt；"
+                     "加 --with-venv 可把当前 .venv 一起复制）")
+    return "\n".join(lines)

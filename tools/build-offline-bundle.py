@@ -46,6 +46,21 @@ if errorlevel 1 ( echo [X] 安装失败，看上面的报错 & pause & exit /b 1
 
 echo == 自检 ==
 ".venv\Scripts\python.exe" -m aatpy doctor
+if errorlevel 3 ( echo [X] 环境自检未通过，见上面缺项 & pause & exit /b 1 )
+
+echo == 注册为 AI 客户端技能 ==
+set "PYTHONPATH=%~dp0;%PYTHONPATH%"
+if exist "%USERPROFILE%\.codebuddy" (
+  ".venv\Scripts\python.exe" -m aatpy install --codebuddy --name agent-auto-test --with-venv --force
+  if errorlevel 1 ( echo [!] 注册到 CodeBuddy 失败，可稍后手动跑 aatpy.cmd install --codebuddy )
+)
+if exist "%USERPROFILE%\.dsh" (
+  ".venv\Scripts\python.exe" -m aatpy install --dsh --name agent-auto-test --with-venv --force
+  if errorlevel 1 ( echo [!] 注册到 DSH 失败，可稍后手动跑 aatpy.cmd install --dsh )
+)
+
+echo.
+echo 完成。技能目录已自包含（含 .venv 与 aatpy.cmd），重启客户端后可见。
 echo.
 echo 安装完成。用 aatpy.cmd 跑命令，例如：
 echo     aatpy.cmd plan lint
