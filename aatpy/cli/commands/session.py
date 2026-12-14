@@ -99,7 +99,7 @@ def run(ctx):
         raise content(f"会话目录已存在：{target}", code="content.session-exists",
                       fix="同一秒同名会冲突：换一个任务名，或等一秒再试（现有会话不会被覆盖）")
 
-    written = write_scaffold(target)
+    written = write_scaffold(target, with_example=False)
     # session.json 最后写：模板全齐才把目录标记成会话目录
     payload = {"schemaVersion": 1, "sessionId": session_id,
                "createdAt": now.isoformat(timespec="seconds")}

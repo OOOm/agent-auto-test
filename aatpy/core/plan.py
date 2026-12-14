@@ -16,6 +16,17 @@ ANCHOR_REQUIRED = {"text", "count", "rowCount", "value", "visible", "hidden", "c
 # 还没实现、但结构上被写进过 plan 的断言：lint 放行只会让 gen 必红，所以直接拒绝
 UNSUPPORTED_TYPES = {"api": "api 断言", "poll": "poll 断言"}
 CATEGORIES = ["render", "search", "paging", "boundary", "validation", "permission", "flow"]
+
+# 中文写法也认：用户不会先去看英文词表
+CATEGORY_ALIASES = {
+    "render": ["渲染", "展示", "首屏", "列表展示"],
+    "search": ["搜索", "查询", "筛选"],
+    "paging": ["分页", "翻页"],
+    "boundary": ["边界", "边界值"],
+    "validation": ["校验", "必填", "格式校验"],
+    "permission": ["权限", "越权", "角色"],
+    "flow": ["流程", "主流程", "业务流"],
+}
 ACTIONS = ["goto", "fill", "click", "select", "check", "press", "upload", "waitForResponse", "hover"]
 NEEDS_EXPECTED = {"text", "count", "rowCount", "value"}
 PRIORITIES = ["P0", "P1", "P2", "P3"]
@@ -175,10 +186,14 @@ def lint(plan, facts=None, config=None) -> list[dict]:
 
     covered = {c.get("category") for c in cases if c.get("category")}
     declared = [(n.get("what") or "").strip() for n in (plan.get("notCovered") or [])]
+    tokens = "、".join(CATEGORIES)
     for cat in CATEGORIES:
-        if cat not in covered and not any(cat in d for d in declared):
-            push("coverage.category", None, f"覆盖类别 {cat} 既没有用例也没写进 notCovered",
-                 f"补一条 {cat} 用例，或在 notCovered 里写清为什么不测")
+        names = [cat, *CATEGORY_ALIASES.get(cat, [])]
+        if cat in covered or any(name in d for d in declared for name in names):
+            continue
+        push("coverage.category", None,
+             f"覆盖类别 {cat} 既没有用例也没写进 notCovered",
+             f"补一条 category={cat} 的用例，或在 notCovered 里写「{names[1]}」这类说明；可选类别：{tokens}")
 
     p0 = sum(1 for c in cases if c.get("priority") == "P0")
     if p0 > max_p0:
