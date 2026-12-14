@@ -26,7 +26,7 @@
 <main>
   <figure>
     <img src="arch-layers.svg" alt="五层实际结构与当前真实边界">
-    <figcaption><b>五层</b>：cli → core → templates → scaffold → tests-py；模型只做决策、不写 locator、不改生成物；core 仍直接使用 playwright / net / subprocess（annotate · clidriver · recon · run · node_runner · doctor），无独立适配器层，两条执行器与两种浏览器驱动按配置分支。</figcaption>
+    <figcaption><b>五层</b>：cli → core → templates → scaffold → tests-py；模型只做决策、不写 locator、不改生成物；core/cli 仍直接使用 playwright / net / subprocess（core：annotate · clidriver · net · node_runner；cli：recon · run · doctor），无独立适配器层，两条执行器与两种浏览器驱动按配置分支。</figcaption>
   </figure>
   <figure>
     <img src="arch-flow.svg" alt="一条命令的数据流">

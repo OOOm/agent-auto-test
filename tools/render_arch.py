@@ -1,7 +1,7 @@
 """生成架构图（三张 SVG + 一页 HTML）：docs/assets/。
 
 图源事实：docs/00（五层实际结构与当前真实边界）、docs/01（八阶段 / 4 类硬停）、
-docs/02（21 命令 / 退出码）、docs/08（目录树 / 命令数据流）、docs/05（两条执行器 / 两种浏览器驱动）。
+docs/02（命令 / 退出码）、docs/08（目录树 / 命令数据流）、docs/05（两条执行器 / 两种浏览器驱动）。
 版本、命令数、测试数与测试文件数从仓库派生；只用标准库，不写时间戳/随机数，重复运行零 diff。
 """
 import ast
@@ -135,13 +135,13 @@ def layers_svg():
     parts.append(box(60, cli_y, 1120, cli_h,
                      "① cli · aatpy/__main__.py · aatpy/cli/",
                      "main.py：解析 → 建 logger → 调命令 → 渲染 → 收口退出码（全仓唯一出口）；args.py：argv / 白名单\n"
-                     "registry.py：21 命令表 + load() / implemented()；commands/：一命令一文件（21 个命令）"))
+                     f"registry.py：{COMMANDS} 命令表 + load() / implemented()；commands/：一命令一文件（{COMMANDS} 个命令）"))
     parts.append(arrow(620, cli_y + cli_h + 2, 620, core_y - 2))
     parts.append(box(60, core_y, 1120, core_h,
                      "② core · aatpy/core/ + aatpy/ingest/ 输入解析",
                      "plan · gen · gen_node · runner · node_runner · triage · report · audit · anchors · clidriver · browser_session · setup_refs · redact · net · annotate …\n"
                      "ingest/：xlsx · docx · columns · index（零依赖 zip/XML 输入解析）；templates/ 证据层在下一层\n"
-                     "当前真实边界：core 仍直接 import playwright / net / subprocess（annotate · clidriver · recon · run · node_runner · doctor）；\n"
+                     "当前真实边界：core/cli 仍直接使用 playwright / net / subprocess（core：annotate · clidriver · net · node_runner；cli：recon · run · doctor）；\n"
                      "无独立适配器层；两条执行器 pytest / Node 与两种浏览器驱动 CLI / pytest 按配置分支；verify 是 cli 命令、不在 core",
                      sub_size=12))
     parts.append(arrow(620, core_y + core_h + 2, 620, tpl_y - 2))
@@ -171,7 +171,7 @@ def layers_svg():
                          fill="#f6f8fa", accent="#1f2328"))
 
     parts.append(note(60, 730, "两条执行路径：runner.kind=playwright-node（默认）/ pytest；两种浏览器驱动：browser.driver=cli（默认）/ pytest。", size=12.5))
-    parts.append(note(60, 754, "当前实现：单栈按配置分支；core 仍直接 import playwright / net / subprocess（annotate · clidriver · recon · run · node_runner · doctor）；无独立适配器层；无外部结构文件。", size=12.5))
+    parts.append(note(60, 754, "当前实现：单栈按配置分支；core/cli 仍直接使用 playwright / net / subprocess（core：annotate · clidriver · net · node_runner；cli：recon · run · doctor）；无独立适配器层；无外部结构文件。", size=12.5))
     parts.append(note(60, 778, "事实源：docs/00-ARCHITECTURE.md（五层 / 真实边界）· docs/08-IMPLEMENTATION.md（目录 / 模块 / 数据流）· docs/05-ADAPTERS.md（换栈清单）", size=12))
     parts.append(footer(806))
     return wrap(w, 826, parts)
@@ -280,7 +280,7 @@ PAGE = """<!doctype html>
 <main>
   <figure>
     <img src="arch-layers.svg" alt="五层实际结构与当前真实边界">
-    <figcaption><b>五层</b>：cli → core → templates → scaffold → tests-py；模型只做决策、不写 locator、不改生成物；core 仍直接使用 playwright / net / subprocess（annotate · clidriver · recon · run · node_runner · doctor），无独立适配器层，两条执行器与两种浏览器驱动按配置分支。</figcaption>
+    <figcaption><b>五层</b>：cli → core → templates → scaffold → tests-py；模型只做决策、不写 locator、不改生成物；core/cli 仍直接使用 playwright / net / subprocess（core：annotate · clidriver · net · node_runner；cli：recon · run · doctor），无独立适配器层，两条执行器与两种浏览器驱动按配置分支。</figcaption>
   </figure>
   <figure>
     <img src="arch-flow.svg" alt="一条命令的数据流">

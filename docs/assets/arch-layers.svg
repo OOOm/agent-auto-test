@@ -33,7 +33,7 @@
     <text x="620.0" y="267.5" text-anchor="middle" font-size="15" font-weight="600" fill="#1f6feb">② core · aatpy/core/ + aatpy/ingest/ 输入解析</text>
     <text x="620.0" y="285.5" text-anchor="middle" font-size="12" fill="#57606a">plan · gen · gen_node · runner · node_runner · triage · report · audit · anchors · clidriver · browser_session · setup_refs · redact · net · annotate …</text>
     <text x="620.0" y="302.0" text-anchor="middle" font-size="12" fill="#57606a">ingest/：xlsx · docx · columns · index（零依赖 zip/XML 输入解析）；templates/ 证据层在下一层</text>
-    <text x="620.0" y="318.5" text-anchor="middle" font-size="12" fill="#57606a">当前真实边界：core 仍直接 import playwright / net / subprocess（annotate · clidriver · recon · run · node_runner · doctor）；</text>
+    <text x="620.0" y="318.5" text-anchor="middle" font-size="12" fill="#57606a">当前真实边界：core/cli 仍直接使用 playwright / net / subprocess（core：annotate · clidriver · net · node_runner；cli：recon · run · doctor）；</text>
     <text x="620.0" y="335.0" text-anchor="middle" font-size="12" fill="#57606a">无独立适配器层；两条执行器 pytest / Node 与两种浏览器驱动 CLI / pytest 按配置分支；verify 是 cli 命令、不在 core</text>
   </g>
 
@@ -86,7 +86,7 @@
     <text x="1044.5" y="676.8" text-anchor="middle" font-size="12" fill="#57606a">report：三段式报告 + 证据</text>
   </g>
 <text x="60" y="730" font-size="12.5" fill="#57606a" text-anchor="start" font-weight="400">两条执行路径：runner.kind=playwright-node（默认）/ pytest；两种浏览器驱动：browser.driver=cli（默认）/ pytest。</text>
-<text x="60" y="754" font-size="12.5" fill="#57606a" text-anchor="start" font-weight="400">当前实现：单栈按配置分支；core 仍直接 import playwright / net / subprocess（annotate · clidriver · recon · run · node_runner · doctor）；无独立适配器层；无外部结构文件。</text>
+<text x="60" y="754" font-size="12.5" fill="#57606a" text-anchor="start" font-weight="400">当前实现：单栈按配置分支；core/cli 仍直接使用 playwright / net / subprocess（core：annotate · clidriver · net · node_runner；cli：recon · run · doctor）；无独立适配器层；无外部结构文件。</text>
 <text x="60" y="778" font-size="12" fill="#57606a" text-anchor="start" font-weight="400">事实源：docs/00-ARCHITECTURE.md（五层 / 真实边界）· docs/08-IMPLEMENTATION.md（目录 / 模块 / 数据流）· docs/05-ADAPTERS.md（换栈清单）</text>
 <text x="60" y="806" font-size="12" fill="#57606a" text-anchor="start" font-weight="400">v0.9.0 · 21 命令 · 592 测试 · 26 个测试文件 · 图源 tools/render_arch.py</text>
 </svg>

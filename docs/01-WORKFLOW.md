@@ -8,7 +8,7 @@
 session → doctor → ingest → login → recon → plan           → gen+verify → run → triage → report
   │         │        │        │        │      draft/fill/lint/lock  │        │      │        │
 建会话目录  环境体检  Excel/Word 登录/验证码 事实卡  人确认的清单          用例     结果  定性   交付物+闸门
-          (exit 3)          (exit 4) (exit 3) (人确认/待问)                    (exit 3)  (停问)    (--check)
+          (exit 3)          (exit 4) (exit 3) (人确认/待问)            (exit 3) (停问) (--check)
 ```
 
 上图为阶段链路；括号标出可能触发硬停或人工关的阶段（`doctor` / `login` / `recon` / `plan` / `run` / `triage` / `report`；`ingest` / `gen` 不标）。4 类硬停见下文。
