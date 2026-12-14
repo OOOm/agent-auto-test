@@ -123,7 +123,11 @@ python -m aatpy report --html --check  # 再出报告
 {
   "baseUrl": "https://uat.example.com",
   "browser": { "channel": "chrome" },
-  "runner": { "kind": "pytest", "testDir": "tests", "options": { "tracing": "retain-on-failure" } }
+  "runner": {
+    "kind": "pytest",
+    "testDir": "tests",
+    "options": { "tracing": "retain-on-failure" }
+  }
 }
 ```
 
