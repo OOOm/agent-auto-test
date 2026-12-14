@@ -2,6 +2,23 @@
 
 本项目按 [SemVer](https://semver.org/lang/zh-CN/) 打 tag：`0.x` 阶段 **次版本号**用于新能力，**修订号**用于修 bug。
 
+## v0.3.7（2026-12-14）· 默认不再需要 greenlet
+
+**默认路线翻转**：新建工程默认走 Node 执行器 + CLI 探页面，Python Playwright 变成可选。
+
+| 项 | 之前 | 现在 |
+|---|---|---|
+| `runner.kind` 默认 | `pytest`（要 greenlet） | **`playwright-node`** |
+| `browser.driver` 默认 | `pytest` | **`cli`**（`@playwright/cli`） |
+| `requirements.txt` | playwright/pytest/pytest-playwright | **空**（核心纯标准库） |
+| Python 执行器依赖 | 默认安装 | 移到 `requirements-pytest.txt`（可选） |
+| 离线包体积 | 42.7 MB | **约 0.1 MB** |
+
+结果：标准安装在受限机器上不会再碰 greenlet —— v0.3.1–0.3.5 那类问题从根上消失。
+
+`doctor` 也变了：Python 版 Playwright 不可用但 `@playwright/cli` 可用时，不再判阻塞，
+直接说明"新工程走 Node 执行器"。Python 执行器仍在（`requirements-pytest.txt` + config 改回 `pytest`）。
+
 ## v0.3.6（2026-12-14）· Node 执行器 + 两笔技术债
 
 ### 新能力：Node 执行器（`runner.kind: playwright-node`）

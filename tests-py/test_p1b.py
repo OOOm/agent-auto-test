@@ -209,7 +209,9 @@ class TracingCompatTest(unittest.TestCase):
         with tempfile.TemporaryDirectory() as d:
             root = Path(d)
             (root / "tests").mkdir()
-            write_json(root / ".aat" / "config.json", {"runner": {"options": options}})
+            write_json(root / ".aat" / "config.json",
+                       {"runner": {"kind": "pytest", "options": options},
+                        "browser": {"driver": "pytest"}})
             seen = {}
 
             def fake(cmd, **kwargs):

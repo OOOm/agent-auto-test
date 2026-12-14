@@ -17,6 +17,13 @@ class _Proc:
 
 
 def _ctx(root, **flags):
+    """这些用例测的是 pytest 执行器，所以显式写配置——默认执行器已经是 Node 了。"""
+    aat = Path(root) / ".aat"
+    aat.mkdir(parents=True, exist_ok=True)
+    cfg = aat / "config.json"
+    if not cfg.exists():
+        cfg.write_text(json.dumps({"runner": {"kind": "pytest"}, "browser": {"driver": "pytest"}}),
+                       encoding="utf-8")
     return {"root": Path(root), "flags": flags, "sub": None, "positional": [], "command": "run"}
 
 

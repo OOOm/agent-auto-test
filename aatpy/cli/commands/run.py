@@ -105,7 +105,8 @@ def run(ctx):
         raise env(f"没有测试目录 {tests_dir}", code="env.tests-missing", fix="先跑 aat gen")
 
     # Node 执行器：不依赖 greenlet（公司机被应用控制拦时用）
-    if (config.get("runner") or {}).get("kind") == "playwright-node" or flags.get("driver") == "node":
+    runner_kind = (config.get("runner") or {}).get("kind", "playwright-node")
+    if runner_kind == "playwright-node" or flags.get("driver") == "node":
         from aatpy.core.node_runner import run_node
         results, code = run_node(root, run_dir, config)
         (run_dir / "results.json").write_text(json.dumps(results, ensure_ascii=False, indent=2) + "\n",

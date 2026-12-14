@@ -41,8 +41,13 @@ def check_zip(zip_path: Path, workdir: Path) -> list[str]:
     for rel in REQUIRED:
         if rel not in names:
             problems.append(f"缺文件：{rel}")
-    if not any(n.startswith("wheels/") and n.endswith(".whl") for n in names):
-        problems.append("wheels/ 里没有 .whl")
+    # 核心零依赖后 wheels/ 可以为空；只有 requirements.txt 列了依赖时才要求有 wheel
+    req = workdir / "requirements.txt"
+    if req.is_file():
+        deps = [l for l in req.read_text(encoding="utf-8").splitlines()
+                if l.strip() and not l.strip().startswith("#")]
+        if deps and not any(n.startswith("wheels/") and n.endswith(".whl") for n in names):
+            problems.append("requirements.txt 有依赖，但 wheels/ 里没有 .whl")
 
     skill = workdir / "SKILL.md"
     if skill.is_file():

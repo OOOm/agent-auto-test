@@ -33,7 +33,7 @@ def run(ctx):
 
     from aatpy.core.config import load_config
     config = load_config(root)
-    runner_kind = (config.get("runner") or {}).get("kind", "pytest")
+    runner_kind = (config.get("runner") or {}).get("kind", "playwright-node")
     try:
         if runner_kind == "playwright-node":
             from aatpy.core.gen_node import config_ts, evidence_ts, plan_files as plan_files_node

@@ -1,6 +1,5 @@
-playwright>=1.40,<2
-pytest>=7,<9
-pytest-playwright>=0.4,<1
-pytest-json-report>=1.5,<2
-# Windows 上 pytest 必需；装到 wheel 包里时由 build 脚本强制拉取
-colorama>=0.4.6; sys_platform == "win32"
+# 核心不需要任何第三方依赖（纯标准库）。
+#
+# 两套执行器按环境选：
+#   1) Node 执行器（默认，新建工程 config 已写好）：需要目标机有 Node，不依赖 greenlet
+#   2) Python 执行器（可选）：pip install -r requirements-pytest.txt

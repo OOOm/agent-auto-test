@@ -20,7 +20,8 @@ REQUIRED = ("requirements.txt", "install.cmd", "aatpy.cmd", "USAGE.md", "SKILL.m
 
 # 目标机（win32）离线安装必须能在 wheels/ 里找到的包；
 # colorama 是 pytest 的 win32 条件依赖——v0.3.2 就是漏了它，Windows 上装不上。
-REQUIRED_WHEELS = ("pytest", "pytest_playwright", "playwright", "colorama")
+# 核心零依赖后离线包不再带 Python wheels；只有烧了 requirements-pytest.txt 时才有
+REQUIRED_WHEELS: tuple[str, ...] = ()
 
 
 def expected_commands() -> list[str]:

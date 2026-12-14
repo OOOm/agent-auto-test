@@ -8,7 +8,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "tools"))
 
-from check_dist import expected_commands, find_zip, verify  # noqa: E402
+from check_dist import REQUIRED_WHEELS, expected_commands, find_zip, verify  # noqa: E402
 
 
 WHEELS = ("pytest-8.4.2-py3-none-any.whl", "pytest_playwright-0.10.0-py3-none-any.whl",
@@ -35,7 +35,9 @@ class CheckDistTest(unittest.TestCase):
             self.assertEqual(verify(path), [])
 
     def test_missing_windows_wheel_is_reported(self):
-        """v0.3.2 的教训：缺 colorama，Windows 上 pytest 装不上。"""
+        """有 wheels 时仍然查 win32 依赖（核心零依赖后 wheels 可以为空）。"""
+        if not REQUIRED_WHEELS:
+            self.skipTest("核心已零依赖：离线包不再带 wheels")
         with tempfile.TemporaryDirectory() as d:
             path = Path(d) / "nowheel.zip"
             with zipfile.ZipFile(path, "w") as z:
