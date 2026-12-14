@@ -36,7 +36,7 @@ python3 -m aatpy ingest --source <工作副本下的用例/手册目录> --probe
 | 项 | 规则 |
 |---|---|
 | 文件类型 | `.xlsx`、`.docx`（OOXML）。`.xls`/`.doc` 是 97-2003 二进制格式，**不解析**：记入 `skipped`，人读输出提示"另存为 .xlsx/.docx"，退出码 0；整轮一条用例都没解析出来 → `content.no-cases`（exit 1） |
-| `--source` | 目录，或直接给单个 `.xlsx`/`.docx` 文件 |
+| `--source` | 目录，或直接给单个 `.xlsx`/`.docx` 文件；**单文件模式只处理该文件**，不扫兄弟文件（`--probe` 与 `ingest` 都一样；这是唯一单文件入口，不提供 `--file`，传了报 `usage.unknown-flag`） |
 | 目录 | 递归扫描，跳过 `.svn`、`.git`、`node_modules`、`.aat`、`__pycache__`、`.idea`；跳过 Office 锁文件 `~$*` |
 | 分类 | `.xlsx` → 用例源；`.docx` → 手册源；同目录混放没问题 |
 | 文件顺序 | 按路径稳定排序：先比小写、再比原串（`B.xlsx` 不会排在 `a.xlsx` 前面） |
@@ -55,6 +55,7 @@ python3 -m aatpy ingest --source <工作副本下的用例/手册目录> --probe
 | 步骤拆分 | 先按换行；单行时按 `1.` `1、` `1)` `①` 拆；拆完去掉编号前缀 |
 | 优先级 | `P0–P3` 直取；`高/中/低`、`紧急/严重`、`0/1/2/3` 归一成 `P0–P3`；不认识的原样保留 |
 | 空行 | 编号/标题/步骤/预期全空的整行跳过；部分缺失的**保留**并记 `row.incomplete` |
+| 未识别列 | 列名没匹配到任何字段（如「通过标准」「二级菜单（功能名）」）→ 列名进 `unmatched`/`unmapped`，**每行非空值保真进 `cases[].unmappedValues`**（键=原表头，值=去空白后的原始文本）；空单元格不出现；没有未识别列时不写该键 |
 
 列名同义词（`aatpy/ingest/columns.py` 的 `FIELD_SYNONYMS`，可在配置里追加）：
 
@@ -131,11 +132,27 @@ python3 -m aatpy ingest --source test/fixtures/svn-repo           # 真正落盘
   警告 1 条（见 index.json）
 ```
 
-未识别列不影响其它列；确实需要时在 `.aat/config.json` 里追加同义词，不动代码：
+未识别列不影响其它列：`--probe` 的每个 sheet 会给出 `unmappedSamples`（每个未识别列最多 3 个非空值样本，便于确认这列是什么），`ingest` 把它们保真进 `cases[].unmappedValues`。确实需要映射时在 `.aat/config.json` 里追加同义词，不动代码：
 
 ```json
 { "sources": { "columns": { "expected": ["实际结果"], "steps": ["复现步骤"] } } }
 ```
+
+## 单文件：只导/只探一份表
+
+目录里混着旧用例时，把 `--source` 指到单个文件即可只处理它：
+
+```bash
+python3 -m aatpy ingest --source svn/cases/采购订单-测试用例.xlsx --probe   # 只列这个文件
+python3 -m aatpy ingest --source svn/cases/采购订单-测试用例.xlsx           # 只解析这个文件（inputs 仅 1 项）
+```
+
+不新增 `--file`：`--source <单个文件>` 已经是既有单文件入口（`discover()` 直接支持），再加别名只会制造第二个入口。
+
+## 未识别列值与业务数据提示
+
+- `cases[].unmappedValues` 会把「通过标准」「二级菜单（功能名）」等列的值写进 `.aat/sources/cases.json`；这是**业务数据**，`.aat/` 不进版本库、不外发；凭据仍不得进入（不要把密码/令牌贴进用例表）
+- `probe` 的 `unmappedSamples` 只给最多 3 个样本，用于确认列含义，不替代 `ingest` 的完整值
 
 ## 已知限制
 
@@ -163,4 +180,4 @@ Word 手册 ────┘
 
 解析产物是"证据"，不是"答案"。模型可以引用、可以标"这条用例步骤不完整"，但不许改 `cases.json`——它带 sha256，改了就是另一个输入版本。
 
-> 最后核对：v0.8.0 · 2026-12-14 · 对应 aatpy 21 命令 / 310 测试
+> 最后核对：v0.9.0 · 2026-12-14 · 对应 aatpy 21 命令 / 567 测试

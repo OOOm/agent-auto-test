@@ -74,6 +74,18 @@ class GateTest(unittest.TestCase):
         problems = check(RUN, triage(), {"cases": []}, self.text())
         self.assertTrue(any("notCovered" in p for p in problems))
 
+    def test_custom_in_assert_array_without_review_blocks(self):
+        run = dict(RUN)
+        plan = {"schemaVersion": 1, "feature": "x", "notCovered": [{"what": "x", "reason": "y"}],
+                "cases": [{"id": "CASE-01", "title": "t", "priority": "P0", "steps": [],
+                           "assert": [{"type": "url", "pattern": "/"},
+                                      {"type": "custom", "snippet": "assert True"}]}]}
+        problems = check(run, None, plan, "R-OK\n## 这一轮没测什么\n")
+        self.assertIn("custom 断言未人审：CASE-01", problems)
+        plan["cases"][0]["needsHumanReview"] = True
+        self.assertNotIn("custom 断言未人审：CASE-01",
+                         check(run, None, plan, "R-OK\n## 这一轮没测什么\n"))
+
     def test_undetermined_blocks(self):
         problems = check(RUN, triage(klass="未定性"), PLAN, self.text())
         self.assertTrue(any("未定性" in p for p in problems))

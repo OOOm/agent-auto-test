@@ -1,0 +1,394 @@
+"""断言数组、contains/notContains、custom language 与双渲染器（W3）。"""
+import copy
+import json
+import tempfile
+import unittest
+from pathlib import Path
+
+from aatpy.cli.commands import gen as gen_cmd
+from aatpy.cli.commands import verify as verify_cmd
+from aatpy.core import gen, gen_node
+from aatpy.core.errors import AatError
+from aatpy.core.plan import (case_asserts, custom_language, lint, plan_hash, schema_violations)
+from aatpy.core.report import check as report_check
+from aatpy.core.vocab import ASSERTS, CUSTOM_LANGUAGES, DEFAULT_CUSTOM_LANGUAGE
+
+FACTS = [{"page": "list", "anchors": [
+    {"id": "anchor-1", "locator": "getByRole('button', { name: '查询' })", "role": "button", "name": "查询"},
+    {"id": "anchor-2", "locator": "getByLabel('订单号')", "role": "textbox", "name": "订单号"},
+]}]
+OTHER = "search paging boundary validation permission flow"
+OLD_HASH = "sha256:742bbc8f9c5a0a0eab940ddb0611dede2dff86ae0a74d5cdabe89c252075aa85"
+
+
+def base_plan(assertion, **case_over):
+    case = {"id": "CASE-01", "title": "列表", "priority": "P0", "category": "render",
+            "steps": [{"action": "goto", "value": "/list"}], "assert": assertion}
+    case.update(case_over)
+    return {"schemaVersion": 1, "feature": "演示",
+            "notCovered": [{"what": OTHER, "reason": "本轮不测"}], "cases": [case]}
+
+
+def old_plan():
+    return base_plan(
+        {"type": "custom", "anchorId": "anchor-1",
+         "snippet": "expect(page.locator('#a')).to_be_visible()"},
+        title="旧计划", needsHumanReview=True)
+
+
+def rules_of(plan):
+    return lint(plan, FACTS)
+
+
+class VocabContractTest(unittest.TestCase):
+    def test_assert_vocab(self):
+        self.assertEqual(set(ASSERTS), {"visible", "hidden", "text", "count", "rowCount",
+                                        "value", "url", "contains", "notContains", "custom"})
+        self.assertEqual(ASSERTS["contains"], {"anchor": False, "expected": True, "pattern": False})
+        self.assertEqual(ASSERTS["notContains"], {"anchor": False, "expected": True, "pattern": False})
+        self.assertFalse(ASSERTS["custom"]["anchor"], "custom 不再强制 anchorId")
+        self.assertEqual(ASSERTS["custom"]["languages"], ["python", "js"])
+        self.assertEqual(CUSTOM_LANGUAGES, ("python", "js"))
+        self.assertEqual(DEFAULT_CUSTOM_LANGUAGE, "python")
+
+    def test_case_asserts_normalizer(self):
+        self.assertEqual(case_asserts({"assert": {"type": "url"}}), [{"type": "url"}])
+        self.assertEqual(case_asserts({"assert": [{"type": "url"}, "bad", {"type": "contains"}]}),
+                         [{"type": "url"}, {"type": "contains"}])
+        for missing in (None, "x", [], {"assert": "x"}, {"assert": []}):
+            self.assertEqual(case_asserts(missing if isinstance(missing, dict) else {}), [])
+
+    def test_custom_language_helper(self):
+        self.assertEqual(custom_language({"type": "custom"}), "python")
+        self.assertEqual(custom_language({"type": "custom", "language": ""}), "python")
+        self.assertEqual(custom_language({"type": "custom", "language": None}), "python")
+        self.assertEqual(custom_language({"type": "custom", "language": "python"}), "python")
+        self.assertEqual(custom_language({"type": "custom", "language": "js"}), "js")
+        self.assertEqual(custom_language({"type": "custom", "language": "ruby"}), "ruby")
+
+
+class CompatibilityTest(unittest.TestCase):
+    def test_old_plan_hash_is_frozen(self):
+        self.assertEqual(plan_hash(old_plan()), OLD_HASH, "旧 plan 的 plan_hash 必须逐字节不变")
+        self.assertEqual(plan_hash(old_plan()), plan_hash(copy.deepcopy(old_plan())))
+
+    def test_old_plan_lints_and_renders_python_but_node_rejects_with_fix(self):
+        plan = old_plan()
+        self.assertEqual(lint(plan, FACTS), [])
+        files = {f["path"]: f["content"] for f in gen.plan_files(plan, FACTS)}
+        spec = files["tests/test_演示.py"]
+        self.assertIn("expect(page.locator('#a')).to_be_visible()", spec)
+        self.assertIn("shot(page, \"CASE-01\", 99, \"断言前：custom\")", spec)
+        with self.assertRaises(gen_node.GenError) as caught:
+            gen_node.plan_files(plan, FACTS, "// ev")
+        self.assertIn("Python 代码，Node 执行器不支持", str(caught.exception))
+        self.assertIn('language: "js"', caught.exception.fix)
+        self.assertIn("requirements-pytest.txt", caught.exception.fix)
+
+    def test_single_object_render_is_unchanged(self):
+        plan = base_plan({"type": "text", "anchorId": "anchor-1", "expected": "欢迎"})
+        spec = {f["path"]: f["content"] for f in gen.plan_files(plan, FACTS)}["tests/test_演示.py"]
+        self.assertIn('shot(page, "CASE-01", 99, "断言前：text")', spec)
+        self.assertIn('expect(page.get_by_role("button", name="查询")).to_have_text("欢迎")', spec)
+
+
+class SchemaTest(unittest.TestCase):
+    def schema(self, assertion):
+        return schema_violations(base_plan(assertion))
+
+    def test_non_object_or_array_rejected(self):
+        out = self.schema("visible")
+        self.assertEqual(len([v for v in out if v["rule"] == "schema"]), 1)
+        msg = [v for v in out if v["rule"] == "schema"][0]["message"]
+        self.assertIn("assert 必须是对象或断言数组", msg)
+        self.assertIn("或 [{...},{...}]", [v for v in out if v["rule"] == "schema"][0]["fixHint"])
+
+    def test_empty_array_rejected(self):
+        out = self.schema([])
+        msg = [v for v in out if v["rule"] == "schema"][0]["message"]
+        self.assertIn("assert 数组不能为空", msg)
+        self.assertIn("改回单对象", [v for v in out if v["rule"] == "schema"][0]["fixHint"])
+
+    def test_non_object_array_item_rejected_with_index(self):
+        out = self.schema([{"type": "visible", "anchorId": "anchor-1"}, "oops"])
+        msgs = [v["message"] for v in out if v["rule"] == "schema"]
+        self.assertTrue(any("第 2 项必须是对象" in m for m in msgs), msgs)
+
+    def test_missing_type_in_array_and_object(self):
+        out = self.schema([{"anchorId": "anchor-1"}])
+        self.assertTrue(any("assert 数组第 1 项缺少 type" in v["message"]
+                            for v in out if v["rule"] == "schema"))
+        out = self.schema({"anchorId": "anchor-1"})
+        self.assertTrue(any(v["message"] == "用例 CASE-01 的 assert 缺少 type"
+                            for v in out if v["rule"] == "schema"))
+
+    def test_valid_arrays_pass_schema(self):
+        self.assertEqual(self.schema([
+            {"type": "url", "pattern": "/list"},
+            {"type": "contains", "expected": "订单"},
+            {"type": "visible", "anchorId": "anchor-1"},
+        ]), [])
+
+
+class LintTest(unittest.TestCase):
+    def test_array_items_linted_individually(self):
+        rules = rules_of(base_plan([
+            {"type": "visible"},                                   # 缺锚点
+            {"type": "text", "anchorId": "anchor-1"},              # 缺 expected
+            {"anchorId": "anchor-1"},                              # 缺 type
+            {"type": "visible", "anchorId": "nope"},               # 锚点不存在
+        ]))
+        by_rule = {v["rule"]: v for v in rules}
+        self.assertIn("assert.anchor", by_rule)
+        self.assertIn("assert.expected", by_rule)
+        self.assertIn("assert.missing", by_rule)
+        self.assertIn("anchor.unknown", by_rule)
+        self.assertTrue(all(v["caseId"] == "CASE-01" for v in rules if v["rule"] != "coverage.category"))
+
+    def test_contains_and_notContains_lint(self):
+        for kind in ("contains", "notContains"):
+            with self.subTest(kind=kind):
+                ok = lint(base_plan({"type": kind, "expected": "订单列表"}), FACTS)
+                self.assertEqual([v for v in ok if v["rule"].startswith("assert.")], [])
+                for bad in (None, ""):
+                    assertion = {"type": kind}
+                    if bad is not None:
+                        assertion["expected"] = bad
+                    rules = {v["rule"]: v for v in lint(base_plan(assertion), FACTS)}
+                    self.assertIn("assert.expected", rules, repr(bad))
+                    self.assertNotIn("assert.anchor", rules)
+                for bad in (123, ["x"], True):
+                    rules = {v["rule"]: v for v in lint(base_plan({"type": kind, "expected": bad}), FACTS)}
+                    self.assertIn("assert.expected", rules, repr(bad))
+                    self.assertIn("字符串", rules["assert.expected"]["message"])
+                    self.assertNotIn("assert.anchor", rules)
+
+    def test_custom_no_longer_needs_anchor(self):
+        rules = rules_of(base_plan({"type": "custom", "snippet": "assert True"},
+                                   needsHumanReview=True))
+        self.assertEqual([v for v in rules if v["rule"].startswith("assert.")], [])
+
+    def test_custom_language_validation(self):
+        for bad in ("ruby", "node", 123):
+            rules = {v["rule"]: v for v in rules_of(base_plan(
+                {"type": "custom", "snippet": "assert True", "language": bad},
+                needsHumanReview=True))}
+            self.assertIn("assert.language", rules, repr(bad))
+            self.assertIn("python 或 js", rules["assert.language"]["fixHint"])
+        for good in ("python", "js", "", None):
+            assertion = {"type": "custom", "snippet": "assert True"}
+            if good is not None:
+                assertion["language"] = good
+            rules = {v["rule"] for v in rules_of(base_plan(assertion, needsHumanReview=True))}
+            self.assertNotIn("assert.language", rules, repr(good))
+
+    def test_custom_language_mixing_is_plan_level(self):
+        plan = base_plan({"type": "custom", "snippet": "assert True", "language": "python"},
+                         needsHumanReview=True)
+        plan["cases"].append({
+            "id": "CASE-02", "title": "js", "priority": "P1", "category": "render",
+            "steps": [], "needsHumanReview": True,
+            "assert": {"type": "custom", "snippet": "await expect(page).toHaveURL(/x/);",
+                       "language": "js"},
+        })
+        mixed = [v for v in lint(plan, FACTS) if v["rule"] == "assert.custom-language"]
+        self.assertEqual(len(mixed), 1, "每个 plan 只报一条")
+        self.assertIsNone(mixed[0]["caseId"])
+        self.assertIn("python", mixed[0]["message"])
+        self.assertIn("js", mixed[0]["message"])
+        self.assertIn("拆成两个 plan", mixed[0]["fixHint"])
+
+        # 同语言多条不报
+        plan["cases"][1]["assert"]["language"] = "python"
+        self.assertFalse([v for v in lint(plan, FACTS) if v["rule"] == "assert.custom-language"])
+
+    def test_custom_language_mixing_inside_array(self):
+        plan = base_plan([
+            {"type": "url", "pattern": "/list"},
+            {"type": "custom", "snippet": "assert True", "language": "python"},
+            {"type": "custom", "snippet": "await expect(page).toBeTruthy();", "language": "js"},
+        ], needsHumanReview=True)
+        rules = [v for v in lint(plan, FACTS) if v["rule"] == "assert.custom-language"]
+        self.assertEqual(len(rules), 1)
+        self.assertIsNone(rules[0]["caseId"])
+
+    def test_needs_human_review_stays_case_level_for_arrays(self):
+        for assertion, reviewed, want in [
+            ([{"type": "url", "pattern": "/"}, {"type": "custom", "snippet": "assert True"}], False, True),
+            ([{"type": "url", "pattern": "/"}, {"type": "custom", "snippet": "assert True"}], True, False),
+            ({"type": "custom", "snippet": "assert True"}, False, True),
+            ({"type": "custom", "snippet": "assert True", "language": "js"}, False, True),
+        ]:
+            plan = base_plan(assertion, **({"needsHumanReview": True} if reviewed else {}))
+            rules = [v["rule"] for v in lint(plan, FACTS)]
+            self.assertEqual("assert.custom" in rules, want, f"{assertion} reviewed={reviewed}")
+
+
+class PythonRenderTest(unittest.TestCase):
+    def spec(self, plan):
+        return {f["path"]: f["content"] for f in gen.plan_files(plan, FACTS)}["tests/test_演示.py"]
+
+    def test_array_renders_in_order_with_one_pre_assert_shot(self):
+        plan = base_plan([
+            {"type": "url", "pattern": "**/list.html"},
+            {"type": "contains", "expected": "订单列表"},
+            {"type": "notContains", "expected": "无权限"},
+            {"type": "visible", "anchorId": "anchor-1"},
+        ])
+        spec = self.spec(plan)
+        self.assertEqual(spec.count('shot(page, "CASE-01", 99'), 1)
+        self.assertIn('断言前：url+contains+notContains+visible', spec)
+        self.assertIn('    expect(page).to_have_url(re.compile("^[a-z][a-z0-9+.-]*://[^/]+.*/list\\\\.html$"))', spec)
+        self.assertIn('    expect(page.locator("body")).to_contain_text("订单列表")', spec)
+        self.assertIn('    expect(page.locator("body")).not_to_contain_text("无权限")', spec)
+        order = [spec.index("to_have_url"), spec.index("to_contain_text"), spec.index("not_to_contain_text"),
+                 spec.index(".to_be_visible()")]
+        self.assertEqual(order, sorted(order), "断言必须按数组顺序渲染")
+
+    def test_js_custom_is_rejected_by_python_with_actionable_fix(self):
+        plan = base_plan({"type": "custom", "snippet": "await expect(page).toHaveURL(/x/);",
+                          "language": "js"}, needsHumanReview=True)
+        with self.assertRaises(gen.UnsupportedAssert) as caught:
+            plan_files_or_raise(plan)
+        self.assertIn("JS 代码，Python 执行器不支持", str(caught.exception))
+        self.assertIn("playwright-node", caught.exception.fix)
+        self.assertIn("language 改为 python", caught.exception.fix)
+
+    def test_array_with_js_custom_rejected(self):
+        plan = base_plan([{"type": "url", "pattern": "/list"},
+                          {"type": "custom", "snippet": "await expect(page).toBeTruthy();",
+                           "language": "js"}], needsHumanReview=True)
+        with self.assertRaises(gen.UnsupportedAssert):
+            plan_files_or_raise(plan)
+
+
+def plan_files_or_raise(plan):
+    return gen.plan_files(plan, FACTS)
+
+
+class NodeRenderTest(unittest.TestCase):
+    def spec(self, plan):
+        files = gen_node.plan_files(plan, FACTS, "// ev")
+        return files[0]["content"]
+
+    def test_array_renders_in_order_with_one_pre_assert_shot(self):
+        plan = base_plan([
+            {"type": "url", "pattern": "**/list.html"},
+            {"type": "contains", "expected": "订单列表"},
+            {"type": "notContains", "expected": "无权限"},
+            {"type": "visible", "anchorId": "anchor-1"},
+        ])
+        spec = self.spec(plan)
+        self.assertEqual(spec.count('await shot(page, "CASE-01", 99'), 1)
+        self.assertIn('断言前：url+contains+notContains+visible', spec)
+        self.assertIn("  await expect(page.locator('body')).toContainText(\"订单列表\");", spec)
+        self.assertIn("  await expect(page.locator('body')).not.toContainText(\"无权限\");", spec)
+        order = [spec.index("toHaveURL"), spec.index("toContainText"), spec.index("not.toContainText"),
+                 spec.index(".toBeVisible()")]
+        self.assertEqual(order, sorted(order))
+
+    def test_js_custom_rendered_with_two_space_indent(self):
+        plan = base_plan({"type": "custom", "language": "js", "snippet":
+                          "const title = await page.title();\nawait expect(page.locator('#ok')).toHaveText('ok');"},
+                         needsHumanReview=True)
+        spec = self.spec(plan)
+        self.assertIn("  // custom 断言（needsHumanReview）：原样来自 plan.assert.snippet", spec)
+        self.assertIn("  const title = await page.title();", spec)
+        self.assertIn("  await expect(page.locator('#ok')).toHaveText('ok');", spec)
+        self.assertNotIn("\n    await expect(page.locator('#ok'))", spec, "Node custom 用 2 空格缩进")
+        self.assertIn('断言前：custom', spec)
+
+    def test_python_custom_rejected_by_node_with_actionable_fix(self):
+        for assertion in ({"type": "custom", "snippet": "assert True"},
+                          {"type": "custom", "language": "python", "snippet": "assert True"}):
+            with self.subTest(assertion=assertion):
+                with self.assertRaises(gen_node.GenError) as caught:
+                    self.spec(base_plan(assertion, needsHumanReview=True))
+                self.assertIn("Python 代码，Node 执行器不支持", str(caught.exception))
+                self.assertIn('language: "js"', caught.exception.fix)
+                self.assertIn("runner.kind 改成 pytest", caught.exception.fix)
+
+    def test_js_custom_empty_snippet_rejected(self):
+        for snippet in ("", "   \n"):
+            with self.subTest(snippet=repr(snippet)):
+                with self.assertRaises(gen_node.GenError) as caught:
+                    self.spec(base_plan({"type": "custom", "language": "js", "snippet": snippet},
+                                        needsHumanReview=True))
+                self.assertIn("snippet", caught.exception.fix)
+
+
+class CommandAndGateTest(unittest.TestCase):
+    def _project(self, plan, with_facts=True):
+        tmp = tempfile.TemporaryDirectory()
+        root = Path(tmp.name)
+        (root / ".aat").mkdir(parents=True)
+        (root / ".aat" / "config.json").write_text(
+            json.dumps({"runner": {"kind": "pytest"}, "browser": {"driver": "pytest"}}), encoding="utf-8")
+        if with_facts:
+            (root / ".aat" / "facts").mkdir()
+            (root / ".aat" / "facts" / "list.json").write_text(json.dumps(FACTS[0], ensure_ascii=False),
+                                                              encoding="utf-8")
+        (root / "plan.json").write_text(json.dumps(plan, ensure_ascii=False), encoding="utf-8")
+        (root / ".aat" / "plan.lock.json").write_text(
+            json.dumps({"schemaVersion": 1, "hash": plan_hash(plan)}), encoding="utf-8")
+        return tmp, root
+
+    def test_gen_needs_anchors_checks_assert_arrays(self):
+        plan = base_plan([{"type": "url", "pattern": "/list"},
+                          {"type": "visible", "anchorId": "anchor-1"}])
+        tmp, root = self._project(plan, with_facts=False)
+        self.addCleanup(tmp.cleanup)
+        with self.assertRaises(AatError) as caught:
+            gen_cmd.run({"root": root, "flags": {}, "sub": None})
+        self.assertEqual(caught.exception.code, "content.facts-missing")
+
+    def test_gen_anchorless_array_plan_needs_no_facts(self):
+        plan = base_plan([{"type": "url", "pattern": "/list"},
+                          {"type": "contains", "expected": "订单"}])
+        tmp, root = self._project(plan, with_facts=False)
+        self.addCleanup(tmp.cleanup)
+        result = gen_cmd.run({"root": root, "flags": {}, "sub": None})
+        self.assertEqual(result["exitCode"], 0)
+        spec = (root / "tests" / "test_演示.py").read_text(encoding="utf-8")
+        self.assertIn('to_contain_text("订单")', spec)
+
+    def test_verify_checks_array_custom_snippets(self):
+        plan = base_plan([{"type": "url", "pattern": "/list"},
+                          {"type": "custom", "snippet": "  ", "language": "python"}],
+                         needsHumanReview=True)
+        tmp, root = self._project(plan, with_facts=True)
+        self.addCleanup(tmp.cleanup)
+        (root / "tests").mkdir()
+        good = "from playwright.sync_api import expect\n\ndef test_x(page):\n    expect(page).to_be_visible()\n"
+        (root / "tests" / "test_x.py").write_text(good, encoding="utf-8")
+        from aatpy.core.gen import sha256
+        (root / ".aat" / "gen.json").write_text(json.dumps(
+            {"schemaVersion": 1, "files": [{"path": "tests/test_x.py", "sha256": sha256(good)}]}),
+            encoding="utf-8")
+        result = verify_cmd.run({"root": root, "flags": {}, "sub": None})
+        self.assertEqual(result["exitCode"], 1)
+        hits = [v for v in result["data"]["violations"] if v["rule"] == "spec.custom-snippet"]
+        self.assertEqual(len(hits), 1)
+        self.assertIn("CASE-01", hits[0]["message"])
+
+        plan["cases"][0]["assert"][1]["snippet"] = "expect(page.locator('#a')).to_be_visible()"
+        (root / "plan.json").write_text(json.dumps(plan, ensure_ascii=False), encoding="utf-8")
+        result = verify_cmd.run({"root": root, "flags": {}, "sub": None})
+        self.assertNotIn("spec.custom-snippet", {v["rule"] for v in result["data"]["violations"]})
+
+    def test_report_gate_checks_custom_in_assert_array(self):
+        run = {
+            "runId": "R1", "summary": {"total": 1, "passed": 1, "failed": 0, "skipped": 0},
+            "cases": [{"id": "CASE-01", "status": "passed", "artifacts": {"shots": []}}],
+        }
+        text = "R1\n## 这一轮没测什么\n"
+        plan = base_plan([{"type": "url", "pattern": "/"},
+                          {"type": "custom", "snippet": "assert True"}])
+        problems = report_check(run, None, plan, text)
+        self.assertIn("custom 断言未人审：CASE-01", problems)
+        plan["cases"][0]["needsHumanReview"] = True
+        self.assertNotIn("custom 断言未人审：CASE-01", report_check(run, None, plan, text))
+
+
+if __name__ == "__main__":
+    unittest.main()

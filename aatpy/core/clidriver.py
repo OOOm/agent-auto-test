@@ -13,7 +13,8 @@ import shlex
 import subprocess
 from pathlib import Path
 
-from aatpy.core.errors import env
+from aatpy.core.errors import AatError, env
+from aatpy.core.redact import auth_state_secrets, scrub_text
 
 DEFAULT_CLI = "npx -y @playwright/cli"
 
@@ -64,7 +65,10 @@ class CliDriver:
             raise env(f"找不到 CLI 命令：{cmd[0]}", code="env.cli-missing",
                       fix="确认装了 Node（或随包 node/ 目录完整），也可在 .aat/config.json 写 browser.cli")
         except subprocess.TimeoutExpired:
-            raise env(f"CLI 超时（>{timeout or self.timeout}s）：{' '.join(args[:2])}",
+            # 安全摘要：只报子命令名。不要把 args 拼进消息——run-code 的 args[1] 是整段
+            # JS（可能含 fill 值 / auth-state 内容），open/goto 的 args[1] 可能是带凭据的 URL。
+            cmd_name = str(args[0]) if args else "?"
+            raise env(f"CLI 超时（>{timeout or self.timeout}s）：{cmd_name}（参数已省略）",
                       code="env.cli-timeout", fix="调大 .aat/config.json 的 browser.timeout")
         if proc.returncode != 0:
             raise CliError((proc.stderr or proc.stdout).strip()[:500])
@@ -75,15 +79,29 @@ class CliDriver:
         self.dismiss_dialog()
 
     def dismiss_dialog(self) -> None:
-        """关掉页面弹窗（"系统有新版本可用"这类 alert 会挡住后续点击）。"""
+        """关掉页面弹窗（"系统有新版本可用"这类 alert 会挡住后续点击）。
+
+        只供 `open()` 自动调用一次（吞异常）；显式处理弹窗走 `dialog(mode)`，失败必须抛错。
+        """
         try:
             self._run("dialog-dismiss", timeout=15)
         except Exception:
             pass
 
-    def run_code(self, js: str):
+    def dialog(self, mode: str) -> None:
+        """显式处理页面弹窗：`dismiss` → `dialog-dismiss`，`accept` → `dialog-accept`。
+
+        与 `open()` 里自动 dismiss 的区别：这里失败必须抛 `CliError`（不吞），
+        让命令层记 `browser.action(ok:false)` 并按 `env.do-failed` 报告。
+        """
+        command = {"dismiss": "dialog-dismiss", "accept": "dialog-accept"}.get(mode)
+        if not command:
+            raise ValueError(f"未知的 dialog 模式：{mode}（只支持 dismiss / accept）")
+        self._run(command, timeout=30)
+
+    def run_code(self, js: str, timeout: int | None = None):
         """跑一段 `async page => {...}`，返回它的返回值（CLI 会打印成 JSON 字符串）。"""
-        out = self._run("run-code", js)
+        out = self._run("run-code", js, timeout=timeout)
         for line in out.splitlines():
             line = line.strip()
             if not line or line.startswith("#") or line.startswith("```"):
@@ -100,6 +118,30 @@ class CliDriver:
             return value
         return None
 
+    def current_url(self, timeout: int = 15) -> str | None:
+        """当前页 URL；会话没有打开的页（CLI 报 `is not open`）→ None；其它错误原样抛。"""
+        try:
+            value = self.run_code("async page => await page.url()", timeout=timeout)
+        except Exception as e:
+            if "is not open" in str(e).lower():
+                return None
+            raise
+        if value is None:
+            return None
+        return str(value)
+
+    def is_open(self, timeout: int = 15) -> bool:
+        """会话里是否已经有一个打开的页面。"""
+        return self.current_url(timeout=timeout) is not None
+
+    def navigate(self, url: str, headed: bool = False) -> bool:
+        """会话已开 → 在当前页 `goto`（保留 sessionStorage）并返回 False；未开 → `open` 返回 True。"""
+        if self.is_open():
+            self._run("goto", url)
+            return False
+        self.open(url, headed=headed)
+        return True
+
     def apply_storage_state(self, state_path: Path, url: str) -> None:
         """把登录态注入当前会话（比 Playwright 的 storageState 多支持 sessionStorage）。
 
@@ -108,34 +150,58 @@ class CliDriver:
           2) Playwright 的 storageState **不含 sessionStorage**；这个业务系统的 token
              很可能就在 sessionStorage（保存下来的 localStorage 只有 userInfo/vmp_version）
 
-        做法：addCookies + addInitScript（在每个页面脚本执行前恢复 localStorage/sessionStorage）
-        → 再 goto。addInitScript 是 Playwright 官方推荐的 sessionStorage 恢复方式。
+        做法：先确认会话是否已开（已开复用当前页，未开先 open）→ addCookies +
+        addInitScript（在每个页面脚本执行前恢复 localStorage/sessionStorage）→ goto。
+        addInitScript 是 Playwright 官方推荐的 sessionStorage 恢复方式。
         """
         state = json.loads(Path(state_path).read_text(encoding="utf-8"))
+        secrets = auth_state_secrets(state)
         cookies = state.get("cookies") or []
         origins = state.get("origins") or []
 
-        self._run("open", url)                       # 先打开目标页，拿到上下文
-        if cookies:
-            js = ("async page => { const st = " + json.dumps(cookies, ensure_ascii=False) +
-                  "; await page.context().addCookies(st); return st.length; }")
-            self.run_code(js)
+        # 每步记下步骤名：失败时能保留诊断（哪一步失败），但**绝不回显**带
+        # auth-state 内容的 run-code JS / CLI 原文（R4）。open/goto 只脱 URL 凭据。
+        step = "open"
+        try:
+            if not self.is_open():
+                self._run("open", url)               # 先打开目标页，拿到上下文
+            step = "addCookies"
+            if cookies:
+                js = ("async page => { const st = " + json.dumps(cookies, ensure_ascii=False) +
+                      "; await page.context().addCookies(st); return st.length; }")
+                self.run_code(js)
 
-        stores = [{"origin": o.get("origin", ""),
-                   "localStorage": o.get("localStorage") or [],
-                   "sessionStorage": o.get("sessionStorage") or []}
-                  for o in origins]
-        if stores:
-            js = ("async page => { const stores = " + json.dumps(stores, ensure_ascii=False) + ";"
-                  " await page.context().addInitScript((all) => {"
-                  "   for (const s of all) {"
-                  "     if (!location.origin.startsWith(s.origin)) continue;"
-                  "     for (const i of s.localStorage) localStorage.setItem(i.name, i.value);"
-                  "     for (const i of s.sessionStorage) sessionStorage.setItem(i.name, i.value);"
-                  "   }"
-                  " }, stores); return stores.length; }")
-            self.run_code(js)
-        self._run("goto", url)                       # 带上登录态重新进入
+            step = "addInitScript"
+            stores = [{"origin": o.get("origin", ""),
+                       "localStorage": o.get("localStorage") or [],
+                       "sessionStorage": o.get("sessionStorage") or []}
+                      for o in origins]
+            if stores:
+                js = ("async page => { const stores = " + json.dumps(stores, ensure_ascii=False) + ";"
+                      " await page.context().addInitScript((all) => {"
+                      "   for (const s of all) {"
+                      "     if (!location.origin.startsWith(s.origin)) continue;"
+                      "     for (const i of s.localStorage) localStorage.setItem(i.name, i.value);"
+                      "     for (const i of s.sessionStorage) sessionStorage.setItem(i.name, i.value);"
+                      "   }"
+                      " }, stores); return stores.length; }")
+                self.run_code(js)
+            step = "goto"
+            self._run("goto", url)                   # 带上登录态重新进入
+        except AatError as e:
+            if step in ("addCookies", "addInitScript"):
+                raise AatError(e.code, f"auth-state 注入失败（{step} 步骤）：{e.message}",
+                               e.fix, e.detail) from None
+            raise
+        except CliError as e:
+            if step in ("addCookies", "addInitScript"):
+                # CLI 报错文本可能回显 run-code 的 JS（含 cookie / localStorage /
+                # sessionStorage 值）：一个字都不回显，只给步骤摘要；错误码仍是 env.cli-failed。
+                raise CliError(
+                    f"auth-state 注入失败（{step} 步骤）：CLI 报错，"
+                    "原文已隐去以避免泄露 auth-state 内容"
+                ) from None
+            raise CliError(scrub_text(str(e), secrets)) from None
 
     def save_state(self, path: Path) -> None:
         """保存登录态：Playwright storageState（cookies + localStorage）+ sessionStorage。

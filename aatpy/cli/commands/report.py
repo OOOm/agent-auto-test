@@ -6,7 +6,7 @@ from pathlib import Path
 from aatpy.core.config import load_config
 from aatpy.core.errors import EXIT, content
 from aatpy.core.plan import PlanError, load_plan
-from aatpy.core.redact import redact_jsonl
+from aatpy.core.redact import redact_jsonl, scrub_text, url_secrets
 from aatpy.core.report import check, render_markdown
 from aatpy.core.report_html import render as render_html
 from aatpy.core.runner import CASE_RE
@@ -91,6 +91,7 @@ def run(ctx):
 
     # 证据跟着报告走：事件流复制前再脱敏一次（老 run 里可能已有脏数据，
     # 不能只指望采集端；截图属于页面内容，外发前仍需人工审查）
+    base_secrets = url_secrets(config.get("baseUrl") or "")
     ev_dst = out_dir / "evidence"
     # 不批量删除：IDE/回收站的 safe-delete 会拦住整批删除，导致报告这一步直接失败。
     # 直接覆盖本轮文件即可；上一轮多出来的旧文件留在原地（不影响本轮链接）。
@@ -108,14 +109,16 @@ def run(ctx):
                 m = CASE_RE.search(f.stem)
                 name = f"CASE-{m.group(1)}{f.suffix}" if m else f.name
                 if f.suffix == ".jsonl":
-                    redact_jsonl(f, ev_dst / sub / name)
+                    redact_jsonl(f, ev_dst / sub / name, base_secrets)
                 else:
                     shutil.copy2(f, ev_dst / sub / name)
         else:
             shutil.copytree(src / sub, ev_dst / sub)
 
     traced = _archive_traces(root, src, ev_dst, run_doc)
-    text = render_markdown(run_doc, triage, plan, trace_ids=traced)
+    # R7 扫尾：报告文本/HTML 里若带 baseUrl 凭据片段或 URL 凭据，写盘前统一清洗
+    report_secrets = base_secrets
+    text = scrub_text(render_markdown(run_doc, triage, plan, trace_ids=traced), report_secrets)
     (out_dir / "summary.md").write_text(text, encoding="utf-8")
 
     problems = check(run_doc, triage, plan, text)
@@ -125,7 +128,9 @@ def run(ctx):
     target = out_dir / "report.html"
     had_html = target.exists()
     if flags.get("html"):
-        target.write_text(render_html(run_doc, triage, plan, problems, bool(flags.get("check"))), encoding="utf-8")
+        html_text = scrub_text(render_html(run_doc, triage, plan, problems, bool(flags.get("check"))),
+                               report_secrets)
+        target.write_text(html_text, encoding="utf-8")
         html_path = str(target.relative_to(root).as_posix())
     elif had_html:
         html_notice = "上一轮的 HTML 报告已移除（本轮证据已重建）。要网页版请加 --html。"

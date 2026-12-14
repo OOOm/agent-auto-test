@@ -4,11 +4,11 @@
 模型不执行副作用动作，只产出决策再调命令；命令不判断对错，只判断"格式与完整性"。
 
 ```
-阶段 0     1        2(可选)   3       4              5          6      7       8
-session → doctor → ingest → recon → plan           → gen+verify → run → triage → report
-  │         │        │        │      draft/fill/lint/lock  │        │      │        │
-建会话目录  环境体检  Excel/Word 事实卡  人确认的清单          pytest用例 结果  定性   交付物+闸门
-           (硬停)             (硬停)    (人确认)                     (硬停) (硬停)
+阶段 0     1        2(可选)   2.5(需要时)  3       4              5          6      7       8
+session → doctor → ingest → login → recon → plan           → gen+verify → run → triage → report
+  │         │        │        │        │      draft/fill/lint/lock  │        │      │        │
+建会话目录  环境体检  Excel/Word 登录/验证码 事实卡  人确认的清单          用例     结果  定性   交付物+闸门
+           (硬停)              (exit 4)  (硬停)    (人确认)                     (硬停) (硬停)
 ```
 
 `pipeline` 一条命令覆盖阶段 5→8：`gen → verify → run → [triage] → report --html`，任何一步非 0 就停在那一步。
@@ -35,15 +35,23 @@ session → doctor → ingest → recon → plan           → gen+verify → ru
 | 日志 | 只记命令本身；探针结果不进日志 |
 | 失败退回 | 有阻塞项 → **exit 3 硬停**，把 `doctor` 原文转述给人 |
 
-5 个探针（`aatpy/cli/commands/doctor.py`）：
+探针按 `runner.kind` × `browser.driver` 组装（`aatpy/cli/commands/doctor.py`，顺序固定；缺任一阻塞项 → exit 3 + 可执行 `fix`）：
 
-| 探针 | 阻塞？ | 看什么 |
-|---|---|---|
-| `python` | 是 | ≥ 3.10 |
-| `playwright` | 是 | 能 `import playwright` 且能 `from playwright.sync_api import sync_playwright` |
-| `browser` | 是 | 系统 Chrome（macOS 路径 / Linux 命令）→ 退到 Edge |
-| `pytest` | 否 | 装了没（`run` 需要它） |
-| `target` | 否 | 配了 `baseUrl` 才探连通性；401/403/500 都算可达 |
+| 探针 | 何时出现 | 阻塞？ | 看什么 |
+|---|---|---|---|
+| `python` | 总是 | 是 | ≥ 3.10 |
+| `browser` | 总是 | 是 | 系统 Chrome（macOS 路径 / Linux 命令）→ 退到 Edge |
+| `browser-driver` | 总是 | 是 | `driver=cli` → `@playwright/cli --version`；`driver=pytest` → Playwright Python；未知 driver 阻塞 |
+| `node` | `runner.kind=playwright-node` | 是 | `node --version` |
+| `playwright-test` | `runner.kind=playwright-node` | 是 | `@playwright/test`（项目 `node_modules` 或随包 `AATPY_NODE`） |
+| `pytest` | `runner.kind=pytest` | 是 | `pytest` 已装 |
+| `pytest-json-report` | `runner.kind=pytest` | 是 | `run` 归一结果需要它（#92 一-2 的直接修复） |
+| `pytest-playwright` | `runner.kind=pytest` | 是 | page fixture 来自它 |
+| `playwright-python` | `runner.kind=pytest` 且 `browser.driver=cli` | 是 | Python 执行器仍需要 Playwright Python |
+| `runner` | 未知 `runner.kind` | 是 | 只支持 `playwright-node` / `pytest` |
+| `target` | 总是 | 否 | 配了 `baseUrl` 才探连通性；401/403/500 都算可达 |
+
+默认配置（`playwright-node` × `cli`）是 6 探针：`python`、`browser`、`browser-driver`、`node`、`playwright-test`、`target`。
 
 > ⚠️ **坏 `.aat/config.json` 会让所有命令硬失败**（`content.config-bad`，exit 1，含 `version` / `log`）：配置在建日志之前读，读失败就没有日志可查。修好 JSON 或删掉它再用默认值。
 
@@ -52,8 +60,8 @@ session → doctor → ingest → recon → plan           → gen+verify → ru
 | 项 | 内容 |
 |---|---|
 | 模型决策 | 只看 `--probe` 结果确认列没认错；认错了让人补同义词，**不许手改 cases.json** |
-| 命令 | `aatpy ingest --source <目录> --probe` → 确认 → `aatpy ingest --source <目录>` |
-| 产物 | `.aat/sources/cases.json`、`manual.json`、`index.json` |
+| 命令 | `aatpy ingest --source <目录> --probe` → 确认 → `aatpy ingest --source <目录>`；**只导/只探一个文件**：`aatpy ingest --source <单个文件> [--probe]`（不扫兄弟文件；不提供 `--file`） |
+| 产物 | `.aat/sources/cases.json`（未识别列的值在 `cases[].unmappedValues`）、`manual.json`、`index.json`；`--probe` 的 sheet 带 `unmappedSamples`（每列最多 3 个非空样本） |
 | 日志 | 每个落盘文件一条 `file.write`（path/bytes/sha256）——这是目前唯一会写 `file.write` 的命令 |
 | 失败退回 | 一条用例都没解析出来 → `content.no-cases`（exit 1，带三步 `fix`；此时三份 JSON 已写出，`cases.json` 里 0 条）；输入源读不出来 → `content.source-bad`；`.xls`/`.doc` 记入 `skipped` 但不报错 |
 
@@ -63,14 +71,16 @@ session → doctor → ingest → recon → plan           → gen+verify → ru
 
 | 项 | 内容 |
 |---|---|
-| 模型决策 | 探哪些页面、页面名（`--name`）怎么取；探完觉得锚点不够就再探 |
-| 命令 | `aatpy recon --url <url> [--name <page>] [--headed]` |
-| 产物 | `.aat/facts/<page>.json`（锚点 + 截图路径）、`.aat/facts/<page>.png` |
-| 日志 | 只记命令本身（锚点明细不在日志里） |
-| 失败退回 | 没装 playwright → `env.playwright-missing`（exit 3）；打不开浏览器 → `env.browser-launch`（exit 3）；**需要登录的页面探不了**（不带登录态） |
+| 模型决策 | 探哪些页面、页面名（`--name`）怎么取；探完觉得锚点不够就再探；要不要复用登录会话 |
+| 命令 | `aatpy recon --url <url> [--name <page>] [--session <名>] [--driver <cli\|pytest>] [--auth-state <文件>] [--headed]` |
+| 产物 | `.aat/facts/<page>.json`（锚点 + 截图 + `driver`/`runId`/`browserSessionId`/`browserSession`）、`.aat/facts/<page>.png` |
+| 日志 | `browser.session` + 按实际动作写 `browser.action`（`open`/`goto`/`state-apply`/`collect`/`shot`）；锚点明细不在日志里 |
+| 失败退回 | CLI 驱动失败 → `env.cli-failed`（exit 3）；`--auth-state` 缺失 → `env.auth-state-missing`；pytest 驱动缺依赖/打不开浏览器 → `env.playwright-missing`/`env.browser-launch`；**需要登录的页面**用 `login` 建好会话后带 `--session`（或 `--auth-state`）再探 |
 
 事实卡的锚点 id 是 `anchor-<page>-<n>`，`locator` 形如 `getByRole('button', { name: '查询' })`。
 **后续 `plan` 只能引用 `anchor.id`，不能自己写 locator**——这是杜绝"猜选择器"的结构性手段。
+
+CLI 驱动默认**保持会话打开**（成功与失败都不 close）：已开用 `goto` 复用当前页（保留 `sessionStorage`），未开才 `open`；收尾用 `aatpy do close --session <名>`。需要登录的流程先 `login`（见 [`docs/09-USAGE.md`](09-USAGE.md)），再 `recon --session <名>` 复用已登录会话。
 
 ## 阶段 4 · 设计清单（唯一必须人确认的关）
 
@@ -85,13 +95,18 @@ session → doctor → ingest → recon → plan           → gen+verify → ru
 `plan lint` 的硬规则（`aatpy/core/plan.py`，脚本判、不靠自觉）：
 
 - 用例 id 必须 `^CASE-\d+$`；`priority` ∈ `P0–P3`；`steps[].action` ∈ `goto|fill|click|select|check|press|upload|waitForResponse|hover`
-- 断言必须有 `type`，且 `type` ∈ `text|visible|count|rowCount|url|value|custom`
-- `text/count/rowCount/value/visible/custom` 必须有 `anchorId`；`text/count/rowCount/value` 必须有 `expected`；`url` 必须有 `pattern`（或 `expected`）
-- `custom` 必须有非空 `snippet`，且 `needsHumanReview: true`
+- `assert` 可为**单对象**或**非空对象数组**（数组为空 / 元素不是对象 / 元素缺 `type` → `schema`）；旧 plan 单对象与 `plan_hash` 不变
+- 断言 `type` ∈ `visible|hidden|text|count|rowCount|value|url|contains|notContains|custom`
+- 有锚点：`visible`/`hidden`/`text`/`count`/`rowCount`/`value` 必须有 `anchorId`；`text`/`count`/`rowCount`/`value`/`contains`/`notContains` 必须有 `expected`，`contains`/`notContains` 的 `expected` 必须是非空**字符串**（页面正文文本）；`url` 必须有 `pattern`（或 `expected`）
+- 无锚点：`contains`、`notContains`、`url`、`custom`（`custom` 不再强制 `anchorId`）
+- `custom` 必须有非空 `snippet`；`language` 省略/空= `python`，只允许 `python` 或 `js`（否则 `assert.language`）；**同一 plan 的 `custom` 不能用两种语言**（`assert.custom-language`，`caseId=null`）；case 必须标 `needsHumanReview: true`（`assert.custom`，case 级，数组内任一 `custom` 都算）
 - `api`/`poll` **显式拒绝**（`assert.unsupported`）：词表外，lint 放行只会让 gen 生成必红的占位代码
+- Python 渲染器只渲染 `python` custom、Node 渲染器只渲染 `js` custom；不匹配时 `gen` 报 `content.assert-unsupported` 并给可执行 fix
 - 覆盖类别（`render|search|paging|boundary|validation|permission|flow`）每类要么有用例，要么写进 `notCovered`
 - `P0` 数量 ≤ `guards.maxP0`（默认 8）
 - 带 `draft: true` 的用例一律拦（草稿不能冻结）
+
+断言/动作/事件/参数的**事实源**是代码与 [`docs/02-CLI-CONTRACT.md`](02-CLI-CONTRACT.md)、[`docs/03-DATA-MODEL.md`](03-DATA-MODEL.md)、[`docs/04-AUDIT-LOG.md`](04-AUDIT-LOG.md)；`python3 tools/check_docs.py`（向内调用 `tools/check_drift.py`）会核对文档与词表/表头/计数/版本是否漂移。
 
 `plan lock` 之前必须已落一条 `scope` 决策——记的就是开工 6 问（见 [`docs/09-USAGE.md`](09-USAGE.md)）。
 
@@ -101,13 +116,13 @@ session → doctor → ingest → recon → plan           → gen+verify → ru
 |---|---|
 | 模型决策 | 无（不创作）。只决定是否接受 `gen` 的产物 |
 | 命令 | `aatpy gen` → `aatpy verify`（`gen --dry-run` 只看清单不写盘） |
-| 产物 | `tests/test_<slug>.py`、`support/evidence.py`、`support/pages/<slug>.py`、`.aat/gen.json`（path + sha256 清单） |
+| 产物 | 按 `runner.kind`：Node 栈 `tests/<slug>.spec.ts`、`support/evidence.ts`（+ `support/auth.ts`）、`playwright.config.ts`；pytest 栈 `tests/test_<slug>.py`、`support/evidence.py`、`support/pages/<slug>.py`；都写 `.aat/gen.json`（path + sha256 清单） |
 | 日志 | 只记命令本身（写入清单在 `.aat/gen.json`） |
 | 失败退回 | `content.plan-missing` / `content.facts-missing` / `content.plan-changed`（改过 plan 没重新 lock）/ `content.assert-unsupported` / `content.not-generated`（verify 没有清单）→ 回阶段 3/4/5，**不许直接手改生成物** |
 
 `gen` 已生成的用例打 `@pytest.mark.smoke` 的条件是 plan 的 `tags` 里含 `@smoke`。`run --smoke` 传的是 `-m smoke`：**没打标签的用例在冒烟里一条都不会跑**（那时 `run` 会以 `content.run-failed` 退出，不会假装成功）。
 
-`verify` 查五类问题：生成物不见了（`gen.missing`）、被手改（`gen.hand-edited`）、出现禁用写法（`spec.forbidden`：`wait_for_timeout` / `networkidle` / `.catch(`，以及 `.aat/config.json` 的 `guards.forbidPatterns`）、`tests/` 下没有 `expect(`（`spec.no-assert`）、`custom` 断言没写 `snippet`（`spec.custom-snippet`）。
+`verify` 查五类问题：生成物不见了（`gen.missing`）、被手改（`gen.hand-edited`）、出现禁用写法（`spec.forbidden`：`wait_for_timeout` / `networkidle` / `.catch(`，以及 `.aat/config.json` 的 `guards.forbidPatterns`）、`tests/` 下没有 `expect(`（`spec.no-assert`）、`custom` 断言没写 `snippet`（`spec.custom-snippet`，`assert` 数组逐条检查）。
 
 `verify` **不会在空工程上放行**：没有 / 空的 / 坏掉的 `.aat/gen.json` → `content.not-generated`（exit 1）。
 
@@ -116,16 +131,18 @@ session → doctor → ingest → recon → plan           → gen+verify → ru
 | 项 | 内容 |
 |---|---|
 | 模型决策 | 跑全量还是冒烟（`--smoke`）；红了以后要不要重跑（重跑必须记理由） |
-| 命令 | `aatpy run` / `aatpy run --smoke`（或整条 `aatpy pipeline`）；`--run` 只接受字符串 run-id |
-| 产物 | `.aat/runs/<run-id>/results.json`、`raw/report.json`（pytest 原生报告）、`shots/`、`events/`、`test-results/`（trace） |
-| 日志 | 只记命令本身（run-id 在产物路径里，`log list` 也能看到） |
+| 命令 | `aatpy run` / `aatpy run --smoke`（或整条 `aatpy pipeline`）；`--run` 只接受字符串 run-id；`--driver` 显式覆盖 `runner.kind`（`pytest`→Python、`node`→Node，省略按 `runner.kind`；只选执行器、不重新生成用例，语义以 [`docs/02-CLI-CONTRACT.md`](02-CLI-CONTRACT.md) 为准）；`--headed`、`--no-ask` |
+| 产物 | `.aat/runs/<run-id>/results.json`（可选 `setup`：准备步骤引用）、`raw/`、`shots/`、`events/`、`test-results/`（trace）；Node 栈另有 `raw/playwright-report.json` |
+| 日志 | 只记命令本身（run-id 在产物路径里，`log list` 也能看到）；执行期证据在 `.aat/runs/<run-id>/`，不逐动作写 `browser.action` |
 | 失败退回 | exit 3 → 硬停（`env.site-unreachable` / `env.tests-missing` / `env.run-report-missing`）；exit 1 → 进阶段 7 |
 
 `run` 的三条硬检查（`aatpy/cli/commands/run.py`）：
 
 1. 配了 `baseUrl` 先探活：连不上直接 `env.site-unreachable`（exit 3），**一轮都不跑**
-2. pytest 退出码不是 0/1（2 中断 / 3 内部错 / 4 用法 / 5 没收集到用例）→ `content.run-failed`（exit 1）
+2. pytest 退出码不是 0/1（2 中断 / 3 内部错 / 4 用法 / 5 没收集到用例）→ `content.run-failed`（exit 1）；Node 执行器失败/超时 → `env.node-missing` / `env.node-timeout`
 3. 退出码 0/1 但收集到 0 条用例 → 同样 `content.run-failed`，**空跑不算成功**
+
+跑完后，若存在 `.aat/login/state.json` 或被 plan 引用到锚点的 `.aat/facts/*.json`（带 `runId`），`results.json` 会写可选 `setup` 字段；`report` 据此在「结果」之后、「失败归因」之前输出「准备步骤（setup）」一节（列出 login/recon 的 runId 与 browserSessionId）。
 
 ## 阶段 7 · 归因（第二次人可介入的机会）
 
@@ -154,7 +171,7 @@ session → doctor → ingest → recon → plan           → gen+verify → ru
 |---|---|
 | 模型决策 | 写"这一轮没测什么"、风险提示、下一步 |
 | 命令 | `aatpy report` → `aatpy report --html --check` |
-| 产物 | `test-report/summary.md`、`test-report/report.html`（加 `--html`）、`test-report/evidence/{shots,events,traces}/` |
+| 产物 | `test-report/summary.md`、`test-report/report.html`（加 `--html`）、`test-report/evidence/{shots,events,traces}/`；有 `setup` 时多一节「准备步骤」 |
 | 日志 | 只记命令本身（闸门问题在 `--json` 的 `problems` 里） |
 | 失败退回 | `--check` 有问题 → exit 1 并列出 `problems`；`--run` 指的 run-id 不存在 → `content.run-not-found`；改完 plan/证据再跑 `report` |
 
@@ -187,9 +204,10 @@ session → doctor → ingest → recon → plan           → gen+verify → ru
 
 遇到这三种情况，模型必须停下并把原文转述给人，**不许自己想办法**：
 
-1. `doctor` / `run` / `recon` 退出码 3：环境缺件（没 playwright、没 pytest、没浏览器、站点连不上、schemaVersion 过新）
-2. `plan fill` 补不上的锚点：`.aat/questions/questions.json` 里有 `anchor-missing` / `anchor-ambiguous` / `assert-anchor`，附标注图，回一个编号
-3. `report --check` 不通过，或 `plan lint` 同类违规两次不过
+1. `doctor` / `run` / `recon` / `do` / `login` 退出码 3：环境缺件（缺 Node/`@playwright/test`/pytest 栈/浏览器/CLI、站点连不上、会话没有打开的页、schemaVersion 过新）
+2. `login` 退出码 4（`human.captcha-required` / `human.login-timeout`）：读验证码图片 / 在窗口里完成登录后按 `fix` 重跑（同 `--session`）
+3. `plan fill` 补不上的锚点：`.aat/questions/questions.json` 里有 `anchor-missing` / `anchor-ambiguous` / `assert-anchor`，附标注图，回一个编号
+4. `report --check` 不通过，或 `plan lint` 同类违规两次不过
 
 硬停的输出格式固定（便于人一眼看懂）：
 
@@ -200,4 +218,4 @@ session → doctor → ingest → recon → plan           → gen+verify → ru
 我不想动的东西：[例如"不装依赖""不改 .aat/config.json 的账号"]
 ```
 
-> 最后核对：v0.8.0 · 2026-12-14 · 对应 aatpy 21 命令 / 310 测试
+> 最后核对：v0.9.0 · 2026-12-14 · 对应 aatpy 21 命令 / 567 测试

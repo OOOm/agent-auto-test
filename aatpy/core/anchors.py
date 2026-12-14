@@ -4,6 +4,7 @@
 退回到 data-testid / label / css。
 """
 import re
+from urllib.parse import urlsplit
 
 COLLECT_JS = """
 () => {
@@ -118,3 +119,34 @@ def dedupe(anchors: list[dict]) -> list[dict]:
 def page_slug(name: str) -> str:
     s = re.sub(r"[^a-zA-Z0-9]+", "-", str(name or "page")).strip("-").lower()
     return s or "page"
+
+
+def page_name_from_url(url: str) -> str:
+    """默认 page 名：只从 URL 的 hash 路由 / path 末段取，userinfo 与 query 不参与。
+
+    顺序（R6）：
+    1. fragment 里像路由的部分（`#/order/list?token=...` → `list`；`#/login` → `login`）；
+       `#access_token=...` 这类纯 query fragment 不算路由；
+    2. path 末段（`/order/list?token=...` → `list`）；
+    3. host[:port]（去掉 userinfo，如 `https://u:p@site.example/` → `site.example`）。
+    返回原始片段（可能含 `.`/`:`），调用方仍需 `page_slug` 归一；解析失败返回 ""。
+    """
+    try:
+        parts = urlsplit(str(url or ""))
+    except ValueError:
+        return ""
+    frag = parts.fragment or ""
+    route_part = frag.split("?", 1)[0].strip()
+    route = route_part.strip("/")
+    route_ok = bool(route) and "=" not in route and "&" not in route
+    path = (parts.path or "").rstrip("/")
+    path_seg = path.rsplit("/", 1)[-1].strip()
+    # hash 路由优先于 path：path 为空（hash 路由站点常见）或 fragment 本身以 `/`/含多段表示路由；
+    # 普通锚点（`/order/list#section`）仍用 path。
+    if route_ok and (not path_seg or route_part.startswith("/") or "/" in route_part):
+        return route.rsplit("/", 1)[-1].strip()
+    if path_seg:
+        return path_seg
+    if route_ok:
+        return route.rsplit("/", 1)[-1].strip()
+    return parts.netloc.rpartition("@")[2]

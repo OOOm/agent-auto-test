@@ -2,6 +2,130 @@
 
 本项目按 [SemVer](https://semver.org/lang/zh-CN/) 打 tag：`0.x` 阶段 **次版本号**用于新能力，**修订号**用于修 bug。
 
+## v0.9.0（2026-12-14）· #92 公司机剩余项：会话 / 登录 / 审计 / 断言 / doctor / 漂移
+
+对应 `OOOm/agent-auto-test#92`「五、待办」剩余 P0/P1/P2 与「四、共同问题」四项设计方向。**不创建 tag / GitHub Release**（发布由人决定）。
+
+### M1 会话连续 + 原语封装
+
+- 浏览器会话沿用 `--session <名>` / `browser.cliSession`（默认 `default`）；`do` / `login` / `recon` 跨命令共用同一个命名浏览器
+- `do` 新增动作：`attach`、`close`、`dialog dismiss|accept`（动作数 6→9）；`goto` 已开会话时复用当前页（`goto`，保留 `sessionStorage`），未开才 `open`
+- `do attach`：已开不导航并返回当前 URL；未开 + `--url` 打开；未开无 `--url` → `env.browser-not-open`
+- `do dialog dismiss` → CLI `dialog-dismiss`；`do dialog accept` → `dialog-accept`；失败不吞（`ok:false` + `env.do-failed`）；`open` 后的自动 `dialog-dismiss` 一次（v0.8.0 行为）保留
+- `recon`：修复 `--session` 被忽略的 bug；**成功与失败都不再隐式 `close`**；已开会话用 `goto` 复用页面；`--auth-state` 在已开会话上注入当前页；facts 新增 `driver` / `runId` / `browserSessionId` / `browserSession`
+- 受支持流程不再需要手工调用 `@playwright/cli`；**不暴露**通用 `run-code` 透传；**不新增** `session attach`（`session new/adopt` 工作目录语义不动）或第 22 个命令
+
+### M2 登录续跑与凭据安全
+
+- `login` 新增 `--password-env <VAR>`、`--password-stdin`、`--save-only`；`--password` 保留但弃用（stderr 告警，argv 打码）
+- 验证码流程要求 `--captcha-selector` + `--captcha-input` + `--submit` 三件套齐全（可来自 `question.json` 默认）
+- 续跑（`--session ... --captcha <答案>`）从 `.aat/login/question.json` 取默认参数、**不重新 `open`**；按需补填账号/密码；成功后写 `.aat/login/state.json` 并删除 `question.json`
+- `--save-only`：从已登录会话保存 `auth-state.json`，不导航/不填表/不轮询；未开会话 → `env.browser-not-open`；与登录/验证码参数混用 → `usage.bad-value`
+- 密码（三种来源）与验证码答案不落盘、不进 `.aat/logs/`、`.aat/explore/`、`.aat/login/*`、`.aat/runs/`、`test-report/`；`--no-log` 不创建 `.aat/logs/`
+- 新增错误码：`usage.password-env-missing`、`usage.password-stdin-empty`、`env.browser-not-open`、`env.session-unavailable`、`env.cli-failed`、`env.cli-missing`/`env.cli-timeout`、`env.auth-state-missing`、`content.captcha-not-found`
+
+### M3 断言与双渲染器
+
+- `assert` 允许**单对象或非空对象数组**（字段名仍是 `assert`）；数组按顺序渲染，`shot(..., 99, "断言前：type+type")` 只发一次；空数组/非对象/缺 `type` 报 `schema`
+- 新增无锚点正文断言 `contains` / `notContains`（`expected` 必须是非空字符串；两渲染器都支持）
+- `custom` 新增 `language`：`python`（默认，省略/空等价）或 `js`；Python 渲染器只渲染 `python`，Node 渲染器只渲染 `js`（不匹配报 `content.assert-unsupported` 并给可执行 fix）；同一 plan 混用报 `assert.custom-language`（`caseId=null`）
+- `custom` 不再强制 `anchorId`；`needsHumanReview: true` 保持 case 级（数组内任一 `custom` 都要求）；`verify` 的 `spec.custom-snippet` 与 `report --check` 的「custom 未人审」按数组逐条检查
+- `hidden` 在词表内（文档旧说法已改）；`api`/`poll` 继续显式拒绝
+- **旧 plan 兼容**：单对象 `assert`、无 `language` 的 Python `custom` 继续通过 lint/lock/gen，同一份旧 plan 的 `plan_hash` 逐字节不变，`schemaVersion` 仍为 1
+
+### M4 审计链贯通
+
+- `audit.EVENTS` 扩到 6 类：新增 `browser.session`、`browser.action`、`human.intervention`；`BrowserAudit` 是唯一写入口
+- `browserSessionId = "bs-" + sha256(会话名)[:12]`，与 `runId` 一起写入 `.aat/logs/<runId>.jsonl`；`log list` 新增 `browserSessionId` / `browserSession` / `browserActions` / `humanInterventions`，支持 `--session <名|id>` 过滤；`log show` 渲染补动作/介入摘要
+- `browser.action` 只记语义动作（`open`/`goto`/`attach`/`close`/`click`/`fill`/`press`/`shot`/`snapshot`/`dialog-dismiss`/`dialog-accept`/`state-apply`/`state-save`/`captcha-shot`/`login-fill`/`login-submit`/`collect`），**不记**填充值/密码/验证码答案/页面全文
+- `human.intervention` 记录验证码 `requested`/`resolved`/`timeout` 与人工登录 `completed`/`timeout`
+- `do` 的 `.aat/explore/<ts>/actions.jsonl` 增 `runId`/`browserSessionId`/`browserSession`
+- `run` 的 `results.json` 增可选 `setup`（login/recon 的 runId 引用），`report` 在「结果」与「失败归因」之间渲染「准备步骤（setup）」（markdown + HTML）；无 `setup` 时输出与旧版一致
+- `redact_argv`：`--password-stdin` 是布尔 flag，不再把下一个参数当密码打码；`--password-env` 变量名与 `--captcha*` 值继续打码
+
+### M5 doctor 阻塞矩阵
+
+- `doctor` 改为按 `runner.kind` × `browser.driver` 组装探针并**阻塞校验**：
+  - `playwright-node`：`node` + `playwright-test`（`@playwright/test`）
+  - `pytest`：`pytest` + `pytest-json-report` + `pytest-playwright`（`browser.driver=cli` 时再加 `playwright-python`）
+  - `browser-driver`：`cli` → 探 `@playwright/cli`；`pytest` → 探 Playwright Python；未知 driver 阻塞
+  - 未知 `runner.kind` → 阻塞探针 `runner`；`target` 仍非阻塞
+- 缺任何阻塞依赖 → exit 3 + 可执行 `fix`；`playwright` 探针不再因 CLI 可用而放行（修 #92 一-2 的「假绿」）
+- 探针名由 `playwright` 改为 `browser-driver`（默认 6 探针：`python`、`browser`、`browser-driver`、`node`、`playwright-test`、`target`）
+
+### M6 ingest、契约文档、SKILL 与漂移检查
+
+- `ingest`：`cases[].unmappedValues` 保留未识别列（如「通过标准」「二级菜单（功能名）」）每行非空值；`probe` 每个 sheet 增 `unmappedSamples`（每列最多 3 个非空样本）；不做 `--file`（`--source <单个文件>` 是唯一单文件入口，只处理该文件）
+- 新增 `tools/check_drift.py`（代码为唯一事实源：命令/参数/布尔集/词表/事件/关键章节词/SKILL token/计数/版本），由 `tools/check_docs.py` 调用——CI 既有 `offline checks` 自动成为漂移门禁；**未改 `.github/**`**
+- 契约文档全面同步：`docs/02`（21 命令清单 + `do`/`login`/`smoke`/`status` 章节 + 参数白名单/错误码/缺口）、`docs/03`（断言数组/contains/custom language/`unmappedValues`/`setup`/登录产物）、`docs/04`（6 类事件/动作粒度/脱敏）、`docs/01`/`00`/`05`/`06`/`07`/`08`/`09`/`10`/`11`、`README.md`
+- 内嵌 `SKILL_MD`：21 命令、断言/动作块、GBK/`PYTHONUTF8=1`、doctor 矩阵、登录续跑与密码来源、会话/弹窗、审计、ingest 单文件与 `unmappedValues`
+- 修正既有漂移：17 vs 21 命令、`docs/02` 缺 `do`/`login`/`smoke`/`status` 章节、退出码 4「无产出」、`run 尚在迁移`、`recon` 探不了登录页、`@playwright/test` 被误判 DANGER 等
+- 版本号：`aatpy` / `package.json` / `pyproject.toml` → `0.9.0`；`package.json` 增 `drift:check` 脚本；`package-lock.json` 保持不动（不在本 PR 范围）
+- 测试：从 310 项增到 497 项（26 个测试文件；两轮复审修补后共 520 项，第三轮后 552 项，第四轮后 567 项），新增 `fake_cli.py`（离线假 `@playwright/cli`）、`test_browser_session.py`、`test_browser_commands.py`、`test_asserts_multi.py`、`test_doctor_matrix.py`、`test_drift.py`；doctor 测试全部改为可注入/离线
+
+### 行为变化与升级提示
+
+- **`recon` 不再在结束时关闭浏览器**：默认保持会话打开，显式收尾用 `aatpy do close --session <名>`；不自动清理残留浏览器进程
+- **默认会话 `default`**：不写 `--session` 时 `do`/`login`/`recon` 共用 `default`（可用 `browser.cliSession` 改）；命名会话以 `-s=<名>` 传给 CLI
+- **`doctor` 语义变严**：旧环境缺 `pytest-json-report`、`@playwright/test` 等会从「警告/假绿」变为「阻塞 exit 3」；按提示补依赖或改 `runner.kind`/`browser.driver`
+- **`smoke` 移除声明未实现的 `--session` / `--report`**（传了报 `usage.unknown-flag`）
+- **断言数组 / 新断言 / `custom.language`**：旧 plan 不受影响；新 plan 里 `custom` 在 Node 执行器下要加 `language: "js"` 并改写为 JS 片段
+- **`--password` 弃用**：改用 `--password-env` / `--password-stdin`；密码填表时仍会出现在 CLI 子进程参数里（本机进程列表可见），已在 docs/02、docs/04、README 明示
+- **`--help` 带命令只打 name/summary/usage 后 exit 0**（不执行命令）
+- **`ingest --source <单个文件>`** 是唯一单文件入口（不新增 `--file`）
+- **`login` 的 `human.captcha-required` / `human.login-timeout` 是退出码 4 的实际产出口**
+- 旧 `question.json` / 旧 `results.json`（无 `setup`）/ 旧日志（无浏览器字段）保持可读
+
+### PR #94 审查修补（REVISE → 修复，2026-12-14）
+
+首轮 Code Review 提出 R1–R3 required changes 与 DOC-SYNC G1–G6；修复如下：
+
+- **R1 登录错误文本清洗（安全）**：外部 CLI 可能把 `run-code` 的 JS 原样回显到 stderr（含密码/验证码答案/账号）。现在 `login` 在写 `browser.action.error`、explore `error`、stderr、`--json` 前，按本次运行的密码、验证码答案、账号（原样 + JSON/JS 转义形式）清洗为 `***`，并脱敏 URL 凭据参数；`_fill`/`_submit`/`_save_state`/`_probe_session`/`open`/轮询/外层异常统一走清洗（保留 `code`/`fix`/退出码）。账号按 DECISION-003 仍保留在 `command.start.argv`（业务数据），但不出现在错误载荷/`--json`/stderr/`question.json`/`state.json`；`question.json` 的 `url` 也改为脱敏（N3）。新增首次登录 / 验证码续跑 / 账号 fill 失败 / 提交失败回归（fake CLI 回显 JS，含引号与反斜杠转义）。
+- **R2 `do fill` 值打码（安全）**：`do fill <标签> <值>` 的值位置在 `command.start.argv` 打码为 `***`（支持 flag 任意位置；标签保留），失败时 CLI 回显的 JS 同样清洗后再写 `browser.action.error`/explore `error`/stderr/`--json`；`docs/02`、`docs/03`、`docs/04`、README、SKILL 同步。
+- **R3 `requirements-pytest.txt` 随包（打包）**：`install` 复制该清单（缺失 → `content.source-missing`）、离线包构建脚本复制它、`check_install.REQUIRED` 与 `check_dist.REQUIRED` 校验它（技能目录也校验）；`SKILL_MD` 的声称与产物一致。`install.render`、`doctor`/`recon`/`gen_node`/`run` 的 fix 文案改为准确口径：默认 Node 栈（`browser.driver=cli` + `runner.kind=playwright-node`）不需要 greenlet、离线包只带 Node 栈 `node/`；Python 栈依赖 `requirements-pytest.txt`，需联网或自备 wheels（离线包默认不装、不含其 wheels）。新增静态/复制/缺失测试。
+- **G2 `run --driver` 语义对齐**：实现文档承诺——`--driver pytest` 强制 Python 执行器、`--driver node` 强制 Node 执行器、省略按 `runner.kind`；非法/无值 → `usage.bad-value`（在创建 run 目录前拦下）。`docs/02` 补充「只选执行器、不重新生成用例」的配对说明；`test_run.py` 增两向覆盖与非法值测试。
+- **G3 README 前提与自检**：补默认 Node 栈前置（Node.js ≥ 18 + `@playwright/test`，有网 `npm i -D @playwright/test` / 离线包随包 `node/`）；自检块单列 `python3 tools/check_drift.py`；`docs/05`/`docs/09` 同步。
+- **G4 离线包文案**：`build-offline-bundle.py` 生成的 `install.cmd`、`IT-WHITELIST.md`、`README-offline.md` 改为 Node 栈优先（默认栈不需要 greenlet/IT 放行；greenlet 仅 Python 栈需要），README 写明 Node 前提与 `requirements-pytest.txt`；`test_dist.py` 静态校验。
+- **G6 顺手修复**：`--save-only` 互斥补 `--password-selector`；`docs/02` 错误码总表补 `env.do-failed` / `env.login-failed`、修正 `env.node-timeout`、Node 命令示例补 `npx playwright test` 回退、install 技能说明措辞；N1（`do attach`/`login` 错误码映射）与 N2（`setup.login` 口径）文档写明。
+- **G5 登记延后（未修，不冒充已修）**：`docs/assets/**` 旧图与 `tools/render_arch.py` 过期、离线 Python 栈 wheels、`check_drift` 语义覆盖、`setup.login` 口径登记在 [`docs/06-ROADMAP.md`](docs/06-ROADMAP.md)「已登记延后（owner + trigger）」；`docs/00`/`docs/02`/README 明示以文字为准。
+- 测试：475 → 497 项（26 个测试文件），全绿；新增 `test_redact.ScrubTest`、`test_browser_session` argv 打码、`test_browser_commands` R1/R2/N3、`test_run.RunDriverOverrideTest`、`test_commands`/`test_dist` R3/G4、`test_doctor_matrix`/`test_cli` R3 文案断言。
+
+### PR #94 复审修补（REVISE → 修复，2026-12-14）
+
+第二轮 Code Review（CODE-REVIEW-002）提出 R4（阻断）与 R5，DOC-SYNC rev.2 提出 G8/G9；修复如下：
+
+- **R4 `recon --auth-state` 错误/超时不再泄露登录态（安全，阻断）**：`CliDriver._run` 超时消息改为安全摘要（只报子命令名 + 参数已省略），不再拼 `run-code` 的 JS 或带凭据 URL；`apply_storage_state` 逐步记录 `open`/`addCookies`/`addInitScript`/`goto`，含 auth-state 的 `addCookies`/`addInitScript` 失败只回显步骤摘要（CLI 原文隐去，超时保留 `env.cli-timeout` 与步骤名），其它步骤按 `auth_state_secrets()` 清洗值 + URL；`recon` 的全部 CLI 错误路径统一经 `scrub_exception`/`scrub_text` 处理后再写 audit/`--json`/stderr，`state-apply` 审计只记安全摘要；`--no-log` 同样零泄漏。新增 fake CLI `addCookies`/`addInitScript` 超时与回显 JS 4 类回归（含 `--no-log`）、未开会话 auth-state 成功路径与成功路径保留。
+- **R5 会话探测分类**：`login._probe_session` 用**清洗前**的原始 CLI 错误文本判定 `is not open`（清洗后的文本只用于展示/落盘）；账号 `open`、密码 `not open` 等子串不再被误分类为 `env.session-unavailable`，仍得 `env.browser-not-open` 且错误载荷不含账号/密码。新增两条回归。
+- **G8 URL 凭据系统脱敏（主路径；R6–R9 在下一轮补齐 fragment/无 scheme/默认 page 名/explore 文本）**：新增 `main._safe_output`——成功输出（`--json`/文本）、错误 message/fix、`internal.unexpected` 在打印前统一过 `redact_text`；`recon`/`do`/`login`/`doctor`/`run` 的 URL 错误文本（`open`/`goto`/`collect`/`attach` 探测/`open` 失败/`site-unreachable`/`doctor target`）在构造错误与写 audit 前清洗；`do` 所有动作的 audit error 统一走 `scrub_exception`/`scrub_text`；**explore `actions.jsonl`、facts `<page>.json`、`login` 的 `--json`/`state.json` URL 字段**也经 `redact_url`（userinfo 去掉、凭据 query → `***`，非凭据参数保留）。新增 recon/do/login URL 凭据失败与成功回归、`main` 输出兜底测试、`doctor.probe_target` 脱敏测试、`CliDriver` 超时安全摘要测试。
+- **G9 文档对齐**：`docs/02` 的 `do attach` 错误码映射（`CliError` 非未开→`env.session-unavailable`；CLI 缺失/超时→`env.cli-*`）、`login` 错误码补 `env.cli-*`、recon `state-apply` 安全摘要与 URL 脱敏；`docs/04` 错误文本清洗扩为 R1/R2/R4/G8 并写清 `state-apply`/URL/explore/facts 规则；`docs/08` 补 G5 旧图延后提示（与 `docs/06` 一致）、install 必需资产表述去「存在时」、测试表更新；`docs/06` install 复制清单补 `requirements-pytest.txt`；`docs/01` 增 `run --driver` 语义行（G2）；`install.py` 旧注释更新。
+- **G5 仍登记延后（未修）**：按 Owner-Agent 明确接受，`docs/assets/**` 与 `tools/render_arch.py` 不在本轮范围；`docs/06` 延后登记保持。
+- 测试：497 → 520 项（26 个测试文件），全绿；`check.py` 仍离线可跑。
+
+### PR #94 第三轮复审修补（REVISE → 修复，2026-12-14）
+
+第三轮 Code Review（CODE-REVIEW-003）验证 R4/R5 关闭，但扫尾发现 R6/R7 两条阻断的 URL 凭据泄漏路径与 R8/R9 两条加固项；DOC-SYNC rev.3 的 G10 措辞精度也一并收敛：
+
+- **R6（阻断）`recon` 默认 page 名不再带凭据**：新增 `anchors.page_name_from_url()`——`page` 只取 URL 的 **hash 路由 / path 末段**（userinfo、query、fragment 内 query 不参与；都没有时取 host[:port]）；`--name` 若写成 URL 也按同规则取路由名；`do shot` 的 URL 形式名称同样取路由段。`https://alice:secret@site.example/order/list?token=...` → `page=list`、`.aat/facts/list.json`；`.../#/login?token=...` → `login`；`http://x/` → `x`。
+- **R7（阻断）无 scheme URL 凭据片段不再绕过清洗**：新增 `redact.url_secrets()`（username/password 及 percent-decode、`user:pass@host`/`pass@host`/`user@host` 组合、query 与 fragment 敏感值；按长度倒序）；`scrub_text` 先按 URL 规则脱敏完整 URL 并占位（避免组合片段把 host 也吃掉），再替换 URL 之外的 scheme-less 片段。`net.reachable` 的 `why`、`doctor.probe_target`、`run` 的 `site-unreachable`、`do`/`recon`/`login` 的错误文本与 audit 全部接入；真实 urllib `InvalidURL: nonnumeric port: 'secret@fake.example'` 输出为 `'***'`，`token=SECRETTOK456` 输出 `token=***`，`phone=` 保留。
+- **R8 fragment / hash 路由凭据**：`redact_url` 对 fragment 内 `?` 后的 query 及 `#access_token=...&token_type=...` 形式按同一词表打码（路由段 `#/login`、普通锚点 `#section`、非凭据参数保留）；`templates/evidence.py` 同步；`question.json`/`state.json`/facts/explore/`--json`/report/log 全链路生效。
+- **R9 `do` explore 文本字段**：`record()` 对所有字段过 `redact_record`；`click.text`/`fill.label`/`press.key` 的展示值经 URL 规则清洗后再进 audit/explore/`--json`（普通业务文本原样）；新增 click/fill/press URL 文本回归。
+- **最终扫尾**：`run` 的 `results.json`（`collectError.stderr`、`cases[].error`、Node `title`/`error`）写盘前清洗；`report` 的 `summary.md`/`report.html` 写盘前按 baseUrl 再洗一次；`do attach/goto` 的 scheme-less 回显与 `--no-log` 路径均有矩阵回归；`explore/facts` 加入 `assert_no_secret` 扫描、文件名单独扫描。
+- **G9/G10 文档对齐**：`docs/02:424` page 名规则；`docs/04`/`docs/09`/README/`SKILL_MD` 统一为「URL 凭据（userinfo / 凭据 query / fragment/hash query / 无 scheme 片段）在输出、facts、explore、state/question、results 错误字段、report 的 summary/HTML、doctor/run 清洗（raw 报告/test-results/trace/shots index 按 N7 原样保留）；`addCookies`/`addInitScript` 只给步骤摘要、`open`/`goto` 只给清洗后的 URL/错误、超时只报子命令名；R9 explore 文本；R6 默认 page 名」，并明确页面文本/路径段/trace 证据边界（`docs/06` N7 登记延后）。
+- **G5 仍按 Owner-Agent 接受延后（未修）**：`docs/assets/**`、`tools/render_arch.py` 无 diff。
+- 测试：520 → **552** 项（26 个测试文件）；新增 `test_redact`（FragmentUrlTest/UrlSecretsTest/evidence/report/main）、`test_net`（真实 InvalidURL）、`test_doctor_matrix`（真实 probe_target + CLI）、`test_run`（真实 site-unreachable / collectError / case error / results）、`test_browser_commands`（R6 矩阵、R7 4 命令×2 片段×日志/`--no-log` 矩阵、R8/R9、`do shot` URL 名）。
+
+### PR #94 第四轮复审修补（REVISE → 修复，2026-12-14）
+
+第四轮 Code Review（CODE-REVIEW-004）确认 R6–R9/G9/G10 关闭、N7 为可接受 documented residual，但发现 R7 引入的阻断回归 **R10**：`scrub_text` 把完整 URL 先占位、后做值替换，导致 URL 形态/URL 内的已知敏感值（URL 形态 fill 值、密码、验证码答案、auth-state 值、URL 形态 token）绕过清洗。修复：
+
+- **R10（阻断 · 安全回归）`scrub_text` 顺序/算法重写**：① 先替换 **URL 形态**的已知敏感值（含 JSON/JS 转义与 percent-encode 形式），整段变 `***`；② 对剩余完整 URL 占位：`redact_url` 后套用**非 URL 变体**（覆盖 path / 非敏感 query / host 中出现的已知值；userinfo 先去，保留 R7 host 诊断）；③ 占位符之外做非 URL 变体替换；④ 还原。URL 形态敏感值同时经 `url_secrets()` 展开 userinfo/敏感 query 子片段一并清洗。`_secret_variants` 增加 `quote`/`quote_plus` 形式。
+  - 直接回归（`test_redact.R10ScrubOrderingTest`）：URL 形态 fill/密码/验证码/auth-state cookie/token 值、带 userinfo+path 密钥的 URL、URL path/非敏感 query 中的已知值、URL 内嵌另一 URL、转义/percent-encoded 回显、R7 host 保留 + `phone=` 保留。
+  - 端到端回归（`test_browser_commands.R10UrlShapedSecretsTest`）：`do fill` URL 形态值与 userinfo+path 值（含 `--no-log`、成功路径）、`login` URL 形态密码（含 `--no-log`）/验证码答案、`recon --auth-state` URL 形态 cookie `goto` 回显（含 `--no-log`）、`do goto` URL 形态 token 回显；断言 `.aat/logs`/explore/`--json`/stderr 零命中、exit/error code 不变、成功路径仍工作。
+- **N7 文档补齐（Owner-Agent 接受为 documented evidence-boundary residual；不构成 R10 豁免）**：`docs/06` N7 补 `.aat/runs/<id>/raw/`（pytest `raw/report.json`、Node `raw/playwright-report.json`）、`test-results/` 原始附件、用户 plan/smoke 输入、`results.json` 的 `cases[].shotIndex[].label`、`.aat/runs/<id>/shots/index.jsonl`、`test-report/evidence/shots/index.jsonl`；明确 raw/test-results/trace/shots/Node 原始 events 不自动脱敏，`report` 只再脱敏复制的 events 与 summary/HTML，`.aat/` 与 `test-report/` 外发前自审；`docs/02`/`03`/`04`/`09`/README/SKILL/`docs/11` 同步，并收窄“report 复制证据各洗一遍 / 所有输出 / results、report 全部清洗”等偏宽口径。
+- **非阻断观察登记（未扩代码范围）**：`docs/06` 新增 **N8**（CODE-REVIEW-004 Obs-1/2/3/5/6）：R9 仅绝对 URL（相对 URL 文本保留）、`url_secrets` 不收集 `<3` 短值、非敏感参数内嵌 URL 凭据（`next=`/`redirect=`）不递归洗、存量旧日志/旧 run 原样、`baseUrl` 凭据透传 pytest `--base-url`/生成的 `playwright.config.ts`；docs/04/README/SKILL 明示边界。
+- **G5 仍按 Owner-Agent 接受延后（未修，无 diff）**。
+- 测试：552 → **567** 项（26 个测试文件）；新增 `R10ScrubOrderingTest`（6 条）与 `R10UrlShapedSecretsTest`（9 条）。
+
 ## v0.8.0（2026-12-14）· 公司机 9 条问题里的 6 个工具 bug
 
 公司机把重跑里遇到的问题按性质分了四类，其中 6 条是我们的 bug：

@@ -416,3 +416,59 @@ class DecideRedactTest(unittest.TestCase):
                 json.dumps(stored["payload"], sort_keys=True, ensure_ascii=False).encode()).hexdigest()
             self.assertEqual(stored["inputsHash"], expected_hash,
                              "inputsHash 必须是脱敏后内容的 hash（否则与落盘内容对不上）")
+
+
+class ParameterSurfaceTest(unittest.TestCase):
+    """T11：参数面收紧与 --help 行为（v0.9.0）。"""
+
+    def test_smoke_rejects_removed_session_and_report_flags(self):
+        with tempfile.TemporaryDirectory() as d:
+            for argv, flag in (
+                (["smoke", "--session", "login"], "--session"),
+                (["smoke", "--report"], "--report"),
+            ):
+                with self.subTest(flag=flag):
+                    code, out, err = run_main([*argv, "--cwd", d, "--no-log", "--json"])
+                    self.assertEqual(code, 2, err)
+                    data = json.loads(out)
+                    self.assertEqual(data["error"]["code"], "usage.unknown-flag")
+                    self.assertIn(flag, err)
+                    self.assertIn("--pages", err, "fix 要列出 smoke 真正接受的参数")
+                    self.assertIn("--from-facts", err)
+                    self.assertNotIn("--report", err.split("只接受：")[-1])
+                    self.assertNotIn("--session", err.split("只接受：")[-1])
+
+    def test_help_with_command_prints_usage_and_does_not_execute(self):
+        with tempfile.TemporaryDirectory() as d:
+            code, out, err = run_main(["plan", "--help", "--cwd", d])
+            self.assertEqual(code, 0, err)
+            self.assertIn("plan", out)
+            self.assertIn("用法：", out)
+            self.assertFalse((Path(d) / ".aat" / "logs").exists(), "--help 不执行命令、不建日志")
+            self.assertFalse((Path(d) / "plan.json").exists())
+            # 同一目录不带 --help 时确实会执行（没有 plan → 报错），反证上面的 0 不是"没跑"
+            code, out, err = run_main(["plan", "lint", "--cwd", d, "--no-log"])
+            self.assertEqual(code, 1)
+            self.assertIn("content.plan-missing", err)
+
+    def test_help_without_command_and_no_args(self):
+        code, out, err = run_main(["--help"])
+        self.assertEqual(code, 0)
+        self.assertIn("aatpy", out)
+        for cmd in ("do", "login", "smoke", "status", "log"):
+            self.assertIn(cmd, out)
+        code, out, err = run_main([])
+        self.assertEqual(code, 2)
+        self.assertIn("用法：", out)
+
+    def test_log_session_flag_is_accepted(self):
+        with tempfile.TemporaryDirectory() as d:
+            code, out, err = run_main(["log", "--session", "login", "list", "--cwd", d, "--no-log", "--json"])
+            self.assertEqual(code, 0, err)
+            self.assertEqual(json.loads(out)["runs"], [])
+
+    def test_do_bad_session_value_is_usage(self):
+        with tempfile.TemporaryDirectory() as d:
+            code, out, err = run_main(["do", "attach", "--session", "--cwd", d, "--no-log", "--json"])
+            self.assertEqual(code, 2, err)
+            self.assertEqual(json.loads(out)["error"]["code"], "usage.bad-value")

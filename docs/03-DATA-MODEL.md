@@ -38,6 +38,12 @@
 │   ├── decisions/              decide 产物
 │   │   └── <kind>-<case|run>-<hash4>.json
 │   ├── triage.json             triage --apply 产物
+│   ├── login/                  login 产物（含登录态线索，别外发）
+│   │   ├── question.json       验证码待答时的续跑参数（不含密码/答案）
+│   │   ├── state.json          登录/保存成功后的元数据（runId/browserSessionId）
+│   │   └── captcha.png         验证码截图
+│   ├── explore/                do 的证据（每轮一个时间戳目录）
+│   │   └── <YYYYMMDD-HHMMSS>/actions.jsonl
 │   ├── runs/                   run 产物
 │   │   └── <run-id>/
 │   │       ├── results.json
@@ -80,7 +86,8 @@
       "warnings": [],
       "sourceFile": "cases/采购订单-测试用例.xlsx",
       "sourceSheet": "订单列表",
-      "key": "订单列表#4"
+      "key": "订单列表#4",
+      "unmappedValues": { "通过标准": "列表显示 10 行，分页显示「第 1 / 5 页」", "二级菜单（功能名）": "订单列表" }
     }
   ],
   "sheets": [
@@ -92,6 +99,8 @@
 ```
 
 `rowId` + `sourceSheet` + `sourceFile`（合并成 `key = "<sheet>#<row>"`）是回溯锚：报告里说"CASE-07 来自订单列表第 8 行"时人能在 Excel 里一眼找到。
+
+`unmappedValues`（可选，additive）：**未识别列**（如「通过标准」「二级菜单（功能名）」）每行的非空值，键是原表头文本、值是原始单元格文本；空单元格不出现；没有未识别列或全空时**不写该键**（旧工程/fixture 形状不变）。业务数据可能因此落盘，外发前自审。`sheets[].unmapped` 仍是未识别列的列名列表，`probe` 的每个 sheet 额外带 `unmappedSamples`（每列最多 3 个非空样本，无未识别列时 `{}`）。
 
 ### manual.json
 
@@ -155,6 +164,10 @@
   "url": "https://uat.example.com/order/list",
   "title": "采购订单",
   "screenshot": ".aat/facts/order-list.png",
+  "driver": "cli",
+  "runId": "20261214-203500-ef01",
+  "browserSessionId": "bs-0123456789ab",
+  "browserSession": "login",
   "anchors": [
     {
       "id": "anchor-order-list-1",
@@ -170,6 +183,8 @@
   "stats": { "nodes": 42, "anchors": 18 }
 }
 ```
+
+`driver`（`cli`|`pytest`）、`runId`（对应 `.aat/logs/<runId>.jsonl`，`--no-log` 时为 `null`）、`browserSessionId` / `browserSession`（Python 驱动为 `null`）是 additive 字段：用来把事实卡与那一次 `recon`、那一个浏览器会话串起来。
 
 `stability` 判定（`aatpy/core/anchors.py` 的 `to_anchor`）：
 
@@ -201,7 +216,12 @@
         { "action": "fill", "anchorId": "anchor-order-form-3", "value": "" },
         { "action": "click", "anchorId": "anchor-order-form-9" }
       ],
-      "assert": { "type": "text", "anchorId": "anchor-order-form-12", "expected": "订单号不能为空" }
+      "assert": [
+        { "type": "url", "pattern": "**/order/list" },
+        { "type": "contains", "expected": "订单列表" },
+        { "type": "notContains", "expected": "无权限" },
+        { "type": "text", "anchorId": "anchor-order-form-12", "expected": "订单号不能为空" }
+      ]
     }
   ]
 }
@@ -209,17 +229,27 @@
 
 必填：`schemaVersion` / `feature` / `cases`；每条 case 必填 `id` / `title` / `priority` / `steps` / `assert`。
 
-`assert.type` 词表（`aatpy/core/plan.py` 的 `ASSERT_TYPES`，**唯一允许的断言自由度**）：
+`assert` 可以是**单个对象**，也可以是**非空对象数组**（按数组顺序渲染；`shot(..., 99, "断言前：type+type")` 只发一次）。旧 plan（单对象、`custom` 不带 `language`）继续有效且 `plan_hash` 逐字节不变；`schemaVersion` 仍为 1。数组为空 / 元素不是对象 / 元素缺 `type` 分别报 `schema` 违规。
 
-| type | 必填字段 | `gen` 生成（`tests/test_<slug>.py`） |
-|---|---|---|
-| `text` | `anchorId` `expected` | `expect(loc).to_have_text("…")` |
-| `visible` | `anchorId` | `expect(loc).to_be_visible()` |
-| `count` | `anchorId` `expected` | `expect(loc).to_have_count(n)` |
-| `rowCount` | `anchorId` `expected` | 同 `count`（`int(expected)`） |
-| `value` | `anchorId` `expected` | `expect(loc).to_have_value("…")` |
-| `url` | `pattern`（没有就取 `expected`） | `expect(page).to_have_url(re.compile("…"))` |
-| `custom` | `snippet`（非空）+ `needsHumanReview: true` | 原样插入函数体（缩进 4 空格） |
+`assert.type` 词表（`aatpy/core/vocab.py` 的 `ASSERTS`，**唯一允许的断言自由度**）：
+
+| type | 锚点 | 必填字段 | 生成（Python / Node） |
+|---|---|---|---|
+| `visible` | 是 | `anchorId` | `expect(loc).to_be_visible()` / `expect(loc).toBeVisible()` |
+| `hidden` | 是 | `anchorId` | `expect(loc).to_be_hidden()` / `toBeHidden()` |
+| `text` | 是 | `anchorId` `expected` | `to_have_text("…")` / `toHaveText("…")` |
+| `count` | 是 | `anchorId` `expected` | `to_have_count(n)` / `toHaveCount(n)` |
+| `rowCount` | 是 | `anchorId` `expected` | 同 `count`（`int(expected)`） |
+| `value` | 是 | `anchorId` `expected` | `to_have_value("…")` / `toHaveValue("…")` |
+| `url` | 否 | `pattern`（没有就取 `expected`） | `to_have_url(re.compile("…"))` / `toHaveURL(new RegExp("…"))` |
+| `contains` | 否 | `expected`（非空字符串） | `expect(page.locator("body")).to_contain_text("…")` / `toContainText("…")` |
+| `notContains` | 否 | `expected`（非空字符串） | `not_to_contain_text("…")` / `not.toContainText("…")` |
+| `custom` | 否 | `snippet`（非空）+ `language` + case 级 `needsHumanReview: true` | Python 片段（4 空格缩进）/ JS 片段（2 空格缩进） |
+
+- `language` 只允许 `python`（默认，省略等价）或 `js`；未知值 → `assert.language`。Python 渲染器只渲染 `python`（遇 `js` 报 `content.assert-unsupported`，fix 指向 Node/改语言）；Node 渲染器只渲染 `js`（遇 `python`/缺省报错，fix 指向 `language: "js"` 或改 runner）。**同一个 plan 的 `custom` 只能用一种语言**，混用报 `assert.custom-language`（`caseId=null`）
+- `needsHumanReview: true` 保持 **case 级**：case 里任一断言是 `custom`，就必须在 case 上标（否则 `assert.custom`）；数组里多条断言也一样
+- `custom` 不再强制 `anchorId`（写了也会被渲染器忽略）；JS 片段可用 `page` / `expect`，不要写 `import` 或闭合 `});`；`verify` 仍会拦空 `snippet`（`spec.custom-snippet`，数组逐条检查）
+- `hidden` 现在在词表内；`attribute` 不在词表（`gen` 里有历史分支，lint 会以 `assert.type` 拒掉，别用）
 
 `url` 的 `pattern` 三种写法（`aatpy/core/gen.py` 的 `glob_to_regex`）：glob（`*` 不吃斜杠、`**` 跨段）、`re:` 前缀正则、以 `http(s)://` 开头时按整串锚定；其它写法（如 `/order`）编译成 `^[a-z][a-z0-9+.-]*://[^/]+/order$`——**相对路径自动放宽 origin**。
 
@@ -228,7 +258,22 @@
 | type | 现状 |
 |---|---|
 | `api` / `poll` | `lint` 直接拒（`assert.unsupported`），`gen` 也拒——**不生成必红的占位代码** |
-| `hidden` / `attribute` | `gen` 里有渲染分支，但不在 `ASSERT_TYPES` 里，`lint` 会用 `assert.type` 拒掉（别用） |
+| `attribute` | 不在 `ASSERT_TYPES` 里，`lint` 用 `assert.type` 拒掉（别用） |
+
+`plan lint` 的断言规则（`aatpy/core/plan.py`，rule 名稳定）：
+
+| rule | 触发 |
+|---|---|
+| `schema` | `assert` 既非对象也非数组 / 空数组 / 数组元素不是对象 / 缺少 `type` |
+| `assert.missing` | 无断言、空数组、数组元素缺 `type` |
+| `assert.unsupported` | `api` / `poll` |
+| `assert.type` | 不在词表 |
+| `assert.anchor` | `visible` / `hidden` / `text` / `count` / `rowCount` / `value` 缺 `anchorId` |
+| `assert.expected` | 需要 `expected` 的类型缺值；`contains` / `notContains` 的 `expected` 非字符串；`url` 缺 `pattern` |
+| `assert.snippet` | `custom` 缺非空 `snippet` |
+| `assert.language` | `custom` 的 `language` 不是 `python` / `js`（省略或空 = `python`） |
+| `assert.custom-language` | 同一 plan 内 `custom` 混用 `python` 与 `js`（每个 plan 一条，`caseId=null`） |
+| `assert.custom` | case 里有 `custom` 但 `needsHumanReview` 不是 `true` |
 
 `steps[].action` 词表（`ACTIONS`）→ 生成代码：
 
@@ -287,6 +332,13 @@
   },
   "evidence": { "enabled": true, "source": "runner" },
   "summary": { "total": 7, "passed": 7, "failed": 0, "skipped": 0, "flaky": 0 },
+  "setup": {
+    "login": { "runId": "20261214-203000-abcd", "browserSessionId": "bs-0123456789ab",
+               "browserSession": "login", "save": "auth-state.json",
+               "savedAt": "2026-12-14T20:30:00+08:00", "mode": "login" },
+    "recon": [ { "page": "order-list", "runId": "20261214-203500-ef01",
+                 "browserSessionId": "bs-0123456789ab", "path": ".aat/facts/order-list.json" } ]
+  },
   "cases": [
     {
       "id": "CASE-01",
@@ -304,6 +356,8 @@
 要点：
 
 - `fingerprint.node` 里装的是 **Python 版本**（键名历史遗留）；`report` 的文案写的是 `Python {node}`
+- `cases[].error` 与 `collectError.stderr` 在 `run` 写盘前经 `scrub_text`（URL userinfo/query/fragment 与 baseUrl 凭据片段 → `***`）；`report` 复制 events 时再脱敏一次。**N7 原始证据不自动脱敏**：`raw/report.json`（pytest）与 `raw/playwright-report.json`（Node）、`test-results/` 附件、`trace.zip`、截图、`shots/index.jsonl`、`cases[].shotIndex[].label`（plan label 派生）与复制到 `test-report/evidence/shots/index.jsonl` 的索引保留原文。
+- `setup`（可选，additive）：只收录有非空 `runId` 的 `.aat/login/state.json` 与被 plan 引用到锚点的 `.aat/facts/*.json`；两类都没有时**不写该键**（旧形状不变）。`report` 据此渲染「准备步骤」，`triage` / `replay` 不读它；加字段不升 `schemaVersion`
 - `flaky` 恒为 0（没有重试机制）；`retries` 恒为 0
 - 失败用例额外带 `error: { message, stackFirstLine, signature }`；`signature` 是数字归一化后的错误指纹，用于"同一处反复挂"的聚类
 - pytest 没跑成（退出码不是 0/1，或收集到 0 条用例）时额外带：
@@ -335,9 +389,9 @@
 | `pageerror` | `text`（≤1000 字） |
 | `request` | `method`、`url`（≤500 字，只记 xhr/fetch） |
 
-上限：单用例 3000 条事件；写盘前脱敏（去 URL userinfo、凭据参数值换 `***`）；没有事件就不落文件。
+上限：单用例 3000 条事件；写盘前脱敏（去 URL userinfo、凭据 query 与 fragment/hash query 参数值换 `***`）；没有事件就不落文件。Python 采集器（`evidence.py`）写盘前脱敏；Node 模板（`evidence.ts`）记录原始事件，`report` 复制 events 时会再按同一规则脱敏。
 
-`results.json` 里对应的 `artifacts` 字段：`shots`（相对路径数组）、`trace`（相对路径）、`events`（相对路径）。
+`results.json` 里对应的 `artifacts` 字段：`shots`（相对路径数组）、`trace`（相对路径）、`events`（相对路径）。`report` 归档时：`events/*.jsonl` 再脱敏后复制，`shots/` 与 `trace.zip` 原样复制（N7）；`shots/index.jsonl` 的 `label` 来自 plan/用例标签，不自动清洗。
 
 ### 报告归档（`test-report/evidence/`）
 
@@ -352,6 +406,42 @@ test-report/
     ├── events/<CASE>.jsonl          复制前再脱敏一次（老 run 的脏数据也洗）
     └── traces/<CASE>/trace.zip      按用例归档
 ```
+
+## explore（`.aat/explore/<ts>/actions.jsonl`，`do` 的证据）
+
+`do` 每轮在 `.aat/explore/<YYYYMMDD-HHMMSS>/` 下写截图/快照与 `actions.jsonl`；每条记录保留原 `kind`，并新增关联字段（`--no-log` 时 `runId:null`）：
+
+```json
+{"kind": "click", "text": "查询", "shot": ".aat/explore/20261214-204709-3d1c/click-1.png",
+ "runId": "20261214-204709-3d1c", "browserSessionId": "bs-0123456789ab", "browserSession": "login"}
+```
+
+- `fill` 的 `value` 恒为 `"***"`；`snapshot` 只记 `url` / `count`（节点文本在 `snapshot.json` 里，不进日志）
+- `fill` 的值在 `command.start.argv`、`browser.action.error`、explore `error`、stderr、`--json` 里也都打码为 `***`（R2；CLI 报错回显 `run-code` JS 时先清洗）
+- explore 所有字符串字段写盘前过 `redact_record`：`click.text`/`fill.label`/`press.key` 里的 URL 凭据（userinfo / 凭据 query / fragment）也打码，普通业务文本保留（R9）；`goto`/`attach`/`snapshot` 的 URL 字段经 `redact_url`（含 fragment/hash query）；`do shot` 的 URL 形式名称取路由末段
+- 隐式 `_ensure_open` 会额外记一条 `{"kind":"open","url":"about:blank","reason":"ensure-open"}`
+- 审计事件流的 canonical 载体是 `.aat/logs/<runId>.jsonl`；explore 是证据目录，两者通过 `runId` + `browserSessionId` 关联
+
+## login 产物（`.aat/login/`）
+
+```json
+// question.json（验证码待答时；不含 user / password / 答案 / 密码来源）
+{"kind": "captcha", "image": ".aat/login/captcha.png", "url": "http://site/#/login",
+ "session": "login", "browserSessionId": "bs-0123456789ab", "runId": "20261214-203000-abcd",
+ "captchaSelector": "#captchaImg", "captchaInput": "#captcha", "submit": "#loginBtn",
+ "userSelector": "#user", "passwordSelector": "#pwd", "save": "auth-state.json",
+ "ask": "读出图片里的验证码，用 --captcha <答案> 续跑（同一个 --session）",
+ "then": "aatpy login --session login --captcha <答案> --save auth-state.json"}
+```
+
+```json
+// state.json（登录成功 / --save-only 成功；--no-log 时 runId 为 null；url 已脱敏）
+{"schemaVersion": 1, "savedAt": "2026-12-14T20:30:00+08:00", "runId": "20261214-203000-abcd",
+ "browserSessionId": "bs-0123456789ab", "browserSession": "login", "save": "auth-state.json",
+ "mode": "login", "url": "http://site/#/home"}
+```
+
+`question.json` / `state.json` 的 `url` 经凭据脱敏（去掉 userinfo；凭据 query 与 fragment/hash query 参数值 → `***`）；不含 user / password / 验证码答案 / 密码来源。旧版 `question.json`（缺新字段）按 `None` 处理；缺到补不齐三件套时 `login` 报 `usage.missing-arg`，不会崩。成功后会删除 `question.json`。
 
 ## triage（`.aat/triage.json`，`--apply` 才写）
 
@@ -413,11 +503,11 @@ test-report/
 ## 版本与迁移（实际行为）
 
 - 读不出来不静默跳过：`.aat/config.json` 坏 → `content.config-bad`；`.aat/facts/*.json` 有坏文件 → `content.facts-bad`；`.aat/gen.json` 缺失/坏 → `content.not-generated`
-- 加字段：不升版本（读取方忽略未知字段）
+- 加字段：不升版本（读取方忽略未知字段）；本次新增的 `unmappedValues` / `unmappedSamples` / facts 关联字段 / `results.json.setup` / explore 关联字段都是 additive
 - 改字段语义：升 `schemaVersion`；**当前只有 `plan` 会检查版本**（过新 → exit 3）
 - **没有 `migrate` 命令**，也没有证据格式迁移逻辑：升级工具后重跑 `aatpy gen` 刷新 `support/evidence.py` 即可
 
-> 最后核对：v0.8.0 · 2026-12-14 · 对应 aatpy 21 命令 / 310 测试
+> 最后核对：v0.9.0 · 2026-12-14 · 对应 aatpy 21 命令 / 567 测试
 
 ## 覆盖类别（`category`）与 `notCovered`
 
@@ -427,4 +517,4 @@ test-report/
 `notCovered[].what` **写中文也认**（`搜索` / `查询` 匹配 `search`，`分页` 匹配 `paging`，以此类推），
 不要求先查英文词表；`plan lint` 的错误提示会列出可选类别。
 
-> 最后核对：v0.8.0 · 2026-12-14 · 对应 aatpy 21 命令 / 310 测试
+> 最后核对：v0.9.0 · 2026-12-14 · 对应 aatpy 21 命令 / 567 测试

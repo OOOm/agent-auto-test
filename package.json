@@ -1,6 +1,6 @@
 {
   "name": "agent-auto-test-skill",
-  "version": "0.8.0",
+  "version": "0.9.0",
   "type": "module",
   "description": "agent-auto-test · Python 版（离线可用，公司机无 Node 场景）",
   "scripts": {
@@ -14,7 +14,8 @@
     "fixtures": "python3 tools/make-fixtures.py",
     "bundle": "python3 tools/build-offline-bundle.py --python 3.12",
     "arch": "python3 tools/render_arch.py",
-    "check:install": "python3 tools/check_install.py"
+    "check:install": "python3 tools/check_install.py",
+    "drift:check": "python3 tools/check_drift.py"
   },
   "license": "MIT",
   "bin": {},

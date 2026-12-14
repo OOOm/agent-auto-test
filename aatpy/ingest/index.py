@@ -97,6 +97,24 @@ def load_config(cwd) -> dict:
     return cfg if isinstance(cfg, dict) else {}
 
 
+def _unmapped_samples(sheet: dict) -> dict:
+    """每个未识别列收前 3 个非空值样本（来自 cases[].unmappedValues）；没有则 {}。"""
+    out: dict[str, list[str]] = {}
+    for item in sheet.get("unmatched") or []:
+        key = item.get("text")
+        if key is None:
+            continue
+        samples: list[str] = []
+        for case in sheet.get("cases") or []:
+            value = (case.get("unmappedValues") or {}).get(key)
+            if value:
+                samples.append(value)
+                if len(samples) >= 3:
+                    break
+        out[key] = samples
+    return out
+
+
 def probe(source, cwd=None) -> dict:
     """probe：只探测不落盘，把"它认到了什么"摊给人看。"""
     cwd = Path(cwd or ".").resolve()
@@ -124,6 +142,7 @@ def probe(source, cwd=None) -> dict:
                         "rowCount": s["rowCount"],
                         "fields": s.get("fields", []),
                         "unmapped": [u["text"] for u in s.get("unmatched", [])],
+                        "unmappedSamples": _unmapped_samples(s),
                     } for s in parsed["sheets"]],
                     "warnings": parsed["warnings"],
                 })

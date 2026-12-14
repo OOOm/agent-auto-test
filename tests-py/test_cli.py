@@ -563,46 +563,56 @@ def _probe(name, ok=True, blocking=True, detail="ok", fix=""):
 
 
 class DoctorCommandCliTest(unittest.TestCase):
-    def _patches(self, probes):
-        by = {p["name"]: p for p in probes}
-        return [
-            patch("aatpy.cli.commands.doctor.probe_python", return_value=by["python"]),
-            patch("aatpy.cli.commands.doctor.probe_playwright", return_value=by["playwright"]),
-            patch("aatpy.cli.commands.doctor.probe_browser", return_value=by["browser"]),
-            patch("aatpy.cli.commands.doctor.probe_pytest", return_value=by["pytest"]),
-            patch("aatpy.cli.commands.doctor.probe_target", return_value=by["target"]),
-        ]
+    """doctor（默认配置 playwright-node × cli）：6 探针；全部打桩，离线可跑。"""
+
+    def _patches(self, overrides=None):
+        """叶子探针全部打桩为 OK；overrides: {探针名: probe dict}。"""
+        from contextlib import ExitStack
+        ok = {
+            "python": _probe("python", True, True, "3.12.0"),
+            "browser": _probe("browser", True, True, "chrome"),
+            "browser-driver": _probe("browser-driver", True, True, "cli 0.1.26"),
+            "node": _probe("node", True, True, "v20"),
+            "playwright-test": _probe("playwright-test", True, True, "node_modules"),
+            "target": _probe("target", True, False, "没配 baseUrl"),
+        }
+        ok.update(overrides or {})
+        return ok
+
+    def _run(self, d, overrides=None, extra=()):
+        from contextlib import ExitStack
+        by = self._patches(overrides)
+        with ExitStack() as stack:
+            stack.enter_context(patch("aatpy.cli.commands.doctor.probe_python", return_value=by["python"]))
+            stack.enter_context(patch("aatpy.cli.commands.doctor.probe_browser", return_value=by["browser"]))
+            stack.enter_context(patch("aatpy.cli.commands.doctor.probe_cli", return_value=by["browser-driver"]))
+            stack.enter_context(patch("aatpy.cli.commands.doctor.probe_node", return_value=by["node"]))
+            stack.enter_context(patch("aatpy.cli.commands.doctor.probe_playwright_test",
+                                      return_value=by["playwright-test"]))
+            stack.enter_context(patch("aatpy.cli.commands.doctor.probe_target", return_value=by["target"]))
+            return run_cli(["doctor", "--cwd", d, "--no-log", *extra])
 
     def test_blocking_probe_exits_3(self):
-        """doctor ①：缺 playwright 等阻塞项 → exit 3，文本里给出阻塞与修复。"""
-        probes = [_probe("python", True), _probe("playwright", False, True,
-                                                  "导入失败：ModuleNotFoundError", "离线安装 playwright"),
-                  _probe("browser", True), _probe("pytest", True, False), _probe("target", True, False)]
+        """doctor ①：阻塞探针失败 → exit 3，文本里给出阻塞与修复。"""
         with tempfile.TemporaryDirectory() as d:
-            force_pytest(d)
-            patches = self._patches(probes)
-            with patches[0], patches[1], patches[2], patches[3], patches[4]:
-                rc, out, err = run_cli(["doctor", "--cwd", d, "--no-log"])
+            rc, out, err = self._run(d, {
+                "browser-driver": _probe("browser-driver", False, True,
+                                         "CLI 不可用：boom", "手动跑一次 npx -y @playwright/cli --version 看报错")})
             self.assertEqual(rc, 3, out)
             self.assertIn("环境自检：有问题", out)
-            self.assertIn("[阻塞] playwright", out)
-            self.assertIn("修复：离线安装 playwright", out)
+            self.assertIn("[阻塞] browser-driver", out)
+            self.assertIn("修复：手动跑一次", out)
 
     def test_all_green_exits_0(self):
-        """doctor ②：全部探针 OK → exit 0（--json 里 ok=true、blocking 空）。"""
-        probes = [_probe("python", True), _probe("playwright", True), _probe("browser", True),
-                  _probe("pytest", True, False), _probe("target", True, False)]
+        """doctor ②：全部探针 OK → exit 0（--json 里 ok=true、blocking 空、默认矩阵 6 项）。"""
         with tempfile.TemporaryDirectory() as d:
-            force_pytest(d)
-            patches = self._patches(probes)
-            with patches[0], patches[1], patches[2], patches[3], patches[4]:
-                rc, out, err = run_cli(["doctor", "--cwd", d, "--no-log", "--json"])
+            rc, out, err = self._run(d, extra=("--json",))
             self.assertEqual(rc, 0, out)
             data = json.loads(out)
             self.assertTrue(data["ok"])
             self.assertEqual(data["blocking"], [])
             self.assertEqual([p["name"] for p in data["probes"]],
-                             ["python", "playwright", "browser", "pytest", "target"])
+                             ["python", "browser", "browser-driver", "node", "playwright-test", "target"])
 
 
 # ---------------------------------------------------------------- pipeline
@@ -843,27 +853,68 @@ class ReconExtraCliTest(unittest.TestCase):
             self.assertEqual(rc, 3, err)
             self.assertEqual(json.loads(out)["error"]["code"], "env.playwright-missing")
             self.assertIn("导入 playwright 失败", err)
-            self.assertIn("requirements.txt", err)
+            self.assertIn("requirements-pytest.txt", err)
+            self.assertIn("离线包默认 Node 栈", err, "R3：引导改走 Node 栈，而不是声称离线包装了 Python 栈")
 
 
 class DoctorExtraCliTest(unittest.TestCase):
-    def test_non_blocking_pytest_missing_warns_but_exits_0(self):
-        """doctor：pytest 缺失是警告不是阻塞 → exit 0，但文本里标 [警告] + 修复。"""
-        probes = [_probe("python", True), _probe("playwright", True), _probe("browser", True),
-                  _probe("pytest", False, False, "未安装", "离线安装 pytest"),
-                  _probe("target", True, False)]
-        by = {p["name"]: p for p in probes}
+    """W5 起的阻塞语义（#92 一-2）：pytest 栈缺件在 runner.kind=pytest 时阻塞，不再假绿。"""
+
+    def test_pytest_runner_missing_pytest_blocks(self):
+        """runner.kind=pytest 且缺 pytest → exit 3 + 可执行 fix（全绿假象修掉）。"""
+        from contextlib import ExitStack
         with tempfile.TemporaryDirectory() as d:
-            with patch("aatpy.cli.commands.doctor.probe_python", return_value=by["python"]), \
-                    patch("aatpy.cli.commands.doctor.probe_playwright", return_value=by["playwright"]), \
-                    patch("aatpy.cli.commands.doctor.probe_browser", return_value=by["browser"]), \
-                    patch("aatpy.cli.commands.doctor.probe_pytest", return_value=by["pytest"]), \
-                    patch("aatpy.cli.commands.doctor.probe_target", return_value=by["target"]):
+            write_json(Path(d) / ".aat" / "config.json",
+                       {"runner": {"kind": "pytest"}, "browser": {"driver": "pytest"}})
+            by = {
+                "python": _probe("python", True, True, "3.12"),
+                "browser": _probe("browser", True, True, "chrome"),
+                "browser-driver": _probe("browser-driver", True, True, "1.66"),
+                "pytest": _probe("pytest", False, True, "未安装",
+                                 "pip install -r requirements-pytest.txt"),
+                "pytest-json-report": _probe("pytest-json-report", True, True, "1.5"),
+                "pytest-playwright": _probe("pytest-playwright", True, True, "0.5"),
+                "target": _probe("target", True, False, "跳过"),
+            }
+            with ExitStack() as stack:
+                stack.enter_context(patch("aatpy.cli.commands.doctor.probe_python", return_value=by["python"]))
+                stack.enter_context(patch("aatpy.cli.commands.doctor.probe_browser", return_value=by["browser"]))
+                stack.enter_context(patch("aatpy.cli.commands.doctor.probe_playwright_py",
+                                          return_value=by["browser-driver"]))
+                stack.enter_context(patch("aatpy.cli.commands.doctor.probe_pytest", return_value=by["pytest"]))
+                stack.enter_context(patch("aatpy.cli.commands.doctor.probe_pytest_json_report",
+                                          return_value=by["pytest-json-report"]))
+                stack.enter_context(patch("aatpy.cli.commands.doctor.probe_pytest_playwright",
+                                          return_value=by["pytest-playwright"]))
+                stack.enter_context(patch("aatpy.cli.commands.doctor.probe_target", return_value=by["target"]))
                 rc, out, err = run_cli(["doctor", "--cwd", d, "--no-log"])
-            self.assertEqual(rc, 0, out)
-            self.assertIn("环境自检：通过", out)
-            self.assertIn("[警告] pytest", out)
-            self.assertIn("修复：离线安装 pytest", out)
+            self.assertEqual(rc, 3, out)
+            self.assertIn("环境自检：有问题", out)
+            self.assertIn("[阻塞] pytest", out)
+            self.assertIn("修复：pip install -r requirements-pytest.txt", out)
+
+    def test_playwright_node_does_not_probe_pytest(self):
+        """默认 runner.kind=playwright-node 时根本不探测 pytest 栈。"""
+        from contextlib import ExitStack
+        with tempfile.TemporaryDirectory() as d:
+            ok = lambda name, blocking=True: _probe(name, True, blocking, "ok")
+            with ExitStack() as stack:
+                stack.enter_context(patch("aatpy.cli.commands.doctor.probe_python", return_value=ok("python")))
+                stack.enter_context(patch("aatpy.cli.commands.doctor.probe_browser", return_value=ok("browser")))
+                stack.enter_context(patch("aatpy.cli.commands.doctor.probe_cli",
+                                          return_value=ok("browser-driver")))
+                stack.enter_context(patch("aatpy.cli.commands.doctor.probe_node", return_value=ok("node")))
+                stack.enter_context(patch("aatpy.cli.commands.doctor.probe_playwright_test",
+                                          return_value=ok("playwright-test")))
+                stack.enter_context(patch("aatpy.cli.commands.doctor.probe_target",
+                                          return_value=_probe("target", True, False, "ok")))
+                stack.enter_context(patch("aatpy.cli.commands.doctor.probe_pytest",
+                                          side_effect=AssertionError("playwright-node 不应探测 pytest")))
+                rc, out, err = run_cli(["doctor", "--cwd", d, "--no-log", "--json"])
+            self.assertEqual(rc, 0, out + err)
+            names = [p["name"] for p in json.loads(out)["probes"]]
+            self.assertEqual(names, ["python", "browser", "browser-driver", "node", "playwright-test", "target"])
+            self.assertNotIn("pytest", names)
 
 
 class PipelineExtraCliTest(unittest.TestCase):
@@ -1079,7 +1130,8 @@ class CaptchaLoginTest(unittest.TestCase):
                 instance.element_screenshot.return_value = True
                 instance.run_code.return_value = {"url": "http://x/#/login", "keys": 0, "pwd": 1}
                 rc, out, err = run_cli(["login", "--url", "http://x/#/login", "--session", "login",
-                                        "--captcha-selector", "#captcha",
+                                        "--captcha-selector", "#captchaImg",
+                                        "--captcha-input", "#code", "--submit", "#ok",
                                         "--cwd", d, "--no-log"])
             self.assertEqual(rc, 4, err)
             self.assertIn("human.captcha-required", err)
@@ -1089,24 +1141,43 @@ class CaptchaLoginTest(unittest.TestCase):
             self.assertIn("captcha.png", q["image"])
             self.assertIn("--captcha", q["then"])
             self.assertIn("--session login", q["then"])
+            self.assertEqual(q["captchaSelector"], "#captchaImg")
+            self.assertEqual(q["captchaInput"], "#code")
+            self.assertEqual(q["submit"], "#ok")
+            self.assertTrue(q["browserSessionId"].startswith("bs-"))
 
     def test_given_captcha_fills_without_reopen(self):
         from unittest.mock import patch as _patch
         with tempfile.TemporaryDirectory() as d:
+            root = Path(d)
+            write_json(root / ".aat" / "login" / "question.json", {
+                "kind": "captcha", "image": ".aat/login/captcha.png", "url": "http://x/#/login",
+                "session": "login", "captchaSelector": "#captchaImg", "captchaInput": "#code",
+                "submit": "#ok", "save": "auth.json",
+            })
             seq = [{"url": "http://x/#/login", "keys": 0, "pwd": 1},
+                   {"url": "http://x/#/login", "keys": 0, "pwd": 1},
                    {"url": "http://x/#/home", "keys": 2, "pwd": 0}]
             with _patch("aatpy.cli.commands.login.CliDriver") as drv, \
                  _patch("aatpy.cli.commands.login.time.sleep", lambda s: None):
                 instance = drv.return_value
                 instance.run_code.side_effect = lambda js: seq.pop(0) if seq else {"url": "http://x/#/home", "keys": 2, "pwd": 0}
+                instance.element_screenshot.return_value = True
                 instance.save_state.side_effect = lambda p: Path(p).write_text("{}", encoding="utf-8")
-                rc, out, err = run_cli(["login", "--url", "http://x/#/login", "--session", "login",
-                                        "--captcha", "1870", "--captcha-input", "#code",
-                                        "--submit", "#ok", "--save", "auth.json",
+                rc, out, err = run_cli(["login", "--session", "login",
+                                        "--captcha", "1870", "--save", "auth.json",
                                         "--cwd", d, "--no-log", "--json"])
             self.assertEqual(rc, 0, err)
             instance.open.assert_not_called()          # 续跑不能重新导航，否则验证码变了
-            self.assertTrue((Path(d) / "auth.json").is_file())
+            js_calls = " ".join(str(c) for c in instance.run_code.call_args_list)
+            self.assertIn("1870", js_calls, "续跑要把 --captcha 答案填进页面")
+            self.assertIn("#ok", js_calls, "续跑要点击 submit")
+            self.assertTrue((root / "auth.json").is_file())
+            self.assertFalse((root / ".aat" / "login" / "question.json").exists(), "成功后删除 question")
+            state = read_json(root / ".aat" / "login" / "state.json")
+            self.assertEqual(state["mode"], "login")
+            self.assertEqual(state["save"], "auth.json")
+            self.assertNotIn("1870", json.dumps(state, ensure_ascii=False))
 
     def test_user_password_selectors_filled(self):
         from unittest.mock import patch as _patch

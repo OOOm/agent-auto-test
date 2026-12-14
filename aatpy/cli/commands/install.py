@@ -23,8 +23,8 @@ description: 给 Web 页面或业务流程写、跑、修端到端自动化测�
    你改的是用户的安装，下次装回来还会冲突。
 1. **每个任务从 `aatpy session new --name <任务>` 开始**，不要自己 `mkdir`
    （名字必须是 `<时间戳>-<任务名>`，放在 `sessions/` 下；已经建了用 `aatpy session adopt`）。
-2. **不许写一次性脚本**（`*.js` / `*.py` / `*.mjs`）去替代命令。
-   要探索用 `aatpy do ...`，要批量页面用 `aatpy smoke --pages`，要回归用 `plan → gen → run`。
+2. **不许写一次性脚本**（`*.js` / `*.py` / `*.mjs`）去替代命令，也**不许手工调 `@playwright/cli` 完成受支持流程**：
+   浏览器会话用 `aatpy do` / `aatpy login` / `aatpy recon`；要批量页面用 `aatpy smoke --pages`；要回归用 `plan → gen → run`。
 3. `plan` 是唯一必须人确认的关；不许自己改 `plan.json` 里的期望值。
 4. 失败必须给证据（截图 / 事件流 / trace），`report --check` 会拒没有证据的失败。
 5. exit 3（环境）与 exit 4（需人工）**停下来问人**，不许自己想办法绕过。
@@ -43,7 +43,7 @@ description: 给 Web 页面或业务流程写、跑、修端到端自动化测�
 
 ## 数据契约（要自己拼 JSON 时先看这里）
 
-本目录带了 `DATA-MODEL.md`（`plan.json` / `results.json` / `decision.json` / `facts` 结构）
+本目录带了 `DATA-MODEL.md`（`plan.json` / `results.json` / `decision.json` / `facts` / `question.json` / `state.json` 结构）
 与 `CLI-CONTRACT.md`（每个命令的参数、退出码、错误码）。
 **不要靠读源码猜格式**——文档里都有。
 
@@ -53,7 +53,7 @@ description: 给 Web 页面或业务流程写、跑、修端到端自动化测�
 
 ```bat
 :: Windows
-<本目录>\aatpy.cmd <command>
+<本目录>\\aatpy.cmd <command>
 ```
 
 ```bash
@@ -66,21 +66,69 @@ description: 给 Web 页面或业务流程写、跑、修端到端自动化测�
 ```bash
 PYTHONPATH=<本 skill 目录> <本 skill 目录>/.venv/bin/python -m aatpy <command>
 
-# 没有 .venv 时，用你自己的 Python（先装本目录的 requirements.txt）
+# 没有 .venv 时，用你自己的 Python（核心零依赖，直接能跑）
 PYTHONPATH=<本 skill 目录> python3 -m aatpy <command>
 ```
 
-`version` `doctor` `ingest` `plan`（lint/lock）`gen` `verify` `run` `triage` `decide`
-`recon` `replay` `log` `init` `install` `report`（--html / --check）
-`pipeline` `session`（new）
+**命令全集（21 个，与 `aatpy version` 一致；`aatpy <命令> --help` 只看用法、不执行）：**
+
+<!-- AATPY:COMMANDS -->
+`version` `doctor` `ingest` `plan` `gen` `verify` `run` `triage` `decide` `report` `pipeline` `recon` `log` `replay` `init` `session` `install` `do` `login` `smoke` `status`
+<!-- /AATPY:COMMANDS -->
 
 **并行任务先 `session new`**：两个任务同时开工时，先 `aatpy session new --name <任务>` 建独立会话目录，再 `cd` 进去干活——各自 `.aat/`、`tests/`、`test-report/` 互不覆盖。不在会话目录里也能跑（老工程兼容），`doctor` / `pipeline` 只会多一行提示。
+
+> 两种「会话」别混：**工作目录会话** = `aatpy session new/adopt`（一次任务一个目录，见下文）；
+> **浏览器会话** = `--session <名>` / `browser.cliSession`（默认 `default`，`do` / `login` / `recon` 共用一个命名浏览器；用完 `aatpy do close`）。
+
+### 浏览器会话：跨命令续用（不用手工 CLI）
+
+- 默认会话名 `default`（`browser.cliSession` 可改）；`do` / `login` / `recon` 用同一个 `--session <名>` 就接同一个浏览器
+- `aatpy do attach --session <名> [--url <url>]`：已开 → 不导航、返回当前 URL；未开 + `--url` → 打开；未开且无 `--url` → `env.browser-not-open`
+- `aatpy do dialog dismiss --session <名>` / `aatpy do dialog accept --session <名>`：显式处理 alert/confirm（对应 CLI 的 `dialog-dismiss` / `dialog-accept`）；**不隐式 accept**，失败报 `env.do-failed` 不吞
+- `aatpy do close --session <名>`：收尾关闭（幂等）；`recon` / `do` / `login` 成功与失败都**不隐式关闭**会话
+- 出错后会话仍在：下一步可直接继续，或 `do attach` / `do goto <url>` 恢复
+- `recon` 复用已开会话：已开用 `goto` 保留 `sessionStorage`，未开才 `open`；不传 `--name` 时默认 `page` 只取 URL 的 hash 路由 / path 末段（userinfo、query、fragment 内 query 不参与；都没有时取 host[:port]），文件名/audit/输出不带凭据
+
+### 登录：验证码续跑 + 密码安全
+
+1. 首次（验证码三件套一次给全，`question.json` 才会记住它们）：
+   `aatpy login --url <登录页> --session login --user-selector '#user' --user <账号> --password-selector '#pwd' --password-env AAT_LOGIN_PASSWORD --captcha-selector '#captchaImg' --captcha-input '#captcha' --submit '#loginBtn' --save auth-state.json`
+   - 无答案时 **exit 4 `human.captcha-required`**：验证码截图在 `.aat/login/captcha.png`，续跑参数写在 `.aat/login/question.json`（不含密码/答案）
+   - **你是多模态模型：直接读那张图**；读不清再问用户
+2. 续跑（同一 `--session`，**不重新 open**，验证码不会变）：
+   `aatpy login --session login --captcha <答案> --save auth-state.json`
+   - 从 `question.json` 取默认 url / selectors / save；若页面清空了账号/密码，再加 `--user <账号> --password-env <VAR>`（或 `--password-stdin`）补填
+   - 成功后写 `.aat/login/state.json` 并删除 `question.json`
+3. 已登录会话单独保存：`aatpy login --save-only --session login --save auth-state.json`（未开会话 → `env.browser-not-open`；与登录/验证码参数混用 → `usage.bad-value`）
+4. 密码来源三选一：`--password-env <VAR>`（推荐）、`--password-stdin`（推荐，管道一行）、`--password <值>`（保留但**弃用**并告警；明文会进 shell 历史与子进程参数）
+5. 密码与验证码答案**不落盘、不进日志**；`--json` 也不回显。`--password-env` 未设置 → `usage.password-env-missing`；空 stdin → `usage.password-stdin-empty`
+6. 验证码流程必须 `--captcha-selector` + `--captcha-input` + `--submit` 齐全（flag 或 question 默认），缺任一 → `usage.missing-arg`
+
+### 探索与快照（`do`）
+
+- 9 个动作：`goto` `attach` `click` `fill` `press` `shot` `snapshot` `dialog` `close`
+- `aatpy do goto <url>` / `do click <文字>` / `do fill <标签> <值>` / `do press [键]` / `do shot [名]` / `do snapshot`
+- 证据落 `.aat/explore/<ts>/`（截图/快照 + `actions.jsonl`，含 `runId` / `browserSessionId` / `browserSession`；`fill` 的值记 `***`；`click.text`/`fill.label`/`press.key` 等字段里的 URL 凭据同样打码；`do shot` 名若写成 URL 只取路由末段）
+- 未开会话时 `click`/`fill`/`press`/`shot`/`snapshot` 会先隐式 `open about:blank` 再重试（隐式 open 也进审计）
+
+### 审计（`.aat/logs/<runId>.jsonl`）
+
+- 每条命令写 `command.start` / `command.end`；浏览器命令开头写 `browser.session`，每个语义动作写 `browser.action`
+- 动作词表：`open` `goto` `attach` `close` `click` `fill` `press` `shot` `snapshot` `dialog-dismiss` `dialog-accept` `state-apply` `state-save` `captcha-shot` `login-fill` `login-submit` `collect`
+- 人工节点写 `human.intervention`（`captcha requested|resolved|timeout`、`manual-login completed|timeout`）
+- `browserSessionId` = `bs-` + sha256(会话名)[:12]，同名跨命令一致；`aatpy log list --session <名|id>` 可按会话过滤；`log show <runId>` 可还原动作与介入
+- `browser.action` **不记**填充值/密码/验证码答案/页面全文；`--no-log` 完全不碰 `.aat/logs/`（`.aat/explore/` 证据照写，`runId:null`）
+- 错误文本回显 CLI 输出前先清洗：`login` 清洗密码/验证码答案/账号（含 JSON/JS 转义）与 URL 凭据，且 `is not open` 分类用原始 CLI 文本；`do fill` 的值在 `command.start.argv`、audit、explore、stderr、`--json` 里一律 `***`；`recon --auth-state` 的 `addCookies`/`addInitScript` 只回显步骤摘要（不回显 JS/CLI 原文）、`open`/`goto` 只留清洗后的 URL/错误、超时只报子命令名；`question.json`/`state.json`/facts/explore 里的 URL 也脱敏
+- URL 凭据（userinfo / 凭据 query / **fragment/hash 路由 query**，以及 CLI/urllib 只回显的无 scheme 片段 `secret@host`、`token=...`）在输出（`--json`、stderr、audit、explore 的绝对 URL、facts、`question.json`/`state.json`、`run` 的 results 错误、`report` 的 summary/HTML、doctor/run 的 URL 消息）一律打码为 `***`；非凭据参数（如 `phone=`）保留；`--no-log` 下 explore/facts 也按同规则脱敏
+- **边界（N7 证据边界，Owner-Agent 已接受；不豁免 R10）**：页面正文（snapshot 节点、facts 锚点 `name`/`locator`、explore 文本非 URL 部分）、`--url` 的 path 段、用户显式 plan/smoke 输入及其派生 shot 标签保留业务/定位原文；`.aat/runs/<id>/raw/`（pytest/Node 原始报告）、`test-results/` 附件、`trace.zip`、截图、`shots/index.jsonl`、`results.json` 的 `shotIndex[].label`、复制后的 `test-report/evidence/shots/index.jsonl`、Node 原始 `.aat/runs/<id>/events` 均不自动脱敏；`report` 只对复制到 `test-report/evidence/events` 的 JSONL 与 summary/HTML 再脱敏；`.aat/` 与 `test-report/` 外发前自审。另见 `docs/06` N8（相对 URL 文本、短值、嵌套 redirect、旧日志、baseUrl 运行期暴露）
+- `run` / `smoke` 执行期证据在 `.aat/runs/<runId>/`；`results.json` 的 `collectError.stderr`/`cases[].error` 写盘前清洗；准备步骤通过 `results.json.setup` 与报告「准备步骤」引用 setup runId
 
 ## 第一次：装与自检（你可以自己做）
 
 如果发现 `aatpy` 跑不起来（`No module named aatpy` / doctor 有阻塞项），按环境走：
 
-**Windows 离线包**（`agent-auto-test-v<版本>-python-3.12-win_amd64.zip`）
+**Windows 离线包**（`agent-auto-test-v<版本>-python-3.12-win_amd64.zip`；默认 Node 栈，随包 `node/` 与 `@playwright/test`、`@playwright/cli`）
 
 1. 解压到任意目录，记住路径（记作 `<包>`）
 2. 跑 `<包>\\install.cmd`（建 `.venv` + 离线装依赖 + 自检）
@@ -89,12 +137,20 @@ PYTHONPATH=<本 skill 目录> python3 -m aatpy <command>
 **有网环境**
 
 ```bash
-pip install -r "<本 skill 目录>/requirements.txt"
-PYTHONPATH=<本 skill 目录> python3 -m aatpy doctor
+PYTHONPATH=<本 skill 目录> python3 -m aatpy doctor   # 核心零依赖，默认 Node 栈；Python 执行器可选
 ```
 
-**自检通过的标准**：`doctor` 四项全绿（Python ≥3.10 / playwright / 系统 Chrome 或 Edge / pytest）。
-没通过就把 `doctor` 的原文给用户看，**不要假装装好了，也不要自己编替代方案**。
+本目录随包文件：`requirements.txt`（核心零依赖说明）、`requirements-pytest.txt`（Python 执行器可选依赖清单；需联网或自备 wheels；离线包默认 Node 栈，不装 Python 栈）、`USAGE.md`（使用说明）、`DATA-MODEL.md`、`CLI-CONTRACT.md`。
+
+**默认 Node 栈前提**：Node.js ≥ 18 + `@playwright/test`（有网在项目里 `npm i -D @playwright/test`；离线包随包 `node/node_modules`，含 `@playwright/test` 与 `@playwright/cli`）+ 系统 Chrome/Edge。Python 执行器（`runner.kind=pytest`）可选：`pip install -r requirements-pytest.txt`（需联网或自备 wheels；离线包默认不装、不含 Python 栈 wheels）。
+
+**自检通过的标准**：`doctor` 没有阻塞项（`ok:true`，exit 0）。探针按 `runner.kind` × `browser.driver` 组装：
+
+- 默认 Node 栈（`runner.kind=playwright-node` + `browser.driver=cli`）：`python`、`browser`、`browser-driver`（`@playwright/cli`）、`node`、`playwright-test`（`@playwright/test`）、`target`（非阻塞）
+- Python 栈（`runner.kind=pytest`）：`pytest`、`pytest-json-report`、`pytest-playwright`；`browser.driver=cli` 时再加 `playwright-python`
+- 缺任何阻塞依赖 `doctor` 都会 exit 3 并给可执行 `fix`；没通过就把 `doctor` 原文给用户看，**不要假装装好了，也不要自己编替代方案**
+
+**Windows 控制台编码**：`aatpy.cmd` 启动器已设置 `PYTHONUTF8=1` / `PYTHONIOENCODING=utf-8` / `chcp 65001`，解决 GBK 控制台解码问题；直接用系统 Python 跑 `python -m aatpy` 时请先设 `PYTHONUTF8=1`（PowerShell：`$env:PYTHONUTF8=1`；cmd：`set PYTHONUTF8=1`），否则中文输出可能乱码或解码失败。
 
 ## 开工前：先问这 6 个问题（不许跳）
 
@@ -141,41 +197,60 @@ aatpy session adopt --name 查询冒烟    # 把当前目录改名并挪进 sess
 ## 标准流程
 
 1. `doctor` —— 环境体检，exit 3 = 硬停
-2. **拿到 Excel 就走这条**：`ingest --source <目录> --probe` → 确认列 → `ingest --source <目录>`
+2. **拿到 Excel 就走这条**：`aatpy ingest --source <目录> --probe` → 确认列 → `aatpy ingest --source <目录>`
+   - **只导/只探一个文件**：`aatpy ingest --source path/to/one.xlsx [--probe]`（单文件模式不扫兄弟文件；**不提供 `--file`**，传了报 `usage.unknown-flag`）
+   - 未识别列（如「通过标准」「二级菜单（功能名）」）每行非空值保留在 `cases[].unmappedValues`；`--probe` 的 `unmappedSamples` 给每列最多 3 个样本
 3. `plan draft` —— 把 `cases.json` 变成 `plan.draft.json`（只映射标题/优先级/分类，**不猜锚点与期望**）
 4. 照 `.aat/sources/cases.json` 里同 `sourceKey` 的"步骤/预期"，逐条补 `steps` 与 `assert`，
    再 `recon --url <url>` 取锚点、删掉 `draft` 标记
    （草稿不补完 `plan lint` 会报 `case.draft`，冻结不了清单——故意的）
+   - `assert` 可以是单对象或**非空数组**（按顺序渲染）；`contains` / `notContains` 无锚点断言正文；`custom` 需 `language`（`python` 默认 / `js` 仅 Node，同一 plan 不能混用）+ case 级 `needsHumanReview: true`
 5. `plan lint` → `plan lock`（冻结前必须已记录开工 6 问的 scope 决策）
 6. `pipeline` —— 一条命令跑完 `gen → verify → run → [triage] → report --html`（`--smoke` 只跑 P0）
    - 跑之前会探活 `baseUrl`：站点连不上直接 exit 3，**不会白跑一轮**
-6. `run` —— 执行（pytest + 系统 Chrome）
-7. 有失败：`triage` 给候选，你 `decide --kind triage` 定性
-8. `report --html --check` —— 报告 + 交付闸门
+7. `run` —— 执行（默认按 `runner.kind`：Node 执行器需要 Node + `@playwright/test`（离线包随包 node/）；`--driver pytest` 强制 Python 执行器、`--driver node` 强制 Node 执行器——只覆盖本次执行器，不重新生成用例，配对使用 `runner.kind` 生成物；pytest 栈需要 `pip install -r requirements-pytest.txt`（需联网或自备 wheels））
+8. 有失败：`triage` 给候选，你 `decide --kind triage` 定性
+9. `report --html --check` —— 报告 + 交付闸门
+
+### 断言词表（`assert.type`；`assert` 可为单对象或非空数组）
+
+<!-- AATPY:ASSERTS -->
+`visible` `hidden` `text` `count` `rowCount` `value` `url` `contains` `notContains` `custom`
+<!-- /AATPY:ASSERTS -->
+
+- 有锚点：`visible` `hidden` `text` `count` `rowCount` `value`；无锚点：`url` `contains` `notContains` `custom`
+- `contains` / `notContains`：`expected` 必须是非空字符串（页面正文文本）
+- `custom`：`snippet` 非空；`language: "python"`（默认，Python 执行器）或 `"js"`（Node 执行器）；同一个 plan 里只能用一种语言（混用报 `assert.custom-language`）；case 必须标 `needsHumanReview: true`；`custom` 不再强制 `anchorId`
+- 旧 plan（单对象、`custom` 不写 `language`）继续有效且 `plan_hash` 不变
+
+### 步骤动作词表（`steps[].action`）
+
+<!-- AATPY:ACTIONS -->
+`goto` `fill` `click` `select` `check` `press` `upload` `waitForResponse` `hover`
+<!-- /AATPY:ACTIONS -->
 
 ## 公司机被应用控制拦 `greenlet` 时
 
-`doctor` 里 `playwright` 报"原生扩展被应用控制策略拦截" → Playwright Python 这条路走不通。
-让用户把 `.aat/config.json` 改成：
-
-```json
-{ "browser": { "driver": "cli", "cli": "npx -y @playwright/cli" } }
-```
-
-`driver=cli` 用 `@playwright/cli` 驱动浏览器（`recon` / `do` / `smoke` 用它）；
-`run` 用的是另一个开关 `runner.kind=playwright-node`（Node 执行器）——两个都不需要 greenlet。
-新建工程默认就是这两项，不用改；只有看老工程时才需要检查。
+`doctor` 里 `browser-driver` 报"原生扩展被应用控制策略拦截" → 那是 Playwright Python 栈需要的 greenlet 被拦。
+新建工程默认就是 Node 栈：`browser.driver=cli` + `runner.kind=playwright-node`（都不需要 greenlet；离线包随包 node/）。
+老工程检查 `.aat/config.json`：`browser.driver` 要是 `cli`、`runner.kind` 要是 `playwright-node`；
+`browser.cli` 默认 `npx -y @playwright/cli`，离线时改成随包/本机路径。
+只有坚持 Python 栈（`runner.kind=pytest`）时才需要 `requirements-pytest.txt` 的依赖（需联网或自备 wheels），
+公司机被拦时把包根 `IT-WHITELIST.md` 给 IT 按哈希放行 —— 但改走 Node 栈不需要 IT 动作。
 
 ## 卡住时的替代路径（别自己写脚本）
 
 工具的价值在于**证据与报告**，不是每一步都必须走完整流程。哪一步走不通，按下面换路，
 **不要临时写 JS/Python 脚本绕过工具**——那样产出进不了报告，下次也没法复用。
+也**不要手工调 `@playwright/cli`**（`open` / `dialog-dismiss` / `state-save` 都已封装进命令）：
 
 | 卡在哪 | 换成 |
 |---|---|
-| 需要登录（验证码/扫码） | `aatpy login --url <登录页> --captcha-selector <css> --session login --save auth-state.json`：它会截验证码并以 exit 4 抛出 `human.captcha-required` + 图片路径。**你是多模态模型：直接读那张图**，读出验证码后重跑 `aatpy login ... --session login --captcha <答案> --save auth-state.json`（同一条 session，验证码不会变）。读不清再问用户 |
-| 探不到页面（没登录/SPA） | 同上，先复用会话；或 `aatpy do snapshot --session smoke` 看当前页面有什么 |
-| 只想点一下看看 | `aatpy do click "查询" --session smoke` / `do shot`，证据落 `.aat/explore/` |
+| 需要登录（验证码/扫码） | `aatpy login --url <登录页> --session login --captcha-selector '#captchaImg' --captcha-input '#captcha' --submit '#loginBtn' --save auth-state.json`：截验证码并以 exit 4 抛出 `human.captcha-required` + 图片路径；**你是多模态模型：直接读图**，然后 `aatpy login --session login --captcha <答案> --save auth-state.json` 同会话续跑（不重开，验证码不变）；密码用 `--password-env` / `--password-stdin` |
+| 页面有弹窗挡住 | `aatpy do dialog dismiss --session <名>`（或 `do dialog accept`） |
+| 会话好像断了（`browser is not open`） | `aatpy do attach --url <url> --session <名>` 重新打开，或 `aatpy do goto <url>`；错误不会丢会话 |
+| 探不到登录后页面 | `aatpy recon --url <url> --session <名>`（复用已登录会话）；或 `--auth-state auth-state.json` |
+| 只想点一下看看 | `aatpy do click "查询" --session <名>` / `do snapshot` / `do shot`，证据落 `.aat/explore/` |
 | 就是要跑一批页面 | `aatpy smoke --pages pages.json`（`[{"title":"派工人员","url":"/#/personManage"}]`） |
 | 没有 plan 但要结果 | 用 `smoke`；它自己生成清单、冻结、跑、出报告 |
 
@@ -202,16 +277,25 @@ aatpy session adopt --name 查询冒烟    # 把当前目录改名并挪进 sess
 
 
 def _asset_sources(root: Path) -> list[tuple[Path, str]]:
-    """要随包复制的清单/文档：源路径 → 目标文件名。"""
+    """要随包复制的清单/文档：源路径 → 目标文件名。
+
+    包括 `requirements-pytest.txt`：SKILL/doctor/gen/recon 的 fix 会引用它，
+    安装后的技能目录必须真有这个文件（R3）。
+    """
     requirements = root / "requirements.txt"
     if not requirements.is_file():
         raise content("找不到依赖清单 requirements.txt", code="content.source-missing",
                       fix="在仓库根目录跑 install；或确认 skill 目录里有 requirements.txt")
+    req_pytest = root / "requirements-pytest.txt"
+    if not req_pytest.is_file():
+        raise content("找不到 Python 执行器依赖清单 requirements-pytest.txt", code="content.source-missing",
+                      fix="在仓库根目录跑 install；或确认 skill 目录/离线包根目录里有 requirements-pytest.txt")
     usage = next((p for p in (root / "docs" / "09-USAGE.md", root / "USAGE.md") if p.is_file()), None)
     if usage is None:
         raise content("找不到使用说明（docs/09-USAGE.md 或 USAGE.md）", code="content.source-missing",
                       fix="在仓库根目录跑 install；或确认 skill 目录里有 USAGE.md")
-    out = [(requirements, "requirements.txt"), (usage, "USAGE.md")]
+    out = [(requirements, "requirements.txt"), (req_pytest, "requirements-pytest.txt"),
+           (usage, "USAGE.md")]
     # 数据契约：AI 要自己拼 results.json / plan.json 时得看得到结构，否则只能翻源码
     for src_name, dst_name in (("03-DATA-MODEL.md", "DATA-MODEL.md"),
                                ("02-CLI-CONTRACT.md", "CLI-CONTRACT.md")):
@@ -299,7 +383,7 @@ def run(ctx):
         shutil.rmtree(dest / "aatpy")
     # 包必须放在 dest/aatpy 下，`python -m aatpy` 才 import 得到
     shutil.copytree(src, dest / "aatpy", ignore=shutil.ignore_patterns("__pycache__", "*.pyc"))
-    # SKILL.md 会让人 `pip install -r requirements.txt`、看 USAGE.md：这两个必须真在目标目录里
+    # SKILL.md 会引用 requirements.txt / requirements-pytest.txt 与 USAGE.md：必需资产必须真在目标目录里
     assets = []
     for asset_src, asset_name in assets_to_copy:
         shutil.copy2(asset_src, dest / asset_name)
@@ -343,7 +427,7 @@ def run(ctx):
         src_venv = source_root / ".venv"
         if not src_venv.is_dir():
             raise content("找不到 .venv，无法随包复制", code="content.venv-missing",
-                          fix="先跑 install.cmd（或 python -m venv .venv && pip install -r requirements.txt）")
+                          fix="先跑 install.cmd 建好 .venv（或 python -m venv .venv；Python 执行器依赖见 requirements-pytest.txt，需联网或自备 wheels）")
         dst_venv = dest / ".venv"
         if dst_venv.exists():
             shutil.rmtree(dst_venv)
@@ -382,6 +466,7 @@ def render(d):
               f"  Windows      {d['dest']}\\aatpy.cmd <command>",
               f"  macOS/Linux  {d['dest']}/aatpy.sh <command>"]
     if not d.get("venv"):
-        lines.append("  （没有 .venv 时会退回系统 python3，需先 pip install -r requirements.txt；"
-                     "加 --with-venv 可把当前 .venv 一起复制）")
+        lines.append("  （默认 Node 栈：随技能目录/离线包的 node/ 跑用例，核心零依赖；"
+                     "没有 .venv 时退回系统 python3；Python 执行器可选：pip install -r requirements-pytest.txt"
+                     "（需联网或自备 wheels）；加 --with-venv 可把当前 .venv 一起复制）")
     return "\n".join(lines)

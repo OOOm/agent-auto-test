@@ -5,7 +5,7 @@ from pathlib import Path
 from aatpy.core.errors import EXIT, content, env
 from aatpy.core.facts import load_facts
 from aatpy.core.gen import UnsupportedAssert, assert_lock_matches, plan_files, preview_files, sha256, write_files
-from aatpy.core.plan import PlanBadJson, PlanMissing, PlanSchemaTooNew, load_plan
+from aatpy.core.plan import PlanBadJson, PlanMissing, PlanSchemaTooNew, case_asserts, load_plan
 
 meta = {"name": "gen", "summary": "由 plan + facts 生成 pytest 用例", "usage": "aatpy gen [--force] [--json]"}
 
@@ -26,11 +26,14 @@ def run(ctx):
 
     def needs_anchors(p) -> bool:
         for c in p.get("cases") or []:
+            if not isinstance(c, dict):
+                continue
             for s in c.get("steps") or []:
-                if s.get("anchorId"):
+                if isinstance(s, dict) and s.get("anchorId"):
                     return True
-            if (c.get("assert") or {}).get("anchorId"):
-                return True
+            for one in case_asserts(c):
+                if one.get("anchorId"):
+                    return True
         return False
 
     if not facts and needs_anchors(plan):

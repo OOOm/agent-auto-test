@@ -40,6 +40,32 @@ def _pill(status: str) -> str:
     return f'<span class="pill {cls}">{_e(text)}</span>'
 
 
+def _setup_html(run: dict) -> str:
+    """准备步骤（`results.json.setup`）；没有 setup 时返回空串，输出与旧版一致。"""
+    setup = run.get("setup")
+    if not isinstance(setup, dict) or not setup:
+        return ""
+    items = []
+    login = setup.get("login")
+    if isinstance(login, dict) and login.get("runId"):
+        extra = []
+        if login.get("browserSessionId"):
+            extra.append(f"browserSessionId {login['browserSessionId']}")
+        if login.get("save"):
+            extra.append(f"保存到 {login['save']}")
+        tail = f"（{'，'.join(extra)}）" if extra else ""
+        items.append(f"<li>登录：run-id <code>{_e(login['runId'])}</code>{_e(tail)}</li>")
+    for item in setup.get("recon") or []:
+        if not isinstance(item, dict) or not item.get("runId"):
+            continue
+        tail = f"（browserSessionId {item['browserSessionId']}）" if item.get("browserSessionId") else ""
+        items.append(f"<li>页面事实卡 <code>{_e(item.get('page', '-'))}</code>："
+                     f"run-id <code>{_e(item['runId'])}</code>{_e(tail)}</li>")
+    if not items:
+        return ""
+    return "<h2>准备步骤</h2>\n<ul>" + "".join(items) + "</ul>"
+
+
 def render(run: dict, triage: dict | None, plan: dict | None, problems: list[str], check_requested: bool) -> str:
     s = run.get("summary") or {}
     f = run.get("fingerprint") or {}
@@ -104,6 +130,8 @@ def render(run: dict, triage: dict | None, plan: dict | None, problems: list[str
     evidence_html = "".join(sections) if sections else (
         "<p class='hint'>本轮没有证据：runner 未声明证据能力，或生成物里没有 shot()。</p>"
     )
+    setup = _setup_html(run)
+    setup_block = f"\n{setup}" if setup else ""
 
     return f"""<!DOCTYPE html>
 <html lang="zh-CN"><head><meta charset="utf-8">
@@ -121,6 +149,7 @@ def render(run: dict, triage: dict | None, plan: dict | None, problems: list[str
 <h2>结果</h2>
 <table><thead><tr><th>用例</th><th>标题</th><th>状态</th><th>耗时</th><th>证据</th></tr></thead>
 <tbody>{rows}</tbody></table>
+{setup_block}
 
 <h2>失败归因</h2>
 {triage_html}

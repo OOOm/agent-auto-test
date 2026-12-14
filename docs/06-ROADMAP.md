@@ -2,7 +2,7 @@
 
 文档先行，实现分级。每一级都写**可执行的验收命令**，验收不过就不算完成——避免"看起来做完了"。
 
-当前版本 **v0.8.0**：21 个命令全部已实现，310 项 unittest 全绿，唯一实现是 `aatpy/`（Python 3.10+）。
+当前版本 **v0.9.0**：21 个命令全部已实现，567 项 unittest 全绿（26 个测试文件），唯一实现是 `aatpy/`（Python 3.10+）。
 本文件只写**现在真实的状态**；历史演进（含旧栈时期）看 [`CHANGELOG.md`](../CHANGELOG.md)。
 
 ## 分级与状态
@@ -11,10 +11,10 @@
 |---|---|---|---|
 | **M0 骨架** | 入口、参数、错误模型、日志、退出码 | 已实现 | `python3 -m aatpy version` / `python3 -m aatpy log list` |
 | **M0.5 输入源** | `ingest`（`--probe`）、cases/manual/index 三份产物、零依赖 zip+XML | 已转正 | `python3 -m aatpy ingest --source test/fixtures/svn-repo --probe` |
-| **M1 事实层** | `recon`（锚点事实卡）、`decide`（唯一写入口） | 已实现 | `python3 -m aatpy recon --url <url>`（需要 playwright + Chrome） |
-| **M2 生成与执行** | `plan draft/fill/lint/lock`、`gen`、`verify`、`run` | 已实现 | `python3 -m aatpy plan lint` → `gen` → `verify` → `run --smoke` |
-| **M3 归因与交付** | `triage`、`report`（`--html` / `--check`） | 已实现 | `python3 -m aatpy report --html --check` |
-| **M4 运维** | `session`、`pipeline`、`replay`、`install`、310 项测试 | 已实现（见"不做"） | `python3 tools/check.py` / `python3 -m aatpy pipeline --check` |
+| **M1 事实层** | `recon`（锚点事实卡，跨命令会话/登录态）、`login`（验证码续跑/密码安全/--save-only）、`decide`（唯一写入口） | 已实现 | `python3 -m aatpy recon --url <url>`（需要浏览器；默认 CLI 驱动） |
+| **M2 生成与执行** | `plan draft/fill/lint/lock`、`gen`（pytest / Node 双渲染器）、`verify`、`run`（pytest / Node 执行器） | 已实现 | `python3 -m aatpy plan lint` → `gen` → `verify` → `run --smoke` |
+| **M3 归因与交付** | `triage`、`report`（`--html` / `--check` / 准备步骤 setup） | 已实现 | `python3 -m aatpy report --html --check` |
+| **M4 运维** | `session`、`pipeline`、`replay`、`install`、`do`、`smoke`、`status`、`log`、漂移检查、567 项测试 | 已实现（见"不做"） | `python3 tools/check.py` / `python3 -m aatpy pipeline --check` / `python3 tools/check_drift.py` |
 
 ## M0 · 骨架
 
@@ -49,7 +49,8 @@ python3 -m aatpy ingest --source test/fixtures/svn-repo           # 落盘 10 �
 ## M1 · 事实层
 
 - `aatpy/core/anchors.py`：`COLLECT_JS` 采集 + `to_anchor()` 归一 + `dedupe()` + `page_slug()`
-- `aatpy/cli/commands/recon.py`：用系统 Chrome 打开页面 → 锚点 + 截图 → `.aat/facts/<page>.json`
+- `aatpy/cli/commands/recon.py`：用系统浏览器（CLI 驱动或 Playwright Python）打开页面 → 锚点 + 截图 → `.aat/facts/<page>.json`；默认会话保持打开、可 `--session` 复用
+- `aatpy/cli/commands/login.py` + `aatpy/cli/commands/do.py`：验证码续跑、密码来源、弹窗/会话原语；`aatpy/core/browser_session.py` + `clidriver.py` 承载命名会话
 - `aatpy/core/decide.py`：决策校验与落盘（`kind` / `rationale` ≥ 20 / `evidence` 必须存在）
 
 验收（需要 playwright + Chrome）：
@@ -62,9 +63,10 @@ python3 -m aatpy decide --kind scope --file scope.json                  # decisi
 ## M2 · 生成与执行
 
 - `aatpy/core/plan.py`：`lint()`（结构 + 锚点 + 覆盖 + P0 上限）、`plan_hash()`（JS 等价序列化）
-- `aatpy/core/gen.py`：锚点 → Playwright 表达式、断言 → `expect(...)`、幂等写盘、手改检测
-- `aatpy/core/runner.py` + `aatpy/cli/commands/run.py`：拼 pytest 命令、解析报告、证据聚合、空跑拦截
-- `aatpy/cli/commands/verify.py`：五类规范检查
+- `aatpy/core/gen.py` / `gen_node.py`：锚点 → Playwright 表达式、断言（单对象或数组、contains/notContains、custom language）→ pytest / TS 代码、幂等写盘、手改检测
+- `aatpy/core/node_runner.py`：Node 执行器（`@playwright/test`）；`aatpy/core/setup_refs.py`：`results.json.setup` 准备步骤引用
+- `aatpy/core/runner.py` + `aatpy/cli/commands/run.py`：按 `runner.kind` 走 pytest / Node、解析报告、证据聚合、空跑拦截、写 `setup`
+- `aatpy/cli/commands/verify.py`：五类规范检查（`custom` 空 snippet 按数组逐条）
 
 验收（黄金路径）：
 
@@ -87,8 +89,8 @@ printf '\n# hack\n' >> tests/test_$(ls tests | head -1) && python3 -m aatpy veri
 ## M3 · 归因与交付
 
 - `aatpy/core/triage.py`：7 条规则的候选与置信度
-- `aatpy/core/report.py`：`render_markdown()` + `check()` 九条闸门
-- `aatpy/core/report_html.py`：自包含 HTML
+- `aatpy/core/report.py`：`render_markdown()`（含「准备步骤」）+ `check()` 九条闸门
+- `aatpy/core/report_html.py`：自包含 HTML（含 `<h2>准备步骤</h2>`）
 - `aatpy/cli/commands/report.py`：证据归档（截图 / 事件流脱敏复制 / trace 按用例归档）
 
 规则表（与代码同源）：
@@ -117,31 +119,45 @@ python3 -m aatpy report --html --check --json   # problems 为空才 exit 0
 - `aatpy/cli/commands/session.py`：`session new`（一个会话一个目录，见 [`docs/10-PARALLEL.md`](10-PARALLEL.md)）
 - `aatpy/cli/commands/pipeline.py`：gen → verify → run → [triage] → report 一条命令
 - `aatpy/cli/commands/replay.py`：`python -m playwright show-trace`
-- `aatpy/cli/commands/install.py`：装到 `~/.dsh/skills` / `~/.codebuddy/skills` / `--to <目录>`
-- `tests-py/`：16 个测试文件，310 项 unittest（离线可跑，不需要浏览器）
+- `aatpy/cli/commands/install.py`：装到 `~/.dsh/skills` / `~/.codebuddy/skills` / `--to <目录>`，复制 requirements / requirements-pytest / USAGE / DATA-MODEL / CLI-CONTRACT 与内嵌技能说明
+- `aatpy/cli/commands/status.py`：当前进度 + 下一步 + 跑偏警告
+- `tests-py/`：26 个测试文件，567 项 unittest（离线可跑，不需要浏览器/Node）
 
 验收：
 
 ```bash
-python3 tools/check.py                    # Ran 310 tests … OK
-python3 tools/check_docs.py               # 文档 0 问题
+python3 tools/check.py                    # Ran 567 tests … OK
+python3 tools/check_docs.py               # 文档 + 漂移检查 0 问题
 python3 -m aatpy session new --name 冒烟  # sessions/<时间戳>-冒烟/
 python3 -m aatpy pipeline --check         # 有失败或闸门问题 → exit 1
 ```
 
 ## 已知欠账（下一轮该修）
 
-按影响排序，全部是**代码**问题（文档已按现状写）：
+按影响排序，全部是**代码/环境**问题（文档已按现状写）：
 
 | # | 欠账 | 现在什么样 | 建议 |
 |---|---|---|---|
-| 1 | `install` 不自包含 | 只复制 `aatpy/` 与技能说明，不含 `requirements.txt` 与 `docs/` | 一并复制，或让技能说明列出依赖清单 |
-| 2 | 指纹键名 | `results.json` 的 `fingerprint.node` 里装的是 Python 版本 | 改名为 `python`，报告文案同步 |
-| 3 | 多会话并发验证 | 两会话并发 `pipeline` 只有 mock 测试，没有真实并发验证 | 补一条真实并发集成测试 |
-| 4 | 登录态 | `recon` / `run` 每次开干净上下文，不读写 `storageState`，需要登录的页面探不了 | 加 `storageState` 保存/复用 |
-| 5 | Windows 实测 | 离线包按 Windows 打包，未做完整真机回归 | 在目标机跑一遍 `doctor` → `pipeline` |
-| 6 | 参数表三处维护 | `args.py` 的 `COMMAND_FLAGS`、命令文件的 `meta`、`main.py` 的 `SUMMARY` 各有一份 | 加命令时容易漂移；让 `registry` 统一读 `meta` |
-| 7 | 退出码 4 无产出 | `human.*` 只有映射，没有命令会抛 | 要么实现"需要人工登录"的产出口，要么从文档契约里去掉 |
+| 1 | 指纹键名 | `results.json` 的 `fingerprint.node` 里装的是 Python 版本 | 改名为 `python`，报告文案同步 |
+| 2 | 多会话并发验证 | 两会话并发 `pipeline` 只有 mock 测试，没有真实并发验证 | 补一条真实并发集成测试 |
+| 3 | 真实 CLI / Chrome 端到端 | `@playwright/cli` 的 `dialog-accept`、命名会话跨进程保持、`open`/`goto` 复用、真实 `run`/`smoke` 只在 fake CLI/单测验证 | 在具备环境的机器上补手工/集成验证（见 [`docs/11-FIELD-FEEDBACK.md`](11-FIELD-FEEDBACK.md)） |
+| 4 | Windows 实测 | 离线包按 Windows 打包，未做完整真机回归（GBK 控制台、`aatpy.cmd` 真机） | 在目标机跑一遍 `doctor` → `login` → `pipeline` |
+| 5 | 参数表三处维护 | `args.py` 的 `COMMAND_FLAGS`、命令文件的 `meta`、`main.py` 的 `SUMMARY` 各有一份 | 加命令时容易漂移；`tools/check_drift.py` 已把命令/参数与文档对账，但 `meta` 仍未消费 |
+| 6 | 会话进程清理 | 默认会话 keep-open，不自动清理残留浏览器进程 | 用 `do close` 显式收尾；如需自动清理需单独设计 |
+| 7 | 密码填表残余 | `--password-env`/`--password-stdin` 不进日志与 shell 历史，但填表 JS 仍经子进程参数传给 CLI | 在 CLI 支持 stdin/文件传值前，文档明示本机进程列表可见 |
+| 8 | `recon --auth-state` 仅 CLI 驱动 | `browser.driver=pytest` 时被忽略 | 统一到 Playwright storageState 注入，或明确不扩范围 |
+| 9 | 默认 `browser.cli` 依赖 npx | 离线环境要写本机/随包路径（离线包已随包 node） | 离线包安装时自动写 `browser.cli` |
+
+### 已登记延后（owner + trigger；本 Mission 不扩范围）
+
+| ID | 项 | 现状 | Owner | Trigger |
+|---|---|---|---|---|
+| G5 | `docs/assets/**` 架构图与 `tools/render_arch.py` 过期 | 三张图仍是 v0.3.0 / 17 命令 / 旧测试数 209 / 旧分层；`render_arch.py` 文案仍写不存在的 `adapters/`、`schemas/`；`docs/00`/`docs/08` 已注明以文字为准 | DISC-01（图源文案）+ DEV-01（脚本/重跑） | 下一次架构图/文档图刷新，或 v1.0 发布前；本 PR 不重跑图源 |
+| R3b | 离线 Python 栈 wheels | `requirements-pytest.txt` 已随 install/离线包复制、`check_install`/`check_dist` 已要求，但离线包只带默认 Node 栈的 `node/node_modules`，不含 Python 栈 wheels | DEV-01 + ORCH-01 | 首次出现「必须离线用 Python 执行器」的机器/需求时（构建机下载 win_amd64 wheels 并扩展 `check_dist.REQUIRED_WHEELS`） |
+| N6 | 漂移检查的语义覆盖 | `tools/check_drift.py` 只校验结构/词表/计数/版本/SKILL token；不校验 `--driver` 语义、文件是否真被复制、生成图是否过期（本 PR 通过单测与安装产物自检覆盖 R3/G2） | DEV-01 | 下一轮：把「安装资产 vs SKILL 声称」「文档里的 `--driver` 行为」抽成静态断言 |
+| N2 | `results.json.setup.login` 语义 | 取项目**最近一次** login 的 `state.json`，不校验本轮是否配置了 `browser.authState`（Packet §3.7.2 设计；文档口径已写明） | DISC-01（文档口径） | 若将来改为按本轮实际登录态生成 setup，再同步 docs/03/04 与 report |
+| N7 | 证据边界（页面文本 / path 段 / raw 报告 / test-results / trace / shots index / plan·smoke 输入） | **Owner-Agent 明确接受为 documented evidence-boundary residual（不构成 R10 豁免）**。保留业务/证据原文：页面正文（snapshot 节点、facts 锚点 `name`/`locator`、explore 文本非 URL 部分）、`recon --url` 的 path 段、用户显式 plan/smoke pages/非 URL `--name`/`--save`（及其派生标签）；**`.aat/runs/<id>/raw/`**（pytest `raw/report.json`、Node `raw/playwright-report.json`）、**`test-results/` 原始附件**、`trace.zip`、**`results.json` 的 `cases[].shotIndex[].label`**、**`.aat/runs/<id>/shots/index.jsonl`**、**`test-report/evidence/shots/index.jsonl`**（`report` 原样复制 shots）、`.aat/runs/<id>/events` 的 Node 原始事件与截图。**不自动脱敏**：raw 报告、test-results、trace.zip、shots 与 shots index、Node 原始 events；`report` 只对复制到 `test-report/evidence/events/*.jsonl` 的 events、`summary.md`、`report.html` 再脱敏（`results.json` 的 `collectError.stderr`/`cases[].error` 在 `run` 写盘前清洗）。`.aat/` 与 `test-report/` 外发前必须自审（raw/trace/shots 可能含 URL path、会话 token、业务数据与 plan 派生标签） | DEV-01 + DISC-01 | 首次需要外发含敏感路径/页面文本/raw/trace/shot 标签的证据时，或 v1.0 前评估路径/raw/trace/shot index 脱敏策略 |
+| N8 | 安全扫尾残差（CODE-REVIEW-004 非阻断观察；未扩代码范围） | ① R9 只收绝对 URL：`do click '/path?token=...'` 等相对 URL 文本仍保留；② `url_secrets` 不收集 `<3` 短值（`?token=ab`、空用户名+短密码），完整 URL 仍脱敏；③ 非敏感参数内嵌 URL 凭据（`?next=https://u:p@...`、`redirect=`）不递归脱敏（非凭据参数保留口径）；④ 修复前写入的旧 `.aat/logs`/旧 run 原样保留（`log show`/report 复制 events 已脱敏）；⑤ `baseUrl` 的 userinfo/query 仍透传给 pytest `--base-url` 与生成的 `playwright.config.ts`（运行必需；本机进程/配置暴露，非日志/输出）；⑥ raw/trace/shot 标签见 N7 | DEV-01 + DISC-01 | 下一轮安全加固或 v1.0 前；若业务要求相对 URL/嵌套 redirect/短值/baseUrl 隐藏则另立需求 |
 
 ## 不做（明确放弃）
 
@@ -158,4 +174,4 @@ python3 -m aatpy pipeline --check         # 有失败或闸门问题 → exit 1
 
 `python3 -m aatpy version` 输出的 `implemented` 列表是"当前真正可用的命令"的唯一来源——文档里写了、这里没有，就是文档错了。
 
-> 最后核对：v0.8.0 · 2026-12-14 · 对应 aatpy 21 命令 / 310 测试
+> 最后核对：v0.9.0 · 2026-12-14 · 对应 aatpy 21 命令 / 567 测试

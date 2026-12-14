@@ -136,22 +136,48 @@ class InitInstallTest(unittest.TestCase):
         r = install_cmd.run(ctx(self.root, flags={"to": str(skills)}))
         dest = skills / "aatpy"
         for target, source in (("requirements.txt", ROOT / "requirements.txt"),
+                               ("requirements-pytest.txt", ROOT / "requirements-pytest.txt"),
                                ("USAGE.md", ROOT / "docs/09-USAGE.md")):
             got = dest / target
             self.assertTrue(got.is_file(), f"install 没复制 {target}")
             self.assertEqual(got.read_text(encoding="utf-8"), source.read_text(encoding="utf-8"))
         self.assertEqual(sorted(r["data"]["assets"]),
                          ["CLI-CONTRACT.md", "DATA-MODEL.md", "USAGE.md", "aatpy-mode.cmd",
-                          "aatpy.cmd", "aatpy.sh", "requirements.txt"])
+                          "aatpy.cmd", "aatpy.sh", "requirements-pytest.txt", "requirements.txt"])
         # 启动器要能直接跑，不用用户记 python 路径（v0.3.1 在公司机上就卡在这）
         self.assertIn("PYTHONPATH", (dest / "aatpy.sh").read_text(encoding="utf-8"))
         self.assertIn(".venv", (dest / "aatpy.cmd").read_text(encoding="utf-8"))
 
         skill = (dest / "SKILL.md").read_text(encoding="utf-8")
         self.assertIn("requirements.txt", skill, "SKILL.md 要告诉用户怎么装依赖")
+        self.assertIn("requirements-pytest.txt", skill, "SKILL.md 声称随包的清单必须真被复制")
         self.assertIn("USAGE.md", skill, "SKILL.md 要指向实际复制进来的说明")
         self.assertNotIn("docs/09-USAGE.md", skill, "目标目录没有 docs/，不能写仓库内的相对路径")
         self.assertNotIn("docs/02-CLI-CONTRACT.md", skill, "docs/ 没有随包复制")
+
+    def test_install_render_explains_node_stack_and_python_stack(self):
+        skills = self.root / "skills"
+        r = install_cmd.run(ctx(self.root, flags={"to": str(skills)}))
+        text = install_cmd.render(r["data"])
+        self.assertIn("requirements-pytest.txt", text)
+        self.assertIn("Node 栈", text, "install.render 不能再说旧 requirements.txt 提示")
+        self.assertIn("需联网或自备 wheels", text)
+        self.assertNotIn("需先 pip install -r requirements.txt", text)
+
+    def test_asset_sources_requires_requirements_pytest(self):
+        """R3：缺少 requirements-pytest.txt 时 install 在写盘前报 content.source-missing。"""
+        import shutil as _shutil
+        src = self.root / "src"
+        src.mkdir()
+        _shutil.copy(ROOT / "requirements.txt", src / "requirements.txt")
+        _shutil.copytree(ROOT / "docs", src / "docs")
+        with self.assertRaises(Exception) as e:
+            install_cmd._asset_sources(src)
+        self.assertEqual(getattr(e.exception, "code", ""), "content.source-missing")
+        self.assertIn("requirements-pytest.txt", getattr(e.exception, "fix", ""))
+        _shutil.copy(ROOT / "requirements-pytest.txt", src / "requirements-pytest.txt")
+        names = [dst for _, dst in install_cmd._asset_sources(src)]
+        self.assertIn("requirements-pytest.txt", names)
 
     def test_install_keeps_existing_venv(self):
         dest = self.root / "skills" / "aatpy"

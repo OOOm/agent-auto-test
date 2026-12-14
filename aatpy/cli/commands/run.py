@@ -14,12 +14,40 @@ from aatpy.core.config import load_config
 from aatpy.core.errors import EXIT, content, env, usage
 from aatpy.core.facts import load_facts
 from aatpy.core.plan import PlanError, load_plan
+from aatpy.core.redact import scrub_text, url_secrets
+from aatpy.core.setup_refs import collect_setup
 
 meta = {"name": "run", "summary": "执行用例并归一结果", "usage": "aatpy run [--smoke] [--json]"}
 
 
 def _run_id() -> str:
     return datetime.now().strftime("%Y%m%d-%H%M%S") + "-" + "".join(random.choices(string.hexdigits.lower()[:16], k=4))
+
+
+def _scrub_run_doc(doc: dict, secrets: list[str]) -> dict:
+    """写 results.json 前清洗执行期错误文本（R7/G8 扫尾）：cases[].error / collectError。
+
+    pytest 的 stderr 与 Node 的 error message 都可能带回显的 URL/凭据片段；绝对 URL 由
+    `scrub_text` 统一脱敏，baseUrl 的 userinfo/query/fragment 值也一并替换。
+    """
+    for case in doc.get("cases") or []:
+        if not isinstance(case, dict):
+            continue
+        if isinstance(case.get("title"), str):
+            case["title"] = scrub_text(case["title"], secrets)
+        err = case.get("error")
+        if isinstance(err, str):
+            case["error"] = scrub_text(err, secrets)
+        elif isinstance(err, dict):
+            for key, value in list(err.items()):
+                if isinstance(value, str):
+                    err[key] = scrub_text(value, secrets)
+    ce = doc.get("collectError")
+    if isinstance(ce, dict):
+        for key in ("message", "stderr"):
+            if isinstance(ce.get(key), str):
+                ce[key] = scrub_text(ce[key], secrets)
+    return doc
 
 
 PYTEST_EXIT_WHY = {2: "被中断", 3: "内部错误", 4: "用法错误", 5: "没有收集到用例"}
@@ -109,17 +137,25 @@ def run(ctx):
     if requested is not None and (not isinstance(requested, str) or not requested.strip()):
         raise usage("--run 需要一个运行 id 字符串", code="usage.bad-value",
                     fix="省略 --run 让工具自动生成；确要指定就写 aatpy run --run 20261214-101010-abcd")
+    # `--driver` 显式覆盖 runner.kind：pytest 走 Python 执行器、node 强制 Node、省略按 runner.kind
+    driver_flag = flags.get("driver")
+    if driver_flag is not None and driver_flag not in ("node", "pytest"):
+        raise usage(f"--driver 只支持 node 或 pytest，实际 {driver_flag!r}", code="usage.bad-value",
+                    fix="aatpy run --driver node（Node 执行器）或 --driver pytest（Python 执行器）；"
+                        "省略则按 .aat/config.json 的 runner.kind")
     run_id = (requested or "").strip() or _run_id()
     run_dir = root / ".aat" / "runs" / run_id
     raw = run_dir / "raw"
     raw.mkdir(parents=True, exist_ok=True)
 
     base_url = config.get("baseUrl")
+    base_secrets = url_secrets(base_url) if isinstance(base_url, str) else []
     if base_url:
         from aatpy.core.net import reachable
         ok, why = reachable(base_url)
         if not ok:
-            raise env(f"目标站点连不上：{base_url}（{why}）", code="env.site-unreachable",
+            raise env(scrub_text(f"目标站点连不上：{base_url}（{why}）", base_secrets),
+                      code="env.site-unreachable",
                       fix="确认地址/端口、是否要走 VPN、服务是否已启动；改好后重跑（本轮没有执行任何用例）")
 
     tests_dir = (config.get("runner") or {}).get("testDir", "tests")
@@ -127,11 +163,22 @@ def run(ctx):
         raise env(f"没有测试目录 {tests_dir}", code="env.tests-missing", fix="先跑 aat gen")
 
     headed = _ask_headed(flags, config)
-    # Node 执行器：不依赖 greenlet（公司机被应用控制拦时用）
+    # 执行器选择：--driver 显式覆盖 runner.kind（docs/02 的承诺）；省略时按 runner.kind。
+    # Node 执行器不依赖 greenlet（公司机被应用控制拦时用）。
     runner_kind = (config.get("runner") or {}).get("kind", "playwright-node")
-    if runner_kind == "playwright-node" or flags.get("driver") == "node":
+    if driver_flag == "pytest":
+        use_node = False
+    elif driver_flag == "node":
+        use_node = True
+    else:
+        use_node = runner_kind == "playwright-node"
+    if use_node:
         from aatpy.core.node_runner import run_node
         results, code = run_node(root, run_dir, config, headed=headed)
+        results = _scrub_run_doc(results, base_secrets)
+        setup = collect_setup(root, plan)
+        if setup:
+            results["setup"] = setup
         (run_dir / "results.json").write_text(json.dumps(results, ensure_ascii=False, indent=2) + "\n",
                                               encoding="utf-8")
         summary = results["summary"]
@@ -157,19 +204,23 @@ def run(ctx):
                                "AAT_SHOTS_DIR": str(run_dir / "shots"),
                                "AAT_EVIDENCE_DIR": str(run_dir / "events")})
     duration_ms = int((time.time() - started) * 1000)
+    # R7：pytest 的 stderr 可能回显 URL/凭据片段；先清洗，再写 results / detail / 报错
+    safe_stderr = scrub_text(proc.stderr or "", base_secrets)
 
-    collect_error = _collect_error(proc.returncode, bool(flags.get("smoke")), proc.stderr)
+    collect_error = _collect_error(proc.returncode, bool(flags.get("smoke")), safe_stderr)
     if not report_path.exists():
         if collect_error is None:
             raise env("pytest 没有产出 JSON 报告（没装 pytest-json-report？）",
                       code="env.run-report-missing",
-                      fix="离线包应含 pytest-json-report；确认 pytest 参数没被 conftest 改掉",
-                      detail={"exitCode": proc.returncode, "stderr": proc.stderr[-800:]})
+                      fix="Python 执行器需要 pytest-json-report：pip install -r requirements-pytest.txt"
+                          "（需联网或自备 wheels）；离线包默认 Node 栈（runner.kind=playwright-node），"
+                          "确认 pytest 参数没被 conftest 改掉",
+                      detail={"exitCode": proc.returncode, "stderr": safe_stderr[-800:]})
         parts = {"cases": [], "summary": {"total": 0, "passed": 0, "failed": 0, "skipped": 0, "flaky": 0}}
     else:
         parts = runner.parse_parts(report_path, plan)
     if collect_error is None and parts["summary"]["total"] == 0:
-        collect_error = _no_tests_error(proc.returncode, bool(flags.get("smoke")), proc.stderr)
+        collect_error = _no_tests_error(proc.returncode, bool(flags.get("smoke")), safe_stderr)
     runner.collect_traces(artifacts, parts["cases"])
     evidence = _evidence(run_dir)
     for c in parts["cases"]:
@@ -197,6 +248,10 @@ def run(ctx):
     }
     if collect_error is not None:
         doc["collectError"] = collect_error
+    _scrub_run_doc(doc, base_secrets)
+    setup = collect_setup(root, plan)
+    if setup:
+        doc["setup"] = setup
     (run_dir / "results.json").write_text(json.dumps(doc, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
 
     if collect_error is not None:

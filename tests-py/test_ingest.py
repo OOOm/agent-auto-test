@@ -29,7 +29,7 @@ CASES_DOC_FIELDS = {"schemaVersion", "generatedAt", "source", "totals", "cases",
 MANUAL_DOC_FIELDS = {"schemaVersion", "generatedAt", "source", "totals", "manuals"}
 INDEX_DOC_FIELDS = {"schemaVersion", "generatedAt", "inputs", "skipped", "warnings"}
 PROBE_XLSX_FIELDS = {"path", "bytes", "sha256", "kind", "sheets", "warnings"}
-PROBE_SHEET_FIELDS = {"name", "ok", "headerRow", "rowCount", "fields", "unmapped"}
+PROBE_SHEET_FIELDS = {"name", "ok", "headerRow", "rowCount", "fields", "unmapped", "unmappedSamples"}
 PROBE_DOCX_FIELDS = {"path", "bytes", "sha256", "kind", "title", "outline", "stats",
                      "tables", "quotedTexts", "warnings"}
 
@@ -373,6 +373,153 @@ class OrchestrationTest(unittest.TestCase):
             code, _, err = _run_main(["ingest", "--source", "nope", "--cwd", d, "--json"])
             self.assertEqual(code, 2)
             self.assertIn("usage.bad-path", err)
+
+
+
+
+def _make_xlsx(sheet_name: str, rows: list[list[str]]) -> bytes:
+    """最小合成 xlsx（inlineStr，无需 sharedStrings）：rows[0] 是表头。"""
+    def col_letter(index: int) -> str:
+        letters = ""
+        n = index + 1
+        while n:
+            n, rem = divmod(n - 1, 26)
+            letters = chr(65 + rem) + letters
+        return letters
+
+    def esc(text: str) -> str:
+        return (str(text).replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;"))
+
+    row_xml = []
+    for r, row in enumerate(rows, start=1):
+        cells = []
+        for c, value in enumerate(row):
+            if value is None or value == "":
+                continue
+            ref = f"{col_letter(c)}{r}"
+            cells.append(f'<c r="{ref}" t="inlineStr"><is><t>{esc(value)}</t></is></c>')
+        row_xml.append(f'<row r="{r}">{"".join(cells)}</row>')
+    sheet = ('<?xml version="1.0" encoding="UTF-8" standalone="yes"?>'
+             '<worksheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main">'
+             f'<sheetData>{"".join(row_xml)}</sheetData></worksheet>')
+    workbook = ('<?xml version="1.0" encoding="UTF-8" standalone="yes"?>'
+                '<workbook xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main" '
+                'xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships">'
+                f'<sheets><sheet name="{esc(sheet_name)}" sheetId="1" r:id="rId1"/></sheets></workbook>')
+    rels = ('<?xml version="1.0" encoding="UTF-8" standalone="yes"?>'
+            '<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">'
+            '<Relationship Id="rId1" '
+            'Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/worksheet" '
+            'Target="worksheets/sheet1.xml"/></Relationships>')
+    return _zip_bytes({
+        "xl/workbook.xml": workbook.encode("utf-8"),
+        "xl/_rels/workbook.xml.rels": rels.encode("utf-8"),
+        "xl/worksheets/sheet1.xml": sheet.encode("utf-8"),
+    })
+
+
+UNMAPPED_HEADER = ["用例编号", "用例标题", "所属模块", "操作步骤", "预期结果", "通过标准", "二级菜单（功能名）"]
+UNMAPPED_ROWS = [
+    ["TC-01", "列表展示", "订单", "1. 打开列表", "看到列表", "A1值", ""],
+    ["TC-02", "查询", "订单", "1. 输入条件\n2. 点查询", "看到结果", "", "菜单B"],
+    ["TC-03", "分页", "订单", "1. 翻页", "看到第二页", "A3值", "菜单C"],
+    ["TC-04", "导出", "订单", "1. 点导出", "下载文件", "A4值", ""],
+    ["TC-05", "详情", "订单", "1. 点行", "看到详情", "A5值", "菜单E"],
+]
+
+
+class UnmappedValuesTest(unittest.TestCase):
+    """未识别列的值保真（#92 二-2）：cases[].unmappedValues + probe unmappedSamples。"""
+
+    def test_parsed_cases_keep_unmapped_values_per_row(self):
+        parsed = parse_xlsx(_make_xlsx("查询用例", [UNMAPPED_HEADER, *UNMAPPED_ROWS]), file="合成.xlsx")
+        sheet = parsed["sheets"][0]
+        self.assertTrue(sheet["ok"])
+        self.assertEqual(sorted(u["text"] for u in sheet["unmatched"]),
+                         ["二级菜单（功能名）", "通过标准"], "两个未识别列都要报")
+        cases = {c["id"]: c for c in sheet["cases"]}
+        self.assertEqual(cases["TC-01"]["unmappedValues"], {"通过标准": "A1值"})
+        self.assertEqual(cases["TC-02"]["unmappedValues"], {"二级菜单（功能名）": "菜单B"})
+        self.assertEqual(cases["TC-04"]["unmappedValues"], {"通过标准": "A4值"})
+        self.assertEqual(cases["TC-05"]["unmappedValues"], {"通过标准": "A5值", "二级菜单（功能名）": "菜单E"})
+        # TC-02 的「通过标准」为空：字典里不出现空单元格
+        self.assertNotIn("通过标准", cases["TC-02"]["unmappedValues"])
+
+    def test_no_unmatched_columns_keeps_old_case_shape(self):
+        parsed = parse_xlsx(XLSX.read_bytes(), file="cases.xlsx")
+        for sheet in parsed["sheets"]:
+            for case in sheet["cases"]:
+                self.assertNotIn("unmappedValues", case, "fixture 无未识别列，形状不变")
+
+    def test_probe_reports_unmapped_samples_up_to_three(self):
+        with tempfile.TemporaryDirectory() as d:
+            path = Path(d) / "查询.xlsx"
+            path.write_bytes(_make_xlsx("查询用例", [UNMAPPED_HEADER, *UNMAPPED_ROWS]))
+            report = probe(str(path), cwd=d)
+        self.assertEqual(len(report["files"]), 1)
+        sheet = report["files"][0]["sheets"][0]
+        self.assertEqual(set(sheet), PROBE_SHEET_FIELDS)
+        self.assertEqual(sheet["unmapped"], ["通过标准", "二级菜单（功能名）"])
+        self.assertEqual(sheet["unmappedSamples"],
+                         {"通过标准": ["A1值", "A3值", "A4值"],
+                          "二级菜单（功能名）": ["菜单B", "菜单C", "菜单E"]})
+
+    def test_probe_unmapped_samples_is_empty_dict_without_unmatched(self):
+        report = probe(str(FIXTURE), cwd=str(REPO))
+        cases_file = next(f for f in report["files"] if f["kind"] == "cases")
+        for sheet in cases_file["sheets"]:
+            self.assertIn("unmappedSamples", sheet)
+            self.assertEqual(sheet["unmappedSamples"], {})
+
+    def test_ingest_carries_unmapped_values_and_keeps_shape(self):
+        with tempfile.TemporaryDirectory() as d:
+            path = Path(d) / "查询.xlsx"
+            path.write_bytes(_make_xlsx("查询用例", [UNMAPPED_HEADER, *UNMAPPED_ROWS]))
+            result = ingest(str(path), cwd=d)
+            self.assertEqual(result["totals"]["files"], 1)
+            self.assertEqual(result["totals"]["cases"], 5)
+            cases = json.loads((Path(d) / ".aat" / "sources" / "cases.json").read_text(encoding="utf-8"))
+            self.assertEqual(len(cases["cases"]), 5)
+            self.assertEqual(cases["sheets"][0]["unmapped"], ["通过标准", "二级菜单（功能名）"])
+            by_id = {c["id"]: c for c in cases["cases"]}
+            self.assertEqual(by_id["TC-01"]["unmappedValues"], {"通过标准": "A1值"})
+            self.assertEqual(by_id["TC-05"]["unmappedValues"],
+                             {"通过标准": "A5值", "二级菜单（功能名）": "菜单E"})
+            for case in cases["cases"]:
+                self.assertTrue(case["sourceSheet"] and case["key"])
+
+    def test_single_file_probe_and_ingest_only_touch_that_file(self):
+        with tempfile.TemporaryDirectory() as d:
+            src = Path(d) / "src"
+            src.mkdir()
+            target = src / "one.xlsx"
+            target.write_bytes(_make_xlsx("查询用例", [UNMAPPED_HEADER, *UNMAPPED_ROWS]))
+            shutil.copy(XLSX, src / "two.xlsx")
+            self.assertEqual(len(probe(str(src), cwd=d)["files"]), 2, "目录模式会扫两个文件")
+
+            code, out, err = _run_main(["ingest", "--source", str(target), "--probe", "--cwd", d, "--json"])
+            self.assertEqual(code, 0, err)
+            payload = json.loads(out)
+            self.assertEqual(payload["probe"], True)
+            self.assertEqual(len(payload["files"]), 1)
+            self.assertTrue(payload["files"][0]["path"].endswith("one.xlsx"))
+
+            code, out, err = _run_main(["ingest", "--source", str(target), "--cwd", d, "--no-log", "--json"])
+            self.assertEqual(code, 0, err)
+            payload = json.loads(out)
+            self.assertEqual(payload["totals"]["files"], 1)
+            self.assertEqual(payload["totals"]["cases"], 5)
+            index = json.loads((Path(d) / ".aat" / "sources" / "index.json").read_text(encoding="utf-8"))
+            self.assertEqual([Path(i["path"]).name for i in index["inputs"]], ["one.xlsx"],
+                             "单文件模式不处理兄弟文件")
+
+    def test_file_flag_is_rejected_and_documented_alternative_is_source(self):
+        with tempfile.TemporaryDirectory() as d:
+            code, out, err = _run_main(["ingest", "--file", str(XLSX), "--cwd", d, "--no-log", "--json"])
+            self.assertEqual(code, 2, err)
+            self.assertEqual(json.loads(out)["error"]["code"], "usage.unknown-flag")
+            self.assertIn("--source", err, "未知参数 fix 要提示用 --source")
+            self.assertIn("--file", err)
 
 
 if __name__ == "__main__":

@@ -1,14 +1,14 @@
 # agent-auto-test · AI 辅助 Web 端到端测试（Python 版）
 
-**模型只做决策，执行全部走命令，过程可审计。** 给 AI agent（以及用它的人）一套幂等的 E2E 测试命令：探查页面取锚点 → 写清单并冻结 → 生成 pytest 用例 → 执行 → 失败归因 → 出报告与交付闸门。
+**模型只做决策，执行全部走命令，过程可审计。** 给 AI agent（以及用它的人）一套幂等的 E2E 测试命令：探查页面取锚点 → 写清单并冻结 → 生成用例 → 执行 → 失败归因 → 出报告与交付闸门；登录（含验证码续跑）、弹窗、跨命令浏览器会话也全部由命令承接。
 
 ```
-模型决定：测什么 · 用哪个锚点 · 期望什么 · 红了算谁的问题 · 这轮没测什么
-命令负责：探查 · 渲染用例 · 执行 · 归因初判 · 出报告 · 记日志
+模型决定：测什么 · 用哪个锚点 · 期望什么 · 红了算谁的问题 · 这轮没测什么 · 验证码是什么
+命令负责：登录与会话 · 探查 · 渲染用例 · 执行 · 归因初判 · 出报告 · 记日志
 ```
 
-- 当前版本 **v0.8.0**（`python3 -m aatpy version`），变更见 [`CHANGELOG.md`](CHANGELOG.md)
-- 唯一实现是 **`aatpy/`**（Python 3.10+）；21 个命令全部已实现，310 项 unittest 全绿
+- 当前版本 **v0.9.0**（`python3 -m aatpy version`），变更见 [`CHANGELOG.md`](CHANGELOG.md)
+- 唯一实现是 **`aatpy/`**（Python 3.10+）；21 个命令全部已实现，567 项 unittest 全绿，26 个测试文件
 - 第一次用看 [`docs/09-USAGE.md`](docs/09-USAGE.md)；要改工具看 [`docs/08-IMPLEMENTATION.md`](docs/08-IMPLEMENTATION.md)
 
 ## 是什么
@@ -17,38 +17,56 @@
 
 - **清单先行**：`plan.json` 写清测什么、期望什么、这轮不测什么；`plan lint` 用规则判，不靠自觉；`plan lock` 冻结 hash，之后改一个字都要重新确认
 - **锚点制**：用例只能引用 `recon` 产出的 `anchor-<page>-<n>`，生成器把锚点渲染成 Playwright 表达式——从结构上杜绝"猜选择器"
+- **会话连续**：`do` / `login` / `recon` 用同一个 `--session` 接同一个命名浏览器；出错不丢会话，弹窗可显式 `do dialog dismiss|accept`，收尾 `do close`；受支持流程不需要手工调 `@playwright/cli`
+- **登录闭环**：验证码三件套 + `question.json` 续跑（不重新打开页面）；密码走 `--password-env` / `--password-stdin`，验证码与密码不落盘不进日志；已登录会话可 `login --save-only`
+- **复合断言**：`assert` 可为单对象或数组；`contains` / `notContains` 无锚点断言正文；`custom` 支持 Python 与 JS（按 `language` 分流，同一个 plan 不混用）
 - **证据链**：每个步骤截图、页面 console/pageerror/XHR 事件流、失败 trace，都落在 `.aat/runs/<run-id>/` 下，并跟着报告归档
-- **闸门**：`report --check` 会拒掉 0 条用例、没写"这一轮没测什么"、失败用例没截图、失败没定性的报告
+- **闸门**：`report --check` 会拒掉 0 条用例、没写"这一轮没测什么"、失败用例没截图、失败没定性、`custom` 未人审的报告
+- **审计链**：`.aat/logs/<runId>.jsonl` 记录命令、浏览器动作与人工介入；`browserSessionId` / `runId` 把 `login → recon → do → run` 串起来
 - **决策留痕**：所有判断题（范围、定性、改计划）都落 `.aat/decisions/*.json`，带 `rationale` 与 `inputsHash`
 
 ## 给谁用
 
 | 角色 | 用它做什么 |
 |---|---|
-| AI agent | 按 [`docs/09-USAGE.md`](docs/09-USAGE.md) 的顺序调命令；判断题通过 `decide` 落盘 |
+| AI agent | 按 [`docs/09-USAGE.md`](docs/09-USAGE.md) 的顺序调命令；判断题通过 `decide` 落盘；验证码读图后回填 |
 | 写用例的人 | `plan.json` 是可读的清单，改它比改生成代码安全 |
-| 接手的同事 | `.aat/logs/` + `.aat/decisions/` + `test-report/` 能还原"谁、凭什么、跑了什么" |
+| 接手的同事 | `.aat/logs/` + `.aat/decisions/` + `test-report/` 能还原"谁、凭什么、跑了什么、用了哪个会话" |
 
 不适合：接口测试、App、性能压测（见「已知限制」）。
+
+## 运行前提（默认 Node 栈）
+
+新建工程默认是 **Node 栈**（`browser.driver=cli` + `runner.kind=playwright-node`），需要：
+
+- **Node.js ≥ 18** 与 **`@playwright/test`**：有网在项目里 `npm i -D @playwright/test`；离线用离线包（随包 `node/node_modules`，含 `@playwright/test` 与 `@playwright/cli`）
+- **系统 Chrome**（或 Edge：把 `.aat/config.json` 的 `browser.channel` 改成 `msedge`）
+- **Python ≥ 3.10**：核心零依赖（`requirements.txt` 为空说明，不需要 pip 装第三方包）
+
+可选 Python 执行器（`runner.kind=pytest` + `browser.driver=pytest`）：`pip install -r requirements-pytest.txt`（清单随技能目录/离线包提供，**需联网或自备 wheels**；离线包默认 Node 栈、不含 Python 栈 wheels）。
 
 ## 30 秒上手
 
 ```bash
-# 1) 装依赖（playwright / pytest / pytest-playwright / pytest-json-report）
-pip install -r requirements.txt
-python3 -m aatpy doctor              # 5 项自检；exit 3 = 环境不满足，停下来问人
+# 1) 环境自检（doctor 按 runner.kind × browser.driver 报缺件：默认 Node 栈查 Node + @playwright/test + @playwright/cli）
+python3 -m aatpy doctor              # exit 3 = 环境不满足，停下来问人
 ```
 
 ```bash
-# 2) 建一个测试工程（当前目录下新建 my-e2e/）
+# 2) 建一个测试工程（当前目录下新建 my-e2e/；默认 Node 栈：browser.driver=cli + runner.kind=playwright-node）
 python3 -m aatpy init --dir my-e2e
 cd my-e2e
 ```
 
 ```bash
-# 3) 探查目标页 → 生成 pytest 用例 → 执行 → 报告（一条命令串起来）
-python3 -m aatpy recon --url https://uat.example.com/order/list   # 产出 .aat/facts/<page>.json
-# 把 plan.example.json 改成 plan.json，写清 steps 与 assert
+# 3) 需要登录：先登录（验证码问人一次，同会话续跑），再探查 → 写 plan → 执行 → 报告
+python3 -m aatpy login --url https://uat.example.com/#/login --session login \
+  --user-selector '#user' --user test01 --password-selector '#pwd' --password-env AAT_LOGIN_PASSWORD \
+  --captcha-selector '#captchaImg' --captcha-input '#captcha' --submit '#loginBtn' --save auth-state.json
+# → exit 4 + .aat/login/captcha.png：读图后同会话续跑（不重新开页）
+python3 -m aatpy login --session login --captcha 1870 --save auth-state.json
+python3 -m aatpy recon --url https://uat.example.com/order/list --session login --name order-list
+# 把 plan.example.json 改成 plan.json，写清 steps 与 assert（可为数组 / contains / custom）
 python3 -m aatpy plan lint && python3 -m aatpy plan lock
 python3 -m aatpy pipeline --check    # gen → verify → run → [triage] → report --html
 ```
@@ -58,48 +76,57 @@ python3 -m aatpy pipeline --check    # gen → verify → run → [triage] → r
 自检：
 
 ```bash
-python3 tools/check.py           # 语法编译 + 全部 unittest（209 项）
-python3 tools/check_docs.py      # 文档编号/链接/过时说法
-python3 -m aatpy version         # 21 个命令
+python3 tools/check.py           # 语法编译 + 全部 unittest（567 项）
+python3 tools/check_docs.py      # 文档编号/链接/过时说法 + 漂移检查（命令/参数/词表/事件/SKILL/版本）
+python3 tools/check_drift.py     # 只跑漂移检查（代码 vs 契约文档/README/SKILL）
+python3 tools/check_install.py   # 离线包自检（无 dist/ 时跳过）
+python3 tools/check_labels.py    # 标签自检（gh 未登录时跳过）
+python3 -m aatpy version         # 0.9.0 / 21 个命令
 ```
 
-## 命令一览（17 个）
+## 命令一览（21 个）
 
 | 命令 | 一句话 | 关键参数 | 退出码 |
 |---|---|---|---|
 | `version` | 版本与已实现命令 | — | 0 |
-| `doctor` | 环境自检（5 项探针） | — | 3 = 有阻塞项（Python / playwright / 浏览器） |
-| `ingest` | 解析 Excel 用例与 Word 手册 | `--source <目录>` `--probe` `--out <目录>` | 1 = 一条用例都没解析出来 |
+| `doctor` | 环境自检（按 `runner.kind` × `browser.driver` 的探针矩阵） | — | 3 = 有阻塞项 |
+| `ingest` | 解析 Excel 用例与 Word 手册 | `--source <目录\|单个文件>` `--probe` `--out <目录>` | 1 = 一条用例都没解析出来 |
 | `plan` | `draft` / `fill` / `lint` / `lock` | 子命令，无 flag | 1 = 有违规 / 缺前置 |
-| `gen` | 由 plan + facts 生成 pytest 用例 | `--dry-run` `--force` | 1 = 缺 plan/facts 或断言不支持 |
+| `gen` | 由 plan + facts 生成用例（pytest 或 Node） | `--dry-run` `--force` | 1 = 缺 plan/facts 或断言不支持 |
 | `verify` | 生成物手改检测 + 禁用写法检查 | — | 1 = 有违规 |
-| `run` | 调 pytest 执行并归一结果 | `--smoke` `--run <run-id>` | 1 = 有用例失败；3 = 环境不满足 |
+| `run` | 执行用例并归一结果 | `--smoke` `--run <run-id>` `--driver` `--headed` `--no-ask` | 1 = 有用例失败；3 = 环境不满足 |
 | `triage` | 失败归因：规则初判 + 合并决策 | `--run <run-id>` `--apply` | 1 = `--apply` 后仍有未定性 |
 | `decide` | 落一条决策（唯一写入口） | `--kind` `--file` `--run` | 2 = 决策字段不合法 |
 | `report` | 渲染报告 + 交付闸门 | `--html` `--check` `--run <run-id>` | 1 = `--check` 不过 |
 | `pipeline` | 一条命令跑完 gen → verify → run → [triage] → report | `--smoke` `--check` | 1 = 有失败或闸门不过 |
-| `recon` | 探查页面，产出锚点事实卡 | `--url <url>` `--name <page>` `--headed` | 3 = 缺 playwright / 打不开浏览器 |
-| `log` | 查审计日志 | `list` / `show <run-id>` / `decisions [--kind k]` | 1 = run-id 不存在 |
+| `recon` | 探查页面，产出锚点事实卡 | `--url <url>` `--name <page>` `--session <名>` `--driver` `--auth-state <文件>` `--headed` | 3 = 缺驱动 / 打不开页面 / 登录态缺失 |
+| `log` | 查审计日志 | `list [--session <名\|id>]` / `show <run-id>` / `decisions [--kind k]` | 1 = run-id 不存在 |
 | `replay` | 回放某次运行的 trace | `[run-id]` `--case` `--list` `--print` | 1 = 没有 trace |
 | `init` | 初始化测试工程 | `--dir <目录>` `--force` | 1 = 已有工程 |
-| `session` | 新建会话目录（多会话并行） | `new --name <任务>` `--dir <sessions 根>` | 1 = 目录已存在 |
-| `install` | 装到 skills 目录 | `--dsh` / `--codebuddy` / `--to <目录>` `--name` `--force` | 1 = 已存在且没 `--force` |
+| `session` | 工作目录会话（多会话并行） | `new --name <任务>` / `adopt --name <任务>` `--dir <sessions 根>` | 1 = 目录已存在 |
+| `install` | 装到 skills 目录 | `--dsh` / `--codebuddy` / `--to <目录>` `--name` `--with-venv` `--force` | 1 = 已存在且没 `--force` |
+| `do` | 探索动作（9 个动作，跨命令续用浏览器会话） | `goto\|attach\|click\|fill\|press\|shot\|snapshot\|dialog\|close` `--session <名>` `--headed` `--url <url>` | 2 = 用法；3 = 动作/会话失败 |
+| `login` | 登录：验证码续跑 / 密码安全 / --save-only | `--url` `--session` `--save` `--password-env`/`--password-stdin`/`--password` `--captcha-selector`/`--captcha-input`/`--submit`/`--captcha` `--save-only` … | 4 = 待验证码 / 登录超时；3 = 会话/CLI 失败 |
+| `smoke` | 页面清单 → 生成用例 → 跑 → 报告 | `--pages <json>` `--from-facts <page>` `--name` `--smoke` `--headed` | 1 = 有页面失败；2 = 用法 |
+| `status` | 当前进度 + 下一步 + 跑偏警告 | `--json` | 0 |
 
-全局参数：`--json`（stdout 单行 JSON）、`--cwd <dir>`（项目根，默认当前目录）、`--no-log`（不写审计日志）、`--help`。
+全局参数：`--json`（stdout 单行 JSON）、`--cwd <dir>`（项目根，默认当前目录）、`--no-log`（不写审计日志）、`--help`（不带命令打印帮助；带命令只打印用法、不执行）。
 每个命令**只接受上表列出的参数**：写错或未实现的 flag 会报 `usage.unknown-flag`（exit 2）并列出可用参数，不会静默忽略。
-退出码语义：`0` 成功 / `1` 内容不达标（含内部异常）/ `2` 用法错误 / `3` 环境不满足 / `4` 需人工介入（已定义，当前没有命令会返回）。
+退出码语义：`0` 成功 / `1` 内容不达标（含内部异常）/ `2` 用法错误 / `3` 环境不满足 / `4` 需人工介入（`login` 的 `human.captcha-required` / `human.login-timeout`）。
 参数、错误码、每个命令的完整契约见 [`docs/02-CLI-CONTRACT.md`](docs/02-CLI-CONTRACT.md)。
 
 ## 一次完整流程
 
 ```
-session new ─→ doctor ─→ ingest（有 Excel 时）─→ recon ─→ plan draft/fill
+session new ─→ doctor ─→ ingest（有 Excel 时）─→ login（需要时）─→ recon ─→ plan draft/fill
    ─→ plan lint/lock ─→ gen ─→ verify ─→ run ─→ triage ─→ decide ─→ report --check
                 └────────────── pipeline：上面 gen 之后的部分一条命令跑完 ──────────────┘
 ```
 
+- 两个「会话」别混：**工作目录会话** = `session new/adopt`（一次任务一个目录）；**浏览器会话** = `--session <名>` / `browser.cliSession`（默认 `default`，`do`/`login`/`recon` 共用；用完 `do close`）
+- `run --driver node|pytest` 可**显式覆盖**本次执行器选择（`node` 强制 Node、`pytest` 强制 Python）；省略按 `runner.kind`。它只选执行器、不重新生成用例：`--driver pytest` 需要 `runner.kind=pytest` 生成的 `tests/test_*.py`
 - `plan` 是唯一必须人确认的关：`plan lock` 需要先落一条 `scope` 决策（开工 6 问）
-- 三个会停下来的地方：`doctor`/`run`/`recon` 的退出码 3（环境）、`plan fill` 补不上的锚点（带标注图问人）、`report --check` 不通过
+- 会停下来的地方：`doctor`/`run`/`recon` 的退出码 3（环境）、`login` 的退出码 4（读验证码 / 登录超时）、`plan fill` 补不上的锚点（带标注图问人）、`report --check` 不通过
 - 失败定性词表：`A` 用例/锚点 · `B` 断言/产品 · `C` 网络/环境 · `未定性`，以 `aatpy/core/triage.py` 为准
 
 每阶段谁决策、跑什么、产物、从哪退回，见 [`docs/01-WORKFLOW.md`](docs/01-WORKFLOW.md)。
@@ -111,36 +138,47 @@ agent-auto-test/
 ├── aatpy/                    唯一实现
 │   ├── __main__.py           入口：python -m aatpy
 │   ├── cli/                  main（解析/分发/收口）· args · registry · commands/（21 个命令）
-│   ├── core/                 领域逻辑：plan/gen/verify/runner/triage/report/audit/anchors…
+│   ├── core/                 领域逻辑：plan/gen/gen_node/verify/runner/node_runner/report/audit/
+│   │                         anchors/clidriver/browser_session/setup_refs/triage…
 │   ├── ingest/               xlsx/docx 零依赖解析（zip + XML）
-│   └── templates/            evidence.py（拷进项目的证据层模板）
-├── tests-py/                 310 项 unittest（离线可跑，不需要浏览器）
-├── docs/                     00–10 文档（本文末有地图）
+│   └── templates/            evidence.py / evidence.ts（拷进项目的证据层模板）
+├── tests-py/                 26 个测试文件、567 项 unittest（离线可跑，不需要浏览器）
+├── docs/                     00–11 文档（本文末有地图）
 ├── scaffold/                 可跑的测试工程样例（demo 站点）
-├── tools/                    check.py · check_docs.py · check_labels.py · build_doc.py …
+├── tools/                    check.py · check_docs.py · check_drift.py · check_labels.py · build_doc.py …
 ├── test/fixtures/svn-repo/   真实样例：Excel 用例表 + Word 手册
 └── pyproject.toml            aatpy 包定义（console_scripts: aatpy）
 ```
 
-离线（公司 Windows 机、无外网）用 `python3 tools/build-offline-bundle.py --python 3.12` 现场打一个包：解压 → `install.cmd`（建 venv + 离线装依赖 + 自检）→ 用 `aatpy.cmd <命令>` 代替 `python3 -m aatpy`。
+离线（公司 Windows 机、无外网）用 `python3 tools/build-offline-bundle.py --python 3.12` 现场打一个包：解压 → `install.cmd`（建 venv + 离线装依赖 + 自检）→ 用 `aatpy.cmd <命令>` 代替 `python3 -m aatpy`（启动器已设 `PYTHONUTF8=1`，避免 GBK 控制台乱码）。
 
 ## 已知限制
 
-- **需要登录后才能看的页面暂时探不了**：`recon` 每次开一个干净上下文，不带登录态（`storageState` 未实现）。要测这类页面，先在 `plan` 里手工写锚点，或等后续版本。
-- **配置写坏会让所有命令停下**：`.aat/config.json` 不是合法 JSON 时，任何命令（含 `version` / `log`）都报 `content.config-bad`（exit 1）——配置在建日志之前读，所以连日志都没有。修好 JSON 或删掉它用默认值（`--no-log` 能绕过，但不建议）。
-- **退出码 4 已定义但没有命令产出**：登录态靠人工准备，命令遇到打不开的页面报 `env.browser-launch`（exit 3）。
+- **默认会话保持打开、不自动清理浏览器进程**：`do` / `login` / `recon` 成功与失败都不隐式关闭（这样出错后下一步能继续）；用完显式 `aatpy do close --session <名>`。
+- **密码填表时的本机残余**：`--password-env` / `--password-stdin` 不进 shell 历史与审计 argv，但填表 JS 仍会经 `code` 参数传给 `@playwright/cli` 子进程，本机进程列表可见；`--password` 已弃用并打码。验证码答案同理。
+- **`run` / `smoke` 执行期不接实时浏览器会话**：登录态经 `auth-state.json` 交接（Node 执行器用 `support/auth.ts` 恢复 `sessionStorage`）；执行期证据在 `.aat/runs/<runId>/`，不逐动作写 `browser.action`；准备步骤靠 `results.json.setup` 与报告「准备步骤」关联。
+- **`recon --auth-state` 只在 `browser.driver=cli` 生效**：`driver=pytest` 时被忽略（既有缺口）。
+- **`recon --auth-state` 失败摘要**：`state-apply` 的 `addCookies`/`addInitScript` 报错不回显 CLI 原文/JS；`open`/`goto` 只留清洗后的 URL/错误；超时只报子命令名；排障看步骤名、错误码与 `doctor`。
+- **配置写坏会让所有命令停下**：`.aat/config.json` 不是合法 JSON（或 `browser.cliSession` 不是非空字符串）时，任何命令（含 `version` / `log`）都报 `content.config-bad`（exit 1）——配置在读日志之前加载，所以连日志都没有。修好 JSON 或删掉它用默认值（`--no-log` 能绕过，但不建议）。
+- **`--help` 只打印命令的 name/summary/usage**，不列参数表；参数以 [`docs/02-CLI-CONTRACT.md`](docs/02-CLI-CONTRACT.md) 为准。
+- **`docs/assets/**` 架构图仍为旧版**（v0.3.0 / 17 命令 / 旧测试数 209 / 旧分层）：已登记延后（owner/trigger 见 [`docs/06-ROADMAP.md`](docs/06-ROADMAP.md) 欠账表）；以文字文档为准。
+- **离线 Python 栈需自备 wheels**：`requirements-pytest.txt` 随技能目录/离线包提供，但离线包只带默认 Node 栈的 `node/node_modules`；要离线跑 Python 执行器需另备 wheels（已登记延后）。
 - **只覆盖 Web UI**：接口测试、App、性能压测不在范围内；不支持 `.xls`/`.doc`（97-2003 二进制），请另存为 `.xlsx`/`.docx`。
-- **没用 `storageState`，也不开 video**：证据是逐步截图 + 事件流 + trace（trace 需要 `runner.options.tracing`）。
-- **`browser.driver` / `runner.kind` / `report.kind` 配了不生效**：只有一个实现（pytest + Playwright），这几个键只是占位；换栈要改代码，见 [`docs/05-ADAPTERS.md`](docs/05-ADAPTERS.md)。
-- **Windows 上未做完整实测**：离线包按 Windows 打的，第一次跑遇到环境问题请把 `doctor` 原文和窗口截图发回来。
+- **Windows 上未做完整实测**：离线包按 Windows 打的，第一次跑遇到环境问题请把 `doctor` 原文和窗口截图发回来；普通终端请保持 `PYTHONUTF8=1`（`aatpy.cmd` 已内置）。
 
 ## 许可与安全
 
 - 许可：[`LICENSE`](LICENSE)（MIT）
-- **凭据不进日志、不进证据、不进决策**：URL 的 userinfo（`user:pass@`）一律去掉；query 参数名命中 `token/password/pwd/secret/key/sessionid/cookie/authorization` 时值换成 `***`；字段名命中同一词表整体打码。日志、`support/evidence.py`、`decide` 落盘、`report` 复制证据各洗一遍。
-- **仍然不要给密码**：`decide` 会对 `password/token/secret` 这类键脱敏，但**账号、手机号、业务字段原样保存**（`.aat/decisions/*.json` + `--json` 回显）。开工 6 问里的"怎么登录"只收账号，登录由人在浏览器里做一次。
-- **业务数据仍可能落盘**：截图是页面原文，事件流里的 URL path 保留（定位需要），失败信息原样保存。`.aat/` 与 `test-report/` 已进 `.gitignore`，但外发（发群、提工单、共享盘）前必须自己审一遍，或开 `guards.redactLogs: true` 收紧日志。
-- `.aat/` 里有登录态线索与页面快照：**不要提交、不要打包外发**。
+- **凭据不进日志、不进证据、不进决策**：URL 的 userinfo（`user:pass@`）一律去掉；query 参数名命中 `token/password/pwd/secret/key/sessionid/cookie/authorization` 时值换成 `***`；字段名命中同一词表整体打码。日志、`support/evidence.py`、`decide` 落盘、`report` 复制 **events** 各洗一遍；`raw/` 原始报告、`test-results/` 附件、`trace.zip`、`shots` 与 `evidence/shots/index.jsonl` 不自动脱敏（N7）。**URL 凭据在输出里也打码**：`--json`、stderr、explore `actions.jsonl`（含 `click.text`/`fill.label`/`press.key` 里的 URL）、facts、`question.json`/`state.json`、`report` 的 summary/HTML 以及 doctor/run 的 URL 消息都按同一规则脱敏（`main` 输出前统一兜底）；**fragment / hash 路由里的 query**（`#/home?token=...`、`#access_token=...`）同样打码，无 scheme 的回显片段（`InvalidURL` 的 `secret@host`、`token=...`）由 URL 提取值清洗；非凭据参数（如 `phone=`）保留。**N7 原始证据例外**：`raw/` 报告、`test-results/`、`trace.zip`、截图、`shots/index.jsonl` 与 `shotIndex[].label`、复制后的 `evidence/shots/index.jsonl`、Node 原始 events、用户 plan/smoke 输入及其派生标签不自动脱敏。
+- **`auth-state.json` 内容不落日志/输出**：`recon --auth-state` 的 cookie/localStorage/sessionStorage 值不进日志、`--json`、stderr；`state-apply` 注入失败/超时时 `addCookies`/`addInitScript` 只返回**步骤摘要**、`open`/`goto` 只留清洗后的 URL/错误、超时只报子命令名，`--no-log` 同样成立。
+- **默认 page 名 / 文件名不含凭据**：`recon` 不传 `--name` 时 `page` 只取 URL 的 hash 路由 / path 末段（userinfo、query、fragment 内 query 不参与；都没有时取 host[:port]），`do shot` 的 URL 形式名称同理；`.aat/facts` 文件名、audit、`--json` 不出现凭据。
+- **登录凭据**：密码三种来源（`--password-env` / `--password-stdin` / `--password`）与验证码答案不写入 `.aat/logs/`、`.aat/explore/`、`.aat/login/question.json`、`.aat/login/state.json`、`.aat/runs/`、`test-report/`；`command.start.argv` 对 `--password*`/`--captcha*` 打码（`--password-stdin` 不误伤后续参数）；`--json` 不回显密码。`login` 的错误文本（CLI 可能回显 `run-code` JS）在写 `browser.action.error` / `--json` / stderr 前会清洗密码、验证码答案与账号（含 JSON/JS 转义形式）；`question.json` 的 `url` 经凭据脱敏。
+- **`do fill` 的值**：页面收到的才是真实值；`command.start.argv`、`browser.action.error`、explore `error`、stderr、`--json` 里一律打码为 `***`（标签保留）。
+- **凭据文本清洗**：CLI 错误回显 `run-code` JS 时，`login`/`recon`/`do` 的审计、explore、stderr、`--json` 统一清洗已知敏感值与 URL 凭据；`login` 的 `is not open` 判定使用原始 CLI 文本（账号 `open`、密码 `not open` 不会误分类）。
+- **仍然不要给密码**：`--user`（账号）、手机号、业务字段按 DECISION-003 默认保留；`ingest` 的 `unmappedValues` 也会把未识别列业务值落进 `.aat/sources/`。开工 6 问里的"怎么登录"只收账号，登录由人在浏览器/环境变量给一次。
+- **业务数据仍可能落盘（N7 证据边界，Owner-Agent 已接受）**：页面正文（snapshot 节点、facts 锚点、explore 非 URL 文本）、URL path（定位需要）、用户显式 plan/smoke/`--name` 及其派生 shot 标签保留原文；`.aat/runs/<id>/raw/` 原始报告、`test-results/` 附件、`trace.zip`、截图、`shots/index.jsonl`、`results.json` 的 `shotIndex[].label`、复制后的 `test-report/evidence/shots/index.jsonl`、Node 原始 events 不自动脱敏；`report` 只再脱敏复制的 events 与 summary/HTML。`.aat/` 与 `test-report/` 已进 `.gitignore`，但外发（发群、提工单、共享盘）前必须自己审一遍，或开 `guards.redactLogs: true` 收紧日志。
+- **安全扫尾残差（`docs/06` N8）**：R9 仅处理绝对 URL（相对 URL 文本保留）；`url_secrets` 不收集 `<3` 短值；非敏感参数内嵌 URL 凭据（`next=`/`redirect=`）不递归洗；存量旧日志/旧 run 原样；`baseUrl` 凭据仍透传 pytest `--base-url`/生成的 `playwright.config.ts`（运行必需）。
+- `.aat/` 里有登录态线索、验证码截图与页面快照：**不要提交、不要打包外发**；`auth-state.json` 含凭据。
 
 ## 文档地图
 
@@ -149,15 +187,16 @@ agent-auto-test/
 | [`docs/00-ARCHITECTURE.md`](docs/00-ARCHITECTURE.md) | 五层实际结构、真实边界（哪里会碰浏览器/网络/子进程）、失败模型 |
 | [`docs/01-WORKFLOW.md`](docs/01-WORKFLOW.md) | 从 `session new` 到 `report` 的流水线，每阶段谁决策/产物/退回 |
 | [`docs/02-CLI-CONTRACT.md`](docs/02-CLI-CONTRACT.md) | 21 个命令的参数、`--json`、退出码、错误码全表（以 `aatpy/cli/` 为准） |
-| [`docs/03-DATA-MODEL.md`](docs/03-DATA-MODEL.md) | `.aat/` 各产物的真实结构、断言词表、证据格式 |
-| [`docs/04-AUDIT-LOG.md`](docs/04-AUDIT-LOG.md) | 审计事件词表（实际只有 3 类）、脱敏规则、`log` 怎么查 |
-| [`docs/05-ADAPTERS.md`](docs/05-ADAPTERS.md) | 现在只有 pytest + playwright-python；换栈要改哪些文件 |
+| [`docs/03-DATA-MODEL.md`](docs/03-DATA-MODEL.md) | `.aat/` 各产物的真实结构、断言词表、证据格式、`setup` / `unmappedValues` |
+| [`docs/04-AUDIT-LOG.md`](docs/04-AUDIT-LOG.md) | 审计事件词表（6 类）、`browser.action` 粒度、脱敏规则、`log` 怎么查 |
+| [`docs/05-ADAPTERS.md`](docs/05-ADAPTERS.md) | 执行器与驱动（Node 执行器 / CLI 驱动 / Python 栈）现状与换栈点 |
 | [`docs/06-ROADMAP.md`](docs/06-ROADMAP.md) | M0–M4 的真实状态：已做 / 在做 / 不做 |
-| [`docs/07-INPUTS.md`](docs/07-INPUTS.md) | SVN 接入、Excel/Word 解析规则与已知限制 |
-| [`docs/08-IMPLEMENTATION.md`](docs/08-IMPLEMENTATION.md) | 真实目录树、模块职责、一次命令的数据流、测试策略 |
-| [`docs/09-USAGE.md`](docs/09-USAGE.md) | 使用说明：怎么说、会拿到什么、哪些判断必须人做 |
-| [`docs/10-PARALLEL.md`](docs/10-PARALLEL.md) | 多会话并行：一个会话一个目录 |
+| [`docs/07-INPUTS.md`](docs/07-INPUTS.md) | SVN 接入、Excel/Word 解析规则、未识别列值保留与单文件 |
+| [`docs/08-IMPLEMENTATION.md`](docs/08-IMPLEMENTATION.md) | 真实目录树、模块职责、一次命令的数据流、测试策略、加命令步骤 |
+| [`docs/09-USAGE.md`](docs/09-USAGE.md) | 使用说明：登录/验证码、会话、弹窗、怎么说、会拿到什么 |
+| [`docs/10-PARALLEL.md`](docs/10-PARALLEL.md) | 工作目录会话 vs 浏览器会话；多会话并行 |
+| [`docs/11-FIELD-FEEDBACK.md`](docs/11-FIELD-FEEDBACK.md) | 公司机实测反馈与处置状态（v0.9.0 更新） |
 | [`CHANGELOG.md`](CHANGELOG.md) | 版本变更（历史与新栈相关的记录都在这里） |
 | [`DELIVERY-PROFILE.md`](DELIVERY-PROFILE.md) | 交付/CI 事实与规则 |
 
-> 最后核对：v0.8.0 · 2026-12-14 · 对应 aatpy 21 命令 / 310 测试
+> 最后核对：v0.9.0 · 2026-12-14 · 对应 aatpy 21 命令 / 567 测试

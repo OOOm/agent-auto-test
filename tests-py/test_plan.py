@@ -167,6 +167,47 @@ class LintAssertTest(unittest.TestCase):
         rules = self.rules({"type": "custom", "anchorId": "anchor-1", "snippet": "expect(page)"})
         self.assertIn("assert.custom", rules)
 
+    def test_assert_array_schema_and_lint(self):
+        from aatpy.core.plan import schema_violations
+        for bad in ([], ["oops"], [{"anchorId": "anchor-1"}], "oops"):
+            plan = self.plan(bad)
+            self.assertTrue(schema_violations(plan), repr(bad))
+            self.assertIn("assert.missing", {v["rule"] for v in lint(plan, [])}, repr(bad))
+        plan = self.plan([{"type": "visible"}, {"type": "text", "anchorId": "anchor-1"},
+                          {"anchorId": "anchor-1"}])
+        rules = {v["rule"]: v for v in lint(plan, [])}
+        self.assertIn("assert.anchor", rules)
+        self.assertIn("assert.expected", rules)
+        self.assertIn("assert.missing", rules)
+        self.assertTrue(all(v["caseId"] == "CASE-01" for v in rules.values() if v["rule"] != "coverage.category"))
+        self.assertEqual(schema_violations(self.plan({"type": "visible", "anchorId": "anchor-1"})), [])
+
+    def test_contains_and_not_contains_need_string_expected_but_no_anchor(self):
+        for kind in ("contains", "notContains"):
+            ok = self.rules({"type": kind, "expected": "订单列表"})
+            self.assertEqual([r for r in ok if r.startswith("assert.")], [], kind)
+            self.assertIn("assert.expected", self.rules({"type": kind}))
+            self.assertIn("assert.expected", self.rules({"type": kind, "expected": 123}))
+            self.assertNotIn("assert.anchor", self.rules({"type": kind, "expected": "x"}))
+
+    def test_custom_no_anchor_and_language_rules(self):
+        base = {"type": "custom", "snippet": "assert True"}
+        self.assertEqual([r for r in self.rules(base, needsHumanReview=True) if r.startswith("assert.")], [])
+        for good in ("python", "js", None):
+            assertion = dict(base)
+            if good:
+                assertion["language"] = good
+            self.assertNotIn("assert.language", self.rules(assertion, needsHumanReview=True))
+        self.assertIn("assert.language", self.rules(dict(base, language="ruby"), needsHumanReview=True))
+        plan = self.plan(dict(base, language="python"), needsHumanReview=True)
+        plan["cases"].append({"id": "CASE-02", "title": "js", "priority": "P1", "category": "render",
+                              "steps": [], "needsHumanReview": True,
+                              "assert": {"type": "custom", "snippet": "await expect(page).toHaveURL(/x/);",
+                                         "language": "js"}})
+        mixed = [v for v in lint(plan, []) if v["rule"] == "assert.custom-language"]
+        self.assertEqual(len(mixed), 1)
+        self.assertIsNone(mixed[0]["caseId"])
+
 
 class DraftTest(unittest.TestCase):
     """Excel → 清单草稿（只做机械映射，不猜锚点）。"""

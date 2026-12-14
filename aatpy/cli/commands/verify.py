@@ -69,7 +69,12 @@ def run(ctx):
 
 
 def _custom_snippet_violations(root: Path) -> list[dict]:
-    """custom 断言靠 snippet 落地：空 snippet 会让 gen 生成空函数，必须在 verify 拦住。"""
+    """custom 断言靠 snippet 落地：空 snippet 会让 gen 生成空函数，必须在 verify 拦住。
+
+    `assert` 可以是单对象或数组，逐条检查（数组内多条 custom 各自独立）。
+    """
+    from aatpy.core.plan import case_asserts
+
     plan_path = root / "plan.json"
     if not plan_path.exists():
         return []
@@ -79,11 +84,16 @@ def _custom_snippet_violations(root: Path) -> list[dict]:
         return []  # plan 读不出来是 plan lint 的事，这里只管 snippet
     out = []
     for case in (plan or {}).get("cases") or []:
-        a = case.get("assert") or {}
-        if a.get("type") == "custom" and not str(a.get("snippet") or "").strip():
-            out.append({"rule": "spec.custom-snippet", "file": "plan.json",
-                        "message": f"custom 断言没有 snippet：{case.get('id')}",
-                        "fixHint": "把人工写好的断言代码放进 assert.snippet（gen 会原样插进 tests/）"})
+        if not isinstance(case, dict):
+            continue
+        cid = case.get("id")
+        customs = [one for one in case_asserts(case) if one.get("type") == "custom"]
+        for idx, one in enumerate(customs, start=1):
+            if not str(one.get("snippet") or "").strip():
+                suffix = f"（第 {idx} 条）" if len(customs) > 1 else ""
+                out.append({"rule": "spec.custom-snippet", "file": "plan.json",
+                            "message": f"custom 断言没有 snippet：{cid}{suffix}",
+                            "fixHint": "把人工写好的断言代码放进 assert.snippet（gen 会原样插进 tests/）"})
     return out
 
 

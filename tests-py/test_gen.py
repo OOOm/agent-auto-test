@@ -152,6 +152,28 @@ class AssertRenderTest(unittest.TestCase):
         self.assertNotIn("expect(None)", spec)
         self.assertIn("expect(page.locator('#ok')).to_have_text('ok')", spec)
 
+    def test_contains_and_assert_array_render(self):
+        plan = self.plan_with([
+            {"type": "url", "pattern": "**/list.html"},
+            {"type": "contains", "expected": "订单列表"},
+            {"type": "notContains", "expected": "无权限"},
+            {"type": "visible", "anchorId": "anchor-1"},
+        ])
+        spec = self.spec(plan)
+        self.assertIn('expect(page.locator("body")).to_contain_text("订单列表")', spec)
+        self.assertIn('expect(page.locator("body")).not_to_contain_text("无权限")', spec)
+        self.assertIn('断言前：url+contains+notContains+visible', spec)
+        self.assertEqual(spec.count('shot(page, "CASE-01", 99'), 1)
+        self.assertLess(spec.index("to_contain_text"), spec.index("not_to_contain_text"))
+
+    def test_js_custom_refused_with_actionable_fix(self):
+        plan = self.plan_with({"type": "custom", "language": "js",
+                               "snippet": "await expect(page).toHaveURL(/x/);"}, needsHumanReview=True)
+        with self.assertRaises(UnsupportedAssert) as caught:
+            plan_files(plan, FACTS)
+        self.assertIn("JS 代码，Python 执行器不支持", str(caught.exception))
+        self.assertIn("playwright-node", caught.exception.fix)
+
 
 class GenCommandTest(unittest.TestCase):
     """P1-2：gen 命令层把不支持的断言映射成可执行的内容错误，而不是 internal。"""
