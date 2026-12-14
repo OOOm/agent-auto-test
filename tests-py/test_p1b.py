@@ -265,3 +265,103 @@ class _Proc:
         self.returncode = rc
         self.stdout = ""
         self.stderr = stderr
+
+
+class ConfigBadTest(unittest.TestCase):
+    """P1-11：坏 .aat/config.json 不再静默用默认值继续跑。"""
+
+    def test_main_reports_config_bad(self):
+        with tempfile.TemporaryDirectory() as d:
+            (Path(d) / ".aat").mkdir()
+            (Path(d) / ".aat/config.json").write_text("{bad json", encoding="utf-8")
+            code, out, err = run_main(["version", "--cwd", d, "--json"])
+            self.assertEqual(code, 1, err)
+            self.assertEqual(json.loads(out)["error"]["code"], "content.config-bad")
+            self.assertIn(".aat/config.json", err, "报错要带文件路径")
+            self.assertIn("第 1 行", err)
+            self.assertIn("修复：", err)
+            self.assertNotIn("internal.unexpected", err)
+
+    def test_command_does_not_fall_back_to_defaults(self):
+        with tempfile.TemporaryDirectory() as d:
+            root = Path(d)
+            write_json(root / "plan.json", {"schemaVersion": 1, "feature": "f", "cases": []})
+            (root / ".aat").mkdir()
+            (root / ".aat/config.json").write_text("{bad json", encoding="utf-8")
+            code, out, err = run_main(["plan", "lint", "--cwd", d, "--no-log", "--json"])
+            self.assertEqual(code, 1, err)
+            self.assertEqual(json.loads(out)["error"]["code"], "content.config-bad")
+
+    def test_non_object_config_is_rejected(self):
+        with tempfile.TemporaryDirectory() as d:
+            (Path(d) / ".aat").mkdir()
+            (Path(d) / ".aat/config.json").write_text("[]", encoding="utf-8")
+            code, _, err = run_main(["version", "--cwd", d, "--json"])
+            self.assertEqual(code, 1, err)
+            self.assertIn("content.config-bad", err)
+
+
+class FactsBadTest(unittest.TestCase):
+    """P1-11：坏事实卡不再静默 skip，报 content.facts-bad 并列出文件。"""
+
+    def test_bad_facts_json_is_listed(self):
+        with tempfile.TemporaryDirectory() as d:
+            root = Path(d)
+            write_json(root / "plan.json", {"schemaVersion": 1, "feature": "f", "cases": []})
+            (root / ".aat/facts").mkdir(parents=True)
+            (root / ".aat/facts/bad.json").write_text("{oops", encoding="utf-8")
+            code, out, err = run_main(["plan", "lint", "--cwd", d, "--no-log", "--json"])
+            self.assertEqual(code, 1, err)
+            self.assertEqual(json.loads(out)["error"]["code"], "content.facts-bad")
+            self.assertIn("bad.json", err)
+            self.assertIn("修复：", err)
+            self.assertNotIn("internal.unexpected", err)
+
+
+class AnnotateWarningTest(unittest.TestCase):
+    """P1-11：标注图渲染失败不阻断，但必须在 stderr 留一行 warning。"""
+
+    def _project(self, d):
+        root = Path(d)
+        write_json(root / "plan.draft.json", {
+            "schemaVersion": 1, "feature": "演示",
+            "notCovered": [{"what": "TODO", "reason": "草稿"}],
+            "cases": [{"id": "CASE-01", "title": "审批", "priority": "P0", "category": "flow",
+                       "steps": [], "assert": {"type": "visible"}, "sourceKey": "订单列表#1",
+                       "draft": True}],
+        })
+        write_json(root / ".aat/sources/cases.json", {"cases": [{
+            "key": "订单列表#1", "title": "审批", "module": "订单列表", "priority": "P0",
+            "steps": ["点击「已审批」"], "expected": "",
+        }]})
+        write_json(root / ".aat/facts/index.json", {
+            "page": "index", "url": "http://x/", "screenshot": ".aat/facts/index.png",
+            "anchors": [
+                {"id": "anchor-index-1", "name": "已审批", "role": "button", "rect": {"x": 1, "y": 2, "w": 3, "h": 4}},
+                {"id": "anchor-index-2", "name": "已审批", "role": "button", "rect": {"x": 5, "y": 6, "w": 7, "h": 8}},
+            ],
+        })
+        (root / ".aat/facts/index.png").write_bytes(b"\x89PNG\r\n\x1a\n")
+        return root
+
+    def test_render_failure_warns_but_does_not_block(self):
+        with tempfile.TemporaryDirectory() as d:
+            self._project(d)
+            with patch("aatpy.core.annotate.render", return_value=False):
+                code, out, stderr = run_main(["plan", "fill", "--cwd", d, "--no-log", "--json"])
+            self.assertEqual(code, 0, stderr)
+            self.assertIn("warning", stderr)
+            self.assertIn("不阻断", stderr)
+            questions = json.loads(out)["questions"]
+            self.assertTrue(any(q.get("candidates") for q in questions), "要有可问的候选")
+            self.assertFalse(any(q.get("screenshot") for q in questions), "渲染失败不该有 screenshot")
+
+    def test_render_success_is_silent(self):
+        with tempfile.TemporaryDirectory() as d:
+            self._project(d)
+            with patch("aatpy.core.annotate.render", return_value=True):
+                code, out, stderr = run_main(["plan", "fill", "--cwd", d, "--no-log", "--json"])
+            self.assertEqual(code, 0, stderr)
+            self.assertNotIn("warning", stderr)
+            with_cand = [q for q in json.loads(out)["questions"] if q.get("candidates")]
+            self.assertTrue(with_cand and with_cand[0].get("screenshot"))

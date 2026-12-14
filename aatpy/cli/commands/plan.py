@@ -1,6 +1,7 @@
 """plan —— lint / lock。"""
 import hashlib
 import json
+import sys
 from pathlib import Path
 
 from aatpy.core.config import load_config
@@ -13,7 +14,11 @@ meta = {"name": "plan", "summary": "plan draft / fill / lint / lock", "usage": "
 
 
 def _annotate_questions(root: Path, qdir: Path, questions: list[dict], facts: list[dict], config: dict) -> None:
-    """给每条有候选的问题画一张标注图（候选框上编号），问人时直接发图。"""
+    """给每条有候选的问题画一张标注图（候选框上编号），问人时直接发图。
+
+    画图失败不阻断流程（问人这件事不能被截图卡住），但必须在 stderr 留一行
+    warning：否则用户以为"问了但没图"，不知道少了什么。
+    """
     from aatpy.core.annotate import render
     shot_by_anchor = {}
     for f in facts:
@@ -23,17 +28,30 @@ def _annotate_questions(root: Path, qdir: Path, questions: list[dict], facts: li
         for a in f.get("anchors") or []:
             shot_by_anchor[a["id"]] = (root / shot, a)
     channel = (config.get("browser") or {}).get("channel", "chrome")
+    failed, first_why = 0, ""
     for i, q in enumerate(questions, start=1):
         cands = q.get("candidates") or []
         if not cands:
             continue
         shot, _ = shot_by_anchor.get(cands[0]["anchorId"], (None, None))
         if not shot or not shot.exists():
+            failed += 1
+            first_why = first_why or "事实卡没有截图"
             continue
         out = qdir / f"{q['caseId']}-{i:02d}.png"
         label = f"{q['caseId']}：{q.get('text', '')[:40]} —— 截图里哪个是目标？（编号作答）"
-        if render(shot, cands, label, out, channel=channel):
+        try:
+            ok = render(shot, cands, label, out, channel=channel)
+        except Exception as err:  # 画图是副作用，失败不阻断
+            ok, first_why = False, first_why or f"{type(err).__name__}: {err}"
+        if ok:
             q["screenshot"] = str(out.relative_to(root).as_posix())
+        else:
+            failed += 1
+            first_why = first_why or "render 返回失败"
+    if failed:
+        print(f"warning: {failed} 个问题没画出标注图（{first_why}）；"
+              "不阻断，问题照常列出，拿不准的用文字问用户", file=sys.stderr)
 
 
 def _has_scope_decision(root: Path) -> bool:
