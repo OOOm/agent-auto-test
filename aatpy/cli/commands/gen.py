@@ -47,7 +47,8 @@ def run(ctx):
     try:
         if runner_kind == "playwright-node":
             from aatpy.core.gen_node import config_ts, evidence_ts, plan_files as plan_files_node
-            files = plan_files_node(plan, facts, evidence_ts())
+            files = plan_files_node(plan, facts, evidence_ts(),
+                                    auth_state=bool((config.get("browser") or {}).get("authState")))
             files.append({"path": "playwright.config.ts",
                           "content": config_ts(config.get("baseUrl") or "http://127.0.0.1:4173",
                                                auth_state=(config.get("browser") or {}).get("authState")),

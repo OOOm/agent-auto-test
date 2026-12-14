@@ -44,9 +44,12 @@ class CliDriverTest(unittest.TestCase):
         d = CliDriver("fake-cli")
         with mock.patch("subprocess.run", return_value=fake_run()) as run:
             d.open("http://127.0.0.1:4173/index.html")
-            args = run.call_args[0][0]
-            self.assertEqual(args[:2], ["fake-cli", "open"])
-            self.assertIn("http://127.0.0.1:4173/index.html", args)
+            calls = [c[0][0] for c in run.call_args_list]
+            opened = next(c for c in calls if c[1] == "open")
+            self.assertEqual(opened[:2], ["fake-cli", "open"])
+            self.assertIn("http://127.0.0.1:4173/index.html", opened)
+            self.assertTrue(any(c[1] == "dialog-dismiss" for c in calls),
+                            "open 之后要关一次弹窗（站点常有版本更新 alert）")
 
 
 class ReconCliTest(unittest.TestCase):

@@ -72,6 +72,14 @@ class CliDriver:
 
     def open(self, url: str, headed: bool = False) -> None:
         self._run(*(("open", url, "--headed") if headed else ("open", url)))
+        self.dismiss_dialog()
+
+    def dismiss_dialog(self) -> None:
+        """关掉页面弹窗（"系统有新版本可用"这类 alert 会挡住后续点击）。"""
+        try:
+            self._run("dialog-dismiss", timeout=15)
+        except Exception:
+            pass
 
     def run_code(self, js: str):
         """跑一段 `async page => {...}`，返回它的返回值（CLI 会打印成 JSON 字符串）。"""

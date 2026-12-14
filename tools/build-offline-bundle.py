@@ -100,6 +100,9 @@ pause
 
 AATPY_CMD = r"""@echo off
 setlocal
+chcp 65001 >nul
+set "PYTHONIOENCODING=utf-8"
+set "PYTHONUTF8=1"
 set "PYTHONPATH=%~dp0;%PYTHONPATH%"
 rem 安装时写入的 aatpy-mode.cmd 决定用哪个解释器（venv 被杀软拦时是 .deps 模式）
 if exist "%~dp0aatpy-mode.cmd" call "%~dp0aatpy-mode.cmd"

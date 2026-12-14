@@ -70,6 +70,11 @@ def main(argv=None) -> int:
         if command not in COMMANDS:
             raise AatError("usage.unknown-command", f"未知命令：{command}", fix=f"可用：{', '.join(implemented())}")
         mod = load(command)
+        if flags.get("help"):
+            meta = getattr(mod, "meta", {}) or {}
+            print(f"{meta.get('name', command)} —— {meta.get('summary', '')}")
+            print(f"用法：{meta.get('usage', command)}")
+            return EXIT["OK"]
         # 未知参数一律拦下：静默忽略等于骗用户（`run --case CASE-02` 会跑全量）
         unknown = unknown_flags(command, flags)
         if unknown:

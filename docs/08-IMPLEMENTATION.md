@@ -49,7 +49,7 @@ agent-auto-test/
 │   │   └── __init__.py
 │   └── templates/
 │       └── evidence.py        拷进项目的证据层（shot / _Collector / install）
-├── tests-py/                  16 个测试文件，308 项 unittest（离线可跑）
+├── tests-py/                  16 个测试文件，310 项 unittest（离线可跑）
 ├── docs/                      00–10 + assets/
 ├── scaffold/                  可跑的示例工程（本地 demo 站点 + 用例）
 ├── tools/                     check.py · check_docs.py · check_labels.py
@@ -210,6 +210,6 @@ def render(data) -> str:       # 可选；没有就退回 indent=2 的 JSON
 4. `aatpy/cli/args.py`：`COMMAND_FLAGS` 加一行白名单（否则任何 `--x` 都会被当成未知参数）
 5. `tests-py/test_commands.py`（或新文件）：至少一条命令级行为测试
 6. [`docs/02-CLI-CONTRACT.md`](02-CLI-CONTRACT.md) 与 [`README.md`](../README.md) 的命令表
-7. `README.md` 与本文里的"21 个命令 / 308 测试"数字
+7. `README.md` 与本文里的"21 个命令 / 310 测试"数字
 
-> 最后核对：v0.7.2 · 2026-12-14 · 对应 aatpy 21 命令 / 308 测试
+> 最后核对：v0.8.0 · 2026-12-14 · 对应 aatpy 21 命令 / 310 测试

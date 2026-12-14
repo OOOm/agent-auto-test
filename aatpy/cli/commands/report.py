@@ -92,7 +92,9 @@ def run(ctx):
     # 证据跟着报告走：事件流复制前再脱敏一次（老 run 里可能已有脏数据，
     # 不能只指望采集端；截图属于页面内容，外发前仍需人工审查）
     ev_dst = out_dir / "evidence"
-    shutil.rmtree(ev_dst, ignore_errors=True)
+    # 不批量删除：IDE/回收站的 safe-delete 会拦住整批删除，导致报告这一步直接失败。
+    # 直接覆盖本轮文件即可；上一轮多出来的旧文件留在原地（不影响本轮链接）。
+    ev_dst.mkdir(parents=True, exist_ok=True)
     src = root / ".aat" / "runs" / run_id
     for sub in ("shots", "events"):
         if not (src / sub).is_dir():
@@ -122,8 +124,6 @@ def run(ctx):
     html_notice = None
     target = out_dir / "report.html"
     had_html = target.exists()
-    if target.exists():
-        target.unlink()
     if flags.get("html"):
         target.write_text(render_html(run_doc, triage, plan, problems, bool(flags.get("check"))), encoding="utf-8")
         html_path = str(target.relative_to(root).as_posix())
