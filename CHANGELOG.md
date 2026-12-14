@@ -2,6 +2,18 @@
 
 本项目按 [SemVer](https://semver.org/lang/zh-CN/) 打 tag：`0.x` 阶段 **次版本号**用于新能力，**修订号**用于修 bug。
 
+## v0.3.3（2026-12-14）· 离线包补 colorama（Windows 装不上）
+
+CodeBuddy 在 Windows 上实测：`install.cmd` 离线装 pytest 失败 —— `wheels/` 缺 `colorama`。
+
+根因：`pip download` 按**宿主机**求值 environment marker，`pytest` 的
+`colorama>=0.4; sys_platform == "win32"` 在 macOS 上被跳过，包里就没这个 wheel。
+
+- `requirements.txt` 补 `colorama>=0.4.6; sys_platform == "win32"`
+- 打包脚本新增 `WINDOWS_ONLY`：这类依赖**单独强制拉取**，不看宿主机 marker
+- `tools/check_dist.py` 新增两道校验：必备 wheel 清单 + **扫描所有 wheel 的 win32 依赖标记**，缺谁报谁
+- 版本号 0.3.2 → 0.3.3
+
 ## v0.3.2（2026-12-14）· 离线包补 SKILL.md
 
 v0.3.1 的离线包缺 `SKILL.md`，CodeBuddy 认不出这是技能（只能当独立 CLI 用）。
