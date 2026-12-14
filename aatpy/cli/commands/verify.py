@@ -3,7 +3,8 @@ import json
 import re
 from pathlib import Path
 
-from aatpy.core.errors import EXIT
+from aatpy.core.config import load_config
+from aatpy.core.errors import EXIT, content
 
 meta = {"name": "verify", "summary": "检查生成物与规范", "usage": "aatpy verify [--json]"}
 
@@ -18,9 +19,28 @@ def run(ctx):
     violations = []
 
     manifest_path = root / ".aat" / "gen.json"
-    manifest = {}
-    if manifest_path.exists():
-        manifest = {f["path"]: f["sha256"] for f in json.loads(manifest_path.read_text(encoding="utf-8")).get("files", [])}
+    if not manifest_path.exists():
+        # 没有生成物可查时退出 0 是假绿：用户会以为"检查过了"
+        raise content("没有生成物清单（.aat/gen.json）：还没跑过 gen", code="content.not-generated",
+                      fix="先跑 aatpy gen（由 plan + facts 生成 tests/ 与清单），再 aatpy verify")
+    try:
+        manifest_doc = json.loads(manifest_path.read_text(encoding="utf-8"))
+        manifest = {f["path"]: f["sha256"] for f in (manifest_doc.get("files") or [])}
+    except (json.JSONDecodeError, OSError) as err:
+        raise content(f"生成物清单读不出来：{manifest_path}（{err}）", code="content.not-generated",
+                      fix="清单损坏：重新跑 aatpy gen 覆盖 .aat/gen.json")
+    except (KeyError, TypeError, AttributeError) as err:
+        raise content(f"生成物清单格式不对：{manifest_path}（{err}）", code="content.not-generated",
+                      fix="清单被改坏：重新跑 aatpy gen 覆盖 .aat/gen.json")
+    if not manifest:
+        raise content("生成物清单是空的：gen 没有写出任何文件", code="content.not-generated",
+                      fix="先跑 aatpy gen；gen 若报错，按它的 fix 先解决")
+
+    # guards.forbidPatterns：项目自定义禁用写法。文档写了就必须生效，
+    # 否则"我在配置里禁了 waitForTimeout"只是自我安慰。
+    guards = load_config(root).get("guards") or {}
+    patterns = guards.get("forbidPatterns") if isinstance(guards, dict) else None
+    config_forbidden = [p for p in patterns if isinstance(p, str) and p] if isinstance(patterns, list) else []
 
     from aatpy.core.gen import sha256
     for path, recorded in manifest.items():
@@ -28,14 +48,20 @@ def run(ctx):
         if not abs_path.exists():
             violations.append({"rule": "gen.missing", "file": path, "message": "生成物不见了", "fixHint": "重跑 aat gen"})
             continue
-        content = abs_path.read_text(encoding="utf-8")
-        if sha256(content) != recorded:
+        body = abs_path.read_text(encoding="utf-8")
+        if sha256(body) != recorded:
             violations.append({"rule": "gen.hand-edited", "file": path, "message": "生成物被手改过（sha256 与 gen 记录不一致）",
                                "fixHint": "改 plan 后重跑 aat gen；确要手改就把它从生成物里移出去"})
         for token, why in FORBIDDEN:
-            if token in content:
+            if token in body:
                 violations.append({"rule": "spec.forbidden", "file": path, "message": f"出现禁用写法 {token}", "fixHint": why})
-        if path.startswith("tests/") and not EXPECT_RE.search(content):
+        for pattern in config_forbidden:
+            if pattern in body:
+                violations.append({"rule": "spec.forbidden", "file": path,
+                                   "message": f"出现禁用写法 {pattern}（guards.forbidPatterns）",
+                                   "fixHint": "这是项目在 .aat/config.json 的 guards.forbidPatterns 里禁掉的写法；"
+                                              "改成显式等待/具体断言，确需保留就先删掉这条配置并写明理由"})
+        if path.startswith("tests/") and not EXPECT_RE.search(body):
             violations.append({"rule": "spec.no-assert", "file": path, "message": "用例里没有 expect 断言", "fixHint": "没有断言的用例不算用例"})
 
     violations += _custom_snippet_violations(root)

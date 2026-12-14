@@ -16,6 +16,30 @@ def _latest(root: Path) -> str | None:
     return ids[-1] if ids else None
 
 
+def _load_payload(root: Path, file: str) -> dict:
+    """读决策输入文件；缺文件/坏 JSON 是用法问题（usage.*），不是内部 bug。"""
+    path = Path(file)
+    if not path.is_absolute():
+        path = root / path
+    if not path.is_file():
+        raise usage(f"决策文件不存在：{path}", code="usage.bad-file",
+                    fix="把决策写成 JSON 文件再传入：aatpy decide --kind triage --file decision.json"
+                        "（相对路径按项目根解析）")
+    try:
+        payload = json.loads(path.read_text(encoding="utf-8"))
+    except json.JSONDecodeError as err:
+        raise usage(f"决策文件不是合法 JSON：{path}（第 {err.lineno} 行第 {err.colno} 列：{err.msg}）",
+                    code="usage.bad-json",
+                    fix="修好 JSON（字符串用双引号、不能有注释/尾逗号）再重跑")
+    except OSError as err:
+        raise usage(f"决策文件读不出来：{path}（{err}）", code="usage.bad-file",
+                    fix="检查路径与文件权限；先落成一个可读的 JSON 文件")
+    if not isinstance(payload, dict):
+        raise usage(f"决策文件顶层必须是 JSON 对象：{path}", code="usage.bad-json",
+                    fix="顶层写成 {...}，至少含 rationale 与业务字段")
+    return payload
+
+
 def run(ctx):
     root = Path(ctx["root"])
     flags = ctx["flags"]
@@ -24,8 +48,7 @@ def run(ctx):
     if not kind or not file:
         raise usage("缺 --kind 或 --file", code="usage.missing-arg", fix="aatpy decide --kind triage --file decision.json")
 
-    payload = json.loads((root / file).read_text(encoding="utf-8")) if not Path(file).is_absolute() \
-        else json.loads(Path(file).read_text(encoding="utf-8"))
+    payload = _load_payload(root, file)
 
     try:
         doc = write_decision(

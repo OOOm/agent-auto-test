@@ -11,7 +11,7 @@ from pathlib import Path
 
 from aatpy.core import runner
 from aatpy.core.config import load_config
-from aatpy.core.errors import EXIT, content, env
+from aatpy.core.errors import EXIT, content, env, usage
 from aatpy.core.facts import load_facts
 from aatpy.core.plan import PlanError, load_plan
 
@@ -82,7 +82,12 @@ def run(ctx):
     except PlanError:
         plan = None
 
-    run_id = flags.get("run") or _run_id()
+    # `--run` 不带值时解析器会给 True；Path / True 是 TypeError → 必须先当用法错误拦下
+    requested = flags.get("run")
+    if requested is not None and (not isinstance(requested, str) or not requested.strip()):
+        raise usage("--run 需要一个运行 id 字符串", code="usage.bad-value",
+                    fix="省略 --run 让工具自动生成；确要指定就写 aatpy run --run 20261214-101010-abcd")
+    run_id = (requested or "").strip() or _run_id()
     run_dir = root / ".aat" / "runs" / run_id
     raw = run_dir / "raw"
     raw.mkdir(parents=True, exist_ok=True)
@@ -101,9 +106,15 @@ def run(ctx):
 
     report_path = raw / "report.json"
     opts = (config.get("runner") or {}).get("options") or {}
+    # 统一读 runner.options.tracing；旧键 trace（docs/02 曾这么写）仍生效，但提醒迁移
+    tracing = opts.get("tracing")
+    if "tracing" not in opts and "trace" in opts:
+        tracing = opts.get("trace")
+        print("warning: runner.options.trace 已弃用，请改用 runner.options.tracing"
+              "（本次已按旧键执行）", file=sys.stderr)
     artifacts = run_dir / "test-results"
     cmd = runner.build_command(tests_dir, report_path, smoke=bool(flags.get("smoke")),
-                               output_dir=artifacts, tracing=opts.get("tracing"),
+                               output_dir=artifacts, tracing=tracing,
                                channel=(config.get("browser") or {}).get("channel", "chrome"),
                                base_url=config.get("baseUrl"))
     started = time.time()

@@ -3,7 +3,7 @@ import json
 import sys
 import time
 
-from aatpy.cli.args import parse
+from aatpy.cli.args import allowed_flags, parse, unknown_flags
 from aatpy.cli.registry import COMMANDS, implemented, load
 from aatpy.core.audit import create_logger
 from aatpy.core.config import load_config
@@ -66,6 +66,14 @@ def main(argv=None) -> int:
         if command not in COMMANDS:
             raise AatError("usage.unknown-command", f"未知命令：{command}", fix=f"可用：{', '.join(implemented())}")
         mod = load(command)
+        # 未知参数一律拦下：静默忽略等于骗用户（`run --case CASE-02` 会跑全量）
+        unknown = unknown_flags(command, flags)
+        if unknown:
+            names = "、".join(k if k.startswith("-") else f"--{k}" for k in unknown)
+            raise AatError("usage.unknown-flag", f"未知参数：{names}",
+                           fix=f"aatpy {command} 只接受："
+                               + " ".join(f"--{k}" for k in allowed_flags(command))
+                               + "（不认识的参数不再静默忽略）")
         ctx = {"flags": flags, "sub": parsed["sub"], "positional": parsed["positional"],
                "root": root, "command": command}
 

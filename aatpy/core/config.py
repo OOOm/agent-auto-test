@@ -2,6 +2,8 @@
 import json
 from pathlib import Path
 
+from aatpy.core.errors import content
+
 DEFAULTS = {
     "schemaVersion": 1,
     "browser": {"driver": "lib", "channel": "chrome"},
@@ -22,10 +24,20 @@ def _merge(base: dict, over: dict) -> dict:
 
 
 def load_config(root: Path) -> dict:
+    """读项目配置。坏 JSON 不再静默回退默认值——那会让流程带着错配置继续跑。"""
     p = Path(root) / ".aat" / "config.json"
     if not p.exists():
         return DEFAULTS
     try:
-        return _merge(DEFAULTS, json.loads(p.read_text(encoding="utf-8")))
-    except json.JSONDecodeError:
-        return DEFAULTS
+        data = json.loads(p.read_text(encoding="utf-8"))
+    except json.JSONDecodeError as err:
+        raise content(f".aat/config.json 不是合法 JSON：{p}（第 {err.lineno} 行第 {err.colno} 列：{err.msg}）",
+                      code="content.config-bad",
+                      fix="修好 .aat/config.json（字符串用双引号、不能有注释/尾逗号）；或删掉它用默认配置")
+    except OSError as err:
+        raise content(f".aat/config.json 读不出来：{p}（{err}）", code="content.config-bad",
+                      fix="检查文件权限；或删掉它用默认配置")
+    if not isinstance(data, dict):
+        raise content(f".aat/config.json 顶层必须是 JSON 对象：{p}", code="content.config-bad",
+                      fix="顶层写成 {...}，键见 docs/02-CLI-CONTRACT.md")
+    return _merge(DEFAULTS, data)

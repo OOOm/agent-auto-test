@@ -11,6 +11,8 @@ import re
 from datetime import datetime
 from pathlib import Path
 
+from aatpy.core.redact import redact_record, redact_text
+
 KINDS = ("scope", "case", "triage", "patch", "stop")
 MIN_RATIONALE = 20
 
@@ -53,6 +55,12 @@ def write_decision(root: Path, kind: str, payload: dict, rationale: str, evidenc
             raise DecideError(f"evidence 必须是相对项目根的路径：{e}", code="usage.evidence-bad")
         if not (root / e).is_file():
             raise DecideError(f"evidence 不是项目内的文件：{e}", code="usage.evidence-missing")
+
+    # P1-12：决策会原样落到 .aat/decisions/ 并回显到 --json stdout。复用证据层
+    # 同一套规则（URL 去 userinfo/凭据参数 + password|token|secret 字段打码），
+    # 不新写一套；业务字段（caseId、phone 等）保持原样（DECISION-003）。
+    payload = redact_record(payload)
+    rationale = redact_text(rationale)
 
     case_id = payload.get("caseId")
     decision_id = _next_id(root, kind, case_id)

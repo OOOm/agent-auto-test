@@ -8,7 +8,7 @@ from pathlib import Path
 import os
 
 from aatpy.core.audit import sha256
-from aatpy.core.errors import EXIT, usage
+from aatpy.core.errors import EXIT, content, usage
 from aatpy.ingest.index import ingest as run_ingest
 from aatpy.ingest.index import probe as run_probe
 
@@ -49,11 +49,19 @@ def run(ctx):
                     fix="确认路径；svn update 由人做，命令不碰凭据")
 
     if flags.get("probe"):
-        report = run_probe(str(path), cwd=str(root))
+        try:
+            report = run_probe(str(path), cwd=str(root))
+        except ValueError as err:
+            raise content(f"输入源读不出来：{path}（{err}）", code="content.source-bad",
+                          fix="确认 --source 是存在的目录/文件且没有被并发移动；svn update 后重跑")
         return {"data": {"probe": True, **report}}
 
     out = flags.get("out") or ".aat/sources"
-    result = run_ingest(str(path), out=out, cwd=str(root))
+    try:
+        result = run_ingest(str(path), out=out, cwd=str(root))
+    except ValueError as err:
+        raise content(f"输入源读不出来：{path}（{err}）", code="content.source-bad",
+                      fix="确认 --source 是存在的目录/文件且没有被并发移动；svn update 后重跑")
 
     # 与 Node 版一致：只落 .aat/sources/{cases,manual,index}.json。
     # 不再额外复制 .aat/ingest.json —— 没有消费方，多一份副本只会漂移。
@@ -61,10 +69,19 @@ def run(ctx):
     for name in ("cases.json", "manual.json", "index.json"):
         _log_write(ctx.get("log"), root, out_dir / name)
 
-    return {
-        "data": {"probe": False, **result},
-        "exitCode": EXIT["OK"] if result["totals"].get("cases") else EXIT["CONTENT"],
-    }
+    if not result["totals"].get("cases"):
+        # 退出码 1 还不够：stderr 必须给出"下一步怎么修"，否则用户只看到一份空清单
+        raise content(
+            f"没有解析出任何用例：{result.get('outDir')}（{result['totals'].get('files', 0)} 个文件 / "
+            f"{result['totals'].get('sheets', 0)} 个 sheet，0 条用例）",
+            code="content.no-cases",
+            fix="检查：①表头是否在 sheet 前几行且列名与模板一致 "
+                "②列名对不上时在 .aat/config.json 的 sources.columns 补同义词 "
+                "③是否还是旧格式（.xls/.doc 请另存为 .xlsx/.docx）",
+            detail={"warnings": result.get("warnings") or [], "skipped": result.get("skipped") or []},
+        )
+
+    return {"data": {"probe": False, **result}, "exitCode": EXIT["OK"]}
 
 
 def render(d) -> str:

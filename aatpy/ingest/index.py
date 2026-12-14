@@ -11,6 +11,7 @@ from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
 from aatpy.core.audit import sha256
+from aatpy.core.config import load_config as load_project_config
 from aatpy.ingest.columns import apply_synonym_overrides
 from aatpy.ingest.docx import parse_docx
 from aatpy.ingest.xlsx import parse_xlsx
@@ -88,13 +89,8 @@ def discover(dir_path) -> dict:
 
 
 def load_config(cwd) -> dict:
-    file = Path(cwd) / ".aat" / "config.json"
-    if not file.exists():
-        return {}
-    try:
-        cfg = json.loads(file.read_text(encoding="utf-8"))
-    except (json.JSONDecodeError, OSError) as err:
-        raise ValueError(f".aat/config.json 解析失败：{err}") from err
+    """与其它命令共用一份配置解析：坏 JSON 由 core.config 报 content.config-bad。"""
+    cfg = load_project_config(Path(cwd))
     sources = cfg.get("sources") if isinstance(cfg, dict) else None
     if isinstance(sources, dict):
         apply_synonym_overrides(sources.get("columns"))
