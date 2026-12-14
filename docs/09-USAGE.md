@@ -296,7 +296,7 @@ aatpy.cmd recon --url <登录后页面> --session login
 
 - `recon` 用 `--auth-state auth-state.json` 或 `browser.authState` 时，**CLI 与 pytest 两个驱动都会注入** cookie / localStorage / sessionStorage：CLI 复用/打开命名会话后 `addCookies` + `addInitScript`；pytest 自开自闭（`--session` 仅 CLI 驱动，pytest 下被接受但不参与），用 `new_context(storage_state=cookies+localStorage)` + `add_init_script(sessionStorage)` 后 `goto`。显式 `--auth-state` 优先，失败不回退 `browser.authState`；相对路径按项目根；缺省/`null`/空串/纯空白视为未配置，不自动找默认文件。**文件缺失** → `env.auth-state-missing`（保持既有消息/fix `找不到登录态文件：{target}`，无固定 reason）；**存在但坏/不可读/非法 JSON/结构非法/无可注入** → `env.auth-state-bad`（exit 3，只报路径 + 固定安全原因，不写任何 facts（JSON/PNG））。**注入失败/超时**：CLI 不关闭会话（`addCookies`/`addInitScript` 步骤摘要、`open`/`goto` 清洗后的 URL/错误、超时只报子命令名）；pytest 的 `new_context` 失败给 `env.auth-state-bad` 安全摘要、`add_init_script` 失败给 `env.browser-launch` 安全摘要（均 `原文已隐去`），`launch`/`new_page`/`goto`/`collect`/`shot` 用 auth-state 值 + 完整 URL 凭据清洗（不剥离脚本结构，可能保留静态 JS 关键字或 URL 形态值裸路径片段；无已知值/完整 URL 凭据，见 [`docs/06-ROADMAP.md`](06-ROADMAP.md) N9）。**facts JSON 与 PNG**：成功才写 `.aat/facts/<page>.json` + `<page>.png`；校验/缺失/坏文件/注入/launch/goto/collect/shot 失败不写/不覆盖 `.aat/facts/<page>.json`（校验/启动/注入/goto/collect 失败不产生 PNG）；`shot` 已成功而随后 `close` 失败时 `<page>.png` 可能已写入/覆盖（无 `.json`）；`shot` 自身失败也可能留下部分 PNG（未实测）。已知 cookie/localStorage/sessionStorage 值、文件原文与注入步骤的 state/JS 不进日志、`--json`、stderr、facts（`--no-log` 同样成立）
 - `gen` 生成的 `playwright.config.ts`（Node 执行器）会带上 `storageState`，并生成 `support/auth.ts` 用 `addInitScript` 恢复 `sessionStorage`；`run` 直接复用
-- `run`/`smoke` 执行期不接实时 CLI 会话：登录态经 `auth-state.json` 交接；准备步骤（哪次 `login`/`recon` 产出的登录态与事实卡）记在 `results.json.setup` 与报告「准备步骤」一节
+- `run`/`smoke` 执行期不接实时 CLI 会话：登录态经 `auth-state.json` 交接；准备步骤引用记在 `results.json.setup` 与报告「准备步骤」一节（**最近准备步骤引用**：最近一次成功 `login`（含 `--save-only`）的 `state.json`；不校验本轮 `browser.authState`；不代表本轮实际使用）
 
 > `auth-state.json` 里有登录凭据，**不要提交到版本库**。
 
@@ -390,4 +390,4 @@ aatpy.cmd pipeline --check                :: 一条命令：gen → verify → r
 
 退出码：`0` 通过 · `1` 内容不达标 · `2` 用法错 · `3` 环境问题 · `4` 需要人工（`login` 的待验证码 `human.captcha-required` / 登录超时 `human.login-timeout`）。
 
-> 最后核对：v0.9.0 · 2026-12-15 · 对应 aatpy 21 命令 / 592 测试
+> 最后核对：v0.9.0 · 2026-12-15 · 对应 aatpy 21 命令 / 618 测试

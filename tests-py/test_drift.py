@@ -22,8 +22,11 @@ def copy_docs(dst: Path) -> Path:
     return dst
 
 
-def errors_for(dst: Path, skill_md: str | None = None) -> list[dict]:
-    _, errors = check_drift.check(dst, skill_md=skill_md)
+def errors_for(dst: Path, skill_md: str | None = None, *,
+               install_contract=None, driver_contract=None) -> list[dict]:
+    _, errors = check_drift.check(dst, skill_md=skill_md,
+                                  install_contract=install_contract,
+                                  driver_contract=driver_contract)
     return errors
 
 
@@ -221,6 +224,191 @@ class DriftMutationTest(unittest.TestCase):
         text = messages(errors)
         self.assertIn("布尔 flag 集合", text)
         self.assertIn("save-only", text)
+
+
+class InstallAssetContractTest(unittest.TestCase):
+    """N6：安装资产单一映射（install 7 / skill 7 / zip=dist=bundle 9）与变异。"""
+
+    def test_asset_map_counts_and_sources(self):
+        counts = {k: len(check_drift._expected_assets(k))
+                  for k in ("install", "skill_claim", "zip", "dist", "bundle")}
+        self.assertEqual(counts, {"install": 7, "skill_claim": 7, "zip": 9, "dist": 9, "bundle": 9})
+        contract = check_drift._install_contract()
+        for kind in ("install", "zip", "dist", "bundle"):
+            self.assertEqual(contract[kind], check_drift._expected_assets(kind), kind)
+        self.assertEqual(check_drift._skill_claim(SKILL_MD), check_drift._expected_assets("skill_claim"))
+        from aatpy.cli.commands import install as install_mod
+        self.assertEqual(set(install_mod.LAUNCHER_NAMES), {"aatpy.sh", "aatpy.cmd"})
+        from check_dist import REQUIRED as DIST_REQUIRED
+        from check_install import REQUIRED as ZIP_REQUIRED
+        self.assertEqual(set(DIST_REQUIRED), check_drift._expected_assets("dist"))
+        self.assertEqual(set(ZIP_REQUIRED), check_drift._expected_assets("zip"))
+        import ast
+        literals = {n.value for n in ast.walk(ast.parse(
+            (ROOT / "tools" / "build-offline-bundle.py").read_text(encoding="utf-8")))
+            if isinstance(n, ast.Constant) and isinstance(n.value, str)}
+        self.assertTrue(check_drift._expected_assets("bundle") <= literals)
+
+    def test_skill_claim_drift_mutations(self):
+        with tempfile.TemporaryDirectory() as d:
+            dst = copy_docs(Path(d))
+            # 改错一个随包文件声称
+            errors = errors_for(dst, skill_md=SKILL_MD.replace("`requirements-pytest.txt`", "`requirements-old.txt`"))
+            text = messages(errors)
+            self.assertIn("SKILL_MD", text)
+            self.assertIn("随包文件声称", text)
+            self.assertIn("requirements-pytest.txt", text)
+            # 新增未知声称
+            errors = errors_for(dst, skill_md=SKILL_MD.replace("本目录随包文件：", "本目录随包文件：`JUNK.md`、", 1))
+            text = messages(errors)
+            self.assertIn("SKILL_MD", text)
+            self.assertIn("多出", text)
+            self.assertIn("JUNK.md", text)
+            # 删除 DATA-MODEL.md 声称
+            errors = errors_for(dst, skill_md=SKILL_MD.replace("`DATA-MODEL.md`", ""))
+            text = messages(errors)
+            self.assertIn("SKILL_MD", text)
+            self.assertIn("DATA-MODEL.md", text)
+
+    def test_install_contract_source_mutations(self):
+        base = check_drift._install_contract()
+        cases = [
+            ("install", "requirements-pytest.txt", "aatpy/cli/commands/install.py"),
+            ("zip", "USAGE.md", "tools/check_install.py"),
+            ("dist", "IT-WHITELIST.md", "tools/check_dist.py"),
+            ("bundle", "DATA-MODEL.md", "tools/build-offline-bundle.py"),
+        ]
+        with tempfile.TemporaryDirectory() as d:
+            dst = copy_docs(Path(d))
+            for kind, target, file_hint in cases:
+                with self.subTest(kind=kind, target=target):
+                    bad = {k: set(v) for k, v in base.items()}
+                    bad[kind].discard(target)
+                    errors = errors_for(dst, install_contract=bad)
+                    text = messages(errors)
+                    self.assertIn(file_hint, text)
+                    self.assertIn(target, text)
+                    self.assertIn("N6" if False else "缺少", text)
+
+    def test_n10_old_skill_text_and_missing_tokens(self):
+        with tempfile.TemporaryDirectory() as d:
+            dst = copy_docs(Path(d))
+            old = SKILL_MD.replace("不会自动改 `browser.cli`", "离线时改成随包/本机路径", 1)
+            errors = errors_for(dst, skill_md=old)
+            text = messages(errors)
+            self.assertIn("SKILL_MD", text)
+            self.assertIn("N10", text)
+            self.assertIn("旧文案回退", text)
+            for tok in ("AATPY_NODE", "vendored_cli()", "不会自动改"):
+                with self.subTest(tok=tok):
+                    errors = errors_for(dst, skill_md=SKILL_MD.replace(tok, "X"))
+                    self.assertIn("N10", messages(errors))
+                    self.assertIn("SKILL_MD", messages(errors))
+
+
+class DriverContractTest(unittest.TestCase):
+    """N6：--driver 文档/代码静态契约（run 完整语义；recon 合法值；非法值边界不变）。"""
+
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.dst = self._fresh()
+
+    def tearDown(self):
+        self.tmp.cleanup()
+
+    def _fresh(self) -> Path:
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        return copy_docs(Path(tmp.name))
+
+    def _mutated(self, rel: str, old: str, new: str, *, all_=False, **kwargs) -> list[dict]:
+        p = self.dst / rel
+        text = p.read_text(encoding="utf-8")
+        self.assertIn(old, text, f"变异基准不存在：{rel} / {old[:50]}")
+        p.write_text(text.replace(old, new) if all_ else text.replace(old, new, 1), encoding="utf-8")
+        return errors_for(self.dst, **kwargs)
+
+    def test_driver_contract_positive(self):
+        code = check_drift._driver_contract()
+        self.assertEqual(code["run"]["values"], {"node", "pytest"})
+        self.assertEqual(code["recon"]["values"], {"cli", "pytest"})
+        self.assertTrue(code["recon"]["default_cli"])
+        self.assertTrue(code["recon"]["branches"])
+        self.assertEqual(set(check_drift.DRIVER_CONTRACT["run"]["values"]), {"node", "pytest"})
+        self.assertEqual(set(check_drift.DRIVER_CONTRACT["recon"]["values"]), {"cli", "pytest"})
+
+    def test_run_doc_value_mutation(self):
+        errors = self._mutated("docs/02-CLI-CONTRACT.md", "--driver <node|pytest>", "--driver <node|cli>")
+        text = messages(errors)
+        self.assertIn("docs/02-CLI-CONTRACT.md", text)
+        self.assertIn("run --driver", text)
+        self.assertIn("--driver", text)
+
+    def test_run_doc_tokens_mutations(self):
+        cases = [
+            ("docs/02-CLI-CONTRACT.md", "不重新生成用例", "", "docs/02-CLI-CONTRACT.md", "--driver"),
+            ("docs/01-WORKFLOW.md", "只选执行器、不重新生成用例", "不重新生成用例", "docs/01-WORKFLOW.md", "--driver"),
+            ("docs/05-ADAPTERS.md", "run --driver node|pytest", "run --driver node", "docs/05-ADAPTERS.md", "run --driver node|pytest"),
+            ("README.md", "不重新生成用例", "", "README.md", "不重新生成用例"),
+            ("SKILL_MD", None, None, "SKILL_MD", "--driver node"),
+        ]
+        for rel, old, new, file_hint, msg_hint in cases:
+            with self.subTest(rel=rel, msg_hint=msg_hint):
+                if rel == "SKILL_MD":
+                    errors = errors_for(self.dst, skill_md=SKILL_MD.replace("--driver node", "--driver x"))
+                else:
+                    errors = self._mutated(rel, old, new)
+                self.assertIn(file_hint, messages(errors))
+                self.assertIn(msg_hint, messages(errors))
+
+    def test_usage_bad_value_row_mutations(self):
+        errors = self._mutated("docs/02-CLI-CONTRACT.md", "`run --driver` / `run --run` 无值或非法",
+                               "`run --run` 无值或非法")
+        self.assertIn("docs/02-CLI-CONTRACT.md", messages(errors))
+        self.assertIn("run --driver", messages(errors))
+        # 防假承诺：usage.bad-value 行不得新增 recon --driver
+        self.dst = self._fresh()
+        errors = self._mutated("docs/02-CLI-CONTRACT.md", "`run --driver` / `run --run` 无值或非法",
+                               "`run --driver` / `run --run` / `recon --driver` 无值或非法")
+        text = messages(errors)
+        self.assertIn("docs/02-CLI-CONTRACT.md", text)
+        self.assertIn("recon --driver", text)
+
+    def test_recon_doc_mutations(self):
+        errors = self._mutated("docs/02-CLI-CONTRACT.md", "--driver <cli|pytest>", "--driver <cli|node>")
+        text = messages(errors)
+        self.assertIn("docs/02-CLI-CONTRACT.md", text)
+        self.assertIn("recon --driver", text)
+        self.dst = self._fresh()
+        errors = self._mutated("docs/02-CLI-CONTRACT.md", "`browser.driver=pytest`", "`browser.driver=other`")
+        self.assertIn("docs/02-CLI-CONTRACT.md", messages(errors))
+        self.assertIn("browser.driver=pytest", messages(errors))
+        self.dst = self._fresh()
+        errors = self._mutated("docs/05-ADAPTERS.md", "`browser.driver=pytest`", "`browser.driver=other`", all_=True)
+        self.assertIn("docs/05-ADAPTERS.md", messages(errors))
+        self.assertIn("browser.driver=pytest", messages(errors))
+
+    def test_readme_recon_row_mutation(self):
+        p = self.dst / "README.md"
+        lines = p.read_text(encoding="utf-8").splitlines(keepends=True)
+        for i, line in enumerate(lines):
+            if line.startswith("| `recon`"):
+                lines[i] = line.replace("`--driver` ", "")
+                break
+        p.write_text("".join(lines), encoding="utf-8")
+        errors = errors_for(self.dst)
+        self.assertIn("README.md", messages(errors))
+        self.assertIn("recon 命令行缺少 --driver", messages(errors))
+
+    def test_driver_contract_override_mutations(self):
+        errors = errors_for(self.dst, driver_contract={"run": {"values": ["node", "pytest", "cli"]},
+                                                       "recon": {"values": ["cli"]}})
+        text = messages(errors)
+        self.assertIn("aatpy/cli/commands/run.py", text)
+        self.assertIn("aatpy/cli/commands/recon.py", text)
+        self.assertIn("docs/02-CLI-CONTRACT.md", text)
+        self.assertIn("--driver", text)
+        self.assertIn("cli", text)
 
 
 if __name__ == "__main__":

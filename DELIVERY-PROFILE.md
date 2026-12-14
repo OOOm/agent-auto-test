@@ -10,9 +10,9 @@ Next review: when triggers, branch protection, release steps, path filters, or r
 | # | Fact | Value | Status | Evidence |
 |---|---|---|---|---|
 | 1 | Triggers | `pull_request`（所有分支）+ `push` 到 `main`；单 job `offline checks`（步骤：`python tools/check.py` → `check_docs.py` → `check_labels.py`；`timeout-minutes: 5`；`concurrency` cancel-in-progress；无 path filter） | verified | `.github/workflows/ci.yml`（2026-12-15 核对）；PR #97 run `49346362104`、main run `49348499720` |
-| 2 | Cost per run | 本地 `python3 tools/check.py`（编译 + 592 tests）≈ **26–29 s**（2026-12-15 本机 27.3 s；003 收尾 26.1–28.9 s）；CI 单 job 近期实测 **26–47 s**（随平台波动，单次样本）：004 PR #100 `49355710831` 47 s；003 PR `49340101637` 39 s、`49343862444` 44 s、`49346362104` 46 s；003 的 main run `49348499720` 35 s；002 PR 26–37 s（5 runs：`49292760804`、`49297470510`、`49301378729`、`49306816695`、`49311172443`）；002 的 main run `49314024870` 44 s；004 main run 待合并后按 Next review 记录，不追逐未来 run | verified | 本地 `time python3 tools/check.py`；`gh run list/view`（2026-12-15）；`missions/ATO-2026-002/flow/FLOW-REVIEW-001.md`、`missions/ATO-2026-003/flow/FLOW-REVIEW-001.md` |
+| 2 | Cost per run | 本地 `python3 tools/check.py`（编译 + **618** tests）≈ **26–29 s**（2026-12-15 本机 27.3–27.6 s，005 实现后 2 次：27.322 s / 27.547 s；003 收尾 26.1–28.9 s）；CI 单 job 近期实测 **26–47 s**（随平台波动，单次样本）：**004 PR #100 3 runs**：`49355710831` 47 s、`49358297159` 47 s、`49360164152` 40 s；**004 main** `49362118917` 33 s；005 首个 PR run 待 PR 首跑后补记（Next review 补最终 head/main run）；003 PR `49340101637` 39 s、`49343862444` 44 s、`49346362104` 46 s；003 的 main run `49348499720` 35 s；002 PR 26–37 s（5 runs：`49292760804`、`49297470510`、`49301378729`、`49306816695`、`49311172443`）；002 的 main run `49314024870` 44 s | verified | 本地 `time python3 tools/check.py`（2 次）；`gh run view`（job 时长 47/47/40/33 s）与 `gh run list`（2026-12-15）；`missions/ATO-2026-002/flow/FLOW-REVIEW-001.md`、`missions/ATO-2026-003/flow/FLOW-REVIEW-001.md`、PR #100 |
 | 3 | Required checks | **无法配置必过检查**：私有仓 + 免费计划，`branches/main/protection` 返回 **403**（`Upgrade to GitHub Pro or make this repository public…`）；按 **DECISION-004**（默认 A：不设必过检查）以**协议合并**执行：PR + Review APPROVE + CI 绿 + DOC-SYNC 记录后由 Owner-Agent 合并；本轮不尝试平台变更 | unverified（平台不可达，已复现；协议替代已由 DECISION-004 接受） | `gh api repos/OOOm/agent-auto-test/branches/main/protection` → 403；`#12` MISSION-EVIDENCE（DECISION-004）；`docs/06-ROADMAP.md` 与本档案 |
-| 4 | How a change lands | 规则：PR + Review APPROVE + CI 绿 + DOC-SYNC 记录后由 Owner-Agent 合并，不直推；实证：PR #97 squash `dfa0e5a`（2026-12-15）、PR #94 squash `0173b27`（2026-12-14）；历史初始化与改名两次直推发生在 Mission 之前 | verified | `git log --oneline main`；`gh pr view 94/97`（MERGED）；`missions/ATO-2026-002/flow/FLOW-REVIEW-001.md`、`missions/ATO-2026-003/flow/FLOW-REVIEW-001.md` |
+| 4 | How a change lands | 规则：PR + Review APPROVE + CI 绿 + DOC-SYNC 记录后由 Owner-Agent 合并，不直推；实证：PR #100 squash `11bf9ea`（2026-12-15）、PR #97 squash `dfa0e5a`（2026-12-15）、PR #94 squash `0173b27`（2026-12-14）；历史初始化与改名两次直推发生在 Mission 之前 | verified | `git log --oneline main`；`gh pr view 94/97/100`（MERGED）；`missions/ATO-2026-002/flow/FLOW-REVIEW-001.md`、`missions/ATO-2026-003/flow/FLOW-REVIEW-001.md` |
 | 5 | How it ships | 不发 PyPI/npm；"交付"= 打 `vX.Y.Z` tag + GitHub Release + 离线 zip（按需构建）。当前 latest tag/Release = **v0.8.0**；**v0.9.0 未发布**（无 v0.9.0 tag/Release；版本文件已是 0.9.0；仓库**无 dist**（无 `dist/` 目录））；历史已发范围 **v0.1.0–v0.8.0（24 个 tag / 24 个 Release）**。发布/SPEC 决策由 Human Owner 决定，本档案只记事实、不代决 | verified（发布状态事实；发布/SPEC 决定未做） | `git tag -l --sort=-v:refname`（latest v0.8.0，24 个）；`gh release list --limit 100`（latest v0.8.0，24 个）；`git tag -l v0.9.0` 空；`ls dist` 不存在；`aatpy/__init__.py` / `package.json` / `pyproject.toml` = 0.9.0 |
 | 6 | Docs and small changes | 无 path filter：docs / README / CHANGELOG / 本档案 / 锁文件改动与代码改动同价，都跑同一个 `offline checks` job（`check.py` → `check_docs.py` → `check_labels.py`）；无 docs-only 专用 job | verified | `.github/workflows/ci.yml`（无 `paths` 过滤、单 job 3 步）；2026-12-15 复核 |
 
@@ -23,7 +23,7 @@ Expected runs per reviewable change: 1 change-request + 1 main（单 Mission 单
 Rule: 一个 Mission 一个 PR；PR 只开一次，review 意见与 docs 收尾折叠回同一 PR；合并后不再向 main 补丁；
       PR + Review APPROVE + CI 绿 + DOC-SYNC 记录后由 Owner-Agent 合并
 Path-aware job: no（单 job 只跑离线检查，不跑浏览器；docs 与代码同价）
-Project tracking: 无 GitHub Project（#98 声明）；进度以 issue 状态、lane/* 标签、PR 与协议评论为准
+Project tracking: 无 GitHub Project（#98/#101 声明）；进度以 issue 状态、lane/* 标签、PR 与协议评论为准
 ```
 
 实际 batching（以 FLOW-REVIEW 记录为准）：
@@ -32,15 +32,16 @@ Project tracking: 无 GitHub Project（#98 声明）；进度以 issue 状态、
 |---|---|---|---|---|
 | ATO-2026-002 | #94 | 5 | 1 | 实际 **5+1**（5 PR + 1 main）；4 轮 REVISE 返工 push 各重跑同一 PR；目标 1+1 |
 | ATO-2026-003 | #97 | 3 | 1 | 实际 **3+1**（3 PR + 1 main）；2 次 docs-only 收尾（O1–O4、F1）重跑同一 PR；0 次代码 REVISE；目标 1+1 |
-| ATO-2026-004 | 本 PR | 目标 1 | 目标 1 | A0 文档/元数据；返工 push 只重跑同一 PR；实际由 FLOW-REVIEW 记录 |
+| ATO-2026-004 | #100 | 3 | 1 | 实际 **3+1**（3 PR runs `49355710831`/`49358297159`/`49360164152` + main `49362118917`）；2 次收尾（O1–O5、F1）重跑同一 PR；目标 1+1 |
+| ATO-2026-005 | 本 PR | 目标 1 | 目标 1 | A1 bugfix；目标 1+1 / 实际待 FLOW-REVIEW 记录 |
 
-> `1 change-request + 1 main` 是目标而非硬上限：返工 / docs 收尾导致同一 PR 多次 run，不额外产生 main run；**002 实际 5+1、003 实际 3+1**，已列在上表。无 GitHub Project；不新建 Project 或 label。
+> `1 change-request + 1 main` 是目标而非硬上限：返工 / docs 收尾导致同一 PR 多次 run，不额外产生 main run；**002 实际 5+1、003 实际 3+1、004 实际 3+1**，已列在上表；005 目标 1+1，实际待 FLOW-REVIEW。无 GitHub Project；不新建 Project 或 label。
 
 ## Unverified
 
 - **Fact 3**：403 仍复现；不设必过检查已按 **DECISION-004** 接受（**协议合并**：PR + Review APPROVE + CI 绿 + DOC-SYNC 记录 → Owner-Agent 合并），未在平台配置必过检查；若仓库公开或升级 Pro，再评估 ruleset。不声称已配置 required checks。
 - **发布 / SPEC**：latest tag/Release = v0.8.0；v0.9.0 未发布；仓库无 dist（无 `dist/` 目录）；是否/何时发布 v0.9.0、构建离线包、SPEC 口径由 Human Owner 决定，本档案不代决、本 Mission 不创建 tag/Release。
-- **已知残差（非本档案 Facts 1–6；本 Mission 不修）**：`SKILL_MD` 内 `browser.cli` / `AATPY_NODE` 文案残差（`N10`；`aatpy/**` forbidden）；`package-lock.json` 根 `devDependencies` 与 `package.json` 漂移（`N11`；本 Mission 仅对齐两处根版本）；其他 N9/N7/N8/R3b/N6/N2 见 `docs/06-ROADMAP.md`。
+- **已知残差（非本档案 Facts 1–6；005 不修）**：`package-lock.json` 根 `devDependencies` 与 `package.json` 既有漂移（`N11`，仅登记，不声称一致）；N9（auth-state 非注入错误静态 JS/裸片段边界）、N7（证据边界）、N8（安全扫尾）、R3b（离线 Python 栈 wheels）、参数表三处维护（欠账 #4，旧 #5）与 `recon --driver` 非法值边界（未校验/未承诺）见 `docs/06-ROADMAP.md`。**#1 指纹键名、N2、N6、N10 已于 ATO-2026-005 关闭**；不声称 N11/其他残差已修。
 - **未新增自动验证**：未配置 required checks、未做 GitHub Project API 全量枚举、未执行发布动作；Fact 3 的 `gh api …/protection → 403` 探针已执行（结果 unverified/平台不可达）；不伪造验证。CI 时间随运行波动，见 Fact 2 的范围与 run id。
 
 ## Rules

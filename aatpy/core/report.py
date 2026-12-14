@@ -1,5 +1,16 @@
-"""报告渲染与交付闸门（Python 版，与 Node 版同结构）。"""
+"""报告渲染与交付闸门（Python 版，与 Node 版同结构）。
+
+`python_version(run)` 是 Python 版本读取的唯一入口（Markdown/HTML 共用）：
+新结果 `fingerprint.python` → 旧结果 `fingerprint.node` → `-`；不双写、不迁移旧结果。
+有 `setup` 时报告会附“最近准备步骤引用”说明（N2；无 setup 输出与旧版一致）。
+"""
 from aatpy.core.plan import PlanError, case_asserts  # noqa: F401
+
+
+def python_version(run: dict) -> str:
+    """Python 版本：新写 `fingerprint.python`，兼容旧 `node`，都无则 `-`。"""
+    f = run.get("fingerprint") or {}
+    return str(f.get("python") or f.get("node") or "-")
 
 
 def _join_setup_tail(parts: list[str]) -> str:
@@ -7,7 +18,10 @@ def _join_setup_tail(parts: list[str]) -> str:
 
 
 def render_setup_markdown(run: dict) -> list[str]:
-    """准备步骤（`results.json.setup`）：只引用 runId/browserSessionId，不含凭据。"""
+    """准备步骤（`results.json.setup`）：只引用 runId/browserSessionId，不含凭据。
+
+    有 setup 时在列表后附“最近准备步骤引用”说明；没有 setup 返回空列表（输出不变）。
+    """
     setup = run.get("setup")
     if not isinstance(setup, dict) or not setup:
         return []
@@ -30,6 +44,10 @@ def render_setup_markdown(run: dict) -> list[str]:
                      f"{_join_setup_tail(extra)}")
     if len(lines) == 3:
         return []
+    lines += [
+        "",
+        "> 说明：准备步骤是**最近准备步骤引用**；登录取项目最近一次成功 `login`（含 `login --save-only`）的 `.aat/login/state.json`，不校验本轮 `browser.authState` 或登录态是否仍有效；页面事实卡只列被 plan 引用到锚点且有 `runId` 的项；不代表本轮实际使用了它们。",
+    ]
     return lines
 
 
@@ -46,7 +64,7 @@ def render_markdown(run: dict, triage: dict | None, plan: dict | None, trace_ids
         f"# 测试报告 · {(plan or {}).get('feature', run.get('runId', ''))}",
         "",
         f"- run-id：`{run.get('runId')}`",
-        f"- 环境：{f.get('os', '-')} · {f.get('browser', '-')} · {f.get('runner', '-')} · Python {f.get('node', '-')}",
+        f"- 环境：{f.get('os', '-')} · {f.get('browser', '-')} · {f.get('runner', '-')} · Python {python_version(run)}",
         f"- 开始时间：{run.get('startedAt', '-')}",
         f"- 结果：{s.get('total', 0)} 条，{s.get('passed', 0)} 通过 / {s.get('failed', 0)} 失败 / {s.get('skipped', 0)} 跳过",
         "",

@@ -1,5 +1,6 @@
 """run 命令：pytest 退出码与 0 收集必须映射成失败（标准库 unittest）。"""
 import json
+import sys
 import tempfile
 import unittest
 from pathlib import Path
@@ -280,6 +281,23 @@ class RunUrlSecretScrubTest(unittest.TestCase):
             self.assertNotIn(bad, text)
         self.assertIn("token=***", text)
         self.assertIn("phone=13800138000", text)
+
+
+class FingerprintWriteTest(unittest.TestCase):
+    """D1/D3：真实 run 写 python（不写 node），schemaVersion 保持 1。"""
+
+    def test_run_writes_python_fingerprint_without_node(self):
+        with tempfile.TemporaryDirectory() as d:
+            (Path(d) / "tests").mkdir()
+            tests = [{"nodeid": "tests/test_x.py::test_case_01_ok", "outcome": "passed", "duration": 0.1}]
+            with patch.object(run_cmd.subprocess, "run", side_effect=_fake_pytest(tests, 0)):
+                result = run_cmd.run(_ctx(d))
+            self.assertEqual(result["exitCode"], 0)
+            doc = _results(d)
+            self.assertEqual(doc["schemaVersion"], 1, "results.json schemaVersion 保持 1")
+            self.assertEqual(doc["fingerprint"]["python"], sys.version.split()[0])
+            self.assertNotIn("node", doc["fingerprint"], "新结果不写 node（不双写）")
+            self.assertNotIn("fingerprint.node", json.dumps(doc, ensure_ascii=False))
 
 
 if __name__ == "__main__":

@@ -15,10 +15,7 @@ WHEELS = ("pytest-8.4.2-py3-none-any.whl", "pytest_playwright-0.10.0-py3-none-an
           "playwright-1.66.0-py3-none-win_amd64.whl", "colorama-0.4.6-py2.py3-none-any.whl")
 
 
-def build_zip(path: Path, commands,
-              extra=("requirements.txt", "requirements-pytest.txt", "install.cmd", "aatpy.cmd",
-                     "USAGE.md", "SKILL.md"),
-              wheels=WHEELS) -> Path:
+def build_zip(path: Path, commands, extra=REQUIRED, wheels=WHEELS) -> Path:
     with zipfile.ZipFile(path, "w") as z:
         z.writestr("aatpy/cli/commands/__init__.py", "")
         for name in commands:
@@ -46,8 +43,7 @@ class CheckDistTest(unittest.TestCase):
                 z.writestr("aatpy/cli/commands/__init__.py", "")
                 for name in expected_commands():
                     z.writestr(f"aatpy/cli/commands/{name}.py", "")
-                for name in ("requirements.txt", "requirements-pytest.txt", "install.cmd",
-                             "aatpy.cmd", "USAGE.md", "SKILL.md"):
+                for name in REQUIRED:
                     z.writestr(name, "")
                 z.writestr("wheels/pytest-8.4.2-py3-none-any.whl", "")
                 z.writestr("wheels/pytest_playwright-0.10.0-py3-none-any.whl", "")
@@ -59,8 +55,7 @@ class CheckDistTest(unittest.TestCase):
         """v0.3.1 的教训：包缺 SKILL.md，客户端就认不出这是技能。"""
         with tempfile.TemporaryDirectory() as d:
             path = build_zip(Path(d) / "noskill.zip", expected_commands(),
-                             extra=("requirements.txt", "requirements-pytest.txt", "install.cmd",
-                                    "aatpy.cmd", "USAGE.md"))
+                             extra=tuple(n for n in REQUIRED if n != "SKILL.md"))
             self.assertIn("zip 缺文件：SKILL.md", "\n".join(verify(path)))
 
     def test_missing_pytest_requirements_is_reported(self):
@@ -68,8 +63,27 @@ class CheckDistTest(unittest.TestCase):
         self.assertIn("requirements-pytest.txt", REQUIRED)
         with tempfile.TemporaryDirectory() as d:
             path = build_zip(Path(d) / "noreqpytest.zip", expected_commands(),
-                             extra=("requirements.txt", "install.cmd", "aatpy.cmd", "USAGE.md", "SKILL.md"))
+                             extra=tuple(n for n in REQUIRED if n != "requirements-pytest.txt"))
             self.assertIn("zip 缺文件：requirements-pytest.txt", "\n".join(verify(path)))
+
+    def test_missing_new_required_assets_are_reported(self):
+        """N6：DATA-MODEL.md / CLI-CONTRACT.md / IT-WHITELIST.md 已补齐为离线包必检项。"""
+        for name in ("DATA-MODEL.md", "CLI-CONTRACT.md", "IT-WHITELIST.md"):
+            with self.subTest(name=name):
+                self.assertIn(name, REQUIRED)
+                with tempfile.TemporaryDirectory() as d:
+                    path = build_zip(Path(d) / "missing.zip", expected_commands(),
+                                     extra=tuple(n for n in REQUIRED if n != name))
+                    self.assertIn(f"zip 缺文件：{name}", "\n".join(verify(path)))
+
+    def test_required_lists_align_between_check_dist_and_check_install(self):
+        import check_install
+        self.assertEqual(len(REQUIRED), 9)
+        self.assertEqual(set(REQUIRED), set(check_install.REQUIRED))
+        self.assertEqual(set(REQUIRED), {
+            "requirements.txt", "requirements-pytest.txt", "USAGE.md", "DATA-MODEL.md",
+            "CLI-CONTRACT.md", "aatpy.cmd", "SKILL.md", "install.cmd", "IT-WHITELIST.md",
+        })
 
     def test_bundle_builder_ships_pytest_requirements_and_node_guidance(self):
         """R3/G4：打包脚本复制 requirements-pytest.txt，生成文案对齐 Node 栈（不再说 greenlet 无法绕开）。"""
@@ -115,6 +129,9 @@ class CheckDistTest(unittest.TestCase):
                 readme = z.read("README-offline.md").decode("utf-8")
                 skill = z.read("SKILL.md").decode("utf-8")
         self.assertIn("requirements-pytest.txt", names)
+        self.assertIn("DATA-MODEL.md", names)
+        self.assertIn("CLI-CONTRACT.md", names)
+        self.assertIn("IT-WHITELIST.md", names)
         self.assertIn("requirements-pytest.txt", readme)
         self.assertIn("Node.js", readme)
         self.assertIn("Node 栈", wl)
