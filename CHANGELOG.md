@@ -2,6 +2,24 @@
 
 本项目按 [SemVer](https://semver.org/lang/zh-CN/) 打 tag：`0.x` 阶段 **次版本号**用于新能力，**修订号**用于修 bug。
 
+## v0.5.2（2026-12-14）· 登录态复用：补上 sessionStorage
+
+公司机的 AI 分析得出"登录态无法跨会话保存"（auth-state.json 里 cookies 为 0，
+localStorage 只有 userInfo/vmp_version，注入后仍被踢回登录页）。
+
+**这个结论只对了一半**：它观察到的现象是真的，但根因是
+**Playwright 的 `storageState` 只有 cookies + localStorage，不含 sessionStorage**。
+token 很可能就在 sessionStorage 里。
+
+修复：
+
+- `login` 保存时额外 dump `sessionStorage`，合并进 `auth-state.json` 的 `origins[].sessionStorage`
+- 注入改用 `addInitScript`（在页面脚本执行**之前**写回 localStorage + sessionStorage），
+  再 `goto` ——这是 Playwright 官方推荐的 sessionStorage 恢复方式
+- 文件里没有 sessionStorage 时，格式与原生 storageState 完全一致（旧文件照用）
+
+已用一个"只认 sessionStorage"的测试页验证：注入后页面确实识别为已登录。
+
 ## v0.5.1（2026-12-14）· 登录只需一次，之后全自动
 
 v0.5.0 要人工 `do goto` 再手工 `state-save`，步骤碎。现在一条命令：

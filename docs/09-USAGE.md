@@ -28,7 +28,7 @@
 把安装包丢给它就行——比如在 CodeBuddy 里说：
 
 ```
-这个包你装一下：D:\share\agent-auto-test-v0.5.1-python-3.12-win_amd64.zip
+这个包你装一下：D:\share\agent-auto-test-v0.5.2-python-3.12-win_amd64.zip
 装完把环境自检结果给我
 ```
 
@@ -204,7 +204,14 @@ aatpy.cmd login --url http://你的站点/#/login --save auth-state.json
 ```
 
 它会开一个**可见窗口**；你在里面登录，它检测到登录成功就自动把登录态存成
-`auth-state.json`（cookies + localStorage）。**不用自己找 CLI、不用手动 state-save。**
+`auth-state.json`（cookies + localStorage + **sessionStorage**）。
+
+> **为什么特别提 sessionStorage**：Playwright 的 `storageState` 标准格式只有
+> cookies 与 localStorage。有些系统的 token 只在 `sessionStorage`（甚至内存）里，
+> 用它原生方式保存/恢复就会"登了却仍是登录页"。我们额外 dump 了 sessionStorage，
+> 并用 `addInitScript` 在页面脚本之前写回——这是官方推荐做法。
+
+**不用自己找 CLI、不用手动 state-save。**
 
 之后每轮都无头跑，不再需要人：
 
@@ -294,4 +301,4 @@ aatpy.cmd pipeline --check                :: 一条命令：gen → verify → r
 
 退出码：`0` 通过 · `1` 内容不达标 · `2` 用法错 · `3` 环境问题 · `4` 需要人工（已定义，当前没有命令会返回）。
 
-> 最后核对：v0.5.1 · 2026-12-14 · 对应 aatpy 20 命令 / 251 测试
+> 最后核对：v0.5.2 · 2026-12-14 · 对应 aatpy 20 命令 / 251 测试
