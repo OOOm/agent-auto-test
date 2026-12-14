@@ -24,7 +24,7 @@ AI 做自动化测试翻车，几乎不是"不会写 Playwright 代码"，而是
 
 图：[`assets/arch-layers.svg`](assets/arch-layers.svg)（分层）、[`assets/arch-flow.svg`](assets/arch-flow.svg)（一条命令的数据流）、[`assets/arch-stages.svg`](assets/arch-stages.svg)（流水线）。
 三张图由 `python3 tools/render_arch.py` 生成，与 [`docs/08-IMPLEMENTATION.md`](08-IMPLEMENTATION.md) 同源。
-> ⚠️ 已知延后：`docs/assets/**` 三张图仍是旧版生成物（v0.3.0 / 17 命令 / 旧测试数 209 / 旧分层），`render_arch.py` 文案也未更新；已登记在 [`docs/06-ROADMAP.md`](06-ROADMAP.md) 欠账表（owner + trigger），本 PR 未重跑图源。以本文文字与 [`docs/08-IMPLEMENTATION.md`](08-IMPLEMENTATION.md) 为准。
+> 2026-12-15 已更新至当前架构（v0.9.0 / 21 命令 / 592 测试 / 26 个测试文件）；由 `tools/render_arch.py` 生成，与 `docs/08-IMPLEMENTATION.md` 同源（G5 关闭，见 [`docs/06-ROADMAP.md`](06-ROADMAP.md) 与 [`CHANGELOG.md`](../CHANGELOG.md)）；阶段顺序与 [`docs/01-WORKFLOW.md`](01-WORKFLOW.md) 一致（阶段 0 建目录 → 八阶段 + 可选 login 2.5 位于 ingest 与 recon 之间）。
 
 ```
 ┌──────────────────────────────────────────────────────────────┐
@@ -97,7 +97,7 @@ AI 做自动化测试翻车，几乎不是"不会写 Playwright 代码"，而是
 | 3 | 环境不满足 | 没有浏览器驱动/依赖、没有 Chrome、站点连不上、`schemaVersion` 过新、会话没有打开页 | **停下来问人**，不要自己装东西 |
 | 4 | 需人工介入 | `login` 待验证码（`human.captcha-required`）或登录超时（`human.login-timeout`） | 读验证码 / 在窗口里完成登录后按 `fix` 重跑 |
 
-退出码 3 是硬停。**弱模型最危险的行为就是在环境缺件时自己发明绕过方案**，所以 [`docs/09-USAGE.md`](09-USAGE.md) 明写"停下来问人"。
+退出码 3 是环境硬停（停下来问人），退出码 4 需人工介入（`login` 验证码/超时）；完整 4 类硬停见 [`docs/01-WORKFLOW.md`](01-WORKFLOW.md)。**弱模型最危险的行为就是在环境缺件时自己发明绕过方案**，所以 [`docs/09-USAGE.md`](09-USAGE.md) 明写"停下来问人"。
 
 `code` 前缀 → 退出码的唯一映射在 `aatpy/core/errors.py`：
 

@@ -72,7 +72,7 @@ agent-auto-test/
 
 `docs/`、`scaffold/`、`tests-py/` 属于本仓库，不进安装产物；`install` 复制 `aatpy/`、技能说明（内嵌 `SKILL_MD`）与 `requirements.txt` / `requirements-pytest.txt` / 使用说明（USAGE）——这三项是**必需资产**（缺失即 `content.source-missing`）；数据模型（DATA-MODEL）/ 命令行契约（CLI-CONTRACT）存在时复制。
 
-> ⚠️ 已知延后：`docs/assets/**` 三张架构图仍是旧版生成物（v0.3.0 / 17 命令 / 旧测试数 209 / 旧分层），`tools/render_arch.py` 也未更新；已登记在 [`docs/06-ROADMAP.md`](06-ROADMAP.md) 欠账表（owner + trigger）。以 [`docs/00-ARCHITECTURE.md`](00-ARCHITECTURE.md) 与本文文字为准。
+> 2026-12-15 已重生成：三张图与 `architecture.html` 由 `tools/render_arch.py` 生成（v0.9.0 / 21 命令 / 592 测试 / 26 个测试文件），与 [`docs/00-ARCHITECTURE.md`](00-ARCHITECTURE.md) 同源（G5 关闭，见 [`docs/06-ROADMAP.md`](06-ROADMAP.md) 与 [`CHANGELOG.md`](../CHANGELOG.md)）；阶段顺序与 [`docs/01-WORKFLOW.md`](01-WORKFLOW.md) 一致（阶段 0 建目录 → 八阶段 + 可选 login 2.5 位于 ingest 与 recon 之间）。
 
 ## 依赖规则
 

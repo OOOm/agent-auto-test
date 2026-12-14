@@ -1,23 +1,42 @@
-<!DOCTYPE html>
-<html lang="zh-CN"><head><meta charset="utf-8"><title>agent-auto-test · 架构图</title>
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>agent-auto-test 架构图 · v0.9.0</title>
 <style>
-  body{margin:0;background:#fff;color:#1f2328;
-       font:15px/1.7 -apple-system,BlinkMacSystemFont,"PingFang SC","Microsoft YaHei",sans-serif}
-  .wrap{max-width:1320px;margin:0 auto;padding:40px 32px 80px}
-  h1{font-size:26px;margin:0 0 6px}
-  .sub{color:#57606a;font-size:13px;margin-bottom:28px}
-  figure{margin:0 0 12px;padding:20px 16px;border:1px solid #e3e6ea;border-radius:12px}
-  img{display:block;width:100%;height:auto}
-  figcaption{margin-top:12px;color:#57606a;font-size:13px}
-  @media print{body{padding:0}.wrap{padding:12px}figure{break-inside:avoid;border:0;padding:0 0 8px}}
-</style></head>
-<body><div class="wrap">
-  <h1>agent-auto-test · 架构图</h1>
-  <div class="sub">v0.3.0 · 生成于 tools/render_arch.py · 与 docs/08-IMPLEMENTATION.md 同源</div>
-  <figure><img src="arch-layers.svg" alt="分层架构">
-    <figcaption><b>分层</b>：模型只做决策；入口做参数白名单与退出码收口；<code>core</code> 是领域逻辑（<code>annotate.py</code> / <code>net.py</code> 仍会碰浏览器与网络，如实记录见 docs/00）；<code>templates</code> 是拷进项目的证据层。</figcaption></figure>
-  <figure><img src="arch-flow.svg" alt="一条命令的数据流">
-    <figcaption><b>数据流</b>：退出码由 <code>code</code> 前缀推导，命令不自己退出；<code>--json</code> 与失败路径都保证 stdout 可解析。</figcaption></figure>
-  <figure><img src="arch-stages.svg" alt="阶段链路">
-    <figcaption><b>阶段</b>：红框是硬停；<code>plan</code> 是唯一必须人过的关；<code>report</code> 不写"没测什么"就不出报告。</figcaption></figure>
-</div></body></html>
+  :root { color-scheme: light; }
+  body { margin: 0; padding: 32px 20px 48px; background: #ffffff; color: #1f2328;
+         font-family: -apple-system, BlinkMacSystemFont, "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", sans-serif; }
+  header, main, footer { max-width: 1280px; margin: 0 auto; }
+  h1 { font-size: 26px; margin: 0 0 8px; }
+  .meta { color: #57606a; font-size: 13.5px; line-height: 1.7; margin: 0 0 24px; }
+  code { background: #f6f8fa; border: 1px solid #d0d7de; border-radius: 4px; padding: 1px 5px; font-size: 0.92em; }
+  figure { margin: 0 0 28px; padding: 14px; border: 1px solid #d0d7de; border-radius: 10px; background: #ffffff; }
+  figure img { display: block; width: 100%; height: auto; }
+  figcaption { color: #57606a; font-size: 13px; line-height: 1.65; margin-top: 10px; }
+  footer { color: #57606a; font-size: 12.5px; border-top: 1px solid #d0d7de; padding-top: 12px; }
+</style>
+</head>
+<body>
+<header>
+  <h1>agent-auto-test 架构图</h1>
+  <p class="meta">v0.9.0 · 21 命令 / 592 测试 / 26 个测试文件 · 由 <code>tools/render_arch.py</code> 生成，与 <code>docs/00-ARCHITECTURE.md</code>、<code>docs/08-IMPLEMENTATION.md</code> 同源</p>
+</header>
+<main>
+  <figure>
+    <img src="arch-layers.svg" alt="五层实际结构与当前真实边界">
+    <figcaption><b>五层</b>：cli → core → templates → scaffold → tests-py；模型只做决策、不写 locator、不改生成物；core/cli 仍直接使用 playwright / net / subprocess（core：annotate · clidriver · net · node_runner；cli：recon · run · doctor），无独立适配器层，两条执行器与两种浏览器驱动按配置分支。</figcaption>
+  </figure>
+  <figure>
+    <img src="arch-flow.svg" alt="一条命令的数据流">
+    <figcaption><b>数据流</b>：退出码由 <code>code</code> 前缀推导，命令不自己退出；<code>command.end</code> 总会收口；<code>--json</code> 与失败路径都保证 stdout 可解析；单栈按配置分支、无独立适配器层。</figcaption>
+  </figure>
+  <figure>
+    <img src="arch-stages.svg" alt="阶段 0 + 八个阶段、可选 login 2.5 与 4 类硬停">
+    <figcaption><b>阶段</b>：阶段 0（建目录，<code>session new</code> / <code>init</code>）之后为八个阶段 <code>doctor → ingest → recon → plan → gen → run → triage → report</code> + 可选 <code>login 2.5</code>（位于 <code>ingest</code> 与 <code>recon</code> 之间，非第 9 主阶段）；红框 / 红虚线是 4 类硬停的可能触发阶段；<code>plan</code> 是唯一必须人确认的关；<code>triage</code> 未定性停下问人，<code>report --check</code> 兜底。</figcaption>
+  </figure>
+</main>
+<footer>v0.9.0 · 21 命令 · 592 测试 · 26 个测试文件 · 图源 <code>tools/render_arch.py</code></footer>
+</body>
+</html>

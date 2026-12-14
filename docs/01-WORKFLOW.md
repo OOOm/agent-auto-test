@@ -8,8 +8,10 @@
 session → doctor → ingest → login → recon → plan           → gen+verify → run → triage → report
   │         │        │        │        │      draft/fill/lint/lock  │        │      │        │
 建会话目录  环境体检  Excel/Word 登录/验证码 事实卡  人确认的清单          用例     结果  定性   交付物+闸门
-           (硬停)              (exit 4)  (硬停)    (人确认)                     (硬停) (硬停)
+          (exit 3)          (exit 4) (exit 3) (人确认/待问)            (exit 3) (停问) (--check)
 ```
+
+上图为阶段链路；括号标出可能触发硬停或人工关的阶段（`doctor` / `login` / `recon` / `plan` / `run` / `triage` / `report`；`ingest` / `gen` 不标）。4 类硬停见下文。
 
 `pipeline` 一条命令覆盖阶段 5→8：`gen → verify → run → [triage] → report --html`，任何一步非 0 就停在那一步。
 
@@ -200,14 +202,16 @@ CLI 驱动默认**保持会话打开**（成功与失败都不 close）：已开
 | 失败定性 | 中 | 规则给候选，人做修正，两者都留痕 |
 | 报告措辞 | 中高 | 允许但受 `--check` 约束 |
 
-## 三个硬停点
+## 四个硬停点
 
-遇到这三种情况，模型必须停下并把原文转述给人，**不许自己想办法**：
+遇到这四种情况，模型必须停下并把原文转述给人，**不许自己想办法**：
 
 1. `doctor` / `run` / `recon` / `do` / `login` 退出码 3：环境缺件（缺 Node/`@playwright/test`/pytest 栈/浏览器/CLI、站点连不上、会话没有打开的页、schemaVersion 过新）
 2. `login` 退出码 4（`human.captcha-required` / `human.login-timeout`）：读验证码图片 / 在窗口里完成登录后按 `fix` 重跑（同 `--session`）
 3. `plan fill` 补不上的锚点：`.aat/questions/questions.json` 里有 `anchor-missing` / `anchor-ambiguous` / `assert-anchor`，附标注图，回一个编号
 4. `report --check` 不通过，或 `plan lint` 同类违规两次不过
+
+> 说明：`plan` 的“人确认”是唯一必须人过的关（另算，不属 4 类硬停）；`triage` 未定性同样停下问人，最终由 `report --check` 拦截。
 
 硬停的输出格式固定（便于人一眼看懂）：
 
