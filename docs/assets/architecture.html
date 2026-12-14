@@ -15,7 +15,7 @@
   <h1>agent-auto-test · 架构图</h1>
   <div class="sub">v0.3.0 · 生成于 tools/render_arch.py · 与 docs/08-IMPLEMENTATION.md 同源</div>
   <figure><img src="arch-layers.svg" alt="分层架构">
-    <figcaption><b>分层</b>：模型只做决策；入口只做参数与收口；<code>core</code> 不碰子进程；<code>adapters</code> 是唯一接触外部技术栈的地方。</figcaption></figure>
+    <figcaption><b>分层</b>：模型只做决策；入口做参数白名单与退出码收口；<code>core</code> 是领域逻辑（<code>annotate.py</code> / <code>net.py</code> 仍会碰浏览器与网络，如实记录见 docs/00）；<code>templates</code> 是拷进项目的证据层。</figcaption></figure>
   <figure><img src="arch-flow.svg" alt="一条命令的数据流">
     <figcaption><b>数据流</b>：退出码由 <code>code</code> 前缀推导，命令不自己退出；<code>--json</code> 与失败路径都保证 stdout 可解析。</figcaption></figure>
   <figure><img src="arch-stages.svg" alt="阶段链路">

@@ -45,7 +45,7 @@
 
   <g>
     <rect x="636" y="80" width="128" height="66" rx="8" fill="#ffffff" stroke="#c9d1d9" stroke-width="1.2"/>
-    <text x="700.0" y="118.0" text-anchor="middle" font-size="13.5" font-weight="600" fill="#1f6feb">core / adapters</text>
+    <text x="700.0" y="118.0" text-anchor="middle" font-size="13.5" font-weight="600" fill="#1f6feb">core / ingest</text>
     
   </g>
 
@@ -53,8 +53,8 @@
 
   <g>
     <rect x="780" y="80" width="128" height="66" rx="8" fill="#ffffff" stroke="#c9d1d9" stroke-width="1.2"/>
-    <text x="844.0" y="109.0" text-anchor="middle" font-size="13.5" font-weight="600" fill="#1f6feb">schema</text>
-    <text x="844.0" y="128.0" text-anchor="middle" font-size="11.5" fill="#57606a">校验</text>
+    <text x="844.0" y="109.0" text-anchor="middle" font-size="13.5" font-weight="600" fill="#1f6feb">产物落盘</text>
+    <text x="844.0" y="128.0" text-anchor="middle" font-size="11.5" fill="#57606a">.aat/ 与 tests/</text>
   </g>
 
   <line x1="910" y1="113" x2="922" y2="113" stroke="#8b949e" stroke-width="1.4"  marker-end="url(#arrow)"/>
@@ -72,6 +72,6 @@
     <text x="1132.0" y="118.0" text-anchor="middle" font-size="13.5" font-weight="600" fill="#1f6feb">退出码</text>
     
   </g>
-<text x="60" y="184" font-size="13" fill="#57606a" text-anchor="start" font-weight="400">失败一律走 AatError：code 前缀决定退出码（usage 2 / content 1 / env 3 / human 4 / internal 1），诊断进 stderr。</text>
+<text x="60" y="184" font-size="13" fill="#57606a" text-anchor="start" font-weight="400">失败一律走 AatError：code 前缀决定退出码（usage 2 / content 1 / env 3 / internal 1；human 4 已定义未产出），诊断进 stderr。</text>
 <text x="60" y="206" font-size="13" fill="#57606a" text-anchor="start" font-weight="400">--json 时 stdout 只写一行 JSON（成功是 data，失败是 {error:{code,message,fix,detail}}），消费方永远能 JSON.parse。</text>
 </svg>

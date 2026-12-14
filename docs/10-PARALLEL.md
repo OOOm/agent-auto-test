@@ -1,7 +1,7 @@
 # 10 · 并行与多会话（需求）
 
-> 状态：**已实现**（v0.4.0 待发），跟踪：[#55](https://github.com/OOOm/agent-auto-test/issues/55)
-> 目标读者：决定"要不要做、做到什么程度"的人；以及将来实现它的人。
+> 状态：**已实现**（v0.3.0 起可用），跟踪：[#55](https://github.com/OOOm/agent-auto-test/issues/55)
+> 目标读者：决定"要不要开新会话"的人；以及将来维护它的人。
 
 ## 1. 背景
 
@@ -116,8 +116,7 @@ aatpy session new --name 订单冒烟
 | R2 | 会话目录内所有命令天然隔离（`.aat/`、`tests/`、报告各自独立） | 两会话并发 `pipeline` 互不干扰 |
 | R3 | 非会话目录：命令照常，但 `doctor`/`pipeline` 给一行提示 | 提示文案含 `session new` |
 | R4 | 并发两会话各自 `run`：run-id 不同、报告不串轮 | 两份报告互不含对方用例 |
-| R5 | 并发两会话各自 `run`：run-id 不同、报告不串轮 | 两份报告互不含对方用例 |
-| R6 | 文档：`docs/09` 加"多会话并行"一节；skill 里提示先建会话目录 | 能照着做 |
+| R5 | 文档：[`docs/09-USAGE.md`](09-USAGE.md) 有"多会话并行"一节；技能说明里提示先建会话目录 | 能照着做 |
 
 ## 6. 非功能
 
@@ -133,31 +132,33 @@ aatpy session new --name 订单冒烟
 | # | 断言 |
 |---|---|
 | A1 | `session new` 两次（不同任务名）→ 两个目录，各含 `session.json` |
-| A2 | 两会话同时 `pipeline` → 都成功，各自 `test-report/` 与 `.aat/runs/` 互不可见 |
+| A2 | 两会话同时 `pipeline` → 都成功，各自 `test-report/` 与 `.aat/runs/` 互不可见（**未自动化验证**：`tests-py` 里只有隔离的单会话用例，没有真实并发集成测试） |
 | A3 | 在无 `session.json` 的目录跑 `doctor` → 有一行提示；提示不改变退出码 |
 | A4 | `python tools/check.py` 全绿，新增测试 ≥ 4 条 |
 
-## 8. Phase 2（可选，不急）
+## 8. Phase 2（不做）
 
 如果将来出现"**多个会话共用同一个目录**"的真实需求（比如两个人同时维护一套用例），
-再补工程级互斥锁：`content.project-busy` + 锁过期自愈 + 审计事件。
-本期不做。
+再补工程级互斥锁：工程被占用时拒绝并发写 + 锁过期自愈 + 审计事件。
+**当前不做**：没有这个需求，而且"一个会话一个目录"已经覆盖了并发场景。
 
-## 9. 待定
+## 9. 待定（已定）
 
-| # | 问题 | 倾向 |
+| # | 问题 | 结论 |
 |---|---|---|
-| Q1 | 会话目录放在哪：工作区 `sessions/` 还是用户指定路径 | 默认 `./sessions/`，可用 `--dir` 改 |
+| Q1 | 会话目录放在哪：工作区 `sessions/` 还是用户指定路径 | 默认 `./sessions/`，`--dir` 可改（相对项目根解析） |
 | Q2 | 任务名重复（同名不同秒）怎么处理 | 允许；目录名含时间戳已唯一 |
 | Q3 | 要不要支持"从已有工程复制一份作为会话" | 先不做，`cp -R` 即可 |
 | Q4 | 会话目录攒多了怎么办 | 不做自动清理；使用者自行归档/删除 |
 
-## 10. 工作量
+## 10. 实现落点
 
-| 部分 | 改动 |
+| 部分 | 位置 |
 |---|---|
-| 新增 | `aatpy/cli/commands/session.py`（约 80 行） |
-| 接线 | `doctor` / `pipeline` 各加一行提示（约 10 行） |
-| 文档 | 本篇 + `docs/09` 一节 + skill 提示 |
-| 测试 | ≥ 4 条（建目录、隔离、提示、schema） |
-| 估时 | 1–2 小时 |
+| 命令 | `aatpy/cli/commands/session.py`（126 行：`sanitize` / `is_session_dir` / `session_hint` / `run`） |
+| 模板复用 | `session new` 直接调 `init.py` 的 `write_scaffold()`，与 `init` 同一份模板，避免两处漂移 |
+| 接线 | `doctor` 的 `session.hint`、`pipeline` 的 `sessionHint`（各一行提示，不改变退出码） |
+| 文档 | 本篇 + [`docs/09-USAGE.md`](09-USAGE.md) 的「多会话并行」一节 |
+| 测试 | `tests-py/test_session.py`（15 条：建目录、命名归一、已存在、`--dir` 非目录、提示、schema） |
+
+> 最后核对：v0.3.0 · 2026-12-14 · 对应 aatpy 17 命令 / 209 测试
