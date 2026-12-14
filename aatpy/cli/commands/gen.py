@@ -4,7 +4,7 @@ from pathlib import Path
 
 from aatpy.core.errors import EXIT, content, env
 from aatpy.core.facts import load_facts
-from aatpy.core.gen import UnsupportedAssert, assert_lock_matches, plan_files, write_files
+from aatpy.core.gen import UnsupportedAssert, assert_lock_matches, plan_files, preview_files, sha256, write_files
 from aatpy.core.plan import PlanBadJson, PlanMissing, PlanSchemaTooNew, load_plan
 
 meta = {"name": "gen", "summary": "由 plan + facts 生成 pytest 用例", "usage": "aatpy gen [--force] [--json]"}
@@ -45,21 +45,30 @@ def run(ctx):
         except Exception:
             previous = {}
 
-    result = write_files(root, files, previous=previous, force=bool(flags.get("force")))
-
-    if not flags.get("dry-run"):
+    force = bool(flags.get("force"))
+    dry_run = bool(flags.get("dry-run"))
+    if dry_run:
+        # docs/02 的契约：dry-run 只算清单与 hash，不写生成物、也不写 manifest
+        result = preview_files(root, files, previous=previous, force=force)
+    else:
+        result = write_files(root, files, previous=previous, force=force)
         manifest_path.parent.mkdir(parents=True, exist_ok=True)
         manifest = {
             "schemaVersion": 1,
-            "files": [{"path": f["path"], "sha256": __import__("aatpy.core.gen", fromlist=["sha256"]).sha256(f["content"])} for f in files],
+            "files": [{"path": f["path"], "sha256": sha256(f["content"])} for f in files],
         }
         manifest_path.write_text(json.dumps(manifest, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
 
-    return {"data": {**result, "files": [f["path"] for f in files]}, "exitCode": EXIT["OK"]}
+    return {"data": {**result, "files": [f["path"] for f in files], "dryRun": dry_run}, "exitCode": EXIT["OK"]}
 
 
 def render(d):
-    lines = [f"生成 {len(d['written'])} 个文件" if d["written"] else "没有文件需要写入"]
+    dry = bool(d.get("dryRun"))
+    lines = []
+    if dry:
+        lines.append("dry-run：只算清单与 hash，不写盘")
+    written = d["written"]
+    lines.append(f"{'将生成' if dry else '生成'} {len(written)} 个文件" if written else "没有文件需要写入")
     for w in d["written"]:
         lines.append(f"  + {w['path']}  ({w['bytes']} B)")
     for s in d["skipped"]:

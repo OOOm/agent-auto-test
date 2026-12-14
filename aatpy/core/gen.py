@@ -270,23 +270,46 @@ def assert_lock_matches(root: Path, plan: dict) -> None:
         raise ValueError(f"plan 在 lock 之后被改过（locked {locked} / current {current}）：重新 aat plan lock")
 
 
+def _skip_reason(f: dict, abs_path: Path, previous: dict, force: bool) -> str | None:
+    """这一条该写还是跳过；返回跳过原因，None 表示要写（写盘与 dry-run 共用）。"""
+    if abs_path.exists() and not force:
+        prev = abs_path.read_text(encoding="utf-8")
+        if prev == f["content"]:
+            return "已存在且内容一致"
+        recorded = previous.get(f["path"])
+        ours = recorded is not None and recorded == sha256(prev)
+        if not f.get("generated") and not ours:
+            return "已存在且内容不同（可能是手改；确认可覆盖就加 --force）"
+    return None
+
+
+def _file_record(f: dict) -> dict:
+    return {"path": f["path"], "sha256": sha256(f["content"]), "bytes": len(f["content"].encode("utf-8"))}
+
+
+def preview_files(root: Path, files: list[dict], previous: dict | None = None, force: bool = False) -> dict:
+    """dry-run：只算清单与 hash，不碰盘。"""
+    previous = previous or {}
+    written, skipped = [], []
+    for f in files:
+        reason = _skip_reason(f, Path(root) / f["path"], previous, force)
+        if reason:
+            skipped.append({"path": f["path"], "reason": reason})
+        else:
+            written.append(_file_record(f))
+    return {"written": written, "skipped": skipped}
+
+
 def write_files(root: Path, files: list[dict], previous: dict | None = None, force: bool = False) -> dict:
     previous = previous or {}
     written, skipped = [], []
     for f in files:
         abs_path = Path(root) / f["path"]
-        content = f["content"]
-        if abs_path.exists() and not force:
-            prev = abs_path.read_text(encoding="utf-8")
-            if prev == content:
-                skipped.append({"path": f["path"], "reason": "已存在且内容一致"})
-                continue
-            recorded = previous.get(f["path"])
-            ours = recorded is not None and recorded == sha256(prev)
-            if not f.get("generated") and not ours:
-                skipped.append({"path": f["path"], "reason": "已存在且内容不同（可能是手改；确认可覆盖就加 --force）"})
-                continue
+        reason = _skip_reason(f, abs_path, previous, force)
+        if reason:
+            skipped.append({"path": f["path"], "reason": reason})
+            continue
         abs_path.parent.mkdir(parents=True, exist_ok=True)
-        abs_path.write_text(content, encoding="utf-8")
-        written.append({"path": f["path"], "sha256": sha256(content), "bytes": len(content.encode("utf-8"))})
+        abs_path.write_text(f["content"], encoding="utf-8")
+        written.append(_file_record(f))
     return {"written": written, "skipped": skipped}

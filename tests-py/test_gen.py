@@ -168,5 +168,63 @@ class GenCommandTest(unittest.TestCase):
             self.assertFalse((root / "tests").exists(), "拒绝时不能留下半成品")
 
 
+class DryRunTest(unittest.TestCase):
+    """P1-3：--dry-run 只算清单与 hash，不写生成物、不动 manifest。"""
+
+    def snapshot(self, root: Path) -> list[str]:
+        return sorted(p.relative_to(root).as_posix() for p in root.rglob("*") if p.is_file())
+
+    def test_dry_run_writes_nothing(self):
+        with tempfile.TemporaryDirectory() as d:
+            root = Path(d)
+            make_project(root, PLAN)
+            before = self.snapshot(root)
+            ctx = gen_ctx(root)
+            ctx["flags"] = {"dry-run": True}
+            result = gen_cmd.run(ctx)
+
+            self.assertEqual(self.snapshot(root), before, "dry-run 之后目录文件列表必须一模一样")
+            self.assertTrue(result["data"]["dryRun"])
+            self.assertEqual([w["path"] for w in result["data"]["written"]],
+                             ["tests/test_登录与任务列表.py", "support/evidence.py", "support/pages/登录与任务列表.py"])
+            self.assertTrue(all(w["sha256"].startswith("sha256:") for w in result["data"]["written"]),
+                            "dry-run 也要给出每个文件的 hash")
+            self.assertFalse((root / "tests").exists())
+            self.assertFalse((root / "support").exists())
+            self.assertFalse((root / ".aat" / "gen.json").exists())
+
+    def test_dry_run_keeps_manifest_bytes(self):
+        with tempfile.TemporaryDirectory() as d:
+            root = Path(d)
+            make_project(root, PLAN)
+            manifest = root / ".aat" / "gen.json"
+            sentinel = '{"schemaVersion": 1, "files": [], "note": "dry-run 不许动我"}\n'
+            manifest.write_text(sentinel, encoding="utf-8")
+            before = self.snapshot(root)
+
+            ctx = gen_ctx(root)
+            ctx["flags"] = {"dry-run": True}
+            gen_cmd.run(ctx)
+
+            self.assertEqual(manifest.read_text(encoding="utf-8"), sentinel)
+            self.assertEqual(self.snapshot(root), before)
+
+    def test_real_run_still_writes_files_and_manifest(self):
+        with tempfile.TemporaryDirectory() as d:
+            root = Path(d)
+            make_project(root, PLAN)
+            result = gen_cmd.run(gen_ctx(root))
+
+            self.assertFalse(result["data"]["dryRun"])
+            self.assertTrue((root / "tests" / "test_登录与任务列表.py").exists())
+            manifest = json.loads((root / ".aat" / "gen.json").read_text(encoding="utf-8"))
+            self.assertEqual([f["path"] for f in manifest["files"]],
+                             ["tests/test_登录与任务列表.py", "support/evidence.py", "support/pages/登录与任务列表.py"])
+
+            again = gen_cmd.run(gen_ctx(root))
+            self.assertEqual(again["data"]["written"], [], "第二次生成应全部跳过（幂等）")
+            self.assertEqual({s["reason"] for s in again["data"]["skipped"]}, {"已存在且内容一致"})
+
+
 if __name__ == "__main__":
     unittest.main()
