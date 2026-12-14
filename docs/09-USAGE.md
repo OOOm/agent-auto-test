@@ -1,250 +1,202 @@
 # 09 · 使用说明
 
-> 这份是**给使用者**的：装它、跑它、看懂它的输出。
-> 想知道"为什么这么设计"，看 00–08；想改它，先看 08 的目录与依赖规则。
+> 给**用它的人**：装它、跑通一条、看懂输出、知道卡住时怎么办。
+> 设计取舍看 00–08；这份只讲怎么用。
 
-## 适合谁
+## 它能做什么
 
-- 在 CodeBuddy 里用 AI 写 Web 端到端测试的人（模型按 `docs/09-USAGE.md` 调命令）
-- 不想让 AI 猜选择器、也不想让"全绿"掩盖空白的人
-- 公司机器上装不上浏览器/依赖，需要离线可跑的那部分
+给一个 Web 页面写端到端测试，跑一轮，出一份**带证据**的报告：
 
-**不适合**：接口测试、移动端、需要跨浏览器矩阵的团队（见 `docs/00` 非目标）。
+- 每一步一张截图，失败有截图 + trace
+- 失败会先按规则给候选（A 产品缺陷 / B 测试或环境 / C 用例写错），再由**你**定性
+- 报告必须写清「这一轮没测什么」，否则不给过
 
-## 装在哪
+一句话：**它不猜选择器、不让"全绿"掩盖空白。**
 
-这套东西是「一个 Python CLI + 文档」，不需要装成客户端 skill 也能用。
+## 装
 
-### 有网
+### Windows（公司机，无外网）
+
+拿 `agent-auto-test-python-3.12-win_amd64.zip`：
+
+1. 解压到任意目录（后面叫 `<包>`）
+2. 双击 `<包>\install.cmd`（建 `.venv` + 离线装依赖 + 自检）
+3. 之后在**你的测试工程目录**里，用 `<包>\aatpy.cmd` 代替下面的 `python -m aatpy`
+
+浏览器用**系统已装的 Chrome**，不下载、不联网。
+
+### Mac / Linux / 有网的机器
 
 ```bash
 pip install -r requirements.txt
-python -m aatpy doctor          # 自检：Python / playwright / 系统 Chrome / pytest
+python -m aatpy doctor
 ```
 
-### 公司机（无外网、无 Node）
+`doctor` 四项全绿才算装好：Python ≥3.10、playwright、系统 Chrome（或 Edge）、pytest。
+缺什么它会直接告诉你改哪。
+
+## 第一次：五分钟跑通一条
 
 ```bash
-# 有网的机器上打离线包
-python tools/build-offline-bundle.py --python 3.12
-# → dist/agent-auto-test-python-3.12-win_amd64.zip
-```
+mkdir my-e2e && cd my-e2e
+python -m aatpy init            # 写入 pytest.ini / conftest.py / support/ / plan 样例
 
-目标机：解压 → 双击 `install.cmd` → 用 `aatpy.cmd` 代替下面的 `python -m aatpy`。
+# 1) 先探页面，拿到锚点（选择器由工具生成，不手写）
+python -m aatpy recon --url https://你的站点/某页面
 
-浏览器用**系统已装的 Chrome**（`channel=chrome`），不下载浏览器、不联网。
+# 2) 看 .aat/facts/<页面>.json，锚点 id 形如 anchor-<页>-1
+#    照着它写 plan.json（测什么、期望什么）—— 这一步是你做的判断
+python -m aatpy plan lint       # 逐条挑毛病
+python -m aatpy plan lock       # 冻结清单（之后改清单，gen 会拒绝）
 
-## 5 分钟上手
-
-```bash
-# 1) 装依赖（公司机用离线包，见上一节）
-pip install -r requirements.txt
-
-# 2) 在一个空目录里建工程
-mkdir -p ~/demo && cd ~/demo
-mkdir -p .aat
-cp <仓库>/test/fixtures/svn-repo/plan.example.json plan.json   # 没有就手写，结构见 docs/03
-
-# 3) 体检
-python -m aatpy doctor          # 缺什么会告诉你改哪一行
-
-# 4) 清单：校验 + 冻结
-python -m aatpy plan lint
-python -m aatpy plan lock
-
-# 5) 生成 + 自查
+# 3) 生成 + 自查
 python -m aatpy gen
 python -m aatpy verify
 
-# 6) 跑
-python -m aatpy run
+# 4) 跑
+python -m aatpy run             # 只跑 P0：--smoke
 
-# 7) 报告
+# 5) 看结果
 python -m aatpy report --html --check
 ```
 
-> `gen` 需要 `.aat/facts/*.json`（锚点）。这一版还没有 `recon`，锚点先按 `docs/03` 手写，
-> 或从已有工程拷一份 facts 过来。
+产物：
 
-## 一条命令闭环
-
-以脚手架自带的演示页为例（`python -m aatpy init` 之后就在工程里）：
-
-```bash
-# 起演示页（另一个终端）
-node fixtures/app/server.mjs           # http://127.0.0.1:4173
-
-# 1. 看清页面：产出带编号的锚点
-python -m aatpy recon --url http://127.0.0.1:4173/index.html
-
-# 2. 写清单：人写 plan.json（结构见 docs/03），脚本逐条挑毛病
-python -m aatpy plan lint
-python -m aatpy plan lock                          # 冻结：之后改清单 gen 会报错
-
-# 3. 生成与静态检查（模型在这一步没有创作空间）
-python -m aatpy gen
-python -m aatpy verify
-
-# 4. 执行
-python -m aatpy run --smoke                        # 只跑 P0；全量用 python -m aatpy run
-
-# 5. 红了先定性，再出报告
-python -m aatpy triage --apply
-python -m aatpy report --check                     # 不通过就不出报告
+```
+test-report/report.html     ← 网页版：结果表 / 失败归因 / 没测什么 / 截图
+test-report/evidence/       ← 截图与 trace，跟着报告走
+.aat/runs/<run-id>/         ← 这一轮的原始结果、事件流、trace
 ```
 
-产物在 `test-report/summary.md`（三段式：结果 / 失败归因 / 这一轮没测什么）。
-加 `--html` 还会出一份网页版 `test-report/report.html`：同一份数据，截图直接显示、事件流可展开、trace 可下载并给出回放命令。
-归档时把整个 `test-report/` 目录打包（HTML + `evidence/`），离线可打开，没有外链。
+`report --check` 退出码 1 = 不达交付标准（有失败没定性，或没写「没测什么」）。
 
-## 命令速查
-
-| 命令 | 用途 | 常见退出码 |
-|---|---|---|
-| `python -m aatpy doctor` | 环境体检（9 项） | 3 = 有阻塞缺件，硬停 |
-| `python -m aatpy init` | 拷测试工程模板 | 1 = 目标目录已有工程 |
-| `python -m aatpy ingest --source <目录>` | 导入 Excel/Word 用例与手册 | 1 = 一条都没解析出来 |
-| `python -m aatpy recon --url <url>` | 探查页面 → `.aat/facts/` | 4 = 需要人工登录 |
-| `python -m aatpy decide --kind <k> --file <json>` | 记录一条决策（唯一写入口） | 2 = 字段不全/理由太短/引用不存在 |
-| `python -m aatpy plan lint` / `plan lock` | 清单校验 / 冻结 | 1 = 清单不达标 |
-| `python -m aatpy gen` | 由清单渲染用例 | 1 = 没冻结/清单变过 |
-| `python -m aatpy verify` | 用例规范静态检查 | 1 = 违规（含手改生成物） |
-| `python -m aatpy run` | 执行（`--smoke` / `--case` / `--repeat`） | 1 = 有用例失败；3/4 = 硬停 |
-| `python -m aatpy triage` / `--apply` | 失败归因 | 1 = 仍有未定性 |
-| `python -m aatpy report` / `--check` | 出报告 / 交付闸门 | 1 = 不达交付标准 |
-| `python -m aatpy log list/show/decisions` | 审计日志 | 1 = run-id 不存在 |
-
-退出码语义：`0` 成功 · `1` 内容不达标 · `2` 用法错误 · `3` 环境不满足（硬停）· `4` 需人工介入（硬停）。
-
-所有命令都支持 `--json`（单行 JSON 到 stdout，诊断进 stderr）和 `--cwd <目录>`。
-
-## 三种起步场景
-
-### A. 全新项目（没有历史用例）
-
-从 `python -m aatpy init` 开始，按上面的闭环走。清单从 `references/test-design-checklist.md` 的七类开始想，
-写不出来就先空着，写在 `plan.json` 的 `notCovered` 里并说明原因——**空着不写，比写个错的强**。
-
-### B. 已有 SVN 里的 Excel 用例 / Word 手册
+## 红了怎么办
 
 ```bash
-cd <svn 工作副本> && svn update      # 由人做，命令不碰凭据
-python -m aatpy ingest --source <用例/手册目录> --probe    # 先看它认到了什么
-python -m aatpy ingest --source <用例/手册目录>            # 确认后落盘
+python -m aatpy triage                 # 规则给候选：A/B/C，附命中规则
+# 看截图 / trace / 事件流，自己判断，然后落一条决策：
+python -m aatpy decide --kind triage --file decision.json
+python -m aatpy triage --apply         # 合并进本轮归因
+python -m aatpy report --html --check  # 再出报告
 ```
 
-`--probe` 不是可选项：列名认错，后面所有用例都会错位。认不到的列不影响其它列，
-要补同义词就改 `.aat/config.json` 的 `sources.columns`，不要改解析器。
-
-### C. 已经有 Playwright 工程
-
-不要 `python -m aatpy init`（会拒绝覆盖）。直接在工程根跑 `python -m aatpy recon` 与 `python -m aatpy plan`，
-`python -m aatpy gen` 写进 `tests/`，`python -m aatpy verify` 只检查 `tests/**` 与 `support/**`。
-已有 `playwright.config.ts` 的 `testDir` 与 `baseURL` 会被 `python -m aatpy run` 沿用。
-
-## 配置（`.aat/config.json`）
+`decision.json` 长这样（`rationale` 至少 20 字，`evidence` 必须是工程里真实存在的文件）：
 
 ```json
 {
-  "schemaVersion": 1,
+  "caseId": "CASE-02",
+  "class": "A",
+  "action": "保留红，提缺陷单",
+  "rationale": "截图显示点击后仍停在登录页且没有提示，手工复现同样失败，属于产品缺陷。",
+  "evidence": [".aat/runs/<run-id>/results.json"]
+}
+```
+
+三类定性：**A** 产品缺陷（提缺陷单）· **B** 测试/环境问题（改用例或环境）· **C** 用例写错（改用例）。
+
+## 命令速查
+
+| 命令 | 用途 | 退出码 |
+|---|---|---|
+| `doctor` | 环境自检 | 3 = 缺件，硬停 |
+| `init` | 初始化 Python 测试工程 | 1 = 目录已有工程 |
+| `ingest --source <目录> --probe` | 解析 Excel/Word 用例与手册 | 1 = 一条都没解析出来 |
+| `recon --url <url>` | 探页面 → `.aat/facts/<页>.json` | 3 = 浏览器起不来 |
+| `plan lint` / `plan lock` | 清单校验 / 冻结 | 1 = 清单不达标 |
+| `gen` / `verify` | 生成 pytest 用例 / 静态检查 | 1 = 未冻结、清单变过、生成物被手改 |
+| `run [--smoke]` | 执行 | 1 = 有用例失败；3 = 环境 |
+| `triage [--apply]` | 失败归因 | 1 = 仍有未定性 |
+| `decide --kind <k> --file <json>` | 落一条决策（唯一写入口） | 2 = 理由太短/证据不存在 |
+| `report [--html] [--check]` | 出报告 / 交付闸门 | 1 = 不达标准 |
+| `replay [--list|--print]` | 回放某轮 trace | 1 = 没有 trace |
+| `log list` / `log show <id>` / `log decisions` | 审计 | 1 = run-id 不存在 |
+| `install --dsh` | 装到客户端 skills 目录 | 1 = 已存在且没 `--force` |
+
+所有命令支持 `--json`（stdout 一行 JSON）和 `--cwd <目录>`。
+退出码：`0` 成功 · `1` 内容不达标 · `2` 用法错误 · `3` 环境不满足 · `4` 需人工介入。
+
+## 配置（`.aat/config.json`）
+
+`init` 会写一份默认的；常用的两个键：
+
+```json
+{
   "baseUrl": "https://uat.example.com",
-  "browser": { "driver": "lib", "channel": "chrome", "cli": "" },
-  "runner": { "kind": "playwright-test", "testDir": "tests" },
-  "report": { "kind": "markdown", "outDir": "test-report" },
-  "guards": { "maxP0": 8, "forbidPatterns": ["waitForTimeout", "networkidle"], "redactLogs": false }
+  "browser": { "channel": "chrome" },
+  "runner": { "kind": "pytest", "testDir": "tests", "options": { "tracing": "retain-on-failure" } }
 }
 ```
 
 | 键 | 说明 |
 |---|---|
-| `browser.driver` | `lib`（playwright-core，默认）或 `cli`（@playwright/cli 子进程） |
-| `browser.channel` | `chrome` / `msedge`；公司机器没 Chrome 就写 `msedge` |
-| `browser.cli` | 仅在 `driver=cli` 时需要，指向 `playwright-cli` 可执行文件 |
-| `guards.maxP0` | 冒烟集上限，默认 8 |
-| `guards.redactLogs` | 日志打码开关，默认 `false`（测试环境，DECISION-003） |
+| `baseUrl` | 用例里的 `/path` 相对它解析 |
+| `browser.channel` | `chrome`（默认）或 `msedge`；用它启动**系统浏览器**，不下载 |
+| `runner.options.tracing` | `on` / `retain-on-failure` / `off`；设了才有 trace 可回放 |
 
-环境变量优先于文件：`AAT_BASE_URL`、`AAT_BROWSER_CHANNEL`、`AAT_RUNNER_KIND`、`AAT_REDACT_LOGS=1`。
+## 回放
+
+```bash
+python -m aatpy replay --list          # 这一轮哪些用例有 trace
+python -m aatpy replay --case CASE-02  # 打开 Trace Viewer
+python -m aatpy replay --print         # 只打印命令（无桌面环境用）
+```
+
+trace 里是每一步的 DOM 快照、网络、控制台；等价手工命令：
+
+```bash
+python -m playwright show-trace <trace.zip 路径>
+```
+
+要 trace 先在 `.aat/config.json` 里设 `runner.options.tracing`（默认不产生，避免磁盘爆）。
 
 ## 产物与版本库
 
 | 路径 | 谁写 | 进版本库 |
 |---|---|---|
-| `plan.json` | 人写、`plan lock` 冻结 | **是**（"测什么"的唯一真相） |
+| `plan.json` | 人写，`plan lock` 冻结 | **是**（"测什么"的唯一真相） |
 | `tests/**`、`support/**` | `gen` | 是 |
-| `.aat/facts/`、`.aat/decisions/`、`.aat/runs/`、`.aat/logs/` | 命令 | 否（`.aat/` 全忽略） |
-| `test-report/` | `report` + runner | 视项目而定 |
+| `.aat/**`（facts / decisions / runs / logs） | 命令 | 否 |
+| `test-report/` | `report` | 通常否 |
 
-`.aat/` 里有页面快照、trace、日志（默认不脱敏）。**贴给外人前过一眼**。
-
-## 回放（trace）
-
-trace **不再由 aat 强制开启**（`python -m aatpy run` 只加 `--reporter`，不覆盖你 `playwright.config` 的 `trace`）。
-要让 `python -m aatpy replay` 有东西可放，在 `.aat/config.json` 里写：
-
-```json
-{ "runner": { "options": { "trace": "on" } } }
-```
-
-或直接沿用项目 config 里的 `trace: 'retain-on-failure'`（只留失败用例的）。
-trace 里是完整的可回放记录：每一步动作的 DOM 快照、网络请求与响应、控制台输出、失败截图。
-
-```bash
-python -m aatpy replay                      # 最近一轮，打开第一条
-python -m aatpy replay <run-id>             # 指定轮次
-python -m aatpy replay --case CASE-02       # 指定用例
-python -m aatpy replay --list               # 只列清单
-python -m aatpy replay --print              # 只在终端打印命令（CI / 无桌面环境）
-```
-
-等价的手工命令：
-
-```bash
-npx playwright show-trace <trace.zip 路径>
-```
-
-trace 在 `.aat/runs/<run-id>/test-results/<用例>-<标题>/trace.zip`，`results.json` 里每个用例的 `artifacts.trace` 指向它（run-local）。
-嫌体积大就设 `retain-on-failure`；不设则完全跟随项目 `playwright.config`。
+`.aat/` 里有页面快照和 trace，**发给别人前过一眼**（默认不脱敏）。
 
 ## 常见问题
 
-**`python -m aatpy run` 报"缺少环境变量 E2E_USER"？**
-工程里没有 `.env`。`cp .env.example .env` 并填账号——登录态由 `tests/auth.setup.ts` 产生，缺它所有用例都会在 setup 阶段失败。
+**`doctor` 说 browser 找不到**
+装 Chrome（推荐）或 Edge；也可以把 `browser.channel` 改成 `msedge`。
 
-**`python -m aatpy doctor` 说缺 `@playwright/test`？**
-在项目里 `npm i -D @playwright/test`。公司机器走内网源；完全离线时，把 `driver` 改成 `lib` 仍需这个包，`run` 也用不了——先找 IT 要内网镜像。
+**`recon` 起不来浏览器**
+报错会带 `channel=xxx`。确认那个浏览器真装了、能在命令行启动。公司机若禁用浏览器自动化，这条走不通——先找 IT。
 
-**说要登录 / exit 4？**
-这是设计好的硬停。人工登录一次，把 storageState 存成 `.aat/state.json`，再跑 `python -m aatpy recon --resume`。
-不要把登录页当目标页——`recon` 会拒绝把重定向后的登录页写成事实卡。
+**`gen` 说"plan 在 lock 之后被改过"**
+重新 `plan lock`。冻结是为了让"生成的用例"和"你确认的清单"对得上。
 
-**`browser.driver=cli` 起不来？**
-v0.1 在开发机沙箱里 `playwright-cli` 的 daemon 会 `Target crashed`（DECISION-005）。
-改 `.aat/config.json` 的 `driver` 为 `lib` 即可；命令行形态保留给能在目标机跑通的环境。
+**`verify` 说生成物被手改**
+`tests/` 下是生成物，别手改。要改用例就改 `plan.json` 再 `gen`；确要手改，先把它从生成物里删掉再 `gen` 一次。
 
-**`report --check` 被拦？**
-它只拦两件事：有失败没定性、`notCovered` 为空。前者去 `python -m aatpy decide --kind triage`，
-后者把"这轮没测什么"写进 `plan.json`——**这是故意不让空报告过关的**。
+**`run` 一条都没收集到**
+检查 `tests/` 下文件名是不是 `test_*.py`（`gen` 生成的都符合）。
 
-**`verify` 说生成物被手改？**
-`gen` 出来的 spec 不要手改，改 `plan.json` 后重新 `python -m aatpy gen`；手改会被下次生成覆盖，且 sha256 对不上。
+**`report --check` 被拦**
+只拦两件事：有失败没定性（去 `triage` + `decide`），或 `notCovered` 为空（写清这轮没测什么）。这是故意的。
 
-**日志里没有敏感信息打码？**
-默认不脱敏（测试环境）。接非测试环境前，把 `guards.redactLogs` 打开或加 `--redact`。
+**`replay` 说没有 trace**
+设 `runner.options.tracing`；默认只在失败时才有（`retain-on-failure`）。
 
-## 接到 CI
+## 已知限制（试用期间请注意）
 
-离线部分（不需要浏览器）适合放进任何 CI：
+- **只支持 Python 3.10+**，更低版本入口会直接拒绝（exit 3）
+- **没在 Windows 上实测过**：离线包是按 Windows 打的，但真机验证还没做；有问题请附窗口截图
+- **`recon` 不支持登录态**：需要登录才能看的页面，现在探不了（下个版本补）
+- **`ingest` 到 `plan.json` 之间没有自动转换**：解析出的 `cases.json` 需要人/模型整理成清单
+- 只覆盖 Web UI；接口测试、移动端、跨浏览器矩阵不在范围内
 
-```bash
-python3 tools/check.py && python3 tools/check_docs.py
-```
+## 出问题时给我什么
 
-需要浏览器的用 `AAT_E2E=1 node --test "test/integration/*.test.mjs"`，并确保机器上有 Chrome/Edge。
-`python -m aatpy run --json` 的输出可以直接给流水线：退出码 1 表示有用例失败，`results.json` 是统一结构。
+三样东西，缺一样都很难查：
 
-## 边界
+1. 命令 + 完整输出（`--json` 更好）
+2. `.aat/logs/<run-id>.jsonl`（审计日志）
+3. 失败的话：`.aat/runs/<run-id>/`（含截图、事件流、trace）
 
-- 只覆盖 Web UI（Playwright），接口测试与移动端不在范围内
-- 不做用例管理系统、不做 Web 界面、不做权限
-- 不追求跨浏览器矩阵（要矩阵时加 Playwright project，不改这套结构）
-- 契约测试、换栈演练（pytest）、日志运维在 v0.2
+直接打包目录发我即可，里面没有业务密码（但**有页面快照**，敏感系统自行判断）。
