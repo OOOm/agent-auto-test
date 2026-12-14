@@ -11,6 +11,7 @@ COMMANDS = {
     "triage": "aatpy.cli.commands.triage",
     "decide": "aatpy.cli.commands.decide",
     "do": "aatpy.cli.commands.do",
+    "login": "aatpy.cli.commands.login",
     "smoke": "aatpy.cli.commands.smoke",
     "report": "aatpy.cli.commands.report",
     "pipeline": "aatpy.cli.commands.pipeline",

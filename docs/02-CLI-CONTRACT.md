@@ -43,6 +43,7 @@ Windows 离线包用 `aatpy.cmd <命令>`，等价于 `python -m aatpy`。
 | `report` | `--run` `--check` `--html` |
 | `smoke` | `--pages <json>` / `--from-facts <page>` / `--session <名>` / `--report` |
 | `do` | `<动作> [参数]`；`--session <名>` / `--headed` |
+| `login` | `--url <登录页>` / `--save <文件>` / `--session <名>` / `--timeout <秒>` |
 | `pipeline` | `--smoke` `--check` |
 | `recon` | `--url` `--name` `--headed` |
 | `log` | `--run` `--kind` |
@@ -128,6 +129,7 @@ $ echo $?
 | `report` | 渲染报告 + 交付闸门 | 1 = `--check` 有 `problems` |
 | `smoke` | 页面清单 → 生成用例 → 跑 → 报告 | 1 = 有页面失败；2 = 用法 |
 | `do` | 探索动作（goto/click/fill/press/shot/snapshot） | 2 = 用法；3 = 动作失败 |
+| `login` | 开可见窗口人工登录一次，存 `auth-state.json` | 4 = 等登录超时；3 = CLI 失败 |
 | `pipeline` | gen → verify → run → [triage] → report | 1 = 停下或有失败/闸门问题 |
 | `recon` | 探查页面 → 锚点事实卡 | 3 = 没 playwright / 打不开浏览器 |
 | `log` | `list` / `show` / `decisions` | 1 = run-id 不存在 |
@@ -152,7 +154,7 @@ aatpy version [--json]
 人读：
 
 ```
-aatpy 0.5.0
+aatpy 0.5.1
 已实现：decide, doctor, gen, ingest, init, install, log, pipeline, plan, recon, replay, report, run, session, triage, verify, version
 ```
 
@@ -520,4 +522,4 @@ aatpy install (--dsh | --codebuddy | --to <skills 目录>) [--name <目录名>] 
 5. **`install` 只复制 `aatpy/` 与技能说明**：不含 `requirements.txt` 与 `docs/`，目标机要自己备依赖
 6. **`<command> --help` 不打印子命令帮助**：只在没有命令时打印
 
-> 最后核对：v0.5.0 · 2026-12-14 · 对应 aatpy 19 命令 / 251 测试
+> 最后核对：v0.5.1 · 2026-12-14 · 对应 aatpy 20 命令 / 251 测试

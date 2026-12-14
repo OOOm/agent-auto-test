@@ -7,8 +7,8 @@
 命令负责：探查 · 渲染用例 · 执行 · 归因初判 · 出报告 · 记日志
 ```
 
-- 当前版本 **v0.5.0**（`python3 -m aatpy version`），变更见 [`CHANGELOG.md`](CHANGELOG.md)
-- 唯一实现是 **`aatpy/`**（Python 3.10+）；19 个命令全部已实现，251 项 unittest 全绿
+- 当前版本 **v0.5.1**（`python3 -m aatpy version`），变更见 [`CHANGELOG.md`](CHANGELOG.md)
+- 唯一实现是 **`aatpy/`**（Python 3.10+）；20 个命令全部已实现，251 项 unittest 全绿
 - 第一次用看 [`docs/09-USAGE.md`](docs/09-USAGE.md)；要改工具看 [`docs/08-IMPLEMENTATION.md`](docs/08-IMPLEMENTATION.md)
 
 ## 是什么
@@ -60,7 +60,7 @@ python3 -m aatpy pipeline --check    # gen → verify → run → [triage] → r
 ```bash
 python3 tools/check.py           # 语法编译 + 全部 unittest（209 项）
 python3 tools/check_docs.py      # 文档编号/链接/过时说法
-python3 -m aatpy version         # 19 个命令
+python3 -m aatpy version         # 20 个命令
 ```
 
 ## 命令一览（17 个）
@@ -110,7 +110,7 @@ session new ─→ doctor ─→ ingest（有 Excel 时）─→ recon ─→ pl
 agent-auto-test/
 ├── aatpy/                    唯一实现
 │   ├── __main__.py           入口：python -m aatpy
-│   ├── cli/                  main（解析/分发/收口）· args · registry · commands/（19 个命令）
+│   ├── cli/                  main（解析/分发/收口）· args · registry · commands/（20 个命令）
 │   ├── core/                 领域逻辑：plan/gen/verify/runner/triage/report/audit/anchors…
 │   ├── ingest/               xlsx/docx 零依赖解析（zip + XML）
 │   └── templates/            evidence.py（拷进项目的证据层模板）
@@ -148,7 +148,7 @@ agent-auto-test/
 |---|---|
 | [`docs/00-ARCHITECTURE.md`](docs/00-ARCHITECTURE.md) | 五层实际结构、真实边界（哪里会碰浏览器/网络/子进程）、失败模型 |
 | [`docs/01-WORKFLOW.md`](docs/01-WORKFLOW.md) | 从 `session new` 到 `report` 的流水线，每阶段谁决策/产物/退回 |
-| [`docs/02-CLI-CONTRACT.md`](docs/02-CLI-CONTRACT.md) | 19 个命令的参数、`--json`、退出码、错误码全表（以 `aatpy/cli/` 为准） |
+| [`docs/02-CLI-CONTRACT.md`](docs/02-CLI-CONTRACT.md) | 20 个命令的参数、`--json`、退出码、错误码全表（以 `aatpy/cli/` 为准） |
 | [`docs/03-DATA-MODEL.md`](docs/03-DATA-MODEL.md) | `.aat/` 各产物的真实结构、断言词表、证据格式 |
 | [`docs/04-AUDIT-LOG.md`](docs/04-AUDIT-LOG.md) | 审计事件词表（实际只有 3 类）、脱敏规则、`log` 怎么查 |
 | [`docs/05-ADAPTERS.md`](docs/05-ADAPTERS.md) | 现在只有 pytest + playwright-python；换栈要改哪些文件 |
@@ -160,4 +160,4 @@ agent-auto-test/
 | [`CHANGELOG.md`](CHANGELOG.md) | 版本变更（历史与新栈相关的记录都在这里） |
 | [`DELIVERY-PROFILE.md`](DELIVERY-PROFILE.md) | 交付/CI 事实与规则 |
 
-> 最后核对：v0.5.0 · 2026-12-14 · 对应 aatpy 19 命令 / 251 测试
+> 最后核对：v0.5.1 · 2026-12-14 · 对应 aatpy 20 命令 / 251 测试

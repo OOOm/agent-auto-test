@@ -1024,3 +1024,43 @@ class SessionFlagTest(unittest.TestCase):
                          ["npx", "-y", "@playwright/cli", "-s=smoke"])
         self.assertEqual(resolve_command("npx -y @playwright/cli"),
                          ["npx", "-y", "@playwright/cli"])
+
+
+class LoginCliTest(unittest.TestCase):
+    """login：一次人工登录 → 存登录态 → 之后无头自动跑。"""
+
+    def test_requires_url(self):
+        with tempfile.TemporaryDirectory() as d:
+            rc, out, err = run_cli(["login", "--cwd", d, "--no-log"])
+            self.assertEqual(rc, 2, err)
+            self.assertIn("usage.missing-arg", err)
+
+    def test_detects_login_and_saves_state(self):
+        from unittest.mock import patch as _patch
+        with tempfile.TemporaryDirectory() as d:
+            root = Path(d)
+            seq = [{"url": "http://x/#/login", "keys": 0, "pwd": 1},
+                   {"url": "http://x/#/home", "keys": 2, "pwd": 0}]
+
+            with _patch("aatpy.cli.commands.login.CliDriver") as drv, \
+                 _patch("aatpy.cli.commands.login.time.sleep", lambda s: None):
+                instance = drv.return_value
+                instance.run_code.side_effect = lambda js: seq.pop(0) if seq else {"url": "http://x/#/home", "keys": 2, "pwd": 0}
+                instance.save_state.side_effect = lambda p: Path(p).write_text("{}", encoding="utf-8")
+                rc, out, err = run_cli(["login", "--url", "http://x/#/login", "--save", "auth.json",
+                                        "--cwd", d, "--no-log", "--json"])
+            self.assertEqual(rc, 0, err)
+            self.assertIn("auth.json", json.loads(out)["saved"])
+            self.assertTrue((root / "auth.json").is_file())
+
+    def test_timeout_is_human_error(self):
+        from unittest.mock import patch as _patch
+        with tempfile.TemporaryDirectory() as d:
+            with _patch("aatpy.cli.commands.login.CliDriver") as drv, \
+                 _patch("aatpy.cli.commands.login.time.sleep", lambda s: None), \
+                 _patch("aatpy.cli.commands.login.time.time", side_effect=[0, 1, 2, 999]):
+                drv.return_value.run_code.return_value = {"url": "http://x/#/login", "keys": 0, "pwd": 1}
+                rc, out, err = run_cli(["login", "--url", "http://x/#/login", "--timeout", "1",
+                                        "--cwd", d, "--no-log"])
+            self.assertEqual(rc, 4, err)
+            self.assertIn("human.login-timeout", err)
