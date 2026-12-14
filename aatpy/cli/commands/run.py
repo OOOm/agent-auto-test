@@ -11,7 +11,7 @@ from pathlib import Path
 
 from aatpy.core import runner
 from aatpy.core.config import load_config
-from aatpy.core.errors import EXIT, content, env
+from aatpy.core.errors import EXIT, content, env, usage
 from aatpy.core.facts import load_facts
 from aatpy.core.plan import PlanError, load_plan
 
@@ -82,7 +82,12 @@ def run(ctx):
     except PlanError:
         plan = None
 
-    run_id = flags.get("run") or _run_id()
+    # `--run` 不带值时解析器会给 True；Path / True 是 TypeError → 必须先当用法错误拦下
+    requested = flags.get("run")
+    if requested is not None and (not isinstance(requested, str) or not requested.strip()):
+        raise usage("--run 需要一个运行 id 字符串", code="usage.bad-value",
+                    fix="省略 --run 让工具自动生成；确要指定就写 aatpy run --run 20261214-101010-abcd")
+    run_id = (requested or "").strip() or _run_id()
     run_dir = root / ".aat" / "runs" / run_id
     raw = run_dir / "raw"
     raw.mkdir(parents=True, exist_ok=True)

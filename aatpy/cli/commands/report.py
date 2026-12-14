@@ -22,6 +22,14 @@ def _latest_run(root: Path) -> str | None:
     return ids[-1] if ids else None
 
 
+def _rel(root: Path, path: Path) -> str:
+    """报告路径一律相对项目根；outDir 配成根外绝对路径时退回绝对路径。"""
+    try:
+        return path.relative_to(root).as_posix()
+    except ValueError:
+        return str(path)
+
+
 def _archive_traces(root: Path, src: Path, ev_dst: Path, run_doc: dict) -> list[str]:
     """把 trace.zip 按 CASE 号归档到 evidence/traces/<CASE>/trace.zip。
 
@@ -59,7 +67,11 @@ def run(ctx):
     if not run_id:
         raise content("没有可交付的运行结果", code="content.no-run", fix="先跑 aatpy run")
 
-    run_doc = json.loads((root / ".aat" / "runs" / run_id / "results.json").read_text(encoding="utf-8"))
+    results_path = root / ".aat" / "runs" / run_id / "results.json"
+    if not results_path.is_file():
+        raise content(f"没有这次运行的结果：{run_id}", code="content.run-not-found",
+                      fix="去掉 --run 用最近一次；run-id 用 aatpy log list 查，或先跑 aatpy run")
+    run_doc = json.loads(results_path.read_text(encoding="utf-8"))
     triage = None
     triage_file = root / ".aat" / "triage.json"
     notice = None
@@ -118,7 +130,7 @@ def run(ctx):
     elif had_html:
         html_notice = "上一轮的 HTML 报告已移除（本轮证据已重建）。要网页版请加 --html。"
 
-    data = {"runId": run_id, "path": "test-report/summary.md", "problems": problems, "ok": not problems}
+    data = {"runId": run_id, "path": _rel(root, out_dir / "summary.md"), "problems": problems, "ok": not problems}
     if html_path:
         data["htmlPath"] = html_path
     if notice:
