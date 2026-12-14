@@ -4,6 +4,8 @@ import subprocess
 import sys
 import tempfile
 import unittest
+
+from aatpy.core.plan import lint
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -111,6 +113,43 @@ class PlanCommandTest(unittest.TestCase):
         r = run_cli(["plan", "lock", "--json"], self.dir)
         self.assertEqual(r.returncode, 1)
         self.assertEqual(json.loads(r.stdout)["error"]["code"], "content.scope-missing")
+
+
+class DraftTest(unittest.TestCase):
+    """Excel → 清单草稿（只做机械映射，不猜锚点）。"""
+
+    def setUp(self):
+        from aatpy.core.draft import build_draft, infer_category
+        self.build = build_draft
+        self.infer = infer_category
+
+    def test_maps_fields_and_marks_draft(self):
+        doc = self.build({"cases": [
+            {"key": "订单列表#4", "title": "首屏加载", "module": "订单列表", "priority": "P0", "steps": ["进入列表"], "expected": "10 行"},
+            {"key": "订单列表#5", "title": "按订单号查询", "module": "订单列表", "steps": ["输入单号", "点击查询"], "expected": "1 行"},
+        ]})
+        self.assertEqual(len(doc["cases"]), 2)
+        first = doc["cases"][0]
+        self.assertEqual(first["id"], "CASE-01")
+        self.assertEqual(first["title"], "首屏加载")
+        self.assertEqual(first["priority"], "P0")
+        self.assertTrue(first["draft"])
+        self.assertEqual(first["sourceKey"], "订单列表#4")
+        self.assertEqual(first["steps"], [])            # 不猜步骤
+        self.assertEqual(first["assert"], {"type": "visible"})  # 不猜期望
+        self.assertEqual(doc["cases"][1]["priority"], "P1")     # 缺优先级退 P1
+
+    def test_category_inference(self):
+        self.assertEqual(self.infer({"title": "按订单号查询"}), "search")
+        self.assertEqual(self.infer({"title": "翻页后数据变化"}), "paging")
+        self.assertEqual(self.infer({"title": "必填项为空时的校验"}), "validation")
+        self.assertEqual(self.infer({"title": "无权限用户看不到按钮"}), "permission")
+        self.assertEqual(self.infer({"title": "保存成功后回到列表"}), "flow")
+
+    def test_draft_fails_lint(self):
+        doc = self.build({"cases": [{"key": "s#1", "title": "t", "priority": "P0"}]})
+        rules = {v["rule"] for v in lint(doc, [])}
+        self.assertIn("case.draft", rules)
 
 
 class ErrorContractTest(unittest.TestCase):

@@ -78,10 +78,13 @@ python -m aatpy doctor
 ## 标准流程
 
 1. `doctor` —— 环境体检，exit 3 = 硬停
-2. `ingest --source <目录> --probe` —— 导入 Excel/Word 用例与手册（先探测）
-3. `recon --url <url>` —— 取锚点，产出 `.aat/facts/<page>.json`
-4. 写 `plan.json`（测什么，人确认），`plan lint` → `plan lock`
-5. `gen` → `verify` —— 生成 pytest 用例并自查
+2. **拿到 Excel 就走这条**：`ingest --source <目录> --probe` → 确认列 → `ingest --source <目录>`
+3. `plan draft` —— 把 `cases.json` 变成 `plan.draft.json`（只映射标题/优先级/分类，**不猜锚点与期望**）
+4. 照 `.aat/sources/cases.json` 里同 `sourceKey` 的"步骤/预期"，逐条补 `steps` 与 `assert`，
+   再 `recon --url <url>` 取锚点、删掉 `draft` 标记
+   （草稿不补完 `plan lint` 会报 `case.draft`，冻结不了清单——故意的）
+5. `plan lint` → `plan lock`（冻结前必须已记录开工 6 问的 scope 决策）
+6. `gen` → `verify` —— 生成 pytest 用例并自查
 6. `run` —— 执行（pytest + 系统 Chrome）
 7. 有失败：`triage` 给候选，你 `decide --kind triage` 定性
 8. `report --html --check` —— 报告 + 交付闸门
