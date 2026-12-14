@@ -404,10 +404,10 @@ aatpy recon --url <url> [--name <page>] [--session <名>] [--driver <cli|pytest>
 
 用系统浏览器打开页面、收集节点 → 归一成锚点，写 `.aat/facts/<page>.json` + `<page>.png`：
 
-- **`browser.driver=cli`（默认）**：命名会话 `--session <名>`（默认 `browser.cliSession` 或 `default`）。会话已开 → 用 `goto` 复用当前页（保留 `sessionStorage`）；未开 → `open`；**成功与失败都不调用 `close`**（收尾用 `aatpy do close`）。`--auth-state <文件>` 把登录态注入会话（已开则注入当前页再 `goto`）；注入失败/超时：`addCookies`/`addInitScript` 步骤只返回**步骤摘要**（不回显 CLI 原文或 `run-code` JS），`open`/`goto` 只留清洗后的 URL 与错误码，超时只报子命令名；日志/`--json`/stderr 不含 auth-state 内容
+- **`browser.driver=cli`（默认）**：命名会话 `--session <名>`（默认 `browser.cliSession` 或 `default`）。会话已开 → 用 `goto` 复用当前页（保留 `sessionStorage`）；未开 → `open`；**成功与失败都不调用 `close`**（收尾用 `aatpy do close`）。`--auth-state <文件>` 把登录态注入会话（已开则注入当前页再 `goto`）；注入失败/超时：`addCookies`/`addInitScript` 步骤只返回**步骤摘要**（不回显 CLI 原文或 `run-code` JS），`open`/`goto` 只留清洗后的 URL 与错误码，超时只报子命令名；日志/`--json`/stderr 不含 auth-state 内容。`--url` 的 userinfo、凭据 query 与 **fragment/hash 路由 query** 值在输出、facts、audit、错误文本里一律打码为 `***`（`phone=` 等非凭据参数保留）；默认 `page` 名只取 hash 路由 / path 末段（userinfo/query 不参与，见下）
 - **`browser.driver=pytest`**：自己启动/关闭浏览器（行为保持）；`--auth-state` 仍不生效（既有缺口）
-- 审计：开头写 `browser.session`（`driver` / `browserSessionId` / `browserSession` / `source`），随后按实际动作写 `browser.action`（`open` / `goto` / `state-apply` / `collect` / `shot`；失败 `ok:false`）；Python 驱动 `browserSessionId` 为 `null`、`source="driver"`。`state-apply` 不记 auth-state 内容：成功只记目标路径，失败只记安全摘要（步骤名 + CLI 原文已隐去 / 超时只报子命令名）
-- facts 新增字段（additive）：`driver`（`cli`|`pytest`）、`runId`（`--no-log` 时 `null`）、`browserSessionId`、`browserSession`；`url` 经 `redact_url`（userinfo 去掉、凭据 query 参数 → `***`）
+- 审计：开头写 `browser.session`（`driver` / `browserSessionId` / `browserSession` / `source`），随后按实际动作写 `browser.action`（`open` / `goto` / `state-apply` / `collect` / `shot`；失败 `ok:false`）；Python 驱动 `browserSessionId` 为 `null`、`source="driver"`。`state-apply` 不记 auth-state 内容：成功只记目标路径；失败时 `addCookies`/`addInitScript` 只记步骤摘要（CLI 原文已隐去），`open`/`goto` 记清洗后的 URL/错误，超时只报子命令名
+- facts 新增字段（additive）：`driver`（`cli`|`pytest`）、`runId`（`--no-log` 时 `null`）、`browserSessionId`、`browserSession`；`url` 经 `redact_url`（userinfo 去掉；凭据 query 与 fragment/hash query → `***`，`phone=` 等保留）
 
 ```json
 {"schemaVersion": 1, "page": "order-list", "url": "https://uat.example.com/order/list",
@@ -421,9 +421,9 @@ aatpy recon --url <url> [--name <page>] [--session <名>] [--driver <cli|pytest>
  "path": ".aat/facts/order-list.json"}
 ```
 
-锚点 id 规则 `anchor-<page-slug>-<n>`（`page` 由 `--name` 或 URL 最后一段归一，非字母数字换成 `-`）。`--driver` 临时覆盖 `browser.driver`。
+锚点 id 规则 `anchor-<page-slug>-<n>`（`page` 由 `--name` 或 URL 的 **hash 路由 / path 末段** 归一：userinfo、query、fragment 内 query 不参与；两者都没有时取 host[:port]；显式 `--name` 若写成 URL 也按同规则；非字母数字换成 `-`）。`--driver` 临时覆盖 `browser.driver`。
 
-错误码：`usage.missing-arg`（缺 `--url`）、`usage.bad-value`（`--session` 非法）、`content.config-bad`（`browser.cliSession` 非法）、`env.playwright-missing`、`env.browser-launch`、`env.auth-state-missing`、`env.cli-failed`（错误文本已清洗；`state-apply` 只保留步骤摘要）、`env.cli-missing` / `env.cli-timeout`（超时只报子命令名）。
+错误码：`usage.missing-arg`（缺 `--url`）、`usage.bad-value`（`--session` 非法）、`content.config-bad`（`browser.cliSession` 非法）、`env.playwright-missing`、`env.browser-launch`、`env.auth-state-missing`、`env.cli-failed`（错误文本已清洗 URL/凭据与无 scheme 片段；`state-apply` 中 `addCookies`/`addInitScript` 只保留步骤摘要、`open`/`goto` 为清洗后的 URL/错误）、`env.cli-missing` / `env.cli-timeout`（超时只报子命令名）。
 
 ## log
 
@@ -533,7 +533,8 @@ aatpy do <goto|attach|click|fill|press|shot|snapshot|dialog|close> [参数...] [
 - `do attach` 的 `current_url()` 探测失败：`CliError` 且非「未开」→ `env.session-unavailable`；CLI 缺失/超时（`AatError`）→ 原样透传 `env.cli-missing` / `env.cli-timeout`；会话确实未开且无 `--url` → `env.browser-not-open`
 - `--no-log` 下 explore 证据照写，`runId` 为 `null`；explore 里的 URL 同样经 `redact_url`
 - `do fill` 的值在 `command.start.argv`、`browser.action.error`、explore `error`、stderr、`--json` 里一律 `***`；只有页面收到真实值（见 [`docs/04-AUDIT-LOG.md`](04-AUDIT-LOG.md)）
-- `goto`/`attach`/`snapshot` 的 URL 字段（`--json`、explore、audit target）与失败文本里的 URL 凭据（userinfo / `token=` 等 query 参数）统一打码为 `***`；非凭据参数（如 `phone=`）保留
+- `goto`/`attach`/`snapshot` 的 URL 字段（`--json`、explore、audit target）与失败文本里的 URL 凭据（userinfo / 凭据 query / **fragment/hash query**）统一打码为 `***`；非凭据参数（如 `phone=`）保留；外部 CLI 只回显无 scheme 片段（如 `secret@host`、`token=...`）时按 URL 提取的凭据值清洗
+- explore 的 `actions.jsonl` 所有字符串字段写盘前过 `redact_record`：`click.text`/`fill.label`/`press.key` 里的 URL 凭据同样打码，普通业务文本保留；`do shot` 名若写成 URL 只取路由末段
 
 错误码：`usage.missing-arg`、`usage.bad-value`、`env.browser-not-open`、`env.session-unavailable`、`env.do-failed`、`env.cli-missing` / `env.cli-timeout`。
 
@@ -576,7 +577,7 @@ aatpy login --url <登录页> [--session <名>] [--save <文件>] [--timeout <�
 
 审计事件：`browser.session` → `browser.action`（`open` / `login-fill`（`field ∈ user|password|captcha`，不记值）/ `captcha-shot` / `login-submit` / `state-save`）→ `human.intervention`（`captcha requested|resolved|timeout`、`manual-login completed|timeout`）。密码、验证码答案**不落盘、不进日志**（`.aat/logs`、`.aat/login/*`、explore、state 全文可扫）；`--json` 也不回显。
 
-CLI 错误文本可能回显 `run-code` 的 JS（里面带填充值）：写 `browser.action.error`、explore `error`、stderr、`--json` 之前会按本次运行的**密码、验证码答案、账号**（含 JSON/JS 转义形式）先清洗为 `***`，URL 里的凭据参数也一并脱敏。账号按 DECISION-003 仍保留在 `command.start.argv`（业务数据），但不会出现在错误载荷/`--json`/stderr/`question.json`/`state.json`；`question.json` 的 `url` 也会脱敏（userinfo 去掉、凭据 query 参数值 → `***`）。
+CLI 错误文本可能回显 `run-code` 的 JS（里面带填充值）：写 `browser.action.error`、explore `error`、stderr、`--json` 之前会按本次运行的**密码、验证码答案、账号**（含 JSON/JS 转义形式）先清洗为 `***`，URL 里的凭据参数也一并脱敏。账号按 DECISION-003 仍保留在 `command.start.argv`（业务数据），但不会出现在错误载荷/`--json`/stderr/`question.json`/`state.json`；`question.json`/`state.json` 的 `url` 也会脱敏（userinfo 去掉；凭据 query 与 fragment/hash query 参数值 → `***`）。错误文本里的无 scheme 片段（如 `secret@host`、`token=...`）按登录页 URL 的凭据值一并清洗。
 
 会话探测（`login` 续跑 / `--save-only`）失败时，`is not open` 判定用 **CLI 原始错误文本**，清洗只用于展示/落盘——所以账号/密码恰为 `open` / `not open` 等子串时不会误分类（仍得 `env.browser-not-open`，不会变成 `env.session-unavailable`）。
 
@@ -646,13 +647,13 @@ aatpy status [--json]
 | `content.generic` | 1 | `content()` 的默认码 |
 | `env.python-too-old` | 3 | `aatpy/__main__.py`（< 3.10） |
 | `env.playwright-missing` / `browser-launch` | 3 | `recon`（pytest 驱动） |
-| `env.cli-missing` / `env.cli-timeout` / `env.cli-failed` | 3 | `CliDriver`（`do` / `login` / `recon` 的 CLI 路径）；超时只报子命令名（参数已省略），`state-apply` 错误只保留步骤摘要，错误文本均清洗 URL/凭据 |
+| `env.cli-missing` / `env.cli-timeout` / `env.cli-failed` | 3 | `CliDriver`（`do` / `login` / `recon` 的 CLI 路径）；超时只报子命令名（参数已省略）；`state-apply` 中 `addCookies`/`addInitScript` 只保留步骤摘要（`open`/`goto` 为清洗后的 URL/错误）；错误文本清洗 URL/凭据（含 fragment 与无 scheme 片段） |
 | `env.auth-state-missing` | 3 | `recon --auth-state` 文件不存在 |
 | `env.browser-not-open` | 3 | `do attach`（无 `--url`）、`login` 续跑 / `--save-only` |
 | `env.session-unavailable` | 3 | 会话探测因非「未开」`CliError` 失败（`do attach` / `login`；CLI 超时/缺失走 `env.cli-*`） |
-| `env.do-failed` | 3 | `do`（动作失败：click/fill/press/shot/snapshot/dialog/attach 等；消息已清洗 URL/fill 值/JS 回显） |
-| `env.login-failed` | 3 | `login`（CLI 驱动执行失败；消息已清洗敏感值） |
-| `env.site-unreachable` / `env.tests-missing` / `env.run-report-missing` | 3 | `run` |
+| `env.do-failed` | 3 | `do`（动作失败：click/fill/press/shot/snapshot/dialog/attach 等；消息与 explore 文本已清洗 URL（含 fragment/无 scheme 片段）/fill 值/JS 回显） |
+| `env.login-failed` | 3 | `login`（CLI 驱动执行失败；消息已清洗敏感值与 URL 凭据片段） |
+| `env.site-unreachable` / `env.tests-missing` / `env.run-report-missing` | 3 | `run`；`site-unreachable` 清洗 `baseUrl` 凭据与 `why` 的无 scheme 片段（如 `InvalidURL`），`results.json` 的 `collectError.stderr`/`cases[].error` 写盘前清洗 |
 | `env.node-missing` / `env.node-timeout` | 3 | `run`（Node 执行器） |
 | `env.schema-too-new` | 3 | `plan` / `gen`（plan 的 `schemaVersion` 太新） |
 | `env.generic` | 3 | `env()` 的默认码 |
@@ -675,5 +676,6 @@ aatpy status [--json]
 9. **`schemaVersion` / `report.kind` 仍只是声明**：换栈要改代码，见 [`docs/05-ADAPTERS.md`](05-ADAPTERS.md)
 10. **`docs/assets/**` 架构图与 `tools/render_arch.py` 仍是旧版**（v0.3.0 / 17 命令 / 旧测试数 209 / 旧分层）：已登记延后（owner/trigger 见 [`docs/06-ROADMAP.md`](06-ROADMAP.md) 欠账表），本 PR 未重跑图源
 11. **`requirements-pytest.txt` 只随包提供清单**：Python 栈依赖仍需联网或自备 wheels（离线包只带默认 Node 栈的 `node/node_modules`）
+12. **页面文本与执行期原始证据边界**：页面正文（`do snapshot` 节点文本、facts 锚点 `name`/`locator`、explore 文本的非 URL 部分）按业务数据保留；`recon --url` 的 path 段保留（定位需要）；`.aat/runs/<id>/events` 的 Node 模板原始事件与 `trace.zip` 属执行期证据（`report` 复制 events 时会再按 URL 规则脱敏，`trace.zip` 不自动脱敏）；`results.json` 的 `collectError.stderr`/`cases[].error` 在 `run` 写盘前清洗
 
-> 最后核对：v0.9.0 · 2026-12-14 · 对应 aatpy 21 命令 / 520 测试
+> 最后核对：v0.9.0 · 2026-12-14 · 对应 aatpy 21 命令 / 552 测试

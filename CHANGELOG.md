@@ -61,7 +61,7 @@
 - 内嵌 `SKILL_MD`：21 命令、断言/动作块、GBK/`PYTHONUTF8=1`、doctor 矩阵、登录续跑与密码来源、会话/弹窗、审计、ingest 单文件与 `unmappedValues`
 - 修正既有漂移：17 vs 21 命令、`docs/02` 缺 `do`/`login`/`smoke`/`status` 章节、退出码 4「无产出」、`run 尚在迁移`、`recon` 探不了登录页、`@playwright/test` 被误判 DANGER 等
 - 版本号：`aatpy` / `package.json` / `pyproject.toml` → `0.9.0`；`package.json` 增 `drift:check` 脚本；`package-lock.json` 保持不动（不在本 PR 范围）
-- 测试：从 310 项增到 497 项（26 个测试文件；复审修补后共 520 项），新增 `fake_cli.py`（离线假 `@playwright/cli`）、`test_browser_session.py`、`test_browser_commands.py`、`test_asserts_multi.py`、`test_doctor_matrix.py`、`test_drift.py`；doctor 测试全部改为可注入/离线
+- 测试：从 310 项增到 497 项（26 个测试文件；两轮复审修补后共 520 项，第三轮后共 552 项），新增 `fake_cli.py`（离线假 `@playwright/cli`）、`test_browser_session.py`、`test_browser_commands.py`、`test_asserts_multi.py`、`test_doctor_matrix.py`、`test_drift.py`；doctor 测试全部改为可注入/离线
 
 ### 行为变化与升级提示
 
@@ -96,10 +96,23 @@
 
 - **R4 `recon --auth-state` 错误/超时不再泄露登录态（安全，阻断）**：`CliDriver._run` 超时消息改为安全摘要（只报子命令名 + 参数已省略），不再拼 `run-code` 的 JS 或带凭据 URL；`apply_storage_state` 逐步记录 `open`/`addCookies`/`addInitScript`/`goto`，含 auth-state 的 `addCookies`/`addInitScript` 失败只回显步骤摘要（CLI 原文隐去，超时保留 `env.cli-timeout` 与步骤名），其它步骤按 `auth_state_secrets()` 清洗值 + URL；`recon` 的全部 CLI 错误路径统一经 `scrub_exception`/`scrub_text` 处理后再写 audit/`--json`/stderr，`state-apply` 审计只记安全摘要；`--no-log` 同样零泄漏。新增 fake CLI `addCookies`/`addInitScript` 超时与回显 JS 4 类回归（含 `--no-log`）、未开会话 auth-state 成功路径与成功路径保留。
 - **R5 会话探测分类**：`login._probe_session` 用**清洗前**的原始 CLI 错误文本判定 `is not open`（清洗后的文本只用于展示/落盘）；账号 `open`、密码 `not open` 等子串不再被误分类为 `env.session-unavailable`，仍得 `env.browser-not-open` 且错误载荷不含账号/密码。新增两条回归。
-- **G8 URL 凭据全面脱敏（安全）**：新增 `main._safe_output`——成功输出（`--json`/文本）、错误 message/fix、`internal.unexpected` 在打印前统一过 `redact_text`；`recon`/`do`/`login`/`doctor`/`run` 的 URL 错误文本（`open`/`goto`/`collect`/`attach` 探测/`open` 失败/`site-unreachable`/`doctor target`）在构造错误与写 audit 前清洗；`do` 所有动作的 audit error 统一走 `scrub_exception`/`scrub_text`；**explore `actions.jsonl`、facts `<page>.json`、`login` 的 `--json`/`state.json` URL 字段**也经 `redact_url`（userinfo 去掉、凭据 query → `***`，非凭据参数保留）。新增 recon/do/login URL 凭据失败与成功回归、`main` 输出兜底测试、`doctor.probe_target` 脱敏测试、`CliDriver` 超时安全摘要测试。
+- **G8 URL 凭据系统脱敏（主路径；R6–R9 在下一轮补齐 fragment/无 scheme/默认 page 名/explore 文本）**：新增 `main._safe_output`——成功输出（`--json`/文本）、错误 message/fix、`internal.unexpected` 在打印前统一过 `redact_text`；`recon`/`do`/`login`/`doctor`/`run` 的 URL 错误文本（`open`/`goto`/`collect`/`attach` 探测/`open` 失败/`site-unreachable`/`doctor target`）在构造错误与写 audit 前清洗；`do` 所有动作的 audit error 统一走 `scrub_exception`/`scrub_text`；**explore `actions.jsonl`、facts `<page>.json`、`login` 的 `--json`/`state.json` URL 字段**也经 `redact_url`（userinfo 去掉、凭据 query → `***`，非凭据参数保留）。新增 recon/do/login URL 凭据失败与成功回归、`main` 输出兜底测试、`doctor.probe_target` 脱敏测试、`CliDriver` 超时安全摘要测试。
 - **G9 文档对齐**：`docs/02` 的 `do attach` 错误码映射（`CliError` 非未开→`env.session-unavailable`；CLI 缺失/超时→`env.cli-*`）、`login` 错误码补 `env.cli-*`、recon `state-apply` 安全摘要与 URL 脱敏；`docs/04` 错误文本清洗扩为 R1/R2/R4/G8 并写清 `state-apply`/URL/explore/facts 规则；`docs/08` 补 G5 旧图延后提示（与 `docs/06` 一致）、install 必需资产表述去「存在时」、测试表更新；`docs/06` install 复制清单补 `requirements-pytest.txt`；`docs/01` 增 `run --driver` 语义行（G2）；`install.py` 旧注释更新。
 - **G5 仍登记延后（未修）**：按 Owner-Agent 明确接受，`docs/assets/**` 与 `tools/render_arch.py` 不在本轮范围；`docs/06` 延后登记保持。
 - 测试：497 → 520 项（26 个测试文件），全绿；`check.py` 仍离线可跑。
+
+### PR #94 第三轮复审修补（REVISE → 修复，2026-12-14）
+
+第三轮 Code Review（CODE-REVIEW-003）验证 R4/R5 关闭，但扫尾发现 R6/R7 两条阻断的 URL 凭据泄漏路径与 R8/R9 两条加固项；DOC-SYNC rev.3 的 G10 措辞精度也一并收敛：
+
+- **R6（阻断）`recon` 默认 page 名不再带凭据**：新增 `anchors.page_name_from_url()`——`page` 只取 URL 的 **hash 路由 / path 末段**（userinfo、query、fragment 内 query 不参与；都没有时取 host[:port]）；`--name` 若写成 URL 也按同规则取路由名；`do shot` 的 URL 形式名称同样取路由段。`https://alice:secret@site.example/order/list?token=...` → `page=list`、`.aat/facts/list.json`；`.../#/login?token=...` → `login`；`http://x/` → `x`。
+- **R7（阻断）无 scheme URL 凭据片段不再绕过清洗**：新增 `redact.url_secrets()`（username/password 及 percent-decode、`user:pass@host`/`pass@host`/`user@host` 组合、query 与 fragment 敏感值；按长度倒序）；`scrub_text` 先按 URL 规则脱敏完整 URL 并占位（避免组合片段把 host 也吃掉），再替换 URL 之外的 scheme-less 片段。`net.reachable` 的 `why`、`doctor.probe_target`、`run` 的 `site-unreachable`、`do`/`recon`/`login` 的错误文本与 audit 全部接入；真实 urllib `InvalidURL: nonnumeric port: 'secret@fake.example'` 输出为 `'***'`，`token=SECRETTOK456` 输出 `token=***`，`phone=` 保留。
+- **R8 fragment / hash 路由凭据**：`redact_url` 对 fragment 内 `?` 后的 query 及 `#access_token=...&token_type=...` 形式按同一词表打码（路由段 `#/login`、普通锚点 `#section`、非凭据参数保留）；`templates/evidence.py` 同步；`question.json`/`state.json`/facts/explore/`--json`/report/log 全链路生效。
+- **R9 `do` explore 文本字段**：`record()` 对所有字段过 `redact_record`；`click.text`/`fill.label`/`press.key` 的展示值经 URL 规则清洗后再进 audit/explore/`--json`（普通业务文本原样）；新增 click/fill/press URL 文本回归。
+- **最终扫尾**：`run` 的 `results.json`（`collectError.stderr`、`cases[].error`、Node `title`/`error`）写盘前清洗；`report` 的 `summary.md`/`report.html` 写盘前按 baseUrl 再洗一次；`do attach/goto` 的 scheme-less 回显与 `--no-log` 路径均有矩阵回归；`explore/facts` 加入 `assert_no_secret` 扫描、文件名单独扫描。
+- **G9/G10 文档对齐**：`docs/02:424` page 名规则；`docs/04`/`docs/09`/README/`SKILL_MD` 统一为「URL 凭据（userinfo / 凭据 query / fragment/hash query / 无 scheme 片段）在输出、facts、explore、state/question、results、report、doctor/run 全部清洗；`addCookies`/`addInitScript` 只给步骤摘要、`open`/`goto` 只给清洗后的 URL/错误、超时只报子命令名；R9 explore 文本；R6 默认 page 名」，并明确页面文本/路径段/trace 证据边界（`docs/06` N7 登记延后）。
+- **G5 仍按 Owner-Agent 接受延后（未修）**：`docs/assets/**`、`tools/render_arch.py` 无 diff。
+- 测试：520 → **552** 项（26 个测试文件）；新增 `test_redact`（FragmentUrlTest/UrlSecretsTest/evidence/report/main）、`test_net`（真实 InvalidURL）、`test_doctor_matrix`（真实 probe_target + CLI）、`test_run`（真实 site-unreachable / collectError / case error / results）、`test_browser_commands`（R6 矩阵、R7 4 命令×2 片段×日志/`--no-log` 矩阵、R8/R9、`do shot` URL 名）。
 
 ## v0.8.0（2026-12-14）· 公司机 9 条问题里的 6 个工具 bug
 

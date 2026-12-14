@@ -77,6 +77,8 @@ Node 的 test-results 堆积被 safe-delete 拦 → ✅ v0.8.0 每轮 `--output=
 
 > PR #94 首轮代码审查（REVISE）后的修补：R1 登录错误文本清洗（密码/验证码答案/账号）、R2 `do fill` 值 argv 打码与失败文本清洗、R3 `requirements-pytest.txt` 随 install/离线包发布与文案准确化、G2 `run --driver` 真正覆盖 `runner.kind`；G5（旧架构图）登记为延后项。详见 [`CHANGELOG.md`](../CHANGELOG.md) v0.9.0 的「PR #94 审查修补」与 PR #94。
 
+> PR #94 第三轮复审（REVISE）后的修补：R6 `recon` 默认 page 名只取 hash 路由 / path 末段（userinfo/query/fragment query 不参与）；R7 `url_secrets` 清洗无 scheme 凭据片段（`net.reachable`/`doctor`/`run`/`do`/`recon`/`login`）；R8 fragment/hash 路由 query 脱敏；R9 explore `click.text`/`fill.label`/`press.key` URL 打码；`run` 的 `results.json` 错误字段与 `report` 文本/HTML 兜底；G10 摘要措辞收敛；G5 仍按 Owner 接受延后。详见 CHANGELOG 的「PR #94 第三轮复审修补」。
+
 > PR #94 第二轮复审（REVISE）后的修补：R4 `recon --auth-state` 的 `state-apply` 错误/超时不再泄露 cookie/localStorage/sessionStorage 值与 JS（超时只报子命令名；`addCookies`/`addInitScript` 失败只给步骤摘要）；R5 `login` 会话探测用原始 CLI 文本分类 `is not open`；G8 全部浏览器命令失败文本与 `--json`/stderr/explore/facts URL 凭据统一脱敏（`main` 输出兜底 + 源码清洗）；G9 文档小项对齐。G5 仍按 Owner 接受延后，详见 CHANGELOG 的「PR #94 复审修补」。
 
 | 反馈条目 | 决策 | 实现落点 | 测试 |
@@ -90,6 +92,6 @@ Node 的 test-results 堆积被 safe-delete 拦 → ✅ v0.8.0 每轮 `--output=
 | 三-4 `--save-only` | 从已开会话保存 `auth-state.json` + `state.json` | `login.py` | `test_browser_commands.py` |
 | 三-5 / 四-3 审计链 | `browser.session` / `browser.action` / `human.intervention`；`browserSessionId` 与 `runId` 串联；`log --session` | `audit.py`、`do.py`/`recon.py`/`login.py`/`log.py` | `test_browser_commands.py`、`test_browser_session.py` |
 | 四-1 / 四-4 文档与漂移 | 契约文档 + 内嵌 `SKILL_MD` + README + CHANGELOG 同步；`tools/check_drift.py` 并入 `check_docs.py` | `docs/**`、`install.py`、`tools/check_drift.py`、`tools/check_docs.py` | `test_drift.py` |
-| 五 优先级 2/3/4/5 | 全部落地（P2 的 SKILL 补 GBK 也落地） | 见上 | 520 项 unittest 全绿 |
+| 五 优先级 2/3/4/5 | 全部落地（P2 的 SKILL 补 GBK 也落地） | 见上 | 552 项 unittest 全绿 |
 
-> 最后核对：v0.9.0 · 2026-12-14 · 对应 aatpy 21 命令 / 520 测试
+> 最后核对：v0.9.0 · 2026-12-14 · 对应 aatpy 21 命令 / 552 测试

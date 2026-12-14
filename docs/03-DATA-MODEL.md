@@ -356,6 +356,7 @@
 要点：
 
 - `fingerprint.node` 里装的是 **Python 版本**（键名历史遗留）；`report` 的文案写的是 `Python {node}`
+- `cases[].error` 与 `collectError.stderr` 在 `run` 写盘前经 `scrub_text`（URL userinfo/query/fragment 与 baseUrl 凭据片段 → `***`）；`report` 复制 events 时再脱敏一次。
 - `setup`（可选，additive）：只收录有非空 `runId` 的 `.aat/login/state.json` 与被 plan 引用到锚点的 `.aat/facts/*.json`；两类都没有时**不写该键**（旧形状不变）。`report` 据此渲染「准备步骤」，`triage` / `replay` 不读它；加字段不升 `schemaVersion`
 - `flaky` 恒为 0（没有重试机制）；`retries` 恒为 0
 - 失败用例额外带 `error: { message, stackFirstLine, signature }`；`signature` 是数字归一化后的错误指纹，用于"同一处反复挂"的聚类
@@ -388,7 +389,7 @@
 | `pageerror` | `text`（≤1000 字） |
 | `request` | `method`、`url`（≤500 字，只记 xhr/fetch） |
 
-上限：单用例 3000 条事件；写盘前脱敏（去 URL userinfo、凭据参数值换 `***`）；没有事件就不落文件。
+上限：单用例 3000 条事件；写盘前脱敏（去 URL userinfo、凭据 query 与 fragment/hash query 参数值换 `***`）；没有事件就不落文件。Python 采集器（`evidence.py`）写盘前脱敏；Node 模板（`evidence.ts`）记录原始事件，`report` 复制 events 时会再按同一规则脱敏。
 
 `results.json` 里对应的 `artifacts` 字段：`shots`（相对路径数组）、`trace`（相对路径）、`events`（相对路径）。
 
@@ -417,6 +418,7 @@ test-report/
 
 - `fill` 的 `value` 恒为 `"***"`；`snapshot` 只记 `url` / `count`（节点文本在 `snapshot.json` 里，不进日志）
 - `fill` 的值在 `command.start.argv`、`browser.action.error`、explore `error`、stderr、`--json` 里也都打码为 `***`（R2；CLI 报错回显 `run-code` JS 时先清洗）
+- explore 所有字符串字段写盘前过 `redact_record`：`click.text`/`fill.label`/`press.key` 里的 URL 凭据（userinfo / 凭据 query / fragment）也打码，普通业务文本保留（R9）；`goto`/`attach`/`snapshot` 的 URL 字段经 `redact_url`（含 fragment/hash query）；`do shot` 的 URL 形式名称取路由末段
 - 隐式 `_ensure_open` 会额外记一条 `{"kind":"open","url":"about:blank","reason":"ensure-open"}`
 - 审计事件流的 canonical 载体是 `.aat/logs/<runId>.jsonl`；explore 是证据目录，两者通过 `runId` + `browserSessionId` 关联
 
@@ -439,7 +441,7 @@ test-report/
  "mode": "login", "url": "http://site/#/home"}
 ```
 
-`question.json` 的 `url` 经凭据脱敏（去掉 userinfo、凭据 query 参数值 → `***`）；不含 user / password / 验证码答案 / 密码来源。旧版 `question.json`（缺新字段）按 `None` 处理；缺到补不齐三件套时 `login` 报 `usage.missing-arg`，不会崩。成功后会删除 `question.json`。
+`question.json` / `state.json` 的 `url` 经凭据脱敏（去掉 userinfo；凭据 query 与 fragment/hash query 参数值 → `***`）；不含 user / password / 验证码答案 / 密码来源。旧版 `question.json`（缺新字段）按 `None` 处理；缺到补不齐三件套时 `login` 报 `usage.missing-arg`，不会崩。成功后会删除 `question.json`。
 
 ## triage（`.aat/triage.json`，`--apply` 才写）
 
@@ -505,7 +507,7 @@ test-report/
 - 改字段语义：升 `schemaVersion`；**当前只有 `plan` 会检查版本**（过新 → exit 3）
 - **没有 `migrate` 命令**，也没有证据格式迁移逻辑：升级工具后重跑 `aatpy gen` 刷新 `support/evidence.py` 即可
 
-> 最后核对：v0.9.0 · 2026-12-14 · 对应 aatpy 21 命令 / 520 测试
+> 最后核对：v0.9.0 · 2026-12-14 · 对应 aatpy 21 命令 / 552 测试
 
 ## 覆盖类别（`category`）与 `notCovered`
 
@@ -515,4 +517,4 @@ test-report/
 `notCovered[].what` **写中文也认**（`搜索` / `查询` 匹配 `search`，`分页` 匹配 `paging`，以此类推），
 不要求先查英文词表；`plan lint` 的错误提示会列出可选类别。
 
-> 最后核对：v0.9.0 · 2026-12-14 · 对应 aatpy 21 命令 / 520 测试
+> 最后核对：v0.9.0 · 2026-12-14 · 对应 aatpy 21 命令 / 552 测试

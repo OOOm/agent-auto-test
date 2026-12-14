@@ -81,7 +81,7 @@
 | `snapshot` | `do snapshot` | 页面 URL | `count`、`evidence`（不记节点文本） |
 | `dialog-dismiss` | `do dialog dismiss` | — | `mode:"dismiss"` |
 | `dialog-accept` | `do dialog accept` | — | `mode:"accept"` |
-| `state-apply` | `recon --auth-state`（cli） | auth-state 相对路径 | **不记内容**；失败只记安全摘要（`addCookies`/`addInitScript` 等步骤名 + CLI 原文已隐去 / 超时只报子命令名），不含 cookie/localStorage/sessionStorage 值或 `run-code` JS |
+| `state-apply` | `recon --auth-state`（cli） | auth-state 相对路径 | **不记内容**；失败只记安全摘要：`addCookies`/`addInitScript` 步骤为步骤名 + CLI 原文已隐去；`open`/`goto` 步骤为清洗后的 URL/错误；超时只报子命令名；不含 cookie/localStorage/sessionStorage 值或 `run-code` JS |
 | `state-save` | `login` 成功、`login --save-only` | 相对保存路径 | 不记内容 |
 | `captcha-shot` | `login` 截验证码 | 验证码选择器 | `evidence` |
 | `login-fill` | `login` 填表 | 选择器 | `field ∈ {user,password,captcha}`；**不含值**（错误文本回显 JS 时清洗） |
@@ -90,14 +90,16 @@
 
 失败约定：动作抛错时先写 `browser.action`（`ok:false`，`error` 截断 ≤300 字），再按命令既有映射抛错（`env.do-failed` / `env.cli-failed` / `env.login-failed` 等）。**不记**：填充值、登录账号/密码、验证码答案、密码/验证码来源、`run-code` 原始 JS、页面节点文本、`state-save` 文件内容、`auth-state.json` 内容。
 
-**错误文本清洗（R1/R2/R4/G8）**：外部 CLI 可能在错误文本里回显 `run-code` 的 JS（里面带填充值/登录态）。写 `browser.action.error`、explore `error`、stderr、`--json` 之前统一清洗：
+**错误文本与 URL 清洗（R1/R2/R4/R6–R9/G8）**：外部 CLI 可能在错误文本里回显 `run-code` 的 JS（里面带填充值/登录态），或只回显无 scheme 的凭据片段（`InvalidURL` 的 `secret@host`、`token=...`）。写 `browser.action.error`、explore `error`、stderr、`--json`、facts、`results.json`、报告之前统一清洗：
 
 - `login`：按本次**密码、验证码答案、账号**（含 JSON/JS 转义形式）清洗；会话探测的 `is not open` 分类用**清洗前**的原始 CLI 文本（R5），清洗文本只用于展示/落盘；
-- `do fill`：按本次 fill 的值清洗；值在 `command.start.argv` 也打码为 `***`；
-- `recon --auth-state`：`addCookies` / `addInitScript` 步骤失败只回显**步骤摘要**（不回显 JS/CLI 原文），超时只报子命令名；其它步骤按 auth-state 值 + URL 凭据清洗；
-- **所有**浏览器命令（`do` / `login` / `recon`）的失败文本、`--json`、stderr 都清洗 URL 里的 userinfo 与凭据 query 参数；`main` 在输出前统一兜底脱敏（成功输出与错误消息/fix 都过 `redact_text`）；
-- `do` / `recon` / `login` 写入 **explore / facts / `--json` 的 URL 字段**同样经 `redact_url`（userinfo 去掉、凭据 query 参数 → `***`）；`login` 首轮 `question.json` 的 `url`、`state.json` 的 `url` 也一样；
-- `doctor` 的 `target` 详情与 `run` 的 `site-unreachable` 消息同样脱敏 URL 凭据（`baseUrl` 带凭据也不会进输出）。
+- `do fill`：按本次 fill 的值清洗；值在 `command.start.argv` 也打码为 `***`；`click.text`/`fill.label`/`press.key` 里的 URL 凭据同样打码（R9），普通业务文本保留；
+- `recon --auth-state`：`addCookies`/`addInitScript` 步骤失败只回显**步骤摘要**（不回显 JS/CLI 原文）；`open`/`goto` 步骤只留清洗后的 URL/错误；超时只报子命令名；
+- **URL 凭据规则**：userinfo 去掉、凭据 query 与 **fragment/hash 路由 query** 参数值 → `***`，非凭据参数（`phone=`）保留；外部 CLI 只回显无 scheme 片段时，按 URL 提取的 `url_secrets`（username/password/`pass@host`/`user:pass@host`、query/fragment 敏感值，含转义形式）清洗；
+- **所有**浏览器命令（`do` / `login` / `recon`）的失败文本、`--json`、stderr 都清洗上述 URL 凭据；`net.reachable` 的 `why`、`doctor` 的 `target` 详情、`run` 的 `site-unreachable` 消息在源头清洗（`InvalidURL` 里的 `secret@host` 不会进输出）；`main` 在输出前统一兜底脱敏（成功输出与错误消息/fix 都过 `redact_text`）；
+- **URL 派生值**：`recon` 默认 `page` 名只取 hash 路由 / path 末段（userinfo/query/fragment query 不参与，R6）；`do shot` 的 URL 形式名称取路由末段；`do` / `recon` / `login` 写入 **explore / facts / `--json` 的 URL 字段**经 `redact_url`（含 fragment/hash query）；`login` 首轮 `question.json` 的 `url`、`state.json` 的 `url` 同样脱敏；
+- **执行期结果**：`run` 的 `collectError.stderr` 与 `cases[].error` 写盘前清洗（baseUrl 凭据 + URL 规则）；`report` 的 `summary.md`/`report.html` 写盘前再按 baseUrl 清洗一次；
+- `do` 的 explore `actions.jsonl` 在 `record()` 里对所有字段过 `redact_record`（R9：`click.text`/`fill.label`/`press.key` 等）。
 
 ### `human.intervention` 词表
 
@@ -111,7 +113,7 @@
 
 ## 运行期证据边界（`run` / `smoke`）
 
-`run` / `smoke` 的用例执行由 Playwright 直接驱动（pytest 或 Node），**不逐动作写 `browser.action`**：执行期证据在 `.aat/runs/<runId>/`（`shots/`、`events/`、`test-results/`、`results.json`），由 `report` 归档进 `test-report/evidence/`。准备步骤（`login` / `recon`）通过 `results.json.setup` + 报告「准备步骤」一节引用它的 `runId` / `browserSessionId`，把「这轮用例关联的登录态/事实卡是哪次命令产出的」串起来（见 [`docs/03-DATA-MODEL.md`](03-DATA-MODEL.md)）。
+`run` / `smoke` 的用例执行由 Playwright 直接驱动（pytest 或 Node），**不逐动作写 `browser.action`**：执行期证据在 `.aat/runs/<runId>/`（`shots/`、`events/`、`test-results/`、`results.json`），由 `report` 归档进 `test-report/evidence/`。`results.json` 的 `collectError.stderr`/`cases[].error` 在 `run` 写盘前清洗；`.aat/runs/<runId>/events` 的 Node 原始事件与 `trace.zip` 是执行期原始证据（`report` 只对复制到 `test-report/evidence/events` 的 JSONL 再脱敏，trace 不自动脱敏）。准备步骤（`login` / `recon`）通过 `results.json.setup` + 报告「准备步骤」一节引用它的 `runId` / `browserSessionId`，把「这轮用例关联的登录态/事实卡是哪次命令产出的」串起来（见 [`docs/03-DATA-MODEL.md`](03-DATA-MODEL.md)）。
 
 > 口径说明（setup 的边界）：`setup.login` 取**项目最近一次**成功 `login` / `login --save-only` 的 `state.json`（不校验本轮是否配置了 `browser.authState`）；`setup.recon` 只收录被 plan 引用到锚点且有 `runId` 的事实卡。它是「最近准备步骤引用」，不是「本轮实际用到的登录态证明」。
 
@@ -135,8 +137,10 @@
 - URL 的 **userinfo**（`user:pass@`）一律去掉：`https://u:p@h/x?token=1` → `https://h/x?token=***`
 - query 参数名命中 `token|access_token|password|pwd|secret|key|sessionid|cookie|authorization` → 值换成 `***`；**其它参数原样**（`phone=` 会留下）
 - 字段名命中 `password|passwd|pwd|secret|token|access_token|authorization|cookie|sessionid` → 整个值换成 `***`
-- 文本里出现的绝对 URL 也按上面两条洗（console/pageerror 日志用）
-- 同一规则也用于 **CLI 输出兜底**（`main`：`--json`/stderr/文本）、**explore/facts/`--json` 的 URL 字段**、`doctor` target 与 `run` 的 URL 消息；`auth-state.json` 的内容（cookies/localStorage/sessionStorage 值）**永不进**日志/错误/输出，`state-apply` 失败只写步骤摘要
+- 文本里出现的绝对 URL 也按上面两条洗（console/pageerror 日志用）；**fragment / hash 路由里的 query 参数**同样按词表打码（`#/home?token=TOK` → `#/home?token=***`；`#access_token=...` → `#access_token=***`；`#/login` 路由不动）
+- 同一规则也用于 **CLI 输出兜底**（`main`：`--json`/stderr/文本）、**explore/facts/`--json` 的 URL 字段**、`run` 的 `results.json` 错误、`report` 文本/HTML、`doctor` target 与 `run` 的 URL 消息；`auth-state.json` 的内容（cookies/localStorage/sessionStorage 值）**永不进**日志/错误/输出，`state-apply` 失败只写安全摘要（`addCookies`/`addInitScript` 只给步骤名；`open`/`goto` 只给清洗后的 URL/错误）
+- 无 scheme 的 URL 凭据片段（`secret@host`、`token=...`）不在 `redact_text` 的 URL 正则内：由 `url_secrets` 从命令收到的 URL 提取后，在 `net.reachable`/`doctor`/`run`/`do`/`recon`/`login` 的错误构造与 audit 写入前清洗
+- **边界**：URL 字段、错误文本、URL 派生名（page 名 / shot 名）全脱敏；页面正文（snapshot 节点、facts 锚点 `name`/`locator`、explore 文本的非 URL 部分）、`recon --url` 的 path 段、执行期原始事件（`.aat/runs/<id>/events` 的 Node 模板）与 `trace.zip` 保留业务/证据原文；`report` 复制 events 时再脱敏，`trace.zip` 不自动脱敏（外发前审查）；用户显式写入的 `plan.json` / smoke pages / 非 URL 形式的 `--name` / `--save` 等业务输入按原样保留
 
 这条**不可关闭**：它是"凭据不进日志"，不是脱敏策略。另外，`command.start.argv` 会打码敏感参数：
 
@@ -200,4 +204,4 @@ AI 辅助测试最难的验收不是"跑通了"，而是"跑通了这件事可�
 
 三种说法的可证伪程度，决定这套东西能不能进生产流程。
 
-> 最后核对：v0.9.0 · 2026-12-14 · 对应 aatpy 21 命令 / 520 测试
+> 最后核对：v0.9.0 · 2026-12-14 · 对应 aatpy 21 命令 / 552 测试

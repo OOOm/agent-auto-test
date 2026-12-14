@@ -2,7 +2,7 @@
 
 文档先行，实现分级。每一级都写**可执行的验收命令**，验收不过就不算完成——避免"看起来做完了"。
 
-当前版本 **v0.9.0**：21 个命令全部已实现，520 项 unittest 全绿（26 个测试文件），唯一实现是 `aatpy/`（Python 3.10+）。
+当前版本 **v0.9.0**：21 个命令全部已实现，552 项 unittest 全绿（26 个测试文件），唯一实现是 `aatpy/`（Python 3.10+）。
 本文件只写**现在真实的状态**；历史演进（含旧栈时期）看 [`CHANGELOG.md`](../CHANGELOG.md)。
 
 ## 分级与状态
@@ -14,7 +14,7 @@
 | **M1 事实层** | `recon`（锚点事实卡，跨命令会话/登录态）、`login`（验证码续跑/密码安全/--save-only）、`decide`（唯一写入口） | 已实现 | `python3 -m aatpy recon --url <url>`（需要浏览器；默认 CLI 驱动） |
 | **M2 生成与执行** | `plan draft/fill/lint/lock`、`gen`（pytest / Node 双渲染器）、`verify`、`run`（pytest / Node 执行器） | 已实现 | `python3 -m aatpy plan lint` → `gen` → `verify` → `run --smoke` |
 | **M3 归因与交付** | `triage`、`report`（`--html` / `--check` / 准备步骤 setup） | 已实现 | `python3 -m aatpy report --html --check` |
-| **M4 运维** | `session`、`pipeline`、`replay`、`install`、`do`、`smoke`、`status`、`log`、漂移检查、520 项测试 | 已实现（见"不做"） | `python3 tools/check.py` / `python3 -m aatpy pipeline --check` / `python3 tools/check_drift.py` |
+| **M4 运维** | `session`、`pipeline`、`replay`、`install`、`do`、`smoke`、`status`、`log`、漂移检查、552 项测试 | 已实现（见"不做"） | `python3 tools/check.py` / `python3 -m aatpy pipeline --check` / `python3 tools/check_drift.py` |
 
 ## M0 · 骨架
 
@@ -121,12 +121,12 @@ python3 -m aatpy report --html --check --json   # problems 为空才 exit 0
 - `aatpy/cli/commands/replay.py`：`python -m playwright show-trace`
 - `aatpy/cli/commands/install.py`：装到 `~/.dsh/skills` / `~/.codebuddy/skills` / `--to <目录>`，复制 requirements / requirements-pytest / USAGE / DATA-MODEL / CLI-CONTRACT 与内嵌技能说明
 - `aatpy/cli/commands/status.py`：当前进度 + 下一步 + 跑偏警告
-- `tests-py/`：26 个测试文件，520 项 unittest（离线可跑，不需要浏览器/Node）
+- `tests-py/`：26 个测试文件，552 项 unittest（离线可跑，不需要浏览器/Node）
 
 验收：
 
 ```bash
-python3 tools/check.py                    # Ran 520 tests … OK
+python3 tools/check.py                    # Ran 552 tests … OK
 python3 tools/check_docs.py               # 文档 + 漂移检查 0 问题
 python3 -m aatpy session new --name 冒烟  # sessions/<时间戳>-冒烟/
 python3 -m aatpy pipeline --check         # 有失败或闸门问题 → exit 1
@@ -156,6 +156,7 @@ python3 -m aatpy pipeline --check         # 有失败或闸门问题 → exit 1
 | R3b | 离线 Python 栈 wheels | `requirements-pytest.txt` 已随 install/离线包复制、`check_install`/`check_dist` 已要求，但离线包只带默认 Node 栈的 `node/node_modules`，不含 Python 栈 wheels | DEV-01 + ORCH-01 | 首次出现「必须离线用 Python 执行器」的机器/需求时（构建机下载 win_amd64 wheels 并扩展 `check_dist.REQUIRED_WHEELS`） |
 | N6 | 漂移检查的语义覆盖 | `tools/check_drift.py` 只校验结构/词表/计数/版本/SKILL token；不校验 `--driver` 语义、文件是否真被复制、生成图是否过期（本 PR 通过单测与安装产物自检覆盖 R3/G2） | DEV-01 | 下一轮：把「安装资产 vs SKILL 声称」「文档里的 `--driver` 行为」抽成静态断言 |
 | N2 | `results.json.setup.login` 语义 | 取项目**最近一次** login 的 `state.json`，不校验本轮是否配置了 `browser.authState`（Packet §3.7.2 设计；文档口径已写明） | DISC-01（文档口径） | 若将来改为按本轮实际登录态生成 setup，再同步 docs/03/04 与 report |
+| N7 | 证据边界（页面文本 / path 段 / trace.zip） | 页面正文（snapshot 节点、facts 锚点 `name`/`locator`、explore 文本非 URL 部分）与 `--url` 的 path 段保留业务/定位原文；`.aat/runs/<id>/events` 的 Node 原始事件与 `trace.zip` 为执行期原始证据（`report` 复制 events 时会再脱敏，trace 不自动脱敏）；`results.json` 的 `collectError.stderr`/`cases[].error` 已在 `run` 写盘前清洗 | DEV-01 + DISC-01 | 首次需要外发含敏感路径/页面文本/trace 的证据时，或 v1.0 前评估路径/trace 脱敏策略 |
 
 ## 不做（明确放弃）
 
@@ -172,4 +173,4 @@ python3 -m aatpy pipeline --check         # 有失败或闸门问题 → exit 1
 
 `python3 -m aatpy version` 输出的 `implemented` 列表是"当前真正可用的命令"的唯一来源——文档里写了、这里没有，就是文档错了。
 
-> 最后核对：v0.9.0 · 2026-12-14 · 对应 aatpy 21 命令 / 520 测试
+> 最后核对：v0.9.0 · 2026-12-14 · 对应 aatpy 21 命令 / 552 测试
