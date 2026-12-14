@@ -215,8 +215,9 @@ def _asset_sources(root: Path) -> list[tuple[Path, str]]:
     # 数据契约：AI 要自己拼 results.json / plan.json 时得看得到结构，否则只能翻源码
     for src_name, dst_name in (("03-DATA-MODEL.md", "DATA-MODEL.md"),
                                ("02-CLI-CONTRACT.md", "CLI-CONTRACT.md")):
-        doc = root / "docs" / src_name
-        if doc.is_file():
+        # 两种来源：仓库里在 docs/ 下；解压后的离线包里就在根目录
+        doc = next((p for p in (root / "docs" / src_name, root / dst_name) if p.is_file()), None)
+        if doc is not None:
             out.append((doc, dst_name))
     return out
 
