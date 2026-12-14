@@ -1407,7 +1407,8 @@ class ReconDefaultPageNameTest(FakeCliBase):
                 if "phone=" in url:
                     self.assertIn("phone=13800138000", data["url"])
                 shot_actions = [a for a in self.actions(self.last_run_id) if a["action"] == "shot"]
-                self.assertEqual(shot_actions[0]["target"], f".aat/facts/{page}.png")
+                # 极低概率同一秒 run-id 撞车时日志会追加：取最后一条（当前命令）的 shot
+                self.assertEqual(shot_actions[-1]["target"], f".aat/facts/{page}.png")
 
     def test_recon_without_name_collect_failure_no_leak(self):
         self.patch_state(open=True, url=DIRTY_PATH_URL, fail_collect_echo=True)
@@ -1586,6 +1587,203 @@ class FragmentAndExploreRedactionTest(FakeCliBase):
         state = self.read_json(self.root / ".aat" / "login" / "state.json")
         self.assertEqual(state["url"], SAFE_FRAG_URL)
         self.assert_no_secret("alice", "secret", "FRAGTOK789", "TOK", texts=(out, err))
+
+
+class R10UrlShapedSecretsTest(FakeCliBase):
+    """R10：URL 形态/URL 内/URL 形态 token 的已知敏感值在错误回显中零泄漏（含 --no-log）。"""
+
+    URL_PW = "https://example.com/MyPassw0rd!"
+    URL_CAPTCHA = "https://example.com/CaptchaSecret99"
+    URL_FILL = "https://example.com/MyDoSecret99"
+    URL_FILL_UI = "https://u:p@example.com/SECRETPATH99"
+    URL_COOKIE = "https://auth.example/COOKIEURLSECRET"
+    URL_TOKEN = "https://res.example/TOKENVALUE99"
+
+    def write_question(self, **over):
+        doc = {
+            "kind": "captcha", "image": ".aat/login/captcha.png", "url": LOGIN_URL,
+            "session": "login", "browserSessionId": browser_session_id("login"),
+            "captchaSelector": "#captchaImg", "captchaInput": "#captcha", "submit": "#loginBtn",
+            "userSelector": None, "passwordSelector": None, "save": "auth-state.json",
+            "ask": "读出验证码", "then": "aatpy login --session login --captcha <答案> --save auth-state.json",
+        }
+        doc.update(over)
+        write_json(self.root / ".aat" / "login" / "question.json", doc)
+
+    def _assert_fill_clean(self, value, secrets):
+        self.assert_no_secret(*secrets, texts=(self._out, self._err))
+        self.assert_no_secret_paths(*secrets)
+        rows = self.explore_rows()
+        if rows:
+            for row in rows:
+                text = json.dumps(row, ensure_ascii=False)
+                for secret in secrets:
+                    self.assertNotIn(secret, text)
+        if self.last_run_id:
+            actions = self.actions(self.last_run_id)
+            for action in actions:
+                for secret in secrets:
+                    self.assertNotIn(secret, json.dumps(action, ensure_ascii=False))
+
+    def test_do_fill_url_shaped_value_echo_never_leaks(self):
+        for value, extra in [(self.URL_FILL, ("MyDoSecret99",)),
+                             (self.URL_FILL_UI, ("SECRETPATH99", "u:p@example.com"))]:
+            with self.subTest(value=value):
+                self.patch_state(open=True, url=HOME_URL, fail_fill=True)
+                self._out, self._err = "", ""
+                rc, out, err = self.invoke("do", "fill", "网址", value, "--json")
+                self._out, self._err = out, err
+                self.assertEqual(rc, 3, err)
+                self.assertEqual(json.loads(out)["error"]["code"], "env.do-failed")
+                secrets = (value, *extra)
+                self._assert_fill_clean(value, secrets)
+                self.assertIn("***", out + err)
+                fill_action = next(a for a in self.actions(self.last_run_id)
+                                   if a["action"] == "fill")
+                self.assertFalse(fill_action["ok"])
+                self.assertIn("***", fill_action["error"])
+                argv = " ".join(self.events(self.last_run_id)[0]["argv"])
+                self.assertNotIn(value, argv, "command.start.argv 的 fill 值仍打码")
+                self.assertIn("***", argv)
+
+    def test_do_fill_url_shaped_value_no_log_never_leaks(self):
+        value = self.URL_FILL_UI
+        self.patch_state(open=True, url=HOME_URL, fail_fill=True)
+        rc, out, err = self.invoke("do", "fill", "网址", value, "--json", "--no-log")
+        self.assertEqual(rc, 3, err)
+        self.assertEqual(json.loads(out)["error"]["code"], "env.do-failed")
+        self.assert_no_secret(value, "SECRETPATH99", "u:p@example.com", texts=(out, err))
+        self.assert_no_secret_paths(value, "SECRETPATH99", "u:p@example.com")
+        self.assertFalse((self.root / ".aat" / "logs").exists(), "--no-log 不建日志目录")
+        err_row = next(r for r in self.explore_rows() if r["kind"] == "error")
+        self.assertIn("***", err_row["error"])
+        self.assertNotIn("SECRETPATH99", json.dumps(err_row, ensure_ascii=False))
+
+    def test_do_fill_url_shaped_value_success_still_works(self):
+        value = self.URL_FILL
+        self.patch_state(open=True, url=HOME_URL)
+        rc, out, err = self.invoke("do", "fill", "网址", value, "--json")
+        self.assertEqual(rc, 0, err)
+        data = json.loads(out)
+        self.assertEqual(data["label"], "网址")
+        row = next(r for r in self.explore_rows() if r["kind"] == "fill")
+        self.assertEqual((row["label"], row["value"]), ("网址", "***"))
+        argv = self.events(self.last_run_id)[0]["argv"]
+        self.assertEqual(argv[3], "***")
+        self.assert_no_secret(value, "MyDoSecret99", texts=(out, err))
+
+    def test_login_url_shaped_password_echo_never_leaks(self):
+        self.patch_state(open=False, pwd=1, keys=0, fail_fill_contains="#pwd")
+        rc, out, err = self.invoke(
+            "login", "--url", LOGIN_URL, "--session", "login",
+            "--user-selector", "#user", "--user", "010400",
+            "--password-selector", "#pwd", "--password-env", "AAT_R10_PW",
+            "--save", "auth-state.json", "--json", env={"AAT_R10_PW": self.URL_PW})
+        self.assertEqual(rc, 3, err)
+        self.assertEqual(json.loads(out)["error"]["code"], "env.login-failed")
+        secrets = (self.URL_PW, "MyPassw0rd", "MyPassw0rd!")
+        self.assert_no_secret(*secrets, texts=(out, err))
+        self.assert_no_secret_paths(*secrets)
+        self.assertNotIn("010400", out + err)
+        for path in self.all_text_artifacts():
+            if path.parent.name == "logs":
+                continue
+            self.assertNotIn("010400", path.read_text(encoding="utf-8", errors="ignore"))
+        fills = [a for a in self.actions(self.last_run_id) if a["action"] == "login-fill"]
+        failed = next(a for a in fills if a["ok"] is False)
+        self.assertEqual(failed["field"], "password")
+        self.assertIn("***", failed["error"])
+        self.assertNotIn("MyPassw0rd", json.dumps(fills, ensure_ascii=False))
+        self.assertIn("***", err)
+        self.assertTrue(self.state()["open"], "首开成功、fill 失败后会话不关闭")
+
+    def test_login_url_shaped_password_no_log_never_leaks(self):
+        self.patch_state(open=False, pwd=1, keys=0, fail_fill_contains="#pwd")
+        rc, out, err = self.invoke(
+            "login", "--url", LOGIN_URL, "--session", "login",
+            "--user-selector", "#user", "--user", "010400",
+            "--password-selector", "#pwd", "--password-env", "AAT_R10_PW",
+            "--save", "auth-state.json", "--json", "--no-log",
+            env={"AAT_R10_PW": self.URL_PW})
+        self.assertEqual(rc, 3, err)
+        self.assertEqual(json.loads(out)["error"]["code"], "env.login-failed")
+        self.assert_no_secret(self.URL_PW, "MyPassw0rd", texts=(out, err))
+        self.assertFalse((self.root / ".aat" / "logs").exists(), "--no-log 不建日志目录")
+
+    def test_login_url_shaped_captcha_answer_echo_never_leaks(self):
+        self.write_question()
+        self.patch_state(open=True, url=LOGIN_URL, pwd=1, keys=0, fail_fill_contains="#captcha")
+        rc, out, err = self.invoke("login", "--session", "login", "--captcha",
+                                   self.URL_CAPTCHA, "--json")
+        self.assertEqual(rc, 3, err)
+        self.assertEqual(json.loads(out)["error"]["code"], "env.login-failed")
+        secrets = (self.URL_CAPTCHA, "CaptchaSecret99")
+        self.assert_no_secret(*secrets, texts=(out, err))
+        self.assert_no_secret_paths(*secrets)
+        fills = [a for a in self.actions(self.last_run_id) if a["action"] == "login-fill"]
+        failed = next(a for a in fills if a["ok"] is False)
+        self.assertEqual(failed["field"], "captcha")
+        self.assertIn("***", failed["error"])
+        self.assertNotIn("CaptchaSecret99", json.dumps(fills, ensure_ascii=False))
+        self.assertTrue((self.root / ".aat" / "login" / "question.json").exists())
+        self.assertFalse((self.root / ".aat" / "login" / "state.json").exists())
+
+    def _write_url_auth_state(self):
+        doc = {
+            "cookies": [{"name": "sid", "value": self.URL_COOKIE,
+                         "domain": "auth.example", "path": "/"}],
+            "origins": [{"origin": "http://fake",
+                         "localStorage": [{"name": "t", "value": "LS_URL_SECRET_456"}],
+                         "sessionStorage": []}],
+        }
+        write_json(self.root / AUTH_FILE, doc)
+
+    def test_recon_url_shaped_auth_state_cookie_echo_never_leaks(self):
+        self._write_url_auth_state()
+        msg = ("Error: goto failed cookie=" + self.URL_COOKIE +
+               " local=LS_URL_SECRET_456")
+        self.patch_state(open=True, url=HOME_URL, goto_fail_message=msg)
+        rc, out, err = self.invoke("recon", "--url", HOME_URL, "--name", "authed",
+                                   "--auth-state", AUTH_FILE, "--json")
+        self.assertEqual(rc, 3, err)
+        self.assertEqual(json.loads(out)["error"]["code"], "env.cli-failed")
+        secrets = (self.URL_COOKIE, "COOKIEURLSECRET", "LS_URL_SECRET_456")
+        self.assert_no_secret(*secrets, texts=(out, err))
+        self.assert_no_secret_paths(*secrets)
+        actions = self.actions(self.last_run_id)
+        state_apply = next(a for a in actions if a["action"] == "state-apply")
+        self.assertFalse(state_apply["ok"])
+        self.assertIn("***", state_apply["error"])
+        self.assertNotIn("COOKIEURLSECRET", json.dumps(actions, ensure_ascii=False))
+        self.assertFalse((self.root / ".aat" / "facts" / "authed.json").exists())
+        self.assertTrue(self.state()["open"], "state-apply 失败不关闭会话")
+
+    def test_recon_url_shaped_auth_state_no_log_never_leaks(self):
+        self._write_url_auth_state()
+        msg = "Error: goto failed cookie=" + self.URL_COOKIE
+        self.patch_state(open=True, url=HOME_URL, goto_fail_message=msg)
+        rc, out, err = self.invoke("recon", "--url", HOME_URL, "--name", "authed",
+                                   "--auth-state", AUTH_FILE, "--json", "--no-log")
+        self.assertEqual(rc, 3, err)
+        self.assertEqual(json.loads(out)["error"]["code"], "env.cli-failed")
+        self.assert_no_secret(self.URL_COOKIE, "COOKIEURLSECRET", texts=(out, err))
+        self.assertFalse((self.root / ".aat" / "logs").exists(), "--no-log 不建日志目录")
+        self.assertFalse((self.root / ".aat" / "facts" / "authed.json").exists())
+
+    def test_do_goto_url_shaped_token_echo_never_leaks(self):
+        url = "https://site.example/home?token=" + self.URL_TOKEN + "&phone=13800138000"
+        msg = "Error: unauthorized token=" + self.URL_TOKEN
+        self.patch_state(open=True, url=HOME_URL, goto_fail_message=msg)
+        rc, out, err = self.invoke("do", "goto", url, "--json")
+        self.assertEqual(rc, 3, err)
+        self.assertEqual(json.loads(out)["error"]["code"], "env.do-failed")
+        secrets = (self.URL_TOKEN, "TOKENVALUE99")
+        self.assert_no_secret(*secrets, texts=(out, err))
+        self.assert_no_secret_paths(*secrets)
+        err_row = next(r for r in self.explore_rows() if r["kind"] == "error")
+        self.assertNotIn("TOKENVALUE99", json.dumps(err_row, ensure_ascii=False))
+        self.assertIn("***", err_row["error"])
+        self.assertIn("***", err)
 
 
 class AuditChainTest(FakeCliBase):

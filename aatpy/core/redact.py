@@ -12,7 +12,7 @@
 import json
 import re
 from pathlib import Path
-from urllib.parse import unquote_plus, urlsplit, urlunsplit
+from urllib.parse import quote, quote_plus, unquote_plus, urlsplit, urlunsplit
 
 SENSITIVE_PARAMS = frozenset({
     "token", "access_token", "password", "pwd", "secret", "key",
@@ -134,7 +134,7 @@ def auth_state_secrets(state) -> list[str]:
 
 
 def _secret_variants(values) -> list[str]:
-    """已知敏感值的原样与 JSON/JS 转义形式（CLI 错误文本可能回显 run-code 的 JS）。"""
+    """已知敏感值的原样、JSON/JS 转义与 URL-encode 形式（CLI 错误文本可能回显 JS 或编码值）。"""
     variants: set[str] = set()
     for value in values or ():
         if not isinstance(value, str) or value == "":
@@ -144,6 +144,9 @@ def _secret_variants(values) -> list[str]:
             escaped = json.dumps(value, ensure_ascii=ensure_ascii)[1:-1]
             if escaped:
                 variants.add(escaped)
+        for encoded in (quote(value, safe=""), quote_plus(value)):
+            if encoded and encoded != value:
+                variants.add(encoded)
     return sorted(variants, key=len, reverse=True)
 
 
@@ -216,26 +219,56 @@ def url_secrets(url) -> list[str]:
 
 
 def scrub_text(text, values=()) -> str:
-    """清洗错误文本：已知敏感值（密码/验证码答案/账号/URL 片段等）及其转义形式 → `***`，URL 凭据一并脱敏。
+    """清洗错误文本：已知敏感值（含 URL 形态/URL 内/URL 片段）及其转义形式 → `***`，再脱敏 URL 凭据。
 
-    用于外部 CLI 的错误文本（CLI 可能在 stderr 里回显 `run-code` 的 JS 源码，里面带填充值，
-    或只回显无 scheme 的 `secret@host` / `token=...` 片段）。
+    用于外部 CLI 的错误文本（可能在 stderr 回显 `run-code` 的 JS 源码，里面带填充值，或只回显
+    无 scheme 的 `secret@host` / `token=...` 片段）。
 
-    完整 URL 先按 URL 规则脱敏并占位，再做值替换：避免 `user:pass@host` 组合把 host 也洗掉
-    （保留诊断意义），同时让 URL 之外的 scheme-less 片段照常被替换。
+    顺序（R10 + R7 都要成立）：
+    1. **先替换 URL 形态的已知敏感值**（variant 含 `://`）：URL 形态的密码/验证码/fill 值/
+       auth-state 值/URL 形态 token 必须整段变 `***`；若先占位，它们会躲进占位符而漏洗；
+    2. 再对剩余完整 URL 占位：先 `redact_url`，再对脱敏结果套用**非 URL 变体**（覆盖 URL
+       path / 非敏感 query / host 里出现的已知值；URL 的 userinfo 已先去掉，所以 R7 的
+       `user:pass@host` 组合不会把 host 一并吃掉，保留诊断意义）；
+    3. 占位符之外的文本再做非 URL 变体替换；
+    4. 还原占位符。
+
+    另外：URL 形态的敏感值会通过 `url_secrets()` 展开出它的 userinfo/敏感 query 片段一并清洗。
     值按长度倒序替换，避免短值先把长值切碎；空值/非字符串忽略。
     """
     if not isinstance(text, str) or not text:
         return text
+    expanded: list[str] = list(values or ())
+    for value in values or ():
+        if isinstance(value, str) and "://" in value:
+            expanded.extend(url_secrets(value))
+    variants = _secret_variants(expanded)
+    url_variants = [v for v in variants if "://" in v]
+    rest_variants = [v for v in variants if "://" not in v]
+
+    out = text
+    # 1) URL 形态的已知敏感值：整段替换为 ***（不能先占位）
+    for variant in url_variants:
+        out = out.replace(variant, "***")
+
+    # 2) 剩余完整 URL：按 URL 规则脱敏后，再套用非 URL 变体（path / 非敏感 query / host）
     urls: list[str] = []
 
     def _stash(match):
-        urls.append(redact_url(match.group(0)))
+        safe = redact_url(match.group(0))
+        for variant in rest_variants:
+            safe = safe.replace(variant, "***")
+        urls.append(safe)
         return f"\x00AATURL{len(urls) - 1}\x00"
 
-    out = _URL_RE.sub(_stash, text) if "://" in text else text
-    for variant in _secret_variants(values):
+    if "://" in out:
+        out = _URL_RE.sub(_stash, out)
+
+    # 3) 占位符之外的非 URL 片段/已知值
+    for variant in rest_variants:
         out = out.replace(variant, "***")
+
+    # 4) 还原占位符
     for index, url in enumerate(urls):
         out = out.replace(f"\x00AATURL{index}\x00", url)
     return out

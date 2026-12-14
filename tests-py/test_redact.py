@@ -7,6 +7,7 @@ import tempfile
 import unittest
 from pathlib import Path
 from unittest.mock import patch
+from urllib.parse import quote
 
 from aatpy.core import redact as core_redact
 from aatpy.core.audit import create_logger
@@ -187,6 +188,88 @@ class UrlSecretsTest(unittest.TestCase):
     def test_short_tokens_not_collected(self):
         self.assertEqual(core_redact.url_secrets("https://h/?token=ab"), [])
         self.assertEqual(core_redact.url_secrets(None), [])
+
+
+class R10ScrubOrderingTest(unittest.TestCase):
+    """R10：URL 形态/URL 内的已知敏感值也必须被替换，同时保留 R7 的 host 诊断。"""
+
+    def test_url_shaped_values_replaced_whole(self):
+        for secret in ("https://example.com/MyDoSecret99",
+                       "https://example.com/reset/SECRETPATH99",
+                       "https://u:p@example.com/SECRETPATH99"):
+            with self.subTest(secret=secret):
+                text = 'Error: fill failed; js=fill("%s")' % secret
+                out = core_redact.scrub_text(text, [secret])
+                self.assertEqual(out, 'Error: fill failed; js=fill("***")')
+                self.assertNotIn("SECRETPATH99", out)
+                self.assertNotIn("MyDoSecret99", out)
+                self.assertNotIn("u:p@example.com", out)
+
+    def test_url_shaped_value_escaped_and_percent_encoded_echo(self):
+        val = 'https://example.com/My"Passw0rd!'
+        escaped = json.dumps(val, ensure_ascii=False)[1:-1]
+        out = core_redact.scrub_text('Error: js=fill("%s")' % escaped, [val])
+        self.assertEqual(out, 'Error: js=fill("***")')
+        self.assertNotIn("Passw0rd", out)
+        spaces = "https://example.com/My Passw0rd!"
+        encoded = quote(spaces, safe="")
+        out2 = core_redact.scrub_text('Error: js=fill("%s")' % encoded, [spaces])
+        self.assertEqual(out2, 'Error: js=fill("***")')
+        self.assertNotIn("Passw0rd", out2)
+
+    def test_known_value_inside_url_path_and_nonsecret_query(self):
+        text = ('Error: at https://site.example/reset/SECRETPATH99?q=MyDoSecret99'
+                '&phone=13800138000; js=fill("SECRETPATH99")')
+        out = core_redact.scrub_text(text, ["SECRETPATH99", "MyDoSecret99"])
+        self.assertEqual(out, 'Error: at https://site.example/reset/***?q=***'
+                              '&phone=13800138000; js=fill("***")')
+        self.assertNotIn("SECRETPATH99", out)
+        self.assertNotIn("MyDoSecret99", out)
+        self.assertIn("phone=13800138000", out, "非凭据参数保留")
+
+    def test_url_shaped_password_captcha_auth_state_token(self):
+        # 密码 / 验证码答案本身是 URL
+        for label, secret in [("password", "https://example.com/MyPassw0rd!"),
+                              ("captcha", "https://example.com/CaptchaSecret99")]:
+            with self.subTest(label=label):
+                out = core_redact.scrub_text('Error: js=fill("%s")' % secret, [secret])
+                self.assertEqual(out, 'Error: js=fill("***")')
+        # auth-state 的 cookie 值是 URL（auth_state_secrets → scrub_text）
+        cookie = "https://auth.example/COOKIEURLSECRET"
+        values = core_redact.auth_state_secrets({"cookies": [{"value": cookie}]})
+        self.assertEqual(values, [cookie])
+        out = core_redact.scrub_text("Error: goto failed; cookie=" + cookie, values)
+        self.assertEqual(out, "Error: goto failed; cookie=***")
+        self.assertNotIn("COOKIEURLSECRET", out)
+        # URL 形态的 token 值（url_secrets 从 query 取出）
+        token_url = "https://res.example/TOKENVALUE99"
+        vals = core_redact.url_secrets("https://site.example/?token=" + token_url)
+        self.assertEqual(vals, [token_url])
+        out = core_redact.scrub_text("Error: token " + token_url + " failed", vals)
+        self.assertEqual(out, "Error: token *** failed")
+        self.assertNotIn("TOKENVALUE99", out)
+
+    def test_url_shaped_value_inside_another_url(self):
+        inner = "https://u:p@example.com/SECRETPATH99"
+        text = "Error: https://site.example/?next=" + inner + "&phone=1"
+        out = core_redact.scrub_text(text, [inner])
+        self.assertEqual(out, "Error: https://site.example/?next=***&phone=1")
+        self.assertNotIn("SECRETPATH99", out)
+        self.assertNotIn("u:p@example.com", out)
+
+    def test_r7_host_diagnostics_preserved_with_url_shaped_secret(self):
+        url = "https://alice:secret@fake.example/login?token=TOK&x=1&phone=13800138000"
+        vals = core_redact.url_secrets(url) + ["https://example.com/MyPassw0rd!"]
+        text = ("Error: open failed for " + url +
+                '; js=fill("https://example.com/MyPassw0rd!")')
+        out = core_redact.scrub_text(text, vals)
+        self.assertIn("Error: open failed for https://fake.example/login?token=***&x=1", out)
+        self.assertIn('js=fill("***")', out)
+        self.assertNotIn("alice", out)
+        self.assertNotIn("secret", out)
+        self.assertNotIn("TOK", out)
+        self.assertNotIn("MyPassw0rd", out)
+        self.assertIn("phone=13800138000", out)
 
 
 class ReportCopyTest(unittest.TestCase):
