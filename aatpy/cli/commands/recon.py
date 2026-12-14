@@ -33,6 +33,9 @@ def run(ctx):
             page.goto(url, wait_until="domcontentloaded")
             nodes = page.evaluate(COLLECT_JS)
             title = page.title()
+            shot_dir = root / ".aat" / "facts"
+            shot_dir.mkdir(parents=True, exist_ok=True)
+            page.screenshot(path=str(shot_dir / f"{page_name}.png"), full_page=True)
             browser.close()
     except Exception as e:
         raise env(f"打不开浏览器（channel={channel}）：{str(e).splitlines()[0]}", code="env.browser-launch",
@@ -44,6 +47,7 @@ def run(ctx):
         "page": page_name,
         "url": url,
         "title": title,
+        "screenshot": f".aat/facts/{page_name}.png",
         "anchors": anchors,
         "stats": {"nodes": len(nodes), "anchors": len(anchors)},
     }

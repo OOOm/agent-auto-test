@@ -24,6 +24,8 @@ COLLECT_JS = """
       label: label.trim(),
       text: (el.innerText || '').trim(),
       visible: !!(el.offsetWidth || el.offsetHeight || el.getClientRects().length),
+      rect: (() => { const r = el.getBoundingClientRect();
+        return { x: Math.round(r.x), y: Math.round(r.y), w: Math.round(r.width), h: Math.round(r.height) }; })(),
     };
   }).filter((e) => e.visible);
 }
@@ -96,6 +98,8 @@ def to_anchor(node: dict, index: int, page: str) -> dict:
         anchor["name"] = name
     if node.get("tag"):
         anchor["tag"] = node["tag"]
+    if node.get("rect"):
+        anchor["rect"] = node["rect"]
     return anchor
 
 

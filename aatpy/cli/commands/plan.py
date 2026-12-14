@@ -9,7 +9,31 @@ from aatpy.core.facts import load_facts
 from aatpy.core.plan import (PlanBadJson, PlanError, PlanMissing, PlanSchemaTooNew,
                              lint, load_plan, plan_hash, schema_violations)
 
-meta = {"name": "plan", "summary": "plan draft / lint / lock", "usage": "aatpy plan draft|lint|lock [--json]"}
+meta = {"name": "plan", "summary": "plan draft / fill / lint / lock", "usage": "aatpy plan draft|fill|lint|lock [--json]"}
+
+
+def _annotate_questions(root: Path, qdir: Path, questions: list[dict], facts: list[dict], config: dict) -> None:
+    """给每条有候选的问题画一张标注图（候选框上编号），问人时直接发图。"""
+    from aatpy.core.annotate import render
+    shot_by_anchor = {}
+    for f in facts:
+        shot = f.get("screenshot")
+        if not shot:
+            continue
+        for a in f.get("anchors") or []:
+            shot_by_anchor[a["id"]] = (root / shot, a)
+    channel = (config.get("browser") or {}).get("channel", "chrome")
+    for i, q in enumerate(questions, start=1):
+        cands = q.get("candidates") or []
+        if not cands:
+            continue
+        shot, _ = shot_by_anchor.get(cands[0]["anchorId"], (None, None))
+        if not shot or not shot.exists():
+            continue
+        out = qdir / f"{q['caseId']}-{i:02d}.png"
+        label = f"{q['caseId']}：{q.get('text', '')[:40]} —— 截图里哪个是目标？（编号作答）"
+        if render(shot, cands, label, out, channel=channel):
+            q["screenshot"] = str(out.relative_to(root).as_posix())
 
 
 def _has_scope_decision(root: Path) -> bool:
@@ -28,6 +52,34 @@ def _has_scope_decision(root: Path) -> bool:
 def run(ctx):
     sub = ctx.get("sub") or "lint"
     root = ctx["root"]
+
+    if sub == "fill":
+        from aatpy.core.fill import fill_plan
+        draft_path = root / "plan.draft.json"
+        if not draft_path.exists():
+            raise content("没有 plan.draft.json：先跑 aatpy plan draft",
+                          code="content.draft-missing", fix="aatpy plan draft（从 .aat/sources/cases.json 生成草稿）")
+        from aatpy.core.draft import load_cases
+        try:
+            sources = load_cases(root)
+        except FileNotFoundError:
+            raise content("没有导入用例：先跑 aatpy ingest --source <目录>", code="content.sources-missing")
+        draft = json.loads(draft_path.read_text(encoding="utf-8"))
+        result = fill_plan(draft, sources, load_facts(root))
+        filled = result["plan"]
+        (root / "plan.json").write_text(json.dumps(filled, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
+        qdir = root / ".aat" / "questions"
+        qdir.mkdir(parents=True, exist_ok=True)
+        facts = load_facts(root)
+        _annotate_questions(root, qdir, result["questions"], facts, load_config(root))
+        (qdir / "questions.json").write_text(json.dumps(result["questions"], ensure_ascii=False, indent=2) + "\n",
+                                             encoding="utf-8")
+        done = [c for c in filled["cases"] if not c.get("draft")]
+        return {"data": {"path": "plan.json", "total": len(filled["cases"]),
+                         "filled": len(done), "questions": result["questions"],
+                         "questionsPath": ".aat/questions/questions.json",
+                         "cases": [{"id": c["id"], "draft": bool(c.get("draft"))} for c in filled["cases"]]},
+                "exitCode": EXIT["OK"]}
 
     if sub == "draft":
         from aatpy.core.draft import build_draft, load_cases
@@ -94,6 +146,16 @@ def run(ctx):
 
 
 def render(d):
+    if "questions" in d:
+        lines = [f"补全结果：{d['filled']}/{d['total']} 条可跑，还剩 {len(d['questions'])} 个问题", ""]
+        for q in d["questions"][:12]:
+            cands = "、".join(f"{i+1}.{c.get('name') or c.get('anchorId')}"
+                              for i, c in enumerate(q.get("candidates") or []))
+            lines.append(f"  {q['caseId']}  {q['kind']}：{q.get('text', '')[:40]}")
+            if cands:
+                lines.append(f"      候选：{cands}")
+        lines += ["", f"问题清单：{d['questionsPath']}（把拿不准的锚点带截图问用户）"]
+        return "\n".join(lines)
     if "path" in d and d["path"] == "plan.draft.json":
         cats = "、".join(d.get("modules") or [])
         return (f"已生成草稿：{d['path']}（{d['cases']} 条，分类：{cats or '-'}）\n"
