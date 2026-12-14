@@ -51,7 +51,7 @@ if not defined RUNPY (
   mkdir ".deps" 2>nul
   %PY% -m pip install --no-index --find-links wheels --target .deps -r requirements.txt
   if errorlevel 1 ( echo [X] 安装失败，看上面的报错 & pause & exit /b 1 )
-  echo set "AATPY_DEPS=%~dp0.deps" > aatpy-mode.cmd
+  echo set "AATPY_DEPS=%%~dp0.deps" > aatpy-mode.cmd
 ) else (
   echo == 离线安装依赖（不联网） ==
   "%RUNPY%" -m pip install --no-index --find-links wheels -r requirements.txt

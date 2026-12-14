@@ -78,6 +78,33 @@ class CliDriver:
             return value
         return None
 
+    def apply_storage_state(self, state_path: Path, url: str) -> None:
+        """把 Playwright 的 storageState 注入当前会话。
+
+        不用 CLI 的 `state-load`：实测在已打开会话上会挂到超时（120s 无返回）。
+        这里直接调 `run-code` 用 Playwright API 注入，行为确定、报错可见。
+        """
+        state = json.loads(Path(state_path).read_text(encoding="utf-8"))
+        cookies = state.get("cookies") or []
+        origins = state.get("origins") or []
+        self._run("open", url)                       # 先打开目标页，拿到同源上下文
+        if cookies:
+            js = ("async page => { const st = " + json.dumps(cookies, ensure_ascii=False) +
+                  "; await page.context().addCookies(st); return st.length; }")
+            self.run_code(js)
+        if origins:
+            for origin in origins:
+                items = origin.get("localStorage") or []
+                if not items:
+                    continue
+                js = ("async page => { const o = " + json.dumps(origin.get("origin", ""), ensure_ascii=False) +
+                      "; const items = " + json.dumps(items, ensure_ascii=False) +
+                      "; if (!page.url().startsWith(o)) await page.goto(o);"
+                      " await page.evaluate((kv) => { for (const [k, v] of kv) localStorage.setItem(k, v); },"
+                      " items.map(i => [i.name, i.value])); return items.length; }")
+                self.run_code(js)
+        self._run("goto", url)                       # 带上登录态重新进入
+
     def screenshot(self, path: Path) -> None:
         path.parent.mkdir(parents=True, exist_ok=True)
         self._run("screenshot", f"--filename={path}")

@@ -2,6 +2,29 @@
 
 本项目按 [SemVer](https://semver.org/lang/zh-CN/) 打 tag：`0.x` 阶段 **次版本号**用于新能力，**修订号**用于修 bug。
 
+## v0.4.1（2026-12-14）· 公司机实测暴露的 5 个问题
+
+用 v0.3.8 在公司机上真实跑了一轮，安装器与启动器有 5 处不对（用户那边的 AI 手工打了补丁）：
+
+1. **技能目录没有随包 Node 依赖**：`install` 只复制源码，`node/` 没带 → `run` 找不到
+   `@playwright/test`。现在 `install` 会把 `node/node_modules` 一起复制，并打印"已随包复制"。
+2. **启动器不读模式文件**：`install` 生成的 `aatpy.cmd` 不看 `aatpy-mode.cmd`，
+   `AATPY_NODE` 不生效 → doctor 报"找不到 CLI：npx -y @playwright/cli"。
+3. **`doctor` 的 CLI 探测走 npx**：Windows 上 `npx.cmd` 用 `shlex.split` 解析不到。
+   改走 `resolve_command()`：随包 CLI 优先，其次才 npx。
+4. **`aatpy-mode.cmd` 里 `%~dp0` 被 echo 展开成绝对路径**（指向临时解压目录，删了就废）。
+   改成写入字面量 `%~dp0`。
+5. **Windows 控制台编码**：启动器补 `chcp 65001` + `PYTHONIOENCODING=utf-8` + `PYTHONUTF8=1`。
+
+**新增：登录态支持**
+
+`recon --auth-state <file>` / `config.browser.authState`：
+
+- `recon` 用 `run-code` 把 cookie 与 localStorage **注入**会话
+- `gen` 把 `storageState` 写进 `playwright.config.ts`，`run` 原生复用
+
+不用 CLI 的 `state-load`——实测在已打开的会话上会挂到 120 秒超时（用户的补丁就是这样卡的）。
+
 ## v0.4.0（2026-12-14）· 开跑前问你要不要看过程
 
 默认仍是后台（headless），但**开始测试前会问你一次**：

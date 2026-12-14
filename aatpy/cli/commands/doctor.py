@@ -82,21 +82,23 @@ def probe_cli(cfg):
     """driver=cli：探 @playwright/cli 是否可用（不依赖 greenlet，公司机被拦时用它）。"""
     import shlex
     import subprocess
-    command = (cfg.get("browser") or {}).get("cli") or "npx -y @playwright/cli"
+    from aatpy.core.clidriver import resolve_command
+    command = (cfg.get("browser") or {}).get("cli") or None
     try:
-        proc = subprocess.run(shlex.split(command) + ["--version"], capture_output=True,
-                              text=True, timeout=60)
+        argv = resolve_command(command)
+        proc = subprocess.run(argv + ["--version"], capture_output=True, text=True, timeout=60)
     except FileNotFoundError:
         return {"name": "playwright", "ok": False, "blocking": True,
-                "detail": f"找不到 CLI：{command}",
-                "fix": "装 Node，或在 .aat/config.json 写 browser.cli（例如 npx -y @playwright/cli）"}
+                "detail": f"找不到 CLI：{command or 'npx -y @playwright/cli'}",
+                "fix": "装 Node；或用随包安装（node/node_modules 存在时自动用它），"
+                       "也可在 .aat/config.json 写 browser.cli"}
     except Exception as e:
         return {"name": "playwright", "ok": False, "blocking": True,
                 "detail": f"CLI 启动失败：{type(e).__name__}", "fix": f"手动跑一次 {command} --version"}
     if proc.returncode != 0:
         return {"name": "playwright", "ok": False, "blocking": True,
                 "detail": f"CLI 不可用：{(proc.stderr or proc.stdout).strip()[:80]}",
-                "fix": f"手动跑一次 {command} --version 看报错"}
+                "fix": f"手动跑一次 {' '.join(argv)} --version 看报错"}
     return {"name": "playwright", "ok": True, "blocking": True, "detail": f"cli {proc.stdout.strip()[:20]}", "fix": ""}
 
 
