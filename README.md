@@ -8,7 +8,7 @@
 ```
 
 - 当前版本 **v0.9.0**（`python3 -m aatpy version`），变更见 [`CHANGELOG.md`](CHANGELOG.md)
-- 唯一实现是 **`aatpy/`**（Python 3.10+）；21 个命令全部已实现，567 项 unittest 全绿，26 个测试文件
+- 唯一实现是 **`aatpy/`**（Python 3.10+）；21 个命令全部已实现，592 项 unittest 全绿，26 个测试文件
 - 第一次用看 [`docs/09-USAGE.md`](docs/09-USAGE.md)；要改工具看 [`docs/08-IMPLEMENTATION.md`](docs/08-IMPLEMENTATION.md)
 
 ## 是什么
@@ -76,7 +76,7 @@ python3 -m aatpy pipeline --check    # gen → verify → run → [triage] → r
 自检：
 
 ```bash
-python3 tools/check.py           # 语法编译 + 全部 unittest（567 项）
+python3 tools/check.py           # 语法编译 + 全部 unittest（592 项）
 python3 tools/check_docs.py      # 文档编号/链接/过时说法 + 漂移检查（命令/参数/词表/事件/SKILL/版本）
 python3 tools/check_drift.py     # 只跑漂移检查（代码 vs 契约文档/README/SKILL）
 python3 tools/check_install.py   # 离线包自检（无 dist/ 时跳过）
@@ -99,7 +99,7 @@ python3 -m aatpy version         # 0.9.0 / 21 个命令
 | `decide` | 落一条决策（唯一写入口） | `--kind` `--file` `--run` | 2 = 决策字段不合法 |
 | `report` | 渲染报告 + 交付闸门 | `--html` `--check` `--run <run-id>` | 1 = `--check` 不过 |
 | `pipeline` | 一条命令跑完 gen → verify → run → [triage] → report | `--smoke` `--check` | 1 = 有失败或闸门不过 |
-| `recon` | 探查页面，产出锚点事实卡 | `--url <url>` `--name <page>` `--session <名>` `--driver` `--auth-state <文件>` `--headed` | 3 = 缺驱动 / 打不开页面 / 登录态缺失 |
+| `recon` | 探查页面，产出锚点事实卡（两驱动均支持 `--auth-state` / `browser.authState`；`--session` 仅 CLI） | `--url <url>` `--name <page>` `--session <名>` `--driver` `--auth-state <文件>` `--headed` | 3 = 缺驱动 / 打不开页面 / 登录态缺失或无效（`env.auth-state-bad`） |
 | `log` | 查审计日志 | `list [--session <名\|id>]` / `show <run-id>` / `decisions [--kind k]` | 1 = run-id 不存在 |
 | `replay` | 回放某次运行的 trace | `[run-id]` `--case` `--list` `--print` | 1 = 没有 trace |
 | `init` | 初始化测试工程 | `--dir <目录>` `--force` | 1 = 已有工程 |
@@ -142,7 +142,7 @@ agent-auto-test/
 │   │                         anchors/clidriver/browser_session/setup_refs/triage…
 │   ├── ingest/               xlsx/docx 零依赖解析（zip + XML）
 │   └── templates/            evidence.py / evidence.ts（拷进项目的证据层模板）
-├── tests-py/                 26 个测试文件、567 项 unittest（离线可跑，不需要浏览器）
+├── tests-py/                 26 个测试文件、592 项 unittest（离线可跑，不需要浏览器）
 ├── docs/                     00–11 文档（本文末有地图）
 ├── scaffold/                 可跑的测试工程样例（demo 站点）
 ├── tools/                    check.py · check_docs.py · check_drift.py · check_labels.py · build_doc.py …
@@ -157,8 +157,9 @@ agent-auto-test/
 - **默认会话保持打开、不自动清理浏览器进程**：`do` / `login` / `recon` 成功与失败都不隐式关闭（这样出错后下一步能继续）；用完显式 `aatpy do close --session <名>`。
 - **密码填表时的本机残余**：`--password-env` / `--password-stdin` 不进 shell 历史与审计 argv，但填表 JS 仍会经 `code` 参数传给 `@playwright/cli` 子进程，本机进程列表可见；`--password` 已弃用并打码。验证码答案同理。
 - **`run` / `smoke` 执行期不接实时浏览器会话**：登录态经 `auth-state.json` 交接（Node 执行器用 `support/auth.ts` 恢复 `sessionStorage`）；执行期证据在 `.aat/runs/<runId>/`，不逐动作写 `browser.action`；准备步骤靠 `results.json.setup` 与报告「准备步骤」关联。
-- **`recon --auth-state` 只在 `browser.driver=cli` 生效**：`driver=pytest` 时被忽略（既有缺口）。
-- **`recon --auth-state` 失败摘要**：`state-apply` 的 `addCookies`/`addInitScript` 报错不回显 CLI 原文/JS；`open`/`goto` 只留清洗后的 URL/错误；超时只报子命令名；排障看步骤名、错误码与 `doctor`。
+- **`recon --auth-state` 两驱动都生效**：显式 `--auth-state` 优先、失败不回退 `browser.authState`；缺省/`null`/空串/纯空白视为未配置，不自动找默认文件；相对路径按项目根。CLI 复用命名会话（`--session` 仅 CLI）；pytest 自开自闭、不复用 CLI 会话，用 `new_context(storage_state=cookies+localStorage)` + `add_init_script` 恢复 sessionStorage（`--session` 被接受但不参与）。
+- **auth-state 校验与错误**：文件缺失 → `env.auth-state-missing`（exit 3，消息/fix 同旧）；存在但非普通文件/不可读/空或非 UTF-8/非法 JSON/顶层非对象/schema 非法/无可注入 → `env.auth-state-bad`（exit 3，只报路径 + 固定安全原因、不写 facts）；`--auth-state` 无值/空/纯空白 → `usage.bad-value`（exit 2）；`browser.authState` 非字符串 → `content.config-bad`（exit 1）。CLI 驱动下坏文件/坏 flag/坏 config 是显式行为变化（原先落 `internal.unexpected` 或裸崩）；有效/缺失/注入失败摘要/keep-open/动作顺序不变。
+- **`recon --auth-state` 注入失败摘要**：CLI 的 `addCookies`/`addInitScript` 步骤只给摘要、`open`/`goto` 只留清洗后的 URL/错误、超时只报子命令名；pytest 的 `new_context(storage_state)` 失败给 `env.auth-state-bad` 固定安全摘要（`原文已隐去`）、`add_init_script(sessionStorage)` 失败给 `env.browser-launch` 固定安全摘要，`launch`/`new_page`/`goto`/`collect`/`shot` 用 auth-state 值 + URL 凭据清洗；排障看步骤名、错误码与 `doctor`。
 - **配置写坏会让所有命令停下**：`.aat/config.json` 不是合法 JSON（或 `browser.cliSession` 不是非空字符串）时，任何命令（含 `version` / `log`）都报 `content.config-bad`（exit 1）——配置在读日志之前加载，所以连日志都没有。修好 JSON 或删掉它用默认值（`--no-log` 能绕过，但不建议）。
 - **`--help` 只打印命令的 name/summary/usage**，不列参数表；参数以 [`docs/02-CLI-CONTRACT.md`](docs/02-CLI-CONTRACT.md) 为准。
 - **`docs/assets/**` 架构图仍为旧版**（v0.3.0 / 17 命令 / 旧测试数 209 / 旧分层）：已登记延后（owner/trigger 见 [`docs/06-ROADMAP.md`](docs/06-ROADMAP.md) 欠账表）；以文字文档为准。
@@ -170,7 +171,7 @@ agent-auto-test/
 
 - 许可：[`LICENSE`](LICENSE)（MIT）
 - **凭据不进日志、不进证据、不进决策**：URL 的 userinfo（`user:pass@`）一律去掉；query 参数名命中 `token/password/pwd/secret/key/sessionid/cookie/authorization` 时值换成 `***`；字段名命中同一词表整体打码。日志、`support/evidence.py`、`decide` 落盘、`report` 复制 **events** 各洗一遍；`raw/` 原始报告、`test-results/` 附件、`trace.zip`、`shots` 与 `evidence/shots/index.jsonl` 不自动脱敏（N7）。**URL 凭据在输出里也打码**：`--json`、stderr、explore `actions.jsonl`（含 `click.text`/`fill.label`/`press.key` 里的 URL）、facts、`question.json`/`state.json`、`report` 的 summary/HTML 以及 doctor/run 的 URL 消息都按同一规则脱敏（`main` 输出前统一兜底）；**fragment / hash 路由里的 query**（`#/home?token=...`、`#access_token=...`）同样打码，无 scheme 的回显片段（`InvalidURL` 的 `secret@host`、`token=...`）由 URL 提取值清洗；非凭据参数（如 `phone=`）保留。**N7 原始证据例外**：`raw/` 报告、`test-results/`、`trace.zip`、截图、`shots/index.jsonl` 与 `shotIndex[].label`、复制后的 `evidence/shots/index.jsonl`、Node 原始 events、用户 plan/smoke 输入及其派生标签不自动脱敏。
-- **`auth-state.json` 内容不落日志/输出**：`recon --auth-state` 的 cookie/localStorage/sessionStorage 值不进日志、`--json`、stderr；`state-apply` 注入失败/超时时 `addCookies`/`addInitScript` 只返回**步骤摘要**、`open`/`goto` 只留清洗后的 URL/错误、超时只报子命令名，`--no-log` 同样成立。
+- **`auth-state.json` 内容不落日志/输出**：`recon --auth-state` / `browser.authState`（CLI + pytest）的 cookie/localStorage/sessionStorage 值、文件原文与注入 JS 不进日志、`--json`、stderr、facts；缺失/坏文件只报路径 + 固定安全原因；`state-apply` 失败/超时：CLI 的 `addCookies`/`addInitScript` 只返回**步骤摘要**、`open`/`goto` 只留清洗后的 URL/错误、超时只报子命令名；pytest 的 `new_context`/`add_init_script` 只返回固定安全摘要（`原文已隐去`），`launch`/`goto`/`collect`/`shot` 用 auth-state 值 + URL 凭据清洗；任何失败都不写/不覆盖 facts；`--no-log` 同样成立。
 - **默认 page 名 / 文件名不含凭据**：`recon` 不传 `--name` 时 `page` 只取 URL 的 hash 路由 / path 末段（userinfo、query、fragment 内 query 不参与；都没有时取 host[:port]），`do shot` 的 URL 形式名称同理；`.aat/facts` 文件名、audit、`--json` 不出现凭据。
 - **登录凭据**：密码三种来源（`--password-env` / `--password-stdin` / `--password`）与验证码答案不写入 `.aat/logs/`、`.aat/explore/`、`.aat/login/question.json`、`.aat/login/state.json`、`.aat/runs/`、`test-report/`；`command.start.argv` 对 `--password*`/`--captcha*` 打码（`--password-stdin` 不误伤后续参数）；`--json` 不回显密码。`login` 的错误文本（CLI 可能回显 `run-code` JS）在写 `browser.action.error` / `--json` / stderr 前会清洗密码、验证码答案与账号（含 JSON/JS 转义形式）；`question.json` 的 `url` 经凭据脱敏。
 - **`do fill` 的值**：页面收到的才是真实值；`command.start.argv`、`browser.action.error`、explore `error`、stderr、`--json` 里一律打码为 `***`（标签保留）。
@@ -199,4 +200,4 @@ agent-auto-test/
 | [`CHANGELOG.md`](CHANGELOG.md) | 版本变更（历史与新栈相关的记录都在这里） |
 | [`DELIVERY-PROFILE.md`](DELIVERY-PROFILE.md) | 交付/CI 事实与规则 |
 
-> 最后核对：v0.9.0 · 2026-12-14 · 对应 aatpy 21 命令 / 567 测试
+> 最后核对：v0.9.0 · 2026-12-15 · 对应 aatpy 21 命令 / 592 测试

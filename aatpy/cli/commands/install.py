@@ -89,6 +89,8 @@ PYTHONPATH=<本 skill 目录> python3 -m aatpy <command>
 - `aatpy do close --session <名>`：收尾关闭（幂等）；`recon` / `do` / `login` 成功与失败都**不隐式关闭**会话
 - 出错后会话仍在：下一步可直接继续，或 `do attach` / `do goto <url>` 恢复
 - `recon` 复用已开会话：已开用 `goto` 保留 `sessionStorage`，未开才 `open`；不传 `--name` 时默认 `page` 只取 URL 的 hash 路由 / path 末段（userinfo、query、fragment 内 query 不参与；都没有时取 host[:port]），文件名/audit/输出不带凭据
+- **`--session` 仅 CLI 驱动**：`browser.driver=pytest` 的 `recon` 自开自闭、不复用 CLI 会话（`--session` 被接受但不参与）；pytest 下用 `--auth-state` 或 `browser.authState`
+- **`recon --auth-state <文件>` / `browser.authState` 两驱动都生效**（显式 `--auth-state` 永远优先、失败不回退 config；相对路径按项目根；缺省/`null`/空串/纯空白=未配置、不自动找默认文件）：CLI 复用/打开命名会话后 `addCookies` + `addInitScript`；pytest 用 `new_context(storage_state=cookies+localStorage)` + `add_init_script(sessionStorage)` 后 `goto`（自开自闭，无 auth-state 仍 `new_page`；`--session` 不参与）。**共享校验/错误**：文件不存在 → `env.auth-state-missing`（exit 3）；存在但非普通文件/不可读/空或非 UTF-8/非法 JSON/顶层非对象/schema 非法/无可注入 → `env.auth-state-bad`（exit 3，只报路径 + 固定安全原因，不写 facts、不启浏览器）；`--auth-state` 无值/空/纯空白 → `usage.bad-value`（exit 2）；`browser.authState` 非字符串 → `content.config-bad`（exit 1）。CLI 下坏文件/坏 flag/坏 config 是显式变化（原 `internal.unexpected`/裸崩）；有效/缺失/注入失败摘要/keep-open/动作顺序不变（auth-state 文件先由 `aatpy login --save ...` 产出；`login` 仍只走 CLI 驱动）
 
 ### 登录：验证码续跑 + 密码安全
 
@@ -119,7 +121,7 @@ PYTHONPATH=<本 skill 目录> python3 -m aatpy <command>
 - 人工节点写 `human.intervention`（`captcha requested|resolved|timeout`、`manual-login completed|timeout`）
 - `browserSessionId` = `bs-` + sha256(会话名)[:12]，同名跨命令一致；`aatpy log list --session <名|id>` 可按会话过滤；`log show <runId>` 可还原动作与介入
 - `browser.action` **不记**填充值/密码/验证码答案/页面全文；`--no-log` 完全不碰 `.aat/logs/`（`.aat/explore/` 证据照写，`runId:null`）
-- 错误文本回显 CLI 输出前先清洗：`login` 清洗密码/验证码答案/账号（含 JSON/JS 转义）与 URL 凭据，且 `is not open` 分类用原始 CLI 文本；`do fill` 的值在 `command.start.argv`、audit、explore、stderr、`--json` 里一律 `***`；`recon --auth-state` 的 `addCookies`/`addInitScript` 只回显步骤摘要（不回显 JS/CLI 原文）、`open`/`goto` 只留清洗后的 URL/错误、超时只报子命令名；`question.json`/`state.json`/facts/explore 里的 URL 也脱敏
+- 错误文本回显 CLI 输出前先清洗：`login` 清洗密码/验证码答案/账号（含 JSON/JS 转义）与 URL 凭据，且 `is not open` 分类用原始 CLI 文本；`do fill` 的值在 `command.start.argv`、audit、explore、stderr、`--json` 里一律 `***`；`recon --auth-state`（CLI + pytest）的 `state-apply` 不记内容：CLI 的 `addCookies`/`addInitScript` 只回显步骤摘要（不回显 JS/CLI 原文）、`open`/`goto` 只留清洗后的 URL/错误、超时只报子命令名；pytest 的 `new_context(storage_state)` 失败给 `env.auth-state-bad` 固定安全摘要、`add_init_script(sessionStorage)` 失败给 `env.browser-launch` 固定安全摘要（均 `原文已隐去`），`launch`/`new_page`/`goto`/`collect`/`shot` 用 auth-state 值 + URL 凭据清洗；任何失败都不写/不覆盖 facts；`question.json`/`state.json`/facts/explore 里的 URL 也脱敏
 - URL 凭据（userinfo / 凭据 query / **fragment/hash 路由 query**，以及 CLI/urllib 只回显的无 scheme 片段 `secret@host`、`token=...`）在输出（`--json`、stderr、audit、explore 的绝对 URL、facts、`question.json`/`state.json`、`run` 的 results 错误、`report` 的 summary/HTML、doctor/run 的 URL 消息）一律打码为 `***`；非凭据参数（如 `phone=`）保留；`--no-log` 下 explore/facts 也按同规则脱敏
 - **边界（N7 证据边界，Owner-Agent 已接受；不豁免 R10）**：页面正文（snapshot 节点、facts 锚点 `name`/`locator`、explore 文本非 URL 部分）、`--url` 的 path 段、用户显式 plan/smoke 输入及其派生 shot 标签保留业务/定位原文；`.aat/runs/<id>/raw/`（pytest/Node 原始报告）、`test-results/` 附件、`trace.zip`、截图、`shots/index.jsonl`、`results.json` 的 `shotIndex[].label`、复制后的 `test-report/evidence/shots/index.jsonl`、Node 原始 `.aat/runs/<id>/events` 均不自动脱敏；`report` 只对复制到 `test-report/evidence/events` 的 JSONL 与 summary/HTML 再脱敏；`.aat/` 与 `test-report/` 外发前自审。另见 `docs/06` N8（相对 URL 文本、短值、嵌套 redirect、旧日志、baseUrl 运行期暴露）
 - `run` / `smoke` 执行期证据在 `.aat/runs/<runId>/`；`results.json` 的 `collectError.stderr`/`cases[].error` 写盘前清洗；准备步骤通过 `results.json.setup` 与报告「准备步骤」引用 setup runId
@@ -249,7 +251,7 @@ aatpy session adopt --name 查询冒烟    # 把当前目录改名并挪进 sess
 | 需要登录（验证码/扫码） | `aatpy login --url <登录页> --session login --captcha-selector '#captchaImg' --captcha-input '#captcha' --submit '#loginBtn' --save auth-state.json`：截验证码并以 exit 4 抛出 `human.captcha-required` + 图片路径；**你是多模态模型：直接读图**，然后 `aatpy login --session login --captcha <答案> --save auth-state.json` 同会话续跑（不重开，验证码不变）；密码用 `--password-env` / `--password-stdin` |
 | 页面有弹窗挡住 | `aatpy do dialog dismiss --session <名>`（或 `do dialog accept`） |
 | 会话好像断了（`browser is not open`） | `aatpy do attach --url <url> --session <名>` 重新打开，或 `aatpy do goto <url>`；错误不会丢会话 |
-| 探不到登录后页面 | `aatpy recon --url <url> --session <名>`（复用已登录会话）；或 `--auth-state auth-state.json` |
+| 探不到登录后页面 | CLI 驱动：`aatpy recon --url <url> --session <名>`（复用已登录会话）或 `--auth-state auth-state.json`；pytest 驱动：`aatpy recon --url <url> --auth-state auth-state.json`（或 config `browser.authState`；`--session` 仅 CLI；坏/缺文件分别报 `env.auth-state-bad` / `env.auth-state-missing`） |
 | 只想点一下看看 | `aatpy do click "查询" --session <名>` / `do snapshot` / `do shot`，证据落 `.aat/explore/` |
 | 就是要跑一批页面 | `aatpy smoke --pages pages.json`（`[{"title":"派工人员","url":"/#/personManage"}]`） |
 | 没有 plan 但要结果 | 用 `smoke`；它自己生成清单、冻结、跑、出报告 |

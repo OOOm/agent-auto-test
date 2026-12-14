@@ -186,6 +186,8 @@
 
 `driver`（`cli`|`pytest`）、`runId`（对应 `.aat/logs/<runId>.jsonl`，`--no-log` 时为 `null`）、`browserSessionId` / `browserSession`（Python 驱动为 `null`）是 additive 字段：用来把事实卡与那一次 `recon`、那一个浏览器会话串起来。
 
+`recon --auth-state` / `browser.authState` 在**两个驱动**都生效：CLI 用 `apply_storage_state`（cookies + localStorage + sessionStorage）；pytest 用 `new_context(storage_state=<归一化 cookies+localStorage>)` + `add_init_script(<按 origin 恢复 sessionStorage>)`，自开自闭、`browserSessionId`/`browserSession` 仍为 `null`、`driver="pytest"`。注入成功会写浏览器审计 `state-apply`（`target` = 原样路径，不记内容）；缺失/坏文件/注入失败/`collect`/`shot` 失败**不写/不覆盖**事实卡。事实卡不新增字段、不写 auth-state 路径/值/JS；`url` 仍按 URL 凭据规则脱敏。
+
 `stability` 判定（`aatpy/core/anchors.py` 的 `to_anchor`）：
 
 | 有 role + name / testid / label | `high` |
@@ -507,7 +509,7 @@ test-report/
 - 改字段语义：升 `schemaVersion`；**当前只有 `plan` 会检查版本**（过新 → exit 3）
 - **没有 `migrate` 命令**，也没有证据格式迁移逻辑：升级工具后重跑 `aatpy gen` 刷新 `support/evidence.py` 即可
 
-> 最后核对：v0.9.0 · 2026-12-14 · 对应 aatpy 21 命令 / 567 测试
+> 最后核对：v0.9.0 · 2026-12-15 · 对应 aatpy 21 命令 / 592 测试
 
 ## 覆盖类别（`category`）与 `notCovered`
 
@@ -517,4 +519,4 @@ test-report/
 `notCovered[].what` **写中文也认**（`搜索` / `查询` 匹配 `search`，`分页` 匹配 `paging`，以此类推），
 不要求先查英文词表；`plan lint` 的错误提示会列出可选类别。
 
-> 最后核对：v0.9.0 · 2026-12-14 · 对应 aatpy 21 命令 / 567 测试
+> 最后核对：v0.9.0 · 2026-12-15 · 对应 aatpy 21 命令 / 592 测试

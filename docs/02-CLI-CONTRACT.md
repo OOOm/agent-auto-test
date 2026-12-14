@@ -103,7 +103,7 @@ $ echo $?
 | `browser.cliSession` | `do` / `login` / `recon` / `doctor` | `default` | 浏览器会话默认名；必须是非空字符串，否则 `content.config-bad` |
 | `browser.timeout` | CLI 单步超时（秒） | 120 | 传给 `CliDriver` |
 | `browser.channel` | `recon` / `run` / `plan fill`（标注图） | `chrome` | 没有 Chrome 时改 `msedge` |
-| `browser.authState` | `login` 默认保存路径 / `gen`（Node 执行器） | 无 | 未给 `--save` 时用作保存路径；`gen` 用它生成 auth 辅助文件 |
+| `browser.authState` | `login` 默认保存路径 / `gen`（Node 执行器）/ `recon`（两驱动） | 无 | 未给 `--save` 时用作保存路径；`gen` 用它生成 auth 辅助文件；`recon` 无 `--auth-state` 时用它注入登录态（相对路径按项目根；显式 flag 优先；缺省/`null`/空串/纯空白=未配置；非字符串 → `content.config-bad`；不自动探测默认文件） |
 | `runner.testDir` | `run` | `tests` | 用例目录 |
 | `runner.options.tracing` | `run`（pytest） | 无 | 非空时加 `--tracing=<值>`（`on` / `retain-on-failure` / `off`） |
 | `runner.options.trace` | `run`（pytest） | 无 | 旧键，仍生效（stderr 一行 warning 提醒改成 `tracing`） |
@@ -405,8 +405,9 @@ aatpy recon --url <url> [--name <page>] [--session <名>] [--driver <cli|pytest>
 用系统浏览器打开页面、收集节点 → 归一成锚点，写 `.aat/facts/<page>.json` + `<page>.png`：
 
 - **`browser.driver=cli`（默认）**：命名会话 `--session <名>`（默认 `browser.cliSession` 或 `default`）。会话已开 → 用 `goto` 复用当前页（保留 `sessionStorage`）；未开 → `open`；**成功与失败都不调用 `close`**（收尾用 `aatpy do close`）。`--auth-state <文件>` 把登录态注入会话（已开则注入当前页再 `goto`）；注入失败/超时：`addCookies`/`addInitScript` 步骤只返回**步骤摘要**（不回显 CLI 原文或 `run-code` JS），`open`/`goto` 只留清洗后的 URL 与错误码，超时只报子命令名；日志/`--json`/stderr 不含 auth-state 内容。`--url` 的 userinfo、凭据 query 与 **fragment/hash 路由 query** 值在输出、facts、audit、错误文本里一律打码为 `***`（`phone=` 等非凭据参数保留）；默认 `page` 名只取 hash 路由 / path 末段（userinfo/query 不参与，见下）
-- **`browser.driver=pytest`**：自己启动/关闭浏览器（行为保持）；`--auth-state` 仍不生效（既有缺口）
-- 审计：开头写 `browser.session`（`driver` / `browserSessionId` / `browserSession` / `source`），随后按实际动作写 `browser.action`（`open` / `goto` / `state-apply` / `collect` / `shot`；失败 `ok:false`）；Python 驱动 `browserSessionId` 为 `null`、`source="driver"`。`state-apply` 不记 auth-state 内容：成功只记目标路径；失败时 `addCookies`/`addInitScript` 只记步骤摘要（CLI 原文已隐去），`open`/`goto` 记清洗后的 URL/错误，超时只报子命令名
+- **`browser.driver=pytest`**：自己启动/关闭浏览器（**自开自闭，不复用 CLI 会话**；`--session` 被接受但不参与）；`--auth-state` / `browser.authState` **同样生效**：`browser.new_context(storage_state=<归一化 cookies+localStorage>)` + `context.add_init_script(<按 origin 恢复 sessionStorage>)` + `context.new_page()` → `goto`；无 `sessionStorage` 时不调用 `add_init_script`；无 auth-state 时仍走 `new_page` 既有路径。`new_context` 拒绝该状态 → `env.auth-state-bad`（固定安全摘要）；`add_init_script` 失败 → `env.browser-launch`（固定安全摘要）
+- **auth-state 输入解析与共享校验（两驱动）**：`--auth-state` 永远优先（flag 存在即不读/不校验 `browser.authState`，失败不回退）；无 flag 时读 `browser.authState`。`--auth-state` 无值/空串/纯空白 → `usage.bad-value`（exit 2，在 `browser.session` 之前）；`browser.authState` 非字符串 → `content.config-bad`（exit 1，在 `browser.session` 之前）；`browser.authState` 缺省/`null`/空串/纯空白视为未配置；目标路径原样用于审计 `target`，相对路径按项目根解析、绝对路径原样（不展开 `~`/env、允许根外路径）；不自动探测默认文件。文件不存在（含断链 symlink）→ `env.auth-state-missing`；存在但非普通文件/不可读/空或非 UTF-8/非法 JSON/顶层非对象/schema 非法/没有可注入的 cookies 或 origins 条目 → `env.auth-state-bad`（exit 3）；校验错误只给 `target` + 固定安全 reason，不含文件内容/JSON 原文/字段值。两驱动共用同一套校验，失败写 `state-apply` `ok:false`，不写 facts、不启动浏览器/CLI
+- **审计**：开头写 `browser.session`（`driver` / `browserSessionId` / `browserSession` / `source`），随后按实际动作写 `browser.action`（`open` / `goto` / `state-apply` / `collect` / `shot` / `close`；失败 `ok:false`）；Python 驱动 `browserSessionId` 为 `null`、`source="driver"`。有 auth-state：CLI 既有 `state-apply`→`collect`→`shot`（不 close、keep-open）；pytest 为 `state-apply`(ok)→`collect`→`shot`→`close`（**不写 `open`**，`state-apply` 覆盖 launch/context/storage/init/goto），导入/launch/`new_context`/`add_init_script`/`new_page`/`goto` 失败写 `state-apply` `ok:false`，`collect`/`shot`/`close` 失败写对应动作 `ok:false`。无 auth-state 时 pytest 保持 `open`→`collect`→`shot`→`close`。`state-apply` 不记 auth-state 内容：成功只记原样 `target`；CLI 失败保持既有 R4 摘要（`addCookies`/`addInitScript` 步骤摘要、`open`/`goto` 清洗、超时只报子命令名）；pytest 的 `storage_state`/`sessionStorage` 步骤只给固定安全摘要（原文已隐去），`launch`/`goto`/`collect`/`shot` 用 auth-state 值 + URL 凭据清洗；不新增事件/动作/字段
 - facts 新增字段（additive）：`driver`（`cli`|`pytest`）、`runId`（`--no-log` 时 `null`）、`browserSessionId`、`browserSession`；`url` 经 `redact_url`（userinfo 去掉；凭据 query 与 fragment/hash query → `***`，`phone=` 等保留）
 
 ```json
@@ -423,7 +424,9 @@ aatpy recon --url <url> [--name <page>] [--session <名>] [--driver <cli|pytest>
 
 锚点 id 规则 `anchor-<page-slug>-<n>`（`page` 由 `--name` 或 URL 的 **hash 路由 / path 末段** 归一：userinfo、query、fragment 内 query 不参与；两者都没有时取 host[:port]；显式 `--name` 若写成 URL 也按同规则；非字母数字换成 `-`）。`--driver` 临时覆盖 `browser.driver`。
 
-错误码：`usage.missing-arg`（缺 `--url`）、`usage.bad-value`（`--session` 非法）、`content.config-bad`（`browser.cliSession` 非法）、`env.playwright-missing`、`env.browser-launch`、`env.auth-state-missing`、`env.cli-failed`（错误文本已清洗 URL/凭据与无 scheme 片段；`state-apply` 中 `addCookies`/`addInitScript` 只保留步骤摘要、`open`/`goto` 为清洗后的 URL/错误）、`env.cli-missing` / `env.cli-timeout`（超时只报子命令名）。
+错误码：`usage.missing-arg`（缺 `--url`）、`usage.bad-value`（`--session` 非法，或 `--auth-state` 无值/空/纯空白）、`content.config-bad`（`browser.cliSession` 非法，或 `browser.authState` 非字符串）、`env.playwright-missing`（含 pytest auth-state 导入失败）、`env.browser-launch`、`env.auth-state-missing`、`env.auth-state-bad`、`env.cli-failed`（错误文本已清洗 URL/凭据与无 scheme 片段；`state-apply` 中 `addCookies`/`addInitScript` 只保留步骤摘要、`open`/`goto` 为清洗后的 URL/错误）、`env.cli-missing` / `env.cli-timeout`（超时只报子命令名）。
+
+auth-state 文件失败时的安全口径（CLI + pytest）：`env.auth-state-missing` / `env.auth-state-bad` 的消息只含原样 `target` 与固定 reason；`state-apply` 失败记录同样的安全文本；`new_context`/`add_init_script` 即使异常回显整份 state/JS 也只输出固定安全摘要（`...(原文已隐去)`）；`launch`/`new_page`/`goto`/`collect`/`shot` 的异常文本先用 auth-state 值 + URL 凭据清洗；任何失败都不写/不覆盖 `.aat/facts/<page>.json|.png`；`--no-log` 不建 `.aat/logs/`。CLI 驱动下上述坏输入是显式行为变化：坏文件由原先 `internal.unexpected`（exit 1）改为 `env.auth-state-bad`（exit 3）+ `state-apply` 审计；`--auth-state` 无值/空 → `usage.bad-value`；`browser.authState` 非字符串 → `content.config-bad`；有效/缺失/注入失败摘要/keep-open/动作顺序不变。
 
 ## log
 
@@ -617,7 +620,7 @@ aatpy status [--json]
 | `usage.unknown-command` | 2 | `main`（未知命令） |
 | `usage.unknown-flag` | 2 | `main`（不在白名单的参数，`fix` 列出可用参数；含 `ingest --file`、`smoke --session`/`--report`） |
 | `usage.missing-arg` | 2 | `ingest` / `decide` / `recon` / `login` / `do` / `log show` / `smoke` |
-| `usage.bad-value` | 2 | `--session` / `--save` / `--captcha` 无值或非法；多密码来源；`do dialog` 非法模式；`--save-only` 混用（含 `--password-selector`）；`log list --session` 无值；`run --driver` / `run --run` 无值或非法 |
+| `usage.bad-value` | 2 | `--session` / `--save` / `--captcha` 无值或非法；多密码来源；`do dialog` 非法模式；`--save-only` 混用（含 `--password-selector`）；`log list --session` 无值；`run --driver` / `run --run` 无值或非法；`recon --auth-state` 无值/空/纯空白 |
 | `usage.password-env-missing` | 2 | `login --password-env` 对应环境变量未设置/为空 |
 | `usage.password-stdin-empty` | 2 | `login --password-stdin` 读到空/EOF |
 | `usage.bad-path` | 2 | `ingest --source` 不存在 |
@@ -632,7 +635,7 @@ aatpy status [--json]
 | `usage.case-no-trace` | 2 | `replay --case` 没有该用例的 trace |
 | `usage.no-python` | 2 | `replay` 找不到 python |
 | `usage.generic` | 2 | `usage()` 的默认码 |
-| `content.config-bad` | 1 | 任何读配置的命令（`.aat/config.json` 坏 / 顶层不是对象 / `browser.cliSession` 非法） |
+| `content.config-bad` | 1 | 任何读配置的命令（`.aat/config.json` 坏 / 顶层不是对象 / `browser.cliSession` 非法）；`recon` 的 `browser.authState` 非字符串 |
 | `content.facts-bad` | 1 | 读 `.aat/facts/*.json` 的命令（有坏文件） |
 | `content.plan-missing` / `plan-bad-json` / `plan-changed` / `scope-missing` | 1 | `plan` / `gen` |
 | `content.sources-missing` / `draft-missing` | 1 | `plan draft` / `plan fill` |
@@ -646,9 +649,10 @@ aatpy status [--json]
 | `content.already-initialized` / `already-installed` / `source-missing` | 1 | `init` / `install` |
 | `content.generic` | 1 | `content()` 的默认码 |
 | `env.python-too-old` | 3 | `aatpy/__main__.py`（< 3.10） |
-| `env.playwright-missing` / `browser-launch` | 3 | `recon`（pytest 驱动） |
+| `env.playwright-missing` / `browser-launch` | 3 | `recon`（pytest 驱动；导入失败 / launch / `add_init_script` / `new_page` / `goto` / `collect` / `shot` / `close`；有 auth-state 时失败写 `state-apply` 或对应动作 `ok:false`，不写 facts；`new_context` 拒绝走 `env.auth-state-bad`） |
 | `env.cli-missing` / `env.cli-timeout` / `env.cli-failed` | 3 | `CliDriver`（`do` / `login` / `recon` 的 CLI 路径）；超时只报子命令名（参数已省略）；`state-apply` 中 `addCookies`/`addInitScript` 只保留步骤摘要（`open`/`goto` 为清洗后的 URL/错误）；错误文本清洗 URL/凭据（含 fragment 与无 scheme 片段） |
-| `env.auth-state-missing` | 3 | `recon --auth-state` 文件不存在 |
+| `env.auth-state-missing` | 3 | `recon --auth-state` / `browser.authState` 文件不存在（含断链 symlink；cli/pytest）；消息/fix 保持既有；写 `state-apply` `ok:false`、不写 facts |
+| `env.auth-state-bad` | 3 | `recon --auth-state` / `browser.authState` 存在但非普通文件/不可读/空或非 UTF-8/非法 JSON/顶层非对象/schema 非法/无可注入条目（cli/pytest）；只报 `target` + 固定安全 reason；写 `state-apply` `ok:false`、不写 facts；CLI 坏文件由原 `internal.unexpected` 显式改为本码 |
 | `env.browser-not-open` | 3 | `do attach`（无 `--url`）、`login` 续跑 / `--save-only` |
 | `env.session-unavailable` | 3 | 会话探测因非「未开」`CliError` 失败（`do attach` / `login`；CLI 超时/缺失走 `env.cli-*`） |
 | `env.do-failed` | 3 | `do`（动作失败：click/fill/press/shot/snapshot/dialog/attach 等；消息与 explore 文本已清洗 URL（含 fragment/无 scheme 片段）/fill 值/JS 回显） |
@@ -668,14 +672,13 @@ aatpy status [--json]
 1. **没命令时 `--json` 不输出 JSON**（打印帮助文本，exit 2）
 2. **`ingest --out` 可以写到项目根之外**
 3. **`--help` 只打印命令的 name/summary/usage**，不列出参数表（参数见本文件）
-4. **`recon --auth-state` 只在 `browser.driver=cli` 生效**：`driver=pytest` 时被忽略
-5. **密码填表时仍会出现在 CLI 子进程参数里**：`--password-env`/`--password-stdin` 不进 shell 历史与审计 argv，但填表 JS 仍经 `code` 参数传给 CLI 子进程；本机进程列表可见。`--password` 已弃用并打码
-6. **`run` / `smoke` 执行期不接实时浏览器会话**：登录态经 `auth-state.json` 交接；执行期证据在 `.aat/runs/<run-id>/`，不逐动作写 `browser.action`（准备步骤靠 `results.json.setup` 与报告关联）
-7. **默认会话保持打开、不自动清理浏览器进程**：用完显式 `aatpy do close --session <名>`
-8. **`runner.options.trace` 仍生效但已弃用**：请改用 `runner.options.tracing`
-9. **`schemaVersion` / `report.kind` 仍只是声明**：换栈要改代码，见 [`docs/05-ADAPTERS.md`](05-ADAPTERS.md)
-10. **`docs/assets/**` 架构图与 `tools/render_arch.py` 仍是旧版**（v0.3.0 / 17 命令 / 旧测试数 209 / 旧分层）：已登记延后（owner/trigger 见 [`docs/06-ROADMAP.md`](06-ROADMAP.md) 欠账表），本 PR 未重跑图源
-11. **`requirements-pytest.txt` 只随包提供清单**：Python 栈依赖仍需联网或自备 wheels（离线包只带默认 Node 栈的 `node/node_modules`）
-12. **页面文本与执行期原始证据边界（N7；Owner-Agent 已接受，不豁免 R10）**：页面正文（`do snapshot` 节点文本、facts 锚点 `name`/`locator`、explore 文本的非 URL 部分）按业务数据保留；`recon --url` 的 path 段保留（定位需要）；`.aat/runs/<id>/raw/`（pytest `raw/report.json`、Node `raw/playwright-report.json`）、`test-results/` 原始附件、`trace.zip`、截图、`shots/index.jsonl` 与 `results.json` 的 `cases[].shotIndex[].label`、复制后的 `test-report/evidence/shots/index.jsonl`、Node 原始 `.aat/runs/<id>/events`、用户 plan/smoke 输入及其派生标签均保留原文（不自动脱敏）；`report` 只对复制到 `test-report/evidence/events` 的 JSONL 与 `summary.md`/`report.html` 再脱敏；`results.json` 的 `collectError.stderr`/`cases[].error` 在 `run` 写盘前清洗；`.aat/` 与 `test-report/` 外发前自审
+4. **密码填表时仍会出现在 CLI 子进程参数里**：`--password-env`/`--password-stdin` 不进 shell 历史与审计 argv，但填表 JS 仍经 `code` 参数传给 CLI 子进程；本机进程列表可见。`--password` 已弃用并打码
+5. **`run` / `smoke` 执行期不接实时浏览器会话**：登录态经 `auth-state.json` 交接；执行期证据在 `.aat/runs/<run-id>/`，不逐动作写 `browser.action`（准备步骤靠 `results.json.setup` 与报告关联）
+6. **默认会话保持打开、不自动清理浏览器进程**：用完显式 `aatpy do close --session <名>`
+7. **`runner.options.trace` 仍生效但已弃用**：请改用 `runner.options.tracing`
+8. **`schemaVersion` / `report.kind` 仍只是声明**：换栈要改代码，见 [`docs/05-ADAPTERS.md`](05-ADAPTERS.md)
+9. **`docs/assets/**` 架构图与 `tools/render_arch.py` 仍是旧版**（v0.3.0 / 17 命令 / 旧测试数 209 / 旧分层）：已登记延后（owner/trigger 见 [`docs/06-ROADMAP.md`](06-ROADMAP.md) 欠账表），本 PR 未重跑图源
+10. **`requirements-pytest.txt` 只随包提供清单**：Python 栈依赖仍需联网或自备 wheels（离线包只带默认 Node 栈的 `node/node_modules`）
+11. **页面文本与执行期原始证据边界（N7；Owner-Agent 已接受，不豁免 R10）**：页面正文（`do snapshot` 节点文本、facts 锚点 `name`/`locator`、explore 文本的非 URL 部分）按业务数据保留；`recon --url` 的 path 段保留（定位需要）；`.aat/runs/<id>/raw/`（pytest `raw/report.json`、Node `raw/playwright-report.json`）、`test-results/` 原始附件、`trace.zip`、截图、`shots/index.jsonl` 与 `results.json` 的 `cases[].shotIndex[].label`、复制后的 `test-report/evidence/shots/index.jsonl`、Node 原始 `.aat/runs/<id>/events`、用户 plan/smoke 输入及其派生标签均保留原文（不自动脱敏）；`report` 只对复制到 `test-report/evidence/events` 的 JSONL 与 `summary.md`/`report.html` 再脱敏；`results.json` 的 `collectError.stderr`/`cases[].error` 在 `run` 写盘前清洗；`.aat/` 与 `test-report/` 外发前自审
 
-> 最后核对：v0.9.0 · 2026-12-14 · 对应 aatpy 21 命令 / 567 测试
+> 最后核对：v0.9.0 · 2026-12-15 · 对应 aatpy 21 命令 / 592 测试

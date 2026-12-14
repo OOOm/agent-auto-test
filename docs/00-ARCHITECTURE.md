@@ -47,7 +47,7 @@ AI 做自动化测试翻车，几乎不是"不会写 Playwright 代码"，而是
 │             + 仓库根 scaffold/（可跑的 demo 工程，验收用）        │
 ├──────────────────────────────────────────────────────────────┤
 │ 5. tests-py  tests-py/test_*.py                               │
-│             567 项 unittest，离线可跑，不需要浏览器/Node          │
+│             592 项 unittest，离线可跑，不需要浏览器/Node          │
 └──────────────────────────────────────────────────────────────┘
 ```
 
@@ -65,7 +65,7 @@ AI 做自动化测试翻车，几乎不是"不会写 Playwright 代码"，而是
 | 越界点 | 位置 | 做了什么 |
 |---|---|---|
 | 浏览器 | `aatpy/core/annotate.py:58,67` | `from playwright.sync_api import sync_playwright` + `chromium.launch(...)`，把候选锚点画成标注图（`plan fill` 用） |
-| 浏览器 | `aatpy/core/clidriver.py`、`aatpy/cli/commands/recon.py` | `subprocess.run([...@playwright/cli...])` 驱动命名浏览器会话；`recon` 的 pytest 驱动直接 import playwright |
+| 浏览器 | `aatpy/core/clidriver.py`、`aatpy/cli/commands/recon.py` | `subprocess.run([...@playwright/cli...])` 驱动命名浏览器会话；`recon` 的 pytest 驱动直接 import playwright，并用 `new_context(storage_state)` + `add_init_script` 注入 auth-state（sessionStorage parity） |
 | 网络 | `aatpy/core/net.py:6-8` | `socket` + `urllib.request` 做站点连通性探测（`doctor` / `run` 的前置检查） |
 | 子进程 | `aatpy/cli/commands/run.py`、`aatpy/core/node_runner.py`、`aatpy/cli/commands/doctor.py` | 分别启动 pytest / `@playwright/test` / 探针子进程——属于编排/探测职责 |
 | 未用 import | `aatpy/core/runner.py:8` | `import subprocess` 但没调用（死代码） |
@@ -116,7 +116,7 @@ AI 做自动化测试翻车，几乎不是"不会写 Playwright 代码"，而是
 |---|---|---|
 | 执行器 | `aatpy/core/runner.py`（pytest）与 `aatpy/core/node_runner.py`（Node） | 拼命令、解析报告、环境指纹；`run.py` 按 `runner.kind` 分派 |
 | 生成器 | `aatpy/core/gen.py`（pytest）与 `aatpy/core/gen_node.py`（TS） | 目标栈的代码文本；词表在 `aatpy/core/vocab.py` |
-| 浏览器驱动 | `aatpy/core/clidriver.py`（`@playwright/cli`）与 `aatpy/cli/commands/recon.py` 的 pytest 分支 | 会话/弹窗/登录态注入 |
+| 浏览器驱动 | `aatpy/core/clidriver.py`（`@playwright/cli`）与 `aatpy/cli/commands/recon.py` 的 pytest 分支 | 会话/弹窗/登录态注入（两驱动共享 auth-state 校验；pytest 恢复 cookies/localStorage/sessionStorage） |
 | 证据 | `aatpy/templates/evidence.py` / `evidence.ts` + `aatpy/cli/commands/run.py` 的 `_evidence` | 采集与归一 |
 
 详细清单（含真实文件路径与函数名）见 [`docs/05-ADAPTERS.md`](05-ADAPTERS.md)。
@@ -145,4 +145,4 @@ AI 做自动化测试翻车，几乎不是"不会写 Playwright 代码"，而是
 
 **为什么规则只做候选。** 规则会变（今天要求断言金额，明天要求断言审批流），写在 `aatpy/core/triage.py` 的 `RULES` 里改一次就生效；但最终定性仍由 `decide` 记录人的判断——命令提供证据，人给结论，日志留痕。
 
-> 最后核对：v0.9.0 · 2026-12-14 · 对应 aatpy 21 命令 / 567 测试
+> 最后核对：v0.9.0 · 2026-12-15 · 对应 aatpy 21 命令 / 592 测试

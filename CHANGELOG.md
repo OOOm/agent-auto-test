@@ -61,7 +61,7 @@
 - 内嵌 `SKILL_MD`：21 命令、断言/动作块、GBK/`PYTHONUTF8=1`、doctor 矩阵、登录续跑与密码来源、会话/弹窗、审计、ingest 单文件与 `unmappedValues`
 - 修正既有漂移：17 vs 21 命令、`docs/02` 缺 `do`/`login`/`smoke`/`status` 章节、退出码 4「无产出」、`run 尚在迁移`、`recon` 探不了登录页、`@playwright/test` 被误判 DANGER 等
 - 版本号：`aatpy` / `package.json` / `pyproject.toml` → `0.9.0`；`package.json` 增 `drift:check` 脚本；`package-lock.json` 保持不动（不在本 PR 范围）
-- 测试：从 310 项增到 497 项（26 个测试文件；两轮复审修补后共 520 项，第三轮后 552 项，第四轮后 567 项），新增 `fake_cli.py`（离线假 `@playwright/cli`）、`test_browser_session.py`、`test_browser_commands.py`、`test_asserts_multi.py`、`test_doctor_matrix.py`、`test_drift.py`；doctor 测试全部改为可注入/离线
+- 测试：从 310 项增到 497 项（26 个测试文件；两轮复审修补后共 520 项，第三轮后 552 项，第四轮后 567 项，ATO-2026-003 后 592 项），新增 `fake_cli.py`（离线假 `@playwright/cli`）、`test_browser_session.py`、`test_browser_commands.py`、`test_asserts_multi.py`、`test_doctor_matrix.py`、`test_drift.py`；doctor 测试全部改为可注入/离线
 
 ### 行为变化与升级提示
 
@@ -125,6 +125,17 @@
 - **非阻断观察登记（未扩代码范围）**：`docs/06` 新增 **N8**（CODE-REVIEW-004 Obs-1/2/3/5/6）：R9 仅绝对 URL（相对 URL 文本保留）、`url_secrets` 不收集 `<3` 短值、非敏感参数内嵌 URL 凭据（`next=`/`redirect=`）不递归洗、存量旧日志/旧 run 原样、`baseUrl` 凭据透传 pytest `--base-url`/生成的 `playwright.config.ts`；docs/04/README/SKILL 明示边界。
 - **G5 仍按 Owner-Agent 接受延后（未修，无 diff）**。
 - 测试：552 → **567** 项（26 个测试文件）；新增 `R10ScrubOrderingTest`（6 条）与 `R10UrlShapedSecretsTest`（9 条）。
+
+### ATO-2026-003 修补（2026-12-15）· `recon --auth-state` 在 `browser.driver=pytest` 下生效
+
+对应 Mission #95 / Task #96（关闭 `docs/02` 已知缺口 #4、`docs/06` 欠账 #8）。版本保持 **0.9.0**，不创建 tag / GitHub Release。
+
+- **pytest 注入**：`recon --auth-state` / `browser.authState` 在 `browser.driver=pytest`（或 `--driver pytest`）下生效：`browser.new_context(storage_state=<归一化 cookies+localStorage>)` + `context.add_init_script(<按 origin 恢复 sessionStorage>)` + `context.new_page()` → `goto`；无 sessionStorage 不调用 init script；cookies-only / localStorage-only / sessionStorage-only 均可用；pytest 仍自开自闭、`browserSessionId`/`browserSession` 为 `null`、`source="driver"`、facts `driver="pytest"`；`--session` 仅 CLI（pytest 接受但不参与）。
+- **共享校验与错误码（CLI + pytest）**：`--auth-state` 显式优先且失败不回退 `browser.authState`；缺省/`null`/空串/纯空白=未配置；相对路径按项目根、不自动发现默认文件；目标路径原样进审计 `target`。文件不存在保持 `env.auth-state-missing`；存在但非普通文件/不可读/空或非 UTF-8/非法 JSON/顶层非对象/schema 非法/无可注入新增 **`env.auth-state-bad`（exit 3）**，消息只含原样 target + 固定安全 reason、`state-apply` `ok:false`、不写 facts；`--auth-state` 无值/空/纯空白 → `usage.bad-value`；`browser.authState` 非字符串 → `content.config-bad`。
+- **CLI 显式变化（仅三类坏输入）**：坏文件由原 `internal.unexpected`（exit 1）改为 `env.auth-state-bad`（exit 3）+ `state-apply` 审计；`--auth-state` 无值/空 → `usage.bad-value`；`browser.authState` 非字符串 → `content.config-bad`。有效/缺失/注入失败摘要/keep-open/动作顺序/R1–R10 全部保持不变。
+- **pytest 审计/脱敏**：有 auth-state 成功 `state-apply`(ok)→`collect`→`shot`→`close`（无 `open`）；失败在 `state-apply` 或对应动作 `ok:false`，任何失败不写/不覆盖 facts；`new_context` 拒绝→`env.auth-state-bad` 固定安全摘要、`add_init_script` 失败→`env.browser-launch` 固定安全摘要（`原文已隐去`）；`launch`/`new_page`/`goto`/`collect`/`shot` 用 auth-state 值 + URL 凭据清洗；不新增事件/动作/字段；`--no-log` 不碰 `.aat/logs/`。
+- **文档**：`docs/02`（配置表、recon 两驱动、错误码表、删除已知缺口 #4 并重排）、`docs/09`/`01`/`03`/`04`/`05`/`06`（删除欠账 #8、后续重排）/`08`/`00`/`07`/`10`/`11`（计数/页脚）、README、内嵌 `SKILL_MD` 同步；`env.auth-state-bad` 登记。
+- 测试：567 → **592** 项（26 个测试文件，不新增 `test_*.py`）；`test_browser_commands.py` 新增假 Playwright 端到端 25 条（成功/parity/优先级/路径/默认页名/校验矩阵/运行时失败/`--no-log`/泄漏矩阵）；R1–R10 回归保持全绿。
 
 ## v0.8.0（2026-12-14）· 公司机 9 条问题里的 6 个工具 bug
 

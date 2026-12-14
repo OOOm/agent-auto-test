@@ -2,7 +2,7 @@
 
 文档先行，实现分级。每一级都写**可执行的验收命令**，验收不过就不算完成——避免"看起来做完了"。
 
-当前版本 **v0.9.0**：21 个命令全部已实现，567 项 unittest 全绿（26 个测试文件），唯一实现是 `aatpy/`（Python 3.10+）。
+当前版本 **v0.9.0**：21 个命令全部已实现，592 项 unittest 全绿（26 个测试文件），唯一实现是 `aatpy/`（Python 3.10+）。
 本文件只写**现在真实的状态**；历史演进（含旧栈时期）看 [`CHANGELOG.md`](../CHANGELOG.md)。
 
 ## 分级与状态
@@ -14,7 +14,7 @@
 | **M1 事实层** | `recon`（锚点事实卡，跨命令会话/登录态）、`login`（验证码续跑/密码安全/--save-only）、`decide`（唯一写入口） | 已实现 | `python3 -m aatpy recon --url <url>`（需要浏览器；默认 CLI 驱动） |
 | **M2 生成与执行** | `plan draft/fill/lint/lock`、`gen`（pytest / Node 双渲染器）、`verify`、`run`（pytest / Node 执行器） | 已实现 | `python3 -m aatpy plan lint` → `gen` → `verify` → `run --smoke` |
 | **M3 归因与交付** | `triage`、`report`（`--html` / `--check` / 准备步骤 setup） | 已实现 | `python3 -m aatpy report --html --check` |
-| **M4 运维** | `session`、`pipeline`、`replay`、`install`、`do`、`smoke`、`status`、`log`、漂移检查、567 项测试 | 已实现（见"不做"） | `python3 tools/check.py` / `python3 -m aatpy pipeline --check` / `python3 tools/check_drift.py` |
+| **M4 运维** | `session`、`pipeline`、`replay`、`install`、`do`、`smoke`、`status`、`log`、漂移检查、592 项测试 | 已实现（见"不做"） | `python3 tools/check.py` / `python3 -m aatpy pipeline --check` / `python3 tools/check_drift.py` |
 
 ## M0 · 骨架
 
@@ -49,7 +49,7 @@ python3 -m aatpy ingest --source test/fixtures/svn-repo           # 落盘 10 �
 ## M1 · 事实层
 
 - `aatpy/core/anchors.py`：`COLLECT_JS` 采集 + `to_anchor()` 归一 + `dedupe()` + `page_slug()`
-- `aatpy/cli/commands/recon.py`：用系统浏览器（CLI 驱动或 Playwright Python）打开页面 → 锚点 + 截图 → `.aat/facts/<page>.json`；默认会话保持打开、可 `--session` 复用
+- `aatpy/cli/commands/recon.py`：用系统浏览器（CLI 驱动或 Playwright Python）打开页面 → 锚点 + 截图 → `.aat/facts/<page>.json`；CLI 会话保持打开、可 `--session` 复用；**两驱动都支持 `--auth-state` / `browser.authState`**（pytest 用 `new_context(storage_state)` + `add_init_script` 恢复 sessionStorage，共享校验与 `env.auth-state-bad`；ATO-2026-003 关闭原欠账 #8）
 - `aatpy/cli/commands/login.py` + `aatpy/cli/commands/do.py`：验证码续跑、密码来源、弹窗/会话原语；`aatpy/core/browser_session.py` + `clidriver.py` 承载命名会话
 - `aatpy/core/decide.py`：决策校验与落盘（`kind` / `rationale` ≥ 20 / `evidence` 必须存在）
 
@@ -121,12 +121,12 @@ python3 -m aatpy report --html --check --json   # problems 为空才 exit 0
 - `aatpy/cli/commands/replay.py`：`python -m playwright show-trace`
 - `aatpy/cli/commands/install.py`：装到 `~/.dsh/skills` / `~/.codebuddy/skills` / `--to <目录>`，复制 requirements / requirements-pytest / USAGE / DATA-MODEL / CLI-CONTRACT 与内嵌技能说明
 - `aatpy/cli/commands/status.py`：当前进度 + 下一步 + 跑偏警告
-- `tests-py/`：26 个测试文件，567 项 unittest（离线可跑，不需要浏览器/Node）
+- `tests-py/`：26 个测试文件，592 项 unittest（离线可跑，不需要浏览器/Node）
 
 验收：
 
 ```bash
-python3 tools/check.py                    # Ran 567 tests … OK
+python3 tools/check.py                    # Ran 592 tests … OK
 python3 tools/check_docs.py               # 文档 + 漂移检查 0 问题
 python3 -m aatpy session new --name 冒烟  # sessions/<时间戳>-冒烟/
 python3 -m aatpy pipeline --check         # 有失败或闸门问题 → exit 1
@@ -145,8 +145,7 @@ python3 -m aatpy pipeline --check         # 有失败或闸门问题 → exit 1
 | 5 | 参数表三处维护 | `args.py` 的 `COMMAND_FLAGS`、命令文件的 `meta`、`main.py` 的 `SUMMARY` 各有一份 | 加命令时容易漂移；`tools/check_drift.py` 已把命令/参数与文档对账，但 `meta` 仍未消费 |
 | 6 | 会话进程清理 | 默认会话 keep-open，不自动清理残留浏览器进程 | 用 `do close` 显式收尾；如需自动清理需单独设计 |
 | 7 | 密码填表残余 | `--password-env`/`--password-stdin` 不进日志与 shell 历史，但填表 JS 仍经子进程参数传给 CLI | 在 CLI 支持 stdin/文件传值前，文档明示本机进程列表可见 |
-| 8 | `recon --auth-state` 仅 CLI 驱动 | `browser.driver=pytest` 时被忽略 | 统一到 Playwright storageState 注入，或明确不扩范围 |
-| 9 | 默认 `browser.cli` 依赖 npx | 离线环境要写本机/随包路径（离线包已随包 node） | 离线包安装时自动写 `browser.cli` |
+| 8 | 默认 `browser.cli` 依赖 npx | 离线环境要写本机/随包路径（离线包已随包 node） | 离线包安装时自动写 `browser.cli` |
 
 ### 已登记延后（owner + trigger；本 Mission 不扩范围）
 
@@ -174,4 +173,4 @@ python3 -m aatpy pipeline --check         # 有失败或闸门问题 → exit 1
 
 `python3 -m aatpy version` 输出的 `implemented` 列表是"当前真正可用的命令"的唯一来源——文档里写了、这里没有，就是文档错了。
 
-> 最后核对：v0.9.0 · 2026-12-14 · 对应 aatpy 21 命令 / 567 测试
+> 最后核对：v0.9.0 · 2026-12-15 · 对应 aatpy 21 命令 / 592 测试
