@@ -89,6 +89,21 @@ python -m aatpy doctor
 7. 有失败：`triage` 给候选，你 `decide --kind triage` 定性
 8. `report --html --check` —— 报告 + 交付闸门
 
+## 拿不准的锚点：带截图问人，不许猜
+
+`plan fill` 补不上的锚点会写进 `.aat/questions/questions.json`，并**画好标注图**
+（`.aat/questions/<CASE>-NN.png`：候选元素红框编号）。
+
+你要做的：
+
+1. 打开问题清单，把有图的那几条**连同图片一起**发给用户
+2. 问法示例：*"CASE-02 的「查询」页面上有两个同名按钮，截图里 1 和 2，点哪个？"*
+3. 用户答编号后，按候选的 `anchorId` 把它填进 `plan.json`，再 `plan lint` → `plan lock`
+
+**不许**在同名/近似的情况下自己挑一个——选错了测试照样绿，但测的是另一个按钮。
+没有候选的（`anchor-missing`）就照原文问："页面上的「导出报表」在哪一层？"，
+必要时让对方截图标位置。
+
 ## 硬规则
 
 - `plan` 是唯一必须人确认的关；不许自己改 `plan.json` 里的期望值
