@@ -58,7 +58,15 @@ if not defined RUNPY (
 
 echo == 自检 ==
 call aatpy.cmd doctor
-if errorlevel 3 ( echo [X] 环境自检未通过，见上面缺项 & pause & exit /b 1 )
+if errorlevel 3 (
+  echo.
+  echo [X] 环境自检未通过。如果上面提到 "Device Guard" 或 "应用控制"，那是公司策略拦了
+  echo     greenlet 的原生扩展（playwright 必需，无法绕开）。
+  echo     请把包根的 IT-WHITELIST.md 发给 IT，按里面的哈希放行；或让 IT 信任整个 Python 目录。
+  echo     重装依赖不会有帮助。
+  echo.
+  echo     技能仍会注册，plan / ingest / gen / verify / report 这些不驱动浏览器的命令可用。
+)
 
 echo == 注册为 AI 客户端技能 ==
 set "PYTHONPATH=%~dp0;%PYTHONPATH%"
@@ -107,6 +115,16 @@ def whitelist_text(stage: Path) -> str:
             continue
         h = hashlib.sha256(p.read_bytes()).hexdigest()
         rows.append(f"| `{rel}` | {p.stat().st_size} | `{h}` |")
+    # 真正会被 Device Guard 拦的是 wheel 里的原生扩展：把它的哈希也列出来
+    pyd_rows = []
+    for whl in sorted((stage / "wheels").glob("greenlet-*.whl")):
+        import zipfile as _zip
+        with _zip.ZipFile(whl) as z:
+            for name in z.namelist():
+                if name.endswith(".pyd") and "_greenlet" in name:
+                    data = z.read(name)
+                    pyd_rows.append(f"| `{name}`（在 `{whl.name}` 内） | {len(data)} | "
+                                    f"`{hashlib.sha256(data).hexdigest()}` |")
     lines.append("# 交给 IT：放行申请")
     lines.append("")
     lines.append("这个包只是 Python 脚本 + 纯 Python 依赖（wheels），**不含任何 .exe**。")
@@ -118,6 +136,16 @@ def whitelist_text(stage: Path) -> str:
     lines.append("|---|---|---|")
     lines.extend(rows)
     lines.append("")
+    if pyd_rows:
+        lines.append("### 会被应用控制（Device Guard / WDAC）拦的原生扩展")
+        lines.append("")
+        lines.append("| 文件 | 字节 | sha256 |")
+        lines.append("|---|---|---|")
+        lines.extend(pyd_rows)
+        lines.append("")
+        lines.append("这是 `greenlet` 的 C 扩展——playwright 的同步/异步 API 都依赖它，**无法绕开**。")
+        lines.append("把它按哈希放行（或信任整个 Python 目录）即可；单纯重装依赖没用。")
+        lines.append("")
     lines.append("## 两种运行模式（安装器自动选）")
     lines.append("")
     lines.append("1. **venv 模式**：用包内 `.venv\\Scripts\\python.exe` 跑（多数机器可用）")

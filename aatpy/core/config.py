@@ -6,7 +6,7 @@ from aatpy.core.errors import content
 
 DEFAULTS = {
     "schemaVersion": 1,
-    "browser": {"driver": "lib", "channel": "chrome"},
+    "browser": {"driver": "pytest", "channel": "chrome", "cli": "npx -y @playwright/cli"},
     "runner": {"kind": "pytest", "testDir": "tests", "options": {}},
     "report": {"kind": "markdown", "outDir": "test-report"},
     "guards": {"maxP0": 8},

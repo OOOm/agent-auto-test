@@ -16,15 +16,22 @@ def run(ctx):
     if not url:
         raise usage("缺 --url", code="usage.missing-arg", fix="aatpy recon --url http://your-site/page")
 
+    config = load_config(root)
+    browser_cfg = config.get("browser") or {}
+    channel = browser_cfg.get("channel", "chrome")
+    driver = flags.get("driver") or browser_cfg.get("driver") or "pytest"
+    page_name = page_slug(flags.get("name") or url.rstrip("/").split("/")[-1] or "page")
+
+    if driver == "cli":
+        return _recon_cli(root, url, page_name, browser_cfg)
+
     try:
         from playwright.sync_api import sync_playwright
     except Exception as e:
         raise env(f"导入 playwright 失败：{type(e).__name__}", code="env.playwright-missing",
-                  fix="pip install -r requirements.txt（或离线包 install.cmd）")
-
-    config = load_config(root)
-    channel = (config.get("browser") or {}).get("channel", "chrome")
-    page_name = page_slug(flags.get("name") or url.rstrip("/").split("/")[-1] or "page")
+                  fix=("先 pip install -r requirements.txt（或离线包 install.cmd）；"
+                       "若公司机被应用控制拦 greenlet，把 .aat/config.json 的 browser.driver 设成 cli"
+                       "（用 npx -y @playwright/cli，不依赖原生扩展）"))
 
     try:
         with sync_playwright() as p:
@@ -48,6 +55,42 @@ def run(ctx):
         "url": url,
         "title": title,
         "screenshot": f".aat/facts/{page_name}.png",
+        "anchors": anchors,
+        "stats": {"nodes": len(nodes), "anchors": len(anchors)},
+    }
+    out = root / ".aat" / "facts" / f"{page_name}.json"
+    out.parent.mkdir(parents=True, exist_ok=True)
+    out.write_text(json.dumps(facts, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
+    return {"data": {**facts, "path": str(out.relative_to(root).as_posix())}, "exitCode": EXIT["OK"]}
+
+
+def _recon_cli(root: Path, url: str, page_name: str, browser_cfg: dict) -> dict:
+    """用 @playwright/cli 探页面：run-code 跑同一份 COLLECT_JS，截图交给 CLI。"""
+    from aatpy.core.clidriver import CliDriver, CliError
+
+    cli = CliDriver(browser_cfg.get("cli") or "", timeout=int(browser_cfg.get("timeout") or 120))
+    shot_rel = f".aat/facts/{page_name}.png"
+    shot_abs = root / shot_rel
+    shot_abs.parent.mkdir(parents=True, exist_ok=True)
+    try:
+        cli.open(url)
+        nodes = cli.run_code(f"async page => {{ return JSON.stringify(await page.evaluate({COLLECT_JS})); }}") or []
+        title = cli.run_code("async page => await page.title()") or ""
+        cli.screenshot(shot_abs)
+    except CliError as e:
+        raise env(f"playwright-cli 执行失败：{e}", code="env.cli-failed",
+                  fix="先单独跑一次 `npx -y @playwright/cli open <url>` 看它是否可用")
+    finally:
+        cli.close()
+
+    anchors = dedupe([to_anchor(n, i + 1, page_name) for i, n in enumerate(nodes)])
+    facts = {
+        "schemaVersion": 1,
+        "page": page_name,
+        "url": url,
+        "title": title if isinstance(title, str) else "",
+        "screenshot": shot_rel,
+        "driver": "cli",
         "anchors": anchors,
         "stats": {"nodes": len(nodes), "anchors": len(anchors)},
     }
