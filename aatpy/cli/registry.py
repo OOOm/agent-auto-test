@@ -14,6 +14,7 @@ COMMANDS = {
     "login": "aatpy.cli.commands.login",
     "smoke": "aatpy.cli.commands.smoke",
     "report": "aatpy.cli.commands.report",
+    "status": "aatpy.cli.commands.status",
     "pipeline": "aatpy.cli.commands.pipeline",
     "install": "aatpy.cli.commands.install",
 

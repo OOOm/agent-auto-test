@@ -23,6 +23,7 @@ SUMMARY = {
     "login": "人工登录一次，保存登录态（之后无头自动跑）",
     "smoke": "页面清单冒烟（清单 → 生成 → 跑 → 报告）",
     "report": "渲染报告 + 交付闸门（--html / --check）",
+    "status": "当前进度 + 下一步 + 跑偏警告",
     "pipeline": "一条命令跑完 gen → verify → run → report",
     "triage": "失败归因：规则初判 + apply",
     "decide": "落一条决策（唯一写入口）",

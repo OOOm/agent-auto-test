@@ -10,7 +10,6 @@ import json
 import time
 from pathlib import Path
 
-from aatpy.core import ocr
 from aatpy.core.clidriver import CliDriver, CliError
 from aatpy.core.config import load_config
 from aatpy.core.errors import EXIT, env, usage
@@ -63,36 +62,46 @@ def run(ctx):
 
     cli = CliDriver(browser.get("cli") or None, timeout=120, session=session)
     try:
-        cli.open(url, headed=True)
-        before = _snapshot(cli)
-        ocr_text, backend = None, ""
-
+        if given:
+            # 续跑：会话里页面还在，验证码没变——只填/提交，不重新导航
+            try:
+                before = _snapshot(cli)
+            except Exception:
+                before = {}
+        else:
+            cli.open(url, headed=True)
+            before = _snapshot(cli)
+            # 账号密码（可选）：给了选择器就一并填，模型只需要处理验证码
+            for sel_flag, val_flag in (("user-selector", "user"), ("password-selector", "password")):
+                sel, val = flags.get(sel_flag), flags.get(val_flag)
+                if sel and val is not None:
+                    cli.run_code("async page => { await page.locator(%s).first().fill(%s); return 1; }"
+                                 % (json.dumps(sel), json.dumps(val)))
         if captcha_sel:
             if not cli.element_screenshot(captcha_sel, captcha_png):
                 raise env(f"找不到验证码元素：{captcha_sel}", code="content.captcha-not-found",
                           fix="用 --captcha-selector '#captcha' 之类的 CSS 选择器；先 aatpy do snapshot 看看页面")
             if given:
-                ocr_text, backend = str(given), "用户提供"
+                # 模型已经把图读出来了（多模态），回填并继续
+                if flags.get("captcha-input"):
+                    cli.run_code("async page => { await page.locator(%s).first().fill(%s); return 1; }"
+                                 % (json.dumps(flags["captcha-input"]), json.dumps(given)))
+                if flags.get("submit"):
+                    cli.run_code("async page => { await page.locator(%s).first().click(); return 1; }"
+                                 % json.dumps(flags["submit"]))
             else:
-                ocr_text, backend = ocr.recognize(captcha_png)
-            if not ocr_text:
-                # 认不出就把图交给会话，让人回答（不是错误，是"需要人"）
+                # 截好图、停在原地等答案：同一条 `--session` 再跑一次即可，
+                # 会话里的页面和验证码都还在（不要重新 open，否则验证码会换）
                 question = {"kind": "captcha", "image": str(captcha_png.relative_to(root)),
-                            "url": url,
-                            "ask": "这个图片的验证码是多少？",
-                            "then": f"aatpy login --url {url} --captcha <答案> --save {save.name}"}
+                            "url": url, "session": session,
+                            "ask": "读出图片里的验证码，用 --captcha <答案> 续跑（同一个 --session）",
+                            "then": f"aatpy login --url {url} "
+                                    f"{'--session ' + session + ' ' if session else ''}"
+                                    f"--captcha <答案> --save {save.name}"}
                 (shot_dir / "question.json").write_text(
                     json.dumps(question, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
                 raise env(question["ask"], code="human.captcha-required",
-                          fix=f"看图回答后重跑：{question['then']}")
-
-            # 有码就填进去（选择器由用户给；没有就只填账号密码，交给人工点登录）
-            if flags.get("captcha-input"):
-                cli.run_code("async page => { await page.locator(%s).first().fill(%s); return 1; }"
-                             % (json.dumps(flags["captcha-input"]), json.dumps(ocr_text)))
-            if flags.get("submit"):
-                cli.run_code("async page => { await page.locator(%s).first().click(); return 1; }"
-                             % json.dumps(flags["submit"]))
+                          fix=f"读图后重跑：{question['then']}")
 
         deadline = time.time() + timeout
         logged_in = given is not None and not captcha_sel
@@ -110,7 +119,6 @@ def run(ctx):
         cli.save_state(save)
         now = _snapshot(cli)
         return {"data": {"saved": str(save), "url": now.get("url", ""), "session": session,
-                         "ocr": {"text": ocr_text, "backend": backend} if ocr_text else None,
                          "captchaImage": str(captcha_png.relative_to(root)) if captcha_sel else None},
                 "exitCode": EXIT["OK"]}
     except CliError as e:
@@ -120,8 +128,6 @@ def run(ctx):
 
 def render(d):
     lines = [f"登录态已保存：{d['saved']}", f"  当前页面：{d.get('url', '')}"]
-    if d.get("ocr"):
-        lines.append(f"  验证码：{d['ocr']['text']}（OCR 后端：{d['ocr']['backend']}）")
     if d.get("captchaImage"):
         lines.append(f"  验证码截图：{d['captchaImage']}")
     lines += ["  之后 recon / run / smoke 都会用它，无头跑", "  （文件含凭据，别提交到版本库）"]
