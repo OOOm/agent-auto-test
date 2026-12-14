@@ -21,6 +21,9 @@ SENSITIVE_PARAMS = frozenset({
     "sessionid", "cookie", "authorization",
 })
 URL_RE = re.compile(r"https?://[^\s\"'<>]+", re.I)
+# 与 aatpy/core/runner.py 的 CASE_RE 同语义（模板要能独立复制进项目，不能 import aatpy）：
+# gen 生成的函数名是 test_case_01，node 名里必须能认出 CASE-01
+CASE_RE = re.compile(r"CASE[-_]?(\d+)", re.IGNORECASE)
 
 
 def _redact_query(query: str) -> str:
@@ -60,11 +63,11 @@ def _dirs():
 
 
 def case_id_of(node_name: str) -> str:
-    """从 pytest 的 node 名里取 CASE-nn；取不到就退化成测试名（稳定、不撞车）。"""
-    m = re.search(r"CASE-\d+", node_name)
+    """从 pytest 的 node 名里取 CASE-nn 并归一成 CASE-01；取不到就退化成测试名（稳定、不撞车）。"""
+    m = CASE_RE.search(str(node_name or ""))
     if m:
-        return m.group(0)
-    return re.sub(r"[^A-Za-z0-9_-]+", "-", node_name).strip("-")[:40] or "case"
+        return f"CASE-{m.group(1)}"
+    return re.sub(r"[^A-Za-z0-9_-]+", "-", str(node_name or "")).strip("-")[:40] or "case"
 
 
 def shot(page, case_id: str, step: int, label: str) -> None:

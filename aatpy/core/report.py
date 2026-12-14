@@ -2,7 +2,13 @@
 from aatpy.core.plan import PlanError  # noqa: F401
 
 
-def render_markdown(run: dict, triage: dict | None, plan: dict | None) -> str:
+def render_markdown(run: dict, triage: dict | None, plan: dict | None, trace_ids=None) -> str:
+    """trace_ids：report 实际归档到 evidence/traces/<CASE>/trace.zip 的用例。
+
+    不传（None）时沿用旧行为（看 artifacts.trace）；传了就只给真归档过的用例出链接，
+    避免 summary.md 里出现 404 链接。
+    """
+    archived = None if trace_ids is None else set(trace_ids)
     s = run.get("summary") or {}
     f = run.get("fingerprint") or {}
     lines = [
@@ -47,7 +53,8 @@ def render_markdown(run: dict, triage: dict | None, plan: dict | None) -> str:
         a = c.get("artifacts") or {}
         shots = f"{len(a['shots'])} 张（见下）" if a.get("shots") else "—"
         events = "[事件流](evidence/events/%s.jsonl)" % c["id"] if a.get("events") else "—"
-        trace = "[trace](evidence/traces/%s/trace.zip)" % c["id"] if a.get("trace") else "—"
+        has_trace = (c["id"] in archived) if archived is not None else bool(a.get("trace"))
+        trace = "[trace](evidence/traces/%s/trace.zip)" % c["id"] if has_trace else "—"
         lines.append(f"| `{c['id']}` | {shots} | {events} | {trace} |")
     for c in run.get("cases") or []:
         shots = (c.get("artifacts") or {}).get("shots") or []

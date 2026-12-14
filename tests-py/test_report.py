@@ -132,5 +132,77 @@ class CliTest(unittest.TestCase):
             self.assertTrue((root / "test-report/evidence/shots/CASE-01-01-001.png").exists())
 
 
+def trace_run():
+    """一条带 trace 的通过用例（P1-6）。"""
+    run = json.loads(json.dumps(RUN))
+    run["summary"] = {"total": 1, "passed": 1, "failed": 0, "skipped": 0, "flaky": 0}
+    run["cases"] = [{
+        "id": "CASE-01", "title": "可用", "status": "passed", "durationMs": 10,
+        "shotIndex": [{"step": 1, "label": "完成：goto", "file": "CASE-01-01-001.png"}],
+        "artifacts": {"shots": [f".aat/runs/{RUN_ID}/shots/CASE-01-01-001.png"],
+                      "trace": f".aat/runs/{RUN_ID}/test-results/tests-test-x-py-test-case-01-chromium/trace.zip"},
+    }]
+    return run
+
+
+class TraceLinkTest(unittest.TestCase):
+    """P1-6：summary 的 trace 链接只指向真正归档进报告目录的文件。"""
+
+    def test_link_only_for_archived_traces(self):
+        run = trace_run()
+        linked = render_markdown(run, None, PLAN, trace_ids={"CASE-01"})
+        self.assertIn("[trace](evidence/traces/CASE-01/trace.zip)", linked)
+        unlinked = render_markdown(run, None, PLAN, trace_ids=set())
+        self.assertNotIn("[trace](", unlinked, "没归档就不能给链接（否则必 404）")
+
+
+class EvidenceArchiveTest(unittest.TestCase):
+    """P1-6：report 把 trace.zip / events 按 CASE 号归档进 test-report/evidence/。"""
+
+    def _project(self, d, run):
+        root = Path(d)
+        run_dir = root / ".aat" / "runs" / RUN_ID
+        (run_dir / "shots").mkdir(parents=True)
+        (run_dir / "shots" / "CASE-01-01-001.png").write_bytes(b"\x89PNG\r\n\x1a\n")
+        (run_dir / "results.json").write_text(json.dumps(run), encoding="utf-8")
+        (root / ".aat/triage.json").write_text(json.dumps(triage()), encoding="utf-8")
+        (root / "plan.json").write_text(json.dumps(PLAN), encoding="utf-8")
+        return root, run_dir
+
+    def _report(self, root):
+        return subprocess.run([sys.executable, "-m", "aatpy", "report", "--json"],
+                              cwd=root, capture_output=True, text=True, env={"PYTHONPATH": str(ROOT)})
+
+    def test_trace_is_archived_by_case(self):
+        with tempfile.TemporaryDirectory() as d:
+            root, run_dir = self._project(d, trace_run())
+            trace = run_dir / "test-results" / "tests-test-x-py-test-case-01-chromium" / "trace.zip"
+            trace.parent.mkdir(parents=True)
+            trace.write_bytes(b"PK\x03\x04trace-bytes")
+
+            r = self._report(root)
+            self.assertEqual(r.returncode, 0, r.stderr)
+            archived = root / "test-report/evidence/traces/CASE-01/trace.zip"
+            self.assertTrue(archived.exists(), "trace 必须随报告归档，链接才不是 404")
+            self.assertEqual(archived.read_bytes(), trace.read_bytes())
+            summary = (root / "test-report/summary.md").read_text(encoding="utf-8")
+            self.assertIn("[trace](evidence/traces/CASE-01/trace.zip)", summary)
+
+    def test_legacy_event_name_is_archived_as_case(self):
+        with tempfile.TemporaryDirectory() as d:
+            run = trace_run()
+            run["cases"][0]["artifacts"]["events"] = f".aat/runs/{RUN_ID}/events/test_case_01.jsonl"
+            root, run_dir = self._project(d, run)
+            (run_dir / "events").mkdir()
+            (run_dir / "events" / "test_case_01.jsonl").write_text(
+                '{"kind": "console", "text": "hi"}\n', encoding="utf-8")
+
+            r = self._report(root)
+            self.assertEqual(r.returncode, 0, r.stderr)
+            self.assertTrue((root / "test-report/evidence/events/CASE-01.jsonl").exists())
+            summary = (root / "test-report/summary.md").read_text(encoding="utf-8")
+            self.assertIn("(evidence/events/CASE-01.jsonl)", summary)
+
+
 if __name__ == "__main__":
     unittest.main()

@@ -9,6 +9,7 @@ from aatpy.core.plan import PlanError, load_plan
 from aatpy.core.redact import redact_jsonl
 from aatpy.core.report import check, render_markdown
 from aatpy.core.report_html import render as render_html
+from aatpy.core.runner import CASE_RE
 
 meta = {"name": "report", "summary": "渲染交付物 + --check", "usage": "aatpy report [--run <id>] [--check] [--html] [--json]"}
 
@@ -19,6 +20,36 @@ def _latest_run(root: Path) -> str | None:
         return None
     ids = sorted(p.name for p in d.iterdir() if (p / "results.json").exists())
     return ids[-1] if ids else None
+
+
+def _archive_traces(root: Path, src: Path, ev_dst: Path, run_doc: dict) -> list[str]:
+    """把 trace.zip 按 CASE 号归档到 evidence/traces/<CASE>/trace.zip。
+
+    报告要能单独归档：链接必须指向报告目录内的副本，不能指回 .aat/runs 里的原文件。
+    """
+    by_case: dict[str, Path] = {}
+    for case in run_doc.get("cases") or []:
+        rel = (case.get("artifacts") or {}).get("trace")
+        if not rel:
+            continue
+        path = Path(rel)
+        path = path if path.is_absolute() else root / path
+        if path.is_file():
+            by_case[str(case.get("id"))] = path
+    # 兜底：results 里没挂上的 trace 也按路径里的 CASE 号归档
+    test_results = src / "test-results"
+    if test_results.is_dir():
+        for zip_path in sorted(test_results.rglob("trace.zip")):
+            m = CASE_RE.search(str(zip_path))
+            if m:
+                by_case.setdefault(f"CASE-{m.group(1)}", zip_path)
+    out = []
+    for case_id, path in by_case.items():
+        dst = ev_dst / "traces" / case_id / "trace.zip"
+        dst.parent.mkdir(parents=True, exist_ok=True)
+        shutil.copy2(path, dst)
+        out.append(case_id)
+    return out
 
 
 def run(ctx):
@@ -59,14 +90,18 @@ def run(ctx):
             for f in sorted((src / sub).iterdir()):
                 if not f.is_file():
                     continue
+                # 归档名统一成 CASE-01.jsonl，summary.md 的链接才不会 404
+                m = CASE_RE.search(f.stem)
+                name = f"CASE-{m.group(1)}{f.suffix}" if m else f.name
                 if f.suffix == ".jsonl":
-                    redact_jsonl(f, ev_dst / sub / f.name)
+                    redact_jsonl(f, ev_dst / sub / name)
                 else:
-                    shutil.copy2(f, ev_dst / sub / f.name)
+                    shutil.copy2(f, ev_dst / sub / name)
         else:
             shutil.copytree(src / sub, ev_dst / sub)
 
-    text = render_markdown(run_doc, triage, plan)
+    traced = _archive_traces(root, src, ev_dst, run_doc)
+    text = render_markdown(run_doc, triage, plan, trace_ids=traced)
     (out_dir / "summary.md").write_text(text, encoding="utf-8")
 
     problems = check(run_doc, triage, plan, text)
