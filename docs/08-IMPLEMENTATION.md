@@ -212,4 +212,4 @@ def render(data) -> str:       # 可选；没有就退回 indent=2 的 JSON
 6. [`docs/02-CLI-CONTRACT.md`](02-CLI-CONTRACT.md) 与 [`README.md`](../README.md) 的命令表
 7. `README.md` 与本文里的"17 个命令 / 251 测试"数字
 
-> 最后核对：v0.3.3 · 2026-12-14 · 对应 aatpy 17 命令 / 251 测试
+> 最后核对：v0.3.4 · 2026-12-14 · 对应 aatpy 17 命令 / 251 测试

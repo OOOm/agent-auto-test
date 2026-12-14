@@ -140,7 +140,11 @@ class InitInstallTest(unittest.TestCase):
             got = dest / target
             self.assertTrue(got.is_file(), f"install 没复制 {target}")
             self.assertEqual(got.read_text(encoding="utf-8"), source.read_text(encoding="utf-8"))
-        self.assertEqual(sorted(r["data"]["assets"]), ["USAGE.md", "requirements.txt"])
+        self.assertEqual(sorted(r["data"]["assets"]),
+                         ["USAGE.md", "aatpy.cmd", "aatpy.sh", "requirements.txt"])
+        # 启动器要能直接跑，不用用户记 python 路径（v0.3.1 在公司机上就卡在这）
+        self.assertIn("PYTHONPATH", (dest / "aatpy.sh").read_text(encoding="utf-8"))
+        self.assertIn(".venv", (dest / "aatpy.cmd").read_text(encoding="utf-8"))
 
         skill = (dest / "SKILL.md").read_text(encoding="utf-8")
         self.assertIn("requirements.txt", skill, "SKILL.md 要告诉用户怎么装依赖")

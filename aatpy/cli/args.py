@@ -1,6 +1,6 @@
 """极简参数解析：`aatpy <command> [sub] [--flag] [--key value]`。"""
 BOOL = {"json", "check", "smoke", "apply", "force", "dry-run", "help", "html", "list", "print",
-        "no-log", "probe", "follow", "resume"}
+        "no-log", "probe", "follow", "resume", "with-venv"}
 
 # 全局参数：任何命令都接受
 GLOBAL_FLAGS = frozenset({"json", "cwd", "no-log", "help"})
@@ -20,7 +20,7 @@ COMMAND_FLAGS = {
     "decide": frozenset({"kind", "file", "run"}),
     "report": frozenset({"run", "check", "html"}),
     "pipeline": frozenset({"smoke", "check"}),
-    "install": frozenset({"to", "name", "force", "dsh", "codebuddy"}),
+    "install": frozenset({"to", "name", "force", "dsh", "codebuddy", "with-venv"}),
     "init": frozenset({"dir", "force"}),
     "session": frozenset({"name", "dir"}),
     "replay": frozenset({"run", "case", "list", "print"}),

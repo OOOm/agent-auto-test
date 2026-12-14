@@ -2,6 +2,15 @@
 
 本项目按 [SemVer](https://semver.org/lang/zh-CN/) 打 tag：`0.x` 阶段 **次版本号**用于新能力，**修订号**用于修 bug。
 
+## v0.3.4（2026-12-14）· 安装一路到位
+
+公司机安装日志暴露 3 个卡点（另 2 个已在 v0.3.2 / v0.3.3 修）：
+
+- **技能目录不自包含**：install 只复制源码，SKILL.md 却让人用目录里的 `.venv` → 现在生成
+  `aatpy.cmd` / `aatpy.sh` 启动器（优先目录内 `.venv`，退回系统 python），并支持 `--with-venv`
+- **SKILL.md 写的是 POSIX 路径**（Windows 上 `.venv/bin/python` 不存在）→ 改成先用启动器，再给手动兜底
+- **装完还要手动注册**：`install.cmd` 自检通过后自动检测 `%USERPROFILE%\.codebuddy` / `.dsh` 并注册为技能
+
 ## v0.3.3（2026-12-14）· 离线包补 colorama（Windows 装不上）
 
 CodeBuddy 在 Windows 上实测：`install.cmd` 离线装 pytest 失败 —— `wheels/` 缺 `colorama`。
