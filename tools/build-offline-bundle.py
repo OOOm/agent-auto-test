@@ -284,6 +284,13 @@ def build(py_version: str, platform_tag: str, out: Path, skip_node: bool = False
     if not usage.is_file():
         raise SystemExit("找不到 docs/09-USAGE.md：离线包里要带 USAGE.md")
     shutil.copy(usage, stage / "USAGE.md")
+    # 数据契约：SKILL.md 里直接引用，包里必须真有（否则 AI 按指引找不到）
+    for src_name, dst_name in (("03-DATA-MODEL.md", "DATA-MODEL.md"),
+                               ("02-CLI-CONTRACT.md", "CLI-CONTRACT.md")):
+        doc = ROOT / "docs" / src_name
+        if not doc.is_file():
+            raise SystemExit(f"找不到 docs/{src_name}：离线包里要带 {dst_name}")
+        shutil.copy(doc, stage / dst_name)
     (stage / "install.cmd").write_text(INSTALL_CMD, encoding="utf-8", newline="\r\n")
     (stage / "aatpy.cmd").write_text(AATPY_CMD, encoding="utf-8", newline="\r\n")
     node_modules = stage / "node" / "node_modules"

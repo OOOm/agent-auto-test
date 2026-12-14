@@ -23,7 +23,8 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT))
 
-REQUIRED = ("SKILL.md", "USAGE.md", "requirements.txt", "install.cmd", "aatpy.cmd", "IT-WHITELIST.md")
+REQUIRED = ("SKILL.md", "USAGE.md", "DATA-MODEL.md", "CLI-CONTRACT.md",
+            "requirements.txt", "install.cmd", "aatpy.cmd", "IT-WHITELIST.md")
 INSTALL_CMD_MUST = ("AATPY_DEPS", "AATPY_NODE", "--codebuddy", "--with-venv")
 NODE_REQUIRED = ("node/node_modules/@playwright/test/cli.js",
                  "node/node_modules/@playwright/cli/playwright-cli.js")
