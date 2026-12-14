@@ -28,7 +28,7 @@
 把安装包丢给它就行——比如在 CodeBuddy 里说：
 
 ```
-这个包你装一下：D:\share\agent-auto-test-v0.3.7-python-3.12-win_amd64.zip
+这个包你装一下：D:\share\agent-auto-test-v0.3.8-python-3.12-win_amd64.zip
 装完把环境自检结果给我
 ```
 
@@ -237,4 +237,4 @@ aatpy.cmd pipeline --check                :: 一条命令：gen → verify → r
 
 退出码：`0` 通过 · `1` 内容不达标 · `2` 用法错 · `3` 环境问题 · `4` 需要人工（已定义，当前没有命令会返回）。
 
-> 最后核对：v0.3.7 · 2026-12-14 · 对应 aatpy 17 命令 / 251 测试
+> 最后核对：v0.3.8 · 2026-12-14 · 对应 aatpy 17 命令 / 251 测试

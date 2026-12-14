@@ -88,3 +88,41 @@ class ReconCliTest(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class VendoredNodeTest(unittest.TestCase):
+    """随包 node/ 目录：有就用它，没有才退回 npx。"""
+
+    def test_uses_vendored_cli_when_present(self):
+        import tempfile
+        from aatpy.core.clidriver import resolve_command
+        with tempfile.TemporaryDirectory() as d:
+            js = Path(d) / "@playwright" / "cli" / "playwright-cli.js"
+            js.parent.mkdir(parents=True)
+            js.write_text("", encoding="utf-8")
+            self.assertEqual(resolve_command(None, node_root=d), ["node", str(js)])
+
+    def test_falls_back_to_npx_without_vendored(self):
+        from aatpy.core.clidriver import DEFAULT_CLI, resolve_command
+        import shlex
+        with __import__("tempfile").TemporaryDirectory() as d:
+            self.assertEqual(resolve_command(None, node_root=d), shlex.split(DEFAULT_CLI))
+
+    def test_run_node_prefers_vendored_test_cli(self):
+        import tempfile
+        from aatpy.core import node_runner
+        from unittest import mock
+        with tempfile.TemporaryDirectory() as d:
+            root = Path(d)
+            cli = root / "node_modules" / "@playwright" / "test" / "cli.js"
+            cli.parent.mkdir(parents=True)
+            cli.write_text("", encoding="utf-8")
+            seen = {}
+
+            def fake(cmd, **kw):
+                seen["cmd"] = cmd
+                return mock.Mock(returncode=0, stdout="", stderr="")
+
+            with mock.patch.object(node_runner.subprocess, "run", side_effect=fake):
+                node_runner.run_node(root, root / "run", {})
+            self.assertEqual(seen["cmd"][:2], ["node", str(cli)])

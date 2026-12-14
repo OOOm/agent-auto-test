@@ -18,6 +18,9 @@ ROOT = Path(__file__).resolve().parent.parent
 
 # 目标机 sys_platform == win32 时才需要、在宿主机求值会被跳过的依赖
 WINDOWS_ONLY = ("colorama",)
+
+# 随包的 Node 依赖：真离线时用它们，不依赖目标机的 npm
+NODE_PACKAGES = (("@playwright/test", "1.66.0"), ("@playwright/cli", "0.1.26"))
 DIST = ROOT / "dist"
 TOOLS = Path(__file__).resolve().parent
 sys.path.insert(0, str(TOOLS))
@@ -54,6 +57,14 @@ if not defined RUNPY (
   "%RUNPY%" -m pip install --no-index --find-links wheels -r requirements.txt
   if errorlevel 1 ( echo [X] 安装失败，看上面的报错 & pause & exit /b 1 )
   echo set "AATPY_PY=%%~dp0.venv\Scripts\python.exe" > aatpy-mode.cmd
+)
+
+echo == Node 运行时 ==
+if exist "%~dp0node\node_modules\@playwright\test\cli.js" (
+  echo 随包 Node 依赖：已就绪（node\node_modules）
+  echo set "AATPY_NODE=%%~dp0node\node_modules" >> aatpy-mode.cmd
+) else (
+  echo [!] 包内没有 node\ 目录：跑用例前需要在项目里 npm i -D @playwright/test
 )
 
 echo == 自检 ==
@@ -159,6 +170,29 @@ def whitelist_text(stage: Path) -> str:
     return "\n".join(lines)
 
 
+def vendor_node_modules() -> Path | None:
+    """准备随包的 node_modules（缓存到 .cache/node，构建机只需联网一次）。"""
+    cache = ROOT / ".cache" / "node"
+    marker = cache / "node_modules" / "@playwright" / "test"
+    if marker.is_dir():
+        return cache / "node_modules"
+    import tempfile
+    tmp = Path(tempfile.mkdtemp(prefix="aat-node-"))
+    try:
+        run(["npm", "init", "-y"], cwd=tmp)
+        pkgs = [f"{name}@{ver}" for name, ver in NODE_PACKAGES]
+        run(["npm", "i", *pkgs, "--no-audit", "--no-fund"], cwd=tmp, timeout=600)
+    except subprocess.CalledProcessError:
+        print("警告：npm 装不上，离线包将不带 node/（目标机需要 npm）", file=sys.stderr)
+        return None
+    cache.mkdir(parents=True, exist_ok=True)
+    dst = cache / "node_modules"
+    if dst.exists():
+        shutil.rmtree(dst)
+    shutil.copytree(tmp / "node_modules", dst, symlinks=False)
+    return dst
+
+
 def readme_text() -> str:
     """离线包说明；命令清单从注册表动态读取，避免再次写死成旧版。"""
     commands = " ".join(f"`{name}`" for name in expected_commands())
@@ -208,7 +242,7 @@ def run(cmd, **kw):
     subprocess.run(cmd, check=True, **kw)
 
 
-def build(py_version: str, platform_tag: str, out: Path) -> Path:
+def build(py_version: str, platform_tag: str, out: Path, skip_node: bool = False) -> Path:
     version = json.loads((ROOT / "aatpy" / "version.json").read_text(encoding="utf-8"))["version"] \
         if (ROOT / "aatpy" / "version.json").exists() else "0.1.0"
     stage = DIST / f"stage-{platform_tag}"
@@ -239,6 +273,13 @@ def build(py_version: str, platform_tag: str, out: Path) -> Path:
     shutil.copy(usage, stage / "USAGE.md")
     (stage / "install.cmd").write_text(INSTALL_CMD, encoding="utf-8", newline="\r\n")
     (stage / "aatpy.cmd").write_text(AATPY_CMD, encoding="utf-8", newline="\r\n")
+    node_modules = stage / "node" / "node_modules"
+    if not skip_node:
+        src_node = vendor_node_modules()
+        if src_node and src_node.is_dir():
+            # 别按名字排除 test/tests——`@playwright/test` 这个包就叫 test
+            shutil.copytree(src_node, node_modules, symlinks=False,
+                            ignore=shutil.ignore_patterns("__pycache__", "*.pyc", "*.map", "*.md"))
     (stage / "README-offline.md").write_text(readme_text(), encoding="utf-8", newline="\r\n")
     (stage / "IT-WHITELIST.md").write_text(whitelist_text(stage), encoding="utf-8", newline="\r\n")
     # SKILL.md：客户端（CodeBuddy / DSH）靠 frontmatter 识别技能，包里必须有
@@ -263,11 +304,12 @@ def main() -> int:
     ap = argparse.ArgumentParser()
     ap.add_argument("--python", default="3.12", help="目标 Python 版本，如 3.12")
     ap.add_argument("--platform", default="win_amd64", help="pip 平台标签，如 win_amd64")
+    ap.add_argument("--no-node", action="store_true", help="不把 Node 依赖打进包（目标机需自备 npm）")
     args = ap.parse_args()
 
     from aatpy import __version__
     out = DIST / f"agent-auto-test-v{__version__}-python-{args.python}-{args.platform}.zip"
-    path = build(args.python, args.platform, out)
+    path = build(args.python, args.platform, out, skip_node=args.no_node)
     size = path.stat().st_size / 1024 / 1024
     print(f"\n完成：{path}  ({size:.1f} MB)")
     print("目标机：解压 → 双击 install.cmd → 用 aatpy.cmd 跑命令")
