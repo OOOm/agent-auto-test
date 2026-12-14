@@ -25,7 +25,9 @@ COMMAND_FLAGS = {
     "session": frozenset({"name", "dir"}),
     "replay": frozenset({"run", "case", "list", "print"}),
     "log": frozenset({"run", "kind"}),
-    "recon": frozenset({"url", "name", "headed", "driver", "auth-state"}),
+    "do": frozenset({"session", "headed", "url"}),
+    "smoke": frozenset({"pages", "from-facts", "report", "name", "smoke", "headed", "session"}),
+    "recon": frozenset({"url", "name", "headed", "driver", "auth-state", "session"}),
 }
 
 

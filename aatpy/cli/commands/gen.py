@@ -23,7 +23,17 @@ def run(ctx):
         raise env(str(e), code="content.plan-bad-json", fix="plan.json 不是合法 JSON")
 
     facts = load_facts(root)
-    if not facts:
+
+    def needs_anchors(p) -> bool:
+        for c in p.get("cases") or []:
+            for s in c.get("steps") or []:
+                if s.get("anchorId"):
+                    return True
+            if (c.get("assert") or {}).get("anchorId"):
+                return True
+        return False
+
+    if not facts and needs_anchors(plan):
         raise env("没有事实卡，无法渲染 locator", code="content.facts-missing", fix="先跑 aat recon --url <url>")
 
     try:

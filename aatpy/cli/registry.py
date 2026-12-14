@@ -10,6 +10,8 @@ COMMANDS = {
     "run": "aatpy.cli.commands.run",
     "triage": "aatpy.cli.commands.triage",
     "decide": "aatpy.cli.commands.decide",
+    "do": "aatpy.cli.commands.do",
+    "smoke": "aatpy.cli.commands.smoke",
     "report": "aatpy.cli.commands.report",
     "pipeline": "aatpy.cli.commands.pipeline",
     "install": "aatpy.cli.commands.install",

@@ -2,6 +2,41 @@
 
 本项目按 [SemVer](https://semver.org/lang/zh-CN/) 打 tag：`0.x` 阶段 **次版本号**用于新能力，**修订号**用于修 bug。
 
+## v0.5.0（2026-12-14）· 探索模式：`do` + `smoke` + 会话复用
+
+真实使用日志显示：AI 为了完成"8 个页面冒烟"，被逼着自己写了 3 个 JS + 2 个 Python 脚本，
+我们的工具只在最后出报告时被调用一次。原因是**我们只建模了"回归"，没有"探索"**。
+
+### 新增 `aatpy do`（探索原语）
+
+```bash
+aatpy do goto <url> --session smoke
+aatpy do snapshot --session smoke
+aatpy do click "查询" --session smoke
+aatpy do fill "请输入用户名" 010400 --session smoke
+aatpy do shot
+```
+
+不写 plan、不冻结清单，只做动作 + 留证据（`.aat/explore/<时间>/`）。会话没开会自动 open 一次。
+
+### 新增 `aatpy smoke`（页面清单冒烟）
+
+```bash
+aatpy smoke --pages pages.json --session smoke
+aatpy smoke --from-facts home
+```
+
+清单 → 生成用例（只断言 URL 到达）→ 冻结 → 跑 → 出报告。**不需要锚点、不需要手写 plan。**
+
+### 会话复用 `browser.cliSession` / `--session`
+
+验证码只能人工登的场景：人工登录一次，之后所有命令带 `--session smoke` 复用同一个浏览器。
+
+### SKILL.md 补"卡住时怎么办"
+
+每一步失败都给替代路径（登录→复用会话、只想看→`do`、一批页面→`smoke`），
+并明确写：**不要临时写 JS/Python 脚本绕过工具**——那样产出进不了报告。
+
 ## v0.4.1（2026-12-14）· 公司机实测暴露的 5 个问题
 
 用 v0.3.8 在公司机上真实跑了一轮，安装器与启动器有 5 处不对（用户那边的 AI 手工打了补丁）：
