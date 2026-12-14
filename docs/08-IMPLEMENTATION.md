@@ -58,7 +58,7 @@ agent-auto-test/
 │   └── templates/
 │       ├── evidence.py        拷进项目的证据层（shot / _Collector / install）
 │       └── evidence.ts        Node 执行器的证据层（shot 等）
-├── tests-py/                  26 个测试文件，470 项 unittest（离线可跑）
+├── tests-py/                  26 个测试文件，475 项 unittest（离线可跑）
 ├── docs/                      00–11 + assets/
 ├── scaffold/                  可跑的示例工程（本地 demo 站点 + 用例）
 ├── tools/                     check.py · check_docs.py · check_drift.py · check_labels.py
@@ -230,8 +230,8 @@ def render(data) -> str:       # 可选；没有就退回 indent=2 的 JSON
 4. `aatpy/cli/args.py`：`COMMAND_FLAGS` 加一行白名单（否则任何 `--x` 都会被当成未知参数）
 5. `tests-py/test_commands.py`（或新文件）：至少一条命令级行为测试
 6. [`docs/02-CLI-CONTRACT.md`](02-CLI-CONTRACT.md) 与 [`README.md`](../README.md) 的命令表
-7. `README.md` 与本文里的"21 个命令 / 470 测试 / 26 个测试文件"数字（`tools/check_docs.py` 会报错对账）
+7. `README.md` 与本文里的"21 个命令 / 475 测试 / 26 个测试文件"数字（`tools/check_docs.py` 会报错对账）
 8. 跑 `python3 tools/check_docs.py` 与 `python3 tools/check_drift.py`：命令表/参数白名单/词表/事件/关键章节词/版本页脚必须与代码一致
 9. 加断言/动作/事件/参数时，同步 `docs/02`（参数白名单与章节）、`docs/03`（断言/动作表）、`docs/04`（事件表）与内嵌 `SKILL_MD`
 
-> 最后核对：v0.9.0 · 2026-12-14 · 对应 aatpy 21 命令 / 470 测试
+> 最后核对：v0.9.0 · 2026-12-14 · 对应 aatpy 21 命令 / 475 测试

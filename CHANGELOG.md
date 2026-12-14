@@ -61,7 +61,7 @@
 - 内嵌 `SKILL_MD`：21 命令、断言/动作块、GBK/`PYTHONUTF8=1`、doctor 矩阵、登录续跑与密码来源、会话/弹窗、审计、ingest 单文件与 `unmappedValues`
 - 修正既有漂移：17 vs 21 命令、`docs/02` 缺 `do`/`login`/`smoke`/`status` 章节、退出码 4「无产出」、`run 尚在迁移`、`recon` 探不了登录页、`@playwright/test` 被误判 DANGER 等
 - 版本号：`aatpy` / `package.json` / `pyproject.toml` → `0.9.0`；`package.json` 增 `drift:check` 脚本；`package-lock.json` 保持不动（不在本 PR 范围）
-- 测试：从 310 项增到 470 项（26 个测试文件），新增 `fake_cli.py`（离线假 `@playwright/cli`）、`test_browser_session.py`、`test_browser_commands.py`、`test_asserts_multi.py`、`test_doctor_matrix.py`、`test_drift.py`；doctor 测试全部改为可注入/离线
+- 测试：从 310 项增到 475 项（26 个测试文件），新增 `fake_cli.py`（离线假 `@playwright/cli`）、`test_browser_session.py`、`test_browser_commands.py`、`test_asserts_multi.py`、`test_doctor_matrix.py`、`test_drift.py`；doctor 测试全部改为可注入/离线
 
 ### 行为变化与升级提示
 

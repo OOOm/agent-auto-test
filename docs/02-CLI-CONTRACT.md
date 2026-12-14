@@ -665,4 +665,4 @@ aatpy status [--json]
 8. **`runner.options.trace` 仍生效但已弃用**：请改用 `runner.options.tracing`
 9. **`schemaVersion` / `report.kind` 仍只是声明**：换栈要改代码，见 [`docs/05-ADAPTERS.md`](05-ADAPTERS.md)
 
-> 最后核对：v0.9.0 · 2026-12-14 · 对应 aatpy 21 命令 / 470 测试
+> 最后核对：v0.9.0 · 2026-12-14 · 对应 aatpy 21 命令 / 475 测试
