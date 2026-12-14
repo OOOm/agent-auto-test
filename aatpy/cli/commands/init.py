@@ -105,6 +105,12 @@ def write_scaffold(target: Path) -> list:
 
 def run(ctx):
     root = Path(ctx["root"])
+    # 严格：positional 一律拒绝。否则 `aatpy init my-e2e` 会静默在当前目录初始化，
+    # 用户既没建出 my-e2e，还把当前目录污染成测试工程。
+    extra = [str(p) for p in (ctx.get("positional") or [])[1:]]
+    if extra:
+        raise usage(f"init 不接受位置参数：{' '.join(extra)}", code="usage.unexpected-arg",
+                    fix="用 aatpy init --dir my-e2e 指定目标目录（不会在当前目录初始化）")
     target = Path(ctx["flags"].get("dir") or root).resolve()
     force = bool(ctx["flags"].get("force"))
 
