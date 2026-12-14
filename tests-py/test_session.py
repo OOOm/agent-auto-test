@@ -1,5 +1,6 @@
 """session new + 非会话目录提示的离线测试（多会话并行，ATO-2026-010）。"""
 import json
+import os
 import re
 import tempfile
 import unittest
@@ -118,14 +119,48 @@ class SessionNewTest(unittest.TestCase):
         target = Path(first["data"]["path"])
         conftest = target / "conftest.py"
         conftest.write_text("# 我改过：不要覆盖\n", encoding="utf-8")
+        # 模板文件也一并按字节留证：拒绝创建时一个字节都不该被重写
+        untouched = {rel: (target / rel).read_bytes()
+                     for rel in ("tests/test_example.py", ".aat/config.json")}
         marker = (target / ".aat/session.json").read_bytes()
         with self.assertRaises(Exception) as e:
             new_session(self.root)
         self.assertEqual(e.exception.code, "content.session-exists")
         self.assertEqual(e.exception.exit_code, 1)
         self.assertEqual(conftest.read_text(encoding="utf-8"), "# 我改过：不要覆盖\n")
+        for rel, raw in untouched.items():
+            self.assertEqual((target / rel).read_bytes(), raw, f"被覆盖了：{rel}")
         self.assertEqual((target / ".aat/session.json").read_bytes(), marker)
         self.assertEqual(len(list((self.root / "sessions").iterdir())), 1)
+
+    def test_cross_drive_dir_exits_zero_after_session_written(self):
+        # Windows 跨盘符：root 在 C:，--dir 在 D: → os.path.relpath 抛 ValueError。
+        # 会话目录这时已经落盘（模板 + session.json 都写了），所以必须仍然 exit 0，
+        # 只是 relativePath 退化成绝对路径；否则用户重试会撞上 content.session-exists。
+        with mock.patch.object(session_cmd.os.path, "relpath",
+                               side_effect=ValueError("path is on mount 'D:', start on mount 'C:'")):
+            r = new_session(self.root, dir=str(self.root / "sessions"))
+        self.assertEqual(r["exitCode"], 0)
+        relative = r["data"]["relativePath"]
+        self.assertTrue(os.path.isabs(relative), f"跨盘符时应回退绝对路径：{relative}")
+        self.assertNotIn("\\", relative)
+        self.assertTrue(relative.endswith(r["data"]["sessionId"]))
+        target = Path(r["data"]["path"])
+        self.assertTrue((target / ".aat/session.json").is_file(), "会话其实建成了")
+        self.assertTrue((target / "tests/test_example.py").is_file())
+        self.assertIn(".aat/session.json", r["data"]["written"])
+
+    def test_relative_dir_resolved_against_root_not_process_cwd(self):
+        # --dir 是相对路径时按 root（--cwd）解析；按进程 cwd 解析会建到别处
+        elsewhere = tempfile.TemporaryDirectory()
+        self.addCleanup(elsewhere.cleanup)
+        cwd = os.getcwd()
+        os.chdir(elsewhere.name)
+        self.addCleanup(os.chdir, cwd)
+        r = new_session(self.root, dir="rel-sessions")
+        self.assertEqual(Path(r["data"]["path"]).parent, (self.root / "rel-sessions").resolve())
+        self.assertTrue((self.root / "rel-sessions").is_dir())
+        self.assertFalse((Path(elsewhere.name) / "rel-sessions").exists(), "--dir 不能按进程 cwd 解析")
 
     def test_dir_created_or_rejected(self):
         r = new_session(self.root, dir=str(self.root / "deep/nested/sessions"))

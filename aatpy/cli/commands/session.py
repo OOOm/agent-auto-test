@@ -44,10 +44,18 @@ def _now(ctx) -> datetime:
     return now if now is not None else datetime.now().astimezone()
 
 
-def _path_flag(flags, key):
-    """--dir/--name 后面跟 --json 时解析器会给出 True，这里统一按"缺值"处理。"""
-    value = flags.get(key)
-    return value if isinstance(value, str) else None
+def _rel(root_path, target) -> str:
+    """相对 root 的路径（正斜杠）。Windows 跨盘符时相对路径无解，回退绝对路径。
+
+    与 `aatpy/ingest/index.py` 的 `_rel` 同一写法：`os.path.relpath` 在 `D:\\` 与
+    `C:\\` 之间会抛 ValueError（path is on mount ...）。这行在会话目录**已经落盘之后**
+    才执行，所以绝不能让它把一次成功的 `session new` 变成 internal 错误——否则用户
+    重试还会撞上 content.session-exists（目录明明建好了）。
+    """
+    try:
+        return os.path.relpath(str(target), str(root_path)).replace(os.sep, "/")
+    except ValueError:
+        return str(target).replace(os.sep, "/")
 
 
 def run(ctx):
@@ -71,7 +79,12 @@ def run(ctx):
     if raw_dir is not None and not isinstance(raw_dir, str):
         raise usage("--dir 需要一个目录路径", code="usage.dir-not-directory",
                     fix="aatpy session new --name 订单冒烟 --dir ./sessions")
-    sessions_root = Path(raw_dir).expanduser().resolve() if raw_dir else (root / "sessions").resolve()
+    if raw_dir:
+        dir_path = Path(raw_dir).expanduser()
+        # 相对 --dir 按 root（即 --cwd）解析，不按进程 cwd：--cwd 换了目录时语义才一致
+        sessions_root = (root / dir_path if not dir_path.is_absolute() else dir_path).resolve()
+    else:
+        sessions_root = (root / "sessions").resolve()
     if sessions_root.exists() and not sessions_root.is_dir():
         raise usage(f"--dir 不是目录：{sessions_root}", code="usage.dir-not-directory",
                     fix="换一个目录，或先删掉同名的文件")
@@ -96,7 +109,7 @@ def run(ctx):
     os.replace(tmp, marker)
     written.append(".aat/session.json")
 
-    relative = Path(os.path.relpath(target, root)).as_posix()
+    relative = _rel(root, target)
     return {"data": {"sessionId": session_id, "path": str(target), "relativePath": relative,
                      "name": name, "renamedFrom": raw_name if raw_name != name else None,
                      "sessionsRoot": str(sessions_root), "written": written},
