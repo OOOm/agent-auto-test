@@ -28,7 +28,7 @@
 把安装包丢给它就行——比如在 CodeBuddy 里说：
 
 ```
-这个包你装一下：D:\share\agent-auto-test-python-3.12-win_amd64.zip
+这个包你装一下：D:\share\agent-auto-test-v0.3.4-python-3.12-win_amd64.zip
 装完把环境自检结果给我
 ```
 
