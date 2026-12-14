@@ -88,3 +88,32 @@ class ReportMapTest(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class AuthFixtureTest(unittest.TestCase):
+    """Node 执行器要能把 sessionStorage 注入，否则登录态恢复不了（8 条全红的根因）。"""
+
+    def test_auth_fixture_generated_and_imported(self):
+        from aatpy.core import gen_node
+        files = gen_node.plan_files(
+            {"feature": "p", "cases": [{"id": "CASE-01", "title": "t",
+                                        "steps": [{"action": "goto", "value": "/"}],
+                                        "assert": {"type": "url", "pattern": "/"}}]},
+            [], "// ev", auth_state=True)
+        paths = [f["path"] for f in files]
+        self.assertIn("support/auth.ts", paths)
+        spec = next(f["content"] for f in files if f["path"].endswith(".spec.ts"))
+        self.assertIn("from '../support/auth'", spec)
+        auth = next(f["content"] for f in files if f["path"] == "support/auth.ts")
+        self.assertIn("addInitScript", auth)
+        self.assertIn("sessionStorage.setItem", auth)
+
+    def test_no_auth_state_keeps_plain_import(self):
+        from aatpy.core import gen_node
+        files = gen_node.plan_files(
+            {"feature": "p", "cases": [{"id": "CASE-01", "title": "t",
+                                        "steps": [{"action": "goto", "value": "/"}],
+                                        "assert": {"type": "url", "pattern": "/"}}]},
+            [], "// ev", auth_state=False)
+        spec = next(f["content"] for f in files if f["path"].endswith(".spec.ts"))
+        self.assertIn("from '../support/evidence'", spec)

@@ -70,7 +70,7 @@
 没有 adapter 契约测试。改完按这个顺序验：
 
 ```bash
-python3 tools/check.py          # 308 项 unittest（改到哪个模块就同步改它的测试）
+python3 tools/check.py          # 310 项 unittest（改到哪个模块就同步改它的测试）
 python3 -m aatpy version        # 21 个命令仍然齐全
 cd <一个临时工程>
 python3 -m aatpy gen --dry-run  # 生成清单还对不对
@@ -89,4 +89,4 @@ python3 -m aatpy report --check # 闸门仍然拦得住
 
 静默降级是审计的天敌：日志与产物里看不出差别，结论就没法信。
 
-> 最后核对：v0.7.2 · 2026-12-14 · 对应 aatpy 21 命令 / 308 测试
+> 最后核对：v0.8.0 · 2026-12-14 · 对应 aatpy 21 命令 / 310 测试

@@ -108,22 +108,63 @@ def render_case(case: dict, anchors: dict) -> str:
     return "\n".join(lines)
 
 
-def plan_files(plan: dict, facts: list[dict], evidence_source: str) -> list[dict]:
+AUTH_TS = """// 由 aatpy gen 生成 —— 把登录态（含 sessionStorage）注入每个测试上下文。
+// Playwright 的 storageState 只带 cookies + localStorage；这个站点的 token 在
+// sessionStorage 里，所以要用 addInitScript 在页面脚本执行前写回。
+import { test as base, expect } from '@playwright/test';
+import { existsSync, readFileSync } from 'node:fs';
+import { shot } from './evidence';
+
+export { expect, shot };
+
+const STATE = process.env.AAT_AUTH_STATE || 'auth-state.json';
+
+export const test = base.extend({
+  context: async ({ context }, use) => {
+    if (existsSync(STATE)) {
+      const st = JSON.parse(readFileSync(STATE, 'utf8'));
+      const origins = (st.origins || []).map((o: any) => ({
+        origin: o.origin || '',
+        localStorage: o.localStorage || [],
+        sessionStorage: o.sessionStorage || [],
+      }));
+      if (origins.length) {
+        await context.addInitScript((all: any[]) => {
+          for (const s of all) {
+            if (!location.origin.startsWith(s.origin)) continue;
+            for (const i of s.localStorage) localStorage.setItem(i.name, i.value);
+            for (const i of s.sessionStorage) sessionStorage.setItem(i.name, i.value);
+          }
+        }, origins);
+      }
+    }
+    await use(context);
+  },
+});
+"""
+
+
+def plan_files(plan: dict, facts: list[dict], evidence_source: str,
+               auth_state: bool = False) -> list[dict]:
     anchors = {}
     for f in facts:
         for a in f.get("anchors") or []:
             anchors[a["id"]] = a
+    source = "../support/auth" if auth_state else "../support/evidence"
     header = "\n".join([
         "// 由 aatpy gen 生成（Node 执行器）—— 不要手改。改了 verify 会报“与 plan 不一致”。",
-        "import { test, expect, shot } from '../support/evidence';",
+        f"import {{ test, expect, shot }} from '{source}';",
         "",
     ])
     body = "\n\n".join(render_case(c, anchors) for c in plan.get("cases") or [])
     name = slug(plan.get("feature") or "feature")
-    return [
+    files = [
         {"path": f"tests/{name}.spec.ts", "content": f"{header}\n{body}\n"},
         {"path": "support/evidence.ts", "content": evidence_source, "generated": True},
     ]
+    if auth_state:
+        files.append({"path": "support/auth.ts", "content": AUTH_TS, "generated": True})
+    return files
 
 
 def evidence_ts() -> str:

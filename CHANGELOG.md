@@ -2,6 +2,22 @@
 
 本项目按 [SemVer](https://semver.org/lang/zh-CN/) 打 tag：`0.x` 阶段 **次版本号**用于新能力，**修订号**用于修 bug。
 
+## v0.8.0（2026-12-14）· 公司机 9 条问题里的 6 个工具 bug
+
+公司机把重跑里遇到的问题按性质分了四类，其中 6 条是我们的 bug：
+
+1. **`命令 --help` 会真的执行**：`plan --help` 报 `content.plan-missing`、`triage --help` 崩
+   （`AttributeError: str has no attribute get`）→ 现在带命令的 `--help` 只打用法，exit 0
+2. **包内启动器缺 UTF-8 设置**：安装器生成的有 `chcp 65001`，包里那个没有 → 已补
+3. **Node 执行器的 test-results 落在项目根**：积累几千个旧文件后被 IDE safe-delete 拦住，
+   Playwright 清理失败 → 收集到 0 条 → 现在每轮 `--output=<run>/test-results`
+4. **报告批量删 evidence**：同样触发 safe-delete → 改成直接覆盖，不再批量删除
+5. **站点弹窗挡住操作**（"系统有新版本可用"）→ `open` 之后自动 `dialog-dismiss` 一次
+6. **Node 执行器恢复不了 sessionStorage 登录态**（8 条全红的根因）→ 生成 `support/auth.ts`：
+   自定义 fixture 用 `addInitScript` 在页面脚本前写回 localStorage + sessionStorage
+
+另 3 条不是产品问题：菜单点击的状态依赖（用例写法的坑）、IDE 环境、其余为绕过记录。
+
 ## v0.7.2（2026-12-14）· Windows 子进程解码 + 日志打码
 
 公司机反馈两处（AI 按硬规则 0 没改工具，只上报）：
