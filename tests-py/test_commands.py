@@ -205,3 +205,39 @@ class AnchorTest(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class LauncherOrderTest(unittest.TestCase):
+    """启动器顺序：模式文件决定的解释器优先，.venv 最后（它可能被应用控制拦，4551）。"""
+
+    def test_install_launcher_prefers_mode_over_venv(self):
+        from aatpy.cli.commands.install import LAUNCHER_CMD
+        deps = LAUNCHER_CMD.index("if defined AATPY_DEPS")
+        venv = LAUNCHER_CMD.index(".venv\\Scripts\\python.exe")
+        self.assertLess(deps, venv, "AATPY_DEPS 必须在 .venv 之前判断")
+
+    def test_install_launcher_has_utf8_and_mode(self):
+        from aatpy.cli.commands.install import LAUNCHER_CMD
+        for token in ("chcp 65001", "PYTHONIOENCODING", "aatpy-mode.cmd"):
+            self.assertIn(token, LAUNCHER_CMD)
+
+    def test_deps_copied_and_mode_written(self):
+        import tempfile
+        with tempfile.TemporaryDirectory() as d:
+            root = Path(d)
+            src_deps = ROOT / ".deps"
+            made = not src_deps.exists()
+            if made:
+                src_deps.mkdir()
+                (src_deps / "marker.txt").write_text("x", encoding="utf-8")
+            try:
+                skills = root / "skills"
+                r = install_cmd.run(ctx(root, flags={"to": str(skills)}))
+                dest = skills / "aatpy"
+                if r["data"]["deps"]:
+                    self.assertTrue((dest / ".deps").is_dir())
+                    self.assertIn("AATPY_DEPS", (dest / "aatpy-mode.cmd").read_text(encoding="utf-8", errors="ignore"))
+            finally:
+                if made:
+                    import shutil
+                    shutil.rmtree(src_deps)

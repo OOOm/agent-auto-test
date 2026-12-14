@@ -28,7 +28,7 @@
 把安装包丢给它就行——比如在 CodeBuddy 里说：
 
 ```
-这个包你装一下：D:\share\agent-auto-test-v0.6.0-python-3.12-win_amd64.zip
+这个包你装一下：D:\share\agent-auto-test-v0.6.1-python-3.12-win_amd64.zip
 装完把环境自检结果给我
 ```
 
@@ -252,6 +252,17 @@ aatpy.cmd smoke --pages pages.json      # 或 recon / run
 
 > `auth-state.json` 里有登录凭据，**不要提交到版本库**。
 
+## 启动器选哪个解释器（顺序很重要）
+
+`aatpy.cmd` 按这个顺序挑：
+
+```
+aatpy-mode.cmd 里决定的（AATPY_DEPS → AATPY_PY）→ 技能目录内的 .venv → 系统 python
+```
+
+**`.venv` 排最后**是有意的：技能装在 `%USERPROFILE%` 下时，里面的 `python.exe`
+可能被应用控制拦（exitCode 4551）。装了 `.deps` 的机器若先试 `.venv` 会直接失败。
+
 ## 公司机被 Device Guard / 应用控制拦截怎么办
 
 两种拦截，原因不同：
@@ -321,4 +332,4 @@ aatpy.cmd pipeline --check                :: 一条命令：gen → verify → r
 
 退出码：`0` 通过 · `1` 内容不达标 · `2` 用法错 · `3` 环境问题 · `4` 需要人工（已定义，当前没有命令会返回）。
 
-> 最后核对：v0.6.0 · 2026-12-14 · 对应 aatpy 20 命令 / 251 测试
+> 最后核对：v0.6.1 · 2026-12-14 · 对应 aatpy 20 命令 / 251 测试

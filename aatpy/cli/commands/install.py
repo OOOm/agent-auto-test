@@ -193,13 +193,18 @@ set "PYTHONUTF8=1"
 set "PYTHONPATH=%~dp0;%PYTHONPATH%"
 rem 安装时写入的模式文件：决定解释器与随包 Node 依赖（venv 被拦 / 被拦机器）
 if exist "%~dp0aatpy-mode.cmd" call "%~dp0aatpy-mode.cmd"
-if defined AATPY_DEPS set "PYTHONPATH=%AATPY_DEPS%;%PYTHONPATH%"
-if exist "%~dp0.venv\\Scripts\\python.exe" (
-  "%~dp0.venv\\Scripts\\python.exe" -m aatpy %*
+rem 顺序：模式文件决定的解释器优先，.venv 最后——.venv 在用户目录下可能被应用控制拦（4551）
+if defined AATPY_DEPS (
+  set "PYTHONPATH=%~dp0;%AATPY_DEPS%;%PYTHONPATH%"
+  python -m aatpy %*
   exit /b %errorlevel%
 )
 if defined AATPY_PY (
   "%AATPY_PY%" -m aatpy %*
+  exit /b %errorlevel%
+)
+if exist "%~dp0.venv\\Scripts\\python.exe" (
+  "%~dp0.venv\\Scripts\\python.exe" -m aatpy %*
   exit /b %errorlevel%
 )
 python -m aatpy %*
@@ -257,8 +262,21 @@ def run(ctx):
         shutil.copytree(node_src, node_dst, symlinks=False,
                         ignore=shutil.ignore_patterns("__pycache__", "*.pyc", "*.map", "*.md"))
         copied_node = True
+    # .deps（系统 Python 模式装的依赖）：有就一起带，技能目录才算自包含
+    deps_src = source_root / ".deps"
+    copied_deps = False
+    if deps_src.is_dir() and any(deps_src.iterdir()):
+        deps_dst = dest / ".deps"
+        if deps_dst.exists():
+            shutil.rmtree(deps_dst)
+        shutil.copytree(deps_src, deps_dst, symlinks=False,
+                        ignore=shutil.ignore_patterns("__pycache__", "*.pyc"))
+        copied_deps = True
+
     # 模式文件用 %~dp0 字面量：拷走后仍相对技能目录，不会指向临时解压目录
     mode = ["@echo off"]
+    if copied_deps:
+        mode.append('set "AATPY_DEPS=%~dp0.deps"')
     if copied_node:
         mode.append('set "AATPY_NODE=%~dp0node\\node_modules"')
     (dest / "aatpy-mode.cmd").write_text("\r\n".join(mode) + "\r\n", encoding="utf-8", newline="")
@@ -279,7 +297,8 @@ def run(ctx):
         copied_venv = True
 
     return {"data": {"dest": str(dest), "files": len(list((dest / "aatpy").rglob("*.py"))),
-                     "assets": assets, "venv": copied_venv, "node": copied_node},
+                     "assets": assets, "venv": copied_venv, "node": copied_node,
+                     "deps": copied_deps},
             "exitCode": EXIT["OK"]}
 
 
@@ -290,6 +309,8 @@ def render(d):
         lines.append("  运行环境：已随包复制 .venv（技能目录自包含）")
     if d.get("node"):
         lines.append("  Node 依赖：已随包复制 node/node_modules（离线跑用例够用）")
+    if d.get("deps"):
+        lines.append("  Python 依赖：已随包复制 .deps（系统 Python 模式）")
     lines += ["", "用法（技能目录自带启动器，不用记 python 路径）：",
               f"  Windows      {d['dest']}\\aatpy.cmd <command>",
               f"  macOS/Linux  {d['dest']}/aatpy.sh <command>"]
