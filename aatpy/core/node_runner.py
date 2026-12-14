@@ -92,7 +92,7 @@ def _ensure_node_modules(root: Path) -> None:
                 shutil.rmtree(dst)
             if os.name == "nt":
                 subprocess.run(["cmd", "/c", "mklink", "/J", str(dst), str(src)],
-                               capture_output=True, text=True, check=True)
+                               capture_output=True, text=True, encoding="utf-8", errors="replace", check=True)
             else:
                 dst.symlink_to(src, target_is_directory=True)
             return
@@ -132,7 +132,7 @@ def run_node(root: Path, run_dir: Path, config: dict, timeout: int = 1800,
     cmd = base + ["--reporter=json"]
     started = time.time()
     try:
-        proc = subprocess.run(cmd, cwd=root, env=env_vars, capture_output=True, text=True, timeout=timeout)
+        proc = subprocess.run(cmd, cwd=root, env=env_vars, capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=timeout)
     except FileNotFoundError:
         raise env("找不到 npx：Node 执行器需要 Node.js", code="env.node-missing",
                   fix="装 Node（公司机通常已有），或把 runner.kind 改回 pytest")

@@ -1123,3 +1123,40 @@ class CaptchaLoginTest(unittest.TestCase):
             js = " ".join(str(c) for c in instance.run_code.call_args_list)
             self.assertIn("010400", js)
             self.assertIn("#u", js)
+
+
+class WindowsEncodingTest(unittest.TestCase):
+    """Windows 上 `subprocess.run(text=True)` 默认 GBK，CLI 输出 UTF-8 会解码失败。"""
+
+    def test_all_subprocess_calls_declare_utf8(self):
+        from pathlib import Path as _P
+        root = _P(__file__).resolve().parents[1] / "aatpy"
+        bad = []
+        for f in root.rglob("*.py"):
+            text = f.read_text(encoding="utf-8")
+            for i, line in enumerate(text.splitlines(), 1):
+                if "text=True" in line and "encoding=" not in line:
+                    bad.append(f"{f.name}:{i}")
+        self.assertEqual(bad, [], "这些地方没指定编码：" + ", ".join(bad))
+
+
+class AuditRedactionTest(unittest.TestCase):
+    """审计日志的 argv 不能留明文密码。"""
+
+    def test_redacts_password_and_captcha(self):
+        from aatpy.core.audit import redact_argv
+        out = redact_argv(["login", "--url", "http://x", "--user", "010400",
+                           "--password", "S3cret!", "--captcha", "1870"])
+        joined = " ".join(out)
+        self.assertNotIn("S3cret!", joined)
+        self.assertNotIn("1870", joined)
+        self.assertIn("--password", joined)
+        self.assertIn("***", joined)
+
+    def test_redacts_equals_form(self):
+        from aatpy.core.audit import redact_argv
+        self.assertEqual(redact_argv(["x", "--token=abc"]), ["x", "--token=***"])
+
+    def test_keeps_ordinary_args(self):
+        from aatpy.core.audit import redact_argv
+        self.assertEqual(redact_argv(["plan", "lint", "--json"]), ["plan", "lint", "--json"])

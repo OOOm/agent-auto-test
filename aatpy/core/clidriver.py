@@ -58,7 +58,7 @@ class CliDriver:
     def _run(self, *args: str, timeout: int | None = None) -> str:
         cmd = list(self.argv) + list(args)
         try:
-            proc = subprocess.run(cmd, capture_output=True, text=True,
+            proc = subprocess.run(cmd, capture_output=True, text=True, encoding="utf-8", errors="replace",
                                   timeout=timeout or self.timeout)
         except FileNotFoundError:
             raise env(f"找不到 CLI 命令：{cmd[0]}", code="env.cli-missing",

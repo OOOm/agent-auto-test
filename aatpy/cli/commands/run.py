@@ -152,7 +152,7 @@ def run(ctx):
                                channel=(config.get("browser") or {}).get("channel", "chrome"),
                                base_url=config.get("baseUrl"))
     started = time.time()
-    proc = subprocess.run(cmd, cwd=root, capture_output=True, text=True,
+    proc = subprocess.run(cmd, cwd=root, capture_output=True, text=True, encoding="utf-8", errors="replace",
                           env={**os.environ,
                                "AAT_SHOTS_DIR": str(run_dir / "shots"),
                                "AAT_EVIDENCE_DIR": str(run_dir / "events")})

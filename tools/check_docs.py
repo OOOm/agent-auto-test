@@ -54,6 +54,34 @@ def walk(roots, exts):
     return out
 
 
+def count_tests() -> int | None:
+    """跑一次 unittest 拿真实数量（文档里的数字必须和它对得上）。"""
+    import subprocess
+    try:
+        proc = subprocess.run([sys.executable, "-m", "unittest", "discover", "-s", "tests-py"],
+                              cwd=ROOT, capture_output=True, text=True, encoding="utf-8",
+                              errors="replace", timeout=300)
+    except Exception:
+        return None
+    import re as _re
+    m = _re.search(r"Ran (\d+) tests?", proc.stderr or "")
+    return int(m.group(1)) if m else None
+
+
+def check_counts(errors: list) -> None:
+    """文档里的"N 项 unittest"必须是真实数量（曾漂到 251，实际 308）。"""
+    actual = count_tests()
+    if actual is None:
+        return
+    import re as _re
+    for f in list((ROOT / "docs").glob("*.md")) + [ROOT / "README.md"]:
+        if not f.is_file():
+            continue
+        for m in _re.finditer(r"(\d+)\s*(?:项 unittest|项测试)", f.read_text(encoding="utf-8")):
+            if int(m.group(1)) != actual:
+                errors.append({"file": f.name, "msg": f"测试数写成 {m.group(1)}，实际 {actual}"})
+
+
 def main() -> int:
     ap = argparse.ArgumentParser()
     ap.add_argument("--json", action="store_true")
@@ -135,6 +163,8 @@ def main() -> int:
             errors.append({"file": f, "msg": "没有写明 ingest 已实现/转正（与其他文件口径不一致）"})
         if re.search(r"试验品|随时可能删除|可能扔", text):
             errors.append({"file": f, "msg": '仍把 ingest 称作试验品（与"已转正"冲突）'})
+
+    check_counts(errors)
 
     if args.json:
         print(json.dumps({"ok": not errors, "checked": checked, "errors": errors}, ensure_ascii=False, indent=2))
