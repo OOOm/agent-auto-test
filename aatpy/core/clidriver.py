@@ -93,36 +93,69 @@ class CliDriver:
         return None
 
     def apply_storage_state(self, state_path: Path, url: str) -> None:
-        """把 Playwright 的 storageState 注入当前会话。
+        """把登录态注入当前会话（比 Playwright 的 storageState 多支持 sessionStorage）。
 
-        不用 CLI 的 `state-load`：实测在已打开会话上会挂到超时（120s 无返回）。
-        这里直接调 `run-code` 用 Playwright API 注入，行为确定、报错可见。
+        为什么不能只用 CLI 的 `state-load`：
+          1) 它在已打开的会话上会挂到超时（实测 120s 无返回）
+          2) Playwright 的 storageState **不含 sessionStorage**；这个业务系统的 token
+             很可能就在 sessionStorage（保存下来的 localStorage 只有 userInfo/vmp_version）
+
+        做法：addCookies + addInitScript（在每个页面脚本执行前恢复 localStorage/sessionStorage）
+        → 再 goto。addInitScript 是 Playwright 官方推荐的 sessionStorage 恢复方式。
         """
         state = json.loads(Path(state_path).read_text(encoding="utf-8"))
         cookies = state.get("cookies") or []
         origins = state.get("origins") or []
-        self._run("open", url)                       # 先打开目标页，拿到同源上下文
+
+        self._run("open", url)                       # 先打开目标页，拿到上下文
         if cookies:
             js = ("async page => { const st = " + json.dumps(cookies, ensure_ascii=False) +
                   "; await page.context().addCookies(st); return st.length; }")
             self.run_code(js)
-        if origins:
-            for origin in origins:
-                items = origin.get("localStorage") or []
-                if not items:
-                    continue
-                js = ("async page => { const o = " + json.dumps(origin.get("origin", ""), ensure_ascii=False) +
-                      "; const items = " + json.dumps(items, ensure_ascii=False) +
-                      "; if (!page.url().startsWith(o)) await page.goto(o);"
-                      " await page.evaluate((kv) => { for (const [k, v] of kv) localStorage.setItem(k, v); },"
-                      " items.map(i => [i.name, i.value])); return items.length; }")
-                self.run_code(js)
+
+        stores = [{"origin": o.get("origin", ""),
+                   "localStorage": o.get("localStorage") or [],
+                   "sessionStorage": o.get("sessionStorage") or []}
+                  for o in origins]
+        if stores:
+            js = ("async page => { const stores = " + json.dumps(stores, ensure_ascii=False) + ";"
+                  " await page.context().addInitScript((all) => {"
+                  "   for (const s of all) {"
+                  "     if (!location.origin.startsWith(s.origin)) continue;"
+                  "     for (const i of s.localStorage) localStorage.setItem(i.name, i.value);"
+                  "     for (const i of s.sessionStorage) sessionStorage.setItem(i.name, i.value);"
+                  "   }"
+                  " }, stores); return stores.length; }")
+            self.run_code(js)
         self._run("goto", url)                       # 带上登录态重新进入
 
     def save_state(self, path: Path) -> None:
-        """把当前会话的 cookies + localStorage 存成 Playwright storageState。"""
+        """保存登录态：Playwright storageState（cookies + localStorage）+ sessionStorage。
+
+        Playwright 的 storageState 不含 sessionStorage，所以额外 dump 一份并合并进去。
+        没有 sessionStorage 时文件与原生格式完全一致，旧代码不受影响。
+        """
         path.parent.mkdir(parents=True, exist_ok=True)
         self._run("state-save", str(path), timeout=120)
+        try:
+            extra = self.run_code(
+                "async page => { const out = {};"
+                " try { out.origin = location.origin;"
+                " out.session = Object.entries(sessionStorage).map(([name, value]) => ({name, value})); }"
+                " catch { } return JSON.stringify(out); }")
+        except Exception:
+            return
+        if not isinstance(extra, dict) or not extra.get("session"):
+            return
+        state = json.loads(Path(path).read_text(encoding="utf-8"))
+        for origin in state.setdefault("origins", []):
+            if origin.get("origin") == extra.get("origin"):
+                origin["sessionStorage"] = extra["session"]
+                break
+        else:
+            state["origins"].append({"origin": extra.get("origin", ""), "localStorage": [],
+                                     "sessionStorage": extra["session"]})
+        Path(path).write_text(json.dumps(state, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
 
     def screenshot(self, path: Path) -> None:
         path.parent.mkdir(parents=True, exist_ok=True)

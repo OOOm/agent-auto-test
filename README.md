@@ -7,7 +7,7 @@
 命令负责：探查 · 渲染用例 · 执行 · 归因初判 · 出报告 · 记日志
 ```
 
-- 当前版本 **v0.5.1**（`python3 -m aatpy version`），变更见 [`CHANGELOG.md`](CHANGELOG.md)
+- 当前版本 **v0.5.2**（`python3 -m aatpy version`），变更见 [`CHANGELOG.md`](CHANGELOG.md)
 - 唯一实现是 **`aatpy/`**（Python 3.10+）；20 个命令全部已实现，251 项 unittest 全绿
 - 第一次用看 [`docs/09-USAGE.md`](docs/09-USAGE.md)；要改工具看 [`docs/08-IMPLEMENTATION.md`](docs/08-IMPLEMENTATION.md)
 
@@ -160,4 +160,4 @@ agent-auto-test/
 | [`CHANGELOG.md`](CHANGELOG.md) | 版本变更（历史与新栈相关的记录都在这里） |
 | [`DELIVERY-PROFILE.md`](DELIVERY-PROFILE.md) | 交付/CI 事实与规则 |
 
-> 最后核对：v0.5.1 · 2026-12-14 · 对应 aatpy 20 命令 / 251 测试
+> 最后核对：v0.5.2 · 2026-12-14 · 对应 aatpy 20 命令 / 251 测试

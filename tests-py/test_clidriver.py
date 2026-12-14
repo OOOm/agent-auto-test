@@ -150,3 +150,48 @@ class StorageStateTest(unittest.TestCase):
             self.assertIn("addCookies", joined)
             self.assertIn("localStorage.setItem", joined)
             self.assertIn("goto", joined)
+
+
+class SessionStorageTest(unittest.TestCase):
+    """Playwright 的 storageState 不含 sessionStorage——这正是"登录态复用过不去"的常见原因。"""
+
+    def test_save_state_merges_session_storage(self):
+        import json
+        import tempfile
+        from aatpy.core.clidriver import CliDriver
+        with tempfile.TemporaryDirectory() as d:
+            p = Path(d) / "auth.json"
+            drv = CliDriver(["fake"])
+            state = {"cookies": [], "origins": [{"origin": "http://h", "localStorage": [
+                {"name": "userInfo", "value": "{}"}]}]}
+
+            def fake_run(*args, **kw):
+                if args and args[0] == "state-save":
+                    Path(args[1]).write_text(json.dumps(state), encoding="utf-8")
+                return ""
+            with mock.patch.object(drv, "_run", side_effect=fake_run), \
+                 mock.patch.object(drv, "run_code", return_value={"origin": "http://h",
+                                                                  "session": [{"name": "token", "value": "t"}]}):
+                drv.save_state(p)
+            saved = json.loads(p.read_text(encoding="utf-8"))
+            self.assertEqual(saved["origins"][0]["sessionStorage"], [{"name": "token", "value": "t"}])
+            self.assertEqual(saved["origins"][0]["localStorage"][0]["name"], "userInfo")
+
+    def test_apply_uses_init_script_for_session_storage(self):
+        import json
+        import tempfile
+        from aatpy.core.clidriver import CliDriver
+        state = {"cookies": [], "origins": [{"origin": "http://h", "localStorage": [],
+                                             "sessionStorage": [{"name": "token", "value": "t"}]}]}
+        with tempfile.TemporaryDirectory() as d:
+            p = Path(d) / "auth.json"
+            p.write_text(json.dumps(state), encoding="utf-8")
+            drv = CliDriver(["fake"])
+            calls = []
+            with mock.patch.object(drv, "_run", side_effect=lambda *a, **k: calls.append(a) or ""), \
+                 mock.patch.object(drv, "run_code", side_effect=lambda js: calls.append(("js", js))):
+                drv.apply_storage_state(p, "http://h/page")
+            js = " ".join(str(c) for c in calls)
+            self.assertIn("addInitScript", js)          # 在页面脚本之前恢复
+            self.assertIn("sessionStorage.setItem", js)
+            self.assertIn("goto", str(calls))
