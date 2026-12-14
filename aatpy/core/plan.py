@@ -122,6 +122,12 @@ def lint(plan, facts=None, config=None) -> list[dict]:
         if not c.get("id") or not CASE_ID.match(str(c["id"])):
             push("case.id", cid, "用例 id 必须形如 CASE-01", "改成 CASE-01、CASE-02…")
 
+        if c.get("draft"):
+            push("case.draft", cid,
+                 "这是从 Excel 导入的草稿：还要补步骤锚点与断言期望，并删掉 draft 标记",
+                 '按 .aat/sources/cases.json 里同 sourceKey 的步骤/预期补 steps 与 assert，'
+                 '锚点先 recon 再引用')
+
         a = c.get("assert")
         if not a or not a.get("type"):
             push("assert.missing", cid, "没有断言（没有断言的用例不算用例）",

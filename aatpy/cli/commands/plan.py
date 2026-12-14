@@ -9,7 +9,7 @@ from aatpy.core.facts import load_facts
 from aatpy.core.plan import (PlanBadJson, PlanError, PlanMissing, PlanSchemaTooNew,
                              lint, load_plan, plan_hash, schema_violations)
 
-meta = {"name": "plan", "summary": "plan lint / plan lock", "usage": "aatpy plan lint|lock [--json]"}
+meta = {"name": "plan", "summary": "plan draft / lint / lock", "usage": "aatpy plan draft|lint|lock [--json]"}
 
 
 def _has_scope_decision(root: Path) -> bool:
@@ -28,6 +28,21 @@ def _has_scope_decision(root: Path) -> bool:
 def run(ctx):
     sub = ctx.get("sub") or "lint"
     root = ctx["root"]
+
+    if sub == "draft":
+        from aatpy.core.draft import build_draft, load_cases
+        try:
+            cases_doc = load_cases(root)
+        except FileNotFoundError:
+            raise content("还没有导入用例：先跑 aatpy ingest --source <目录>",
+                          code="content.sources-missing", fix="aatpy ingest --source <用例目录> --probe 先看认到了什么")
+        draft = build_draft(cases_doc)
+        out = root / "plan.draft.json"
+        out.write_text(json.dumps(draft, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
+        return {"data": {"path": "plan.draft.json", "cases": len(draft["cases"]),
+                         "modules": sorted({c.get("category") for c in draft["cases"]})},
+                "exitCode": EXIT["OK"]}
+
     try:
         plan = load_plan(root)
     except PlanSchemaTooNew as e:
@@ -75,10 +90,15 @@ def run(ctx):
                          "path": ".aat/plan.lock.json", "schemaVersion": 1,
                          "lockedAt": locked_at}, "exitCode": EXIT["OK"]}
 
-    raise content(f"未知子命令 plan {sub}", code="usage.unknown-subcommand", fix="用 lint 或 lock")
+    raise content(f"未知子命令 plan {sub}", code="usage.unknown-subcommand", fix="用 draft / lint / lock")
 
 
 def render(d):
+    if "path" in d and d["path"] == "plan.draft.json":
+        cats = "、".join(d.get("modules") or [])
+        return (f"已生成草稿：{d['path']}（{d['cases']} 条，分类：{cats or '-'}）\n"
+                f"  下一步：照 .aat/sources/cases.json 的步骤/预期补 steps 与 assert，\n"
+                f"  再 recon 取锚点、删掉 draft 标记，最后 plan lint → plan lock。")
     if "violations" in d and not d.get("locked"):
         if not d["violations"]:
             return f"清单 OK：{d['cases']} 条用例，0 违规。"
