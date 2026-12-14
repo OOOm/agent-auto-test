@@ -1,91 +1,92 @@
-# 05 · 适配器与换栈
+# 05 · 换栈边界（适配器）
 
-四条缝隙，四组接口（浏览器 / 执行器 / 报告 / 输入解析）。**`core` 不认识任何具体技术**，只认识接口与 JSON。
+## 现状：只有一种实现，没有 `adapters/` 目录
 
-## 接口
+仓库里**没有** `aatpy/adapters/`，也**没有** JSON Schema 目录。当前实现是单栈的：
 
-**接口签名以 `docs/08-IMPLEMENTATION.md` 的「四组接口」一节为准**（那里是落地版，含 `capability` 字段与降级规则）。本节只讲"为什么这么切"和"换栈时动哪里"。
-
-四组接口的分工：
-
-| 接口 | 负责 | 不负责 |
+| 能力 | 实现 | 依赖 |
 |---|---|---|
-| `Browser` | 打开页面、快照、生成 locator、读写登录态 | 判断点什么、断言什么 |
-| `Runner` | 列出/执行用例、把原生报告归一化 | 归因、渲染 |
-| `Reporter` | 把 run + triage 渲染成交付物 | 采集数据 |
-| `Parser` | 字节进、结构出 | 语义去重、取舍 |
+| 浏览器驱动 | Playwright Python 同步 API（用系统已装的 Chrome / Edge，不下载浏览器） | `playwright` |
+| 测试执行 | pytest + `pytest-playwright` + `pytest-json-report` | `pytest` / `pytest-playwright` / `pytest-json-report` |
+| 证据采集 | `support/evidence.py`（gen 从 `aatpy/templates/evidence.py` 拷贝）+ pytest 自动 fixture | 无（用 Playwright 的 `page`） |
+| 报告渲染 | markdown（`summary.md`）+ 自包含 HTML（`report.html`） | 无（标准库 + 手写字符串） |
+| 输入解析 | 零依赖 zip + XML 解 `.xlsx` / `.docx` | 无（`zipfile` + `xml.etree`） |
 
-## 现在的实现
+所以本文不是"adapter 接口文档"，而是**换栈时要动哪些文件、动完怎么验收**。
 
-| 缝隙 | 实现 | 位置 | 依赖 |
-|---|---|---|---|
-| Browser | `playwright-core`（默认）或 `@playwright/cli` 子进程（`browser.driver` 切换） | `adapters/browser/{playwright-lib,playwright-cli}.mjs` | `playwright-core` 随 `@playwright/test` 装；CLI 需 `@playwright/cli` |
-| Runner | `@playwright/test` | `adapters/runner/playwright-test.mjs` | 项目内 devDependency |
-| Reporter | markdown（`summary.md`）+ 直通 runner 的 html | `adapters/report/markdown.mjs` | 无 |
-| Parser | 内置 zip + XML（零依赖） | `ingest/{zip,xml,xlsx,docx}.mjs` | Node 自带 `zlib` |
+## 哪些模块与栈无关（换栈时不要碰）
 
-> **包名陷阱**：npm 上的 `playwright-cli` 已废弃（`package.json` 明写 "use @playwright/cli instead"，且**没有 bin**），装了也跑不起来。真包是 **`@playwright/cli`**，安装后提供 `playwright-cli` 命令。
+`aatpy/core/plan.py`（lint / hash）、`facts.py`（读事实卡）、`match.py`、`fill.py`、`draft.py`、`triage.py`、`decide.py`、`audit.py`、`redact.py`、`config.py`、`paths.py`、`errors.py`、`report.py` 的 `check()` 闸门、`report_html.py` 的骨架、`aatpy/ingest/`。
+它们只吃 JSON 结构，与"用什么跑测试"无关。
 
-选 `playwright-cli` 而不是直接用 `page.*` 的原因：它把每次动作的等价 Playwright 代码和 a11y 快照都吐出来了，正好是 `recon` 和 `gen` 的原料——**官方已经写好的东西不再重写**，`references/vendor/playwright-cli/` 就是它的手册。
+## 换栈清单（按能力分）
 
-## 输入解析这条缝隙的特别之处
+### 1. 换测试执行器（离开 pytest）
 
-`ingest` 与其余三条不同：它**完全不碰浏览器与测试执行**，是纯字节进、结构出。所以它更容易替换，也更容易被替换错。
-
-替换时必须守住三件事：
-
-1. **产物 schema 不变**（`03-DATA-MODEL.md` 的 sources 一节）。换成 pandoc、企业文档中台、LLM 抽取都行，但 `cases.json` / `manual.json` 的字段与语义不能变。
-2. **sha256 与 mtime 照旧写进 `index.json`**。这是"解析的是哪一版"的唯一凭据，丢了审计就断了。
-3. **未识别的东西必须进 warning，不许静默丢弃**。解析器的价值在于"如实转录 + 明确说出没懂什么"，悄悄补全比解析失败更危险。
-
-不选 npm 包（`xlsx`、`mammoth`）的原因：公司机器常常装不上依赖；而 xlsx/docx 本质是 zip+XML，Node 自带 `zlib` 就够，约 300 行换掉两个包，也让"离线可用"这条约束成立。
-
-## 换栈手册
-
-### 换成 Playwright MCP / CDP 直连
-
-1. 新增 `adapters/browser/mcp.mjs`，实现 `docs/08-IMPLEMENTATION.md` 里 `Browser` 的 9 个方法
-2. `capability.ariaSnapshot` 若为 false，`recon` 自动退回"DOM 抽取 + role 推断"，并在 facts 里标 `locatorSource: "inferred"`（`plan lint` 会据此要求人审）
-3. 改 `.aat/config.json` → `"browser": { "kind": "mcp" }`
-4. 跑契约测试：`npm run test:contract -- --adapter browser`
-
-### 换成 pytest-playwright
-
-1. 新增 `adapters/runner/pytest.mjs`：`run()` 调 `python -m pytest --json-report`；`readResults()` 把 `report.json` 映射成统一 `run` 结构
-2. `gen` 加一个按栈分叉的生成器（pytest 版），plan 的 `assert.type` 词表映射到 `assert`/`pytest.raises`；
-   **证据采集也要按栈分叉**（pytest 用 `--screenshot` + `pytest-html` 或自写 fixture），
-   并在 adapter 的 `evidence(runDir)` 里归一化成 docs/03 的证据结构
-3. `capability.repeat` 用 `--count`（pytest-repeat）实现；不支持就在 `capability` 里置 false，`aat run --repeat` 直接退出码 2 说明不支持，**而不是静默忽略**
-4. 改配置 `"runner": { "kind": "pytest" }`；`runner.options` 里放本栈的选项（如 `trace`）
-5. 声明 `capability.trace` / `capability.evidence`：不支持就让 `aat replay` exit 2、报告写明"本轮无证据"，**不许静默降级**
-
-`core` 一行不改，这是分层的验收标准。
-
-### 换成 Cypress / Jest
-
-同上，只多一条：它们的"自动等待"语义与 Playwright 不同，生成器与 `references/playwright-conventions.md` 需要一份对应版本（`references/` 是知识层，本来就允许按栈分叉）。
-
-## 契约测试（换栈的前置条件）
-
-每个 adapter 必须通过同一组测试，放在仓库根的 `test/contract/`：
-
-| 测试 | 断言什么 |
+| 文件 | 要改什么 |
 |---|---|
-| `browser.contract` | 对着 `fixtures/app` 起本地页：open/goto/snapshot/locator/eval 结果结构正确；`saveState` 后 `loadState` 能免登录 |
-| `runner.contract` | 跑一个必过 spec 得 `exitCode 0` + `summary.passed=1`；跑一个必挂 spec 得 `exitCode 1` + `cases[0].error.signature` 非空 |
-| `report.contract` | 给定固定 run+triage 样本，输出文件内容与 `test/fixtures/expected/` 快照一致 |
+| `aatpy/core/runner.py` | `build_command()` 拼命令；`parse_report()` / `parse_parts()` 把原生报告归一成 `results.json`；`STATUS` 映射；`fingerprint()` 里的 `runner` 字符串；`collect_traces()` 的 trace 定位规则 |
+| `aatpy/cli/commands/run.py` | `subprocess.run(...)` 的调用与环境变量（`AAT_SHOTS_DIR` / `AAT_EVIDENCE_DIR`）；`_collect_error()` / `_no_tests_error()` 的退出码语义；`_evidence()` 的证据聚合；`_case_key()` 的用例名归一 |
+| `aatpy/core/gen.py` | `render_case()` / `step_code()` / `assert_code()` / 头部 import 与 `plan_files()` 的产物清单（现在生成的是 pytest 函数 + `expect` 断言） |
+| `aatpy/cli/commands/init.py` | `PYTEST_INI`、`CONFTEST`、`EXAMPLE_TEST` 三段内联模板（`pytest.ini` 的 `--tracing`、`smoke` marker、`page` fixture 都在这里） |
+| `aatpy/templates/evidence.py` | 证据层：`shot()`、`_Collector`、`install(pytest_module)`（`install` 直接依赖 pytest fixture 机制） |
+| `aatpy/cli/commands/verify.py` | `FORBIDDEN` 里是本栈的禁用写法（`wait_for_timeout` / `networkidle` / `.catch(`），`EXPECT_RE` 匹配 `expect(`，`guards.forbidPatterns` 是项目自定义禁用词 |
+| `aatpy/cli/commands/replay.py` | 现在是 `python -m playwright show-trace <trace.zip>` |
+| `tests-py/test_runner.py` `test_gen.py` `test_evidence.py` | 断言里写死了 pytest 的 nodeid、报告结构、截图命名 |
 
-`browser` 与 `runner` 的契约测试用本地演示页，**不依赖公司内网**；`report` 完全离线。这样换栈的人在公司外也能验证。
+### 2. 换浏览器驱动（比如 CDP 直连 / MCP）
 
-## 能力降级原则
+| 文件 | 要改什么 |
+|---|---|
+| `aatpy/cli/commands/recon.py` | `sync_playwright()` + `chromium.launch(channel=…)` + `page.evaluate` + `page.screenshot` |
+| `aatpy/core/anchors.py` | `COLLECT_JS`（DOM 采集脚本）与 `to_anchor()` 的 role/stability 推断——换驱动时这块可以原样复用，只要还能执行 JS |
+| `aatpy/core/annotate.py` | `render()` 用 Playwright 开本地 HTML 截图（`plan fill` 的标注图）；失败只返回 `False`，不阻断流程 |
+| `aatpy/cli/commands/doctor.py` | `probe_playwright()` 与 `probe_browser()` 的探测方式、`_candidates()` 的浏览器路径表 |
 
-任何 adapter 都不得"假装支持"：
+### 3. 换报告格式（junit / allure / 企业平台）
 
-- 不支持 → `capability` 置 false，命令退出码 2 并打印"该适配器不支持 X，可选：改用 A 或省略该参数"
-- 部分支持 → 降级执行但**在日志里记 `notice` 事件**，且报告里单列"降级项"
+| 文件 | 要改什么 |
+|---|---|
+| `aatpy/core/report.py` | `render_markdown()` 的模板；`check()` 的九条闸门（闸门逻辑与格式无关，别一起改） |
+| `aatpy/core/report_html.py` | `render()` 与 `CSS`（自包含、零外链；改动时保持这条） |
+| `aatpy/cli/commands/report.py` | `out_dir`、`summary.md` / `report.html` 的写盘与 `data["path"]`；证据复制的 `_archive_traces()` |
 
-静默降级是审计的天敌：日志里看不出差别，结论就没法信。
+### 4. 换输入解析（pandoc / 文档中台 / LLM 抽取）
 
-## 版本
+| 文件 | 要改什么 |
+|---|---|
+| `aatpy/ingest/xlsx.py` `docx.py` | 解析实现 |
+| `aatpy/ingest/index.py` | 编排与三份产物的组装（`cases.json` / `manual.json` / `index.json`） |
+| `aatpy/ingest/columns.py` | 列名同义词表与优先级归一 |
 
-adapter 各自带 `apiVersion`（整数）。`core` 启动时检查，不匹配直接退出码 3。这样 skill 升级后老 adapter 不会以错误的方式继续跑。
+替换输入解析时必须守住三件事：
+
+1. **产物结构不变**（[`docs/03-DATA-MODEL.md`](03-DATA-MODEL.md) 的 sources 一节）
+2. **sha256 与 mtime 照旧写进 `index.json`**——这是"解析的是哪一版"的唯一凭据
+3. **未识别的东西必须进 `warnings`，不许静默丢弃**
+
+## 换栈后的验收
+
+没有 adapter 契约测试。改完按这个顺序验：
+
+```bash
+python3 tools/check.py          # 209 项 unittest（改到哪个模块就同步改它的测试）
+python3 -m aatpy version        # 17 个命令仍然齐全
+cd <一个临时工程>
+python3 -m aatpy gen --dry-run  # 生成清单还对不对
+python3 -m aatpy run --smoke    # 冒烟能跑通
+python3 -m aatpy report --check # 闸门仍然拦得住
+```
+
+`scaffold/` 里的示例工程（本地 demo 站点 + 用例）是不依赖公司内网的靶子，换栈时用它做端到端验证。
+
+## 能力降级原则（目标，不是现状）
+
+单栈实现下"降级"就是直接报错，这一点目前是达标的：没有的依赖会走 `env.*`（exit 3）并给出 `fix`，不静默假装成功。以后真拆 adapter 时要守住：
+
+- 不支持 → 命令报错（`usage.*` 或 `env.*`）并给可选项，**不许静默忽略参数**
+- 部分支持 → 在产物与报告里标出"降级项"，让人看得见
+
+静默降级是审计的天敌：日志与产物里看不出差别，结论就没法信。
+
+> 最后核对：v0.3.0 · 2026-12-14 · 对应 aatpy 17 命令 / 209 测试

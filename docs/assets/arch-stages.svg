@@ -72,7 +72,7 @@
     <text x="1104.0" y="111.0" text-anchor="middle" font-size="14" font-weight="600" fill="#1f6feb">report</text>
     <text x="1104.0" y="130.0" text-anchor="middle" font-size="11" fill="#57606a">交付闸门</text>
   </g>
-<text x="60" y="180" font-size="13" fill="#a40e26" text-anchor="start" font-weight="400">硬停（红框）：doctor 缺件 exit 3 · recon 需登录 exit 4 · run 需人工 exit 4 · triage 仍有未定性 exit 1。停下转述给人，不许自己想办法。</text>
+<text x="60" y="180" font-size="13" fill="#a40e26" text-anchor="start" font-weight="400">硬停（红框）：doctor / recon / run 缺件 exit 3 · run 空跑或没跑成 exit 1 · triage 仍有未定性 exit 1 · report --check 不过 exit 1。停下转述给人，不许自己想办法。</text>
 <text x="60" y="204" font-size="13" fill="#57606a" text-anchor="start" font-weight="400">人确认：plan 是唯一必须人过的关；report 强制写「这一轮没测什么」，不写不出报告。</text>
 <text x="60" y="228" font-size="13" fill="#57606a" text-anchor="start" font-weight="400">闭环反馈：triage 的结论回写 plan（用例错 → 改用例；产品坏 → 保留红），下一轮才不重复踩。</text>
 </svg>

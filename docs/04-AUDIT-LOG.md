@@ -3,153 +3,120 @@
 日志要能回答四个问题，缺一个就不算可审计：
 
 1. **它做了什么**（命令、参数、写了哪些文件）
-2. **它看到了什么**（输入文件的版本与哈希、探测结果）
+2. **它看到了什么**（输入文件的版本与哈希）
 3. **它凭什么这么判断**（决策记录 + 证据引用）
 4. **能不能重放**（同样的输入重跑，结论是否一致）
+
+第 3 问的载体是 `.aat/decisions/*.json`（见 [`docs/03-DATA-MODEL.md`](03-DATA-MODEL.md)），本文只管第 1、2、4 问的**事件流**。
 
 ## 存放
 
 ```
-<项目根>/
-├── plan.json                   ← 用例清单（人可读，进版本库）
-├── tests/                      ← gen 产物
-└── .aat/
-    ├── config.json
-    ├── facts/<page>.json
-    ├── decisions/<kind>-<id>.json
-    ├── runs/<run-id>/          results.json、requests.json、trace.zip…
-    ├── logs/<run-id>.jsonl      ← 主审计流，只追加
-    ├── logs/decisions.jsonl     ← 决策流（便于按 kind 过滤）
-    ├── logs/index.json          ← run-id → {command, startedAt, exitCode, summary}
-    ├── triage.json
-    └── quarantine.json
+<项目根>/.aat/logs/<run-id>.jsonl      # 一条命令一个文件，只追加
+<项目根>/.aat/decisions/*.json          # 决策（不是日志，别混）
 ```
 
-`.aat/` 全部进 `.gitignore`（含会话凭据与页面快照）；需要长期留存的只导出 `decisions/` 与 `logs/*.jsonl`。`plan.json` 要进版本库——它是"测什么"的唯一真相来源，变了必须走评审。
+- `run-id` = `YYYYMMDD-HHMMSS-<4hex>`，由 `aatpy/core/audit.py` 的 `create_run_id` 生成
+- 日志在**参数校验与配置加载之后**才创建：未知命令、`usage.unknown-flag`、坏 `.aat/config.json`（`content.config-bad`）都不产生日志
+- `--no-log` 完全不碰 `.aat/logs/`
+- `.aat/` 全在 `.gitignore` 里；要长期留存只导出 `.aat/decisions/` 与 `.aat/logs/*.jsonl`
 
-## 事件结构（JSONL，一行一条）
+## 一次命令的日志长这样
 
 ```json
-{"ts":"2026-12-11T09:40:00.123+08:00","runId":"20261211-094000-a3f1","seq":1,
- "event":"command.start","cmd":"run","argv":["run","--smoke","--json"],
- "cwd":"/Users/x/proj","configHash":"sha256:88c1…","actor":"agent"}
-{"ts":"…","runId":"…","seq":2,"event":"probe","name":"browser","ok":true,
- "detail":"chrome/141","durationMs":180}
-{"ts":"…","runId":"…","seq":3,"event":"file.write","path":"tests/order.spec.ts",
- "bytes":4210,"sha256":"sha256:0d3e…","templateVersion":"spec@1"}
-{"ts":"…","runId":"…","seq":4,"event":"command.end","cmd":"run","exitCode":0,
- "durationMs":12700,"summary":{"total":7,"passed":7,"failed":0}}
+{"ts":"2026-12-14T11:19:27.005+08:00","runId":"20261214-111927-fa68","seq":1,"event":"command.start",
+ "cmd":"log","argv":["log","list","--json"],"cwd":"/path/to/proj","actor":"agent","redacted":false,
+ "fingerprint":{"python":"3.14.7","platform":"darwin-arm64","runner":"pytest"}}
+{"ts":"2026-12-14T11:19:27.007+08:00","runId":"20261214-111927-fa68","seq":2,"event":"command.end",
+ "cmd":"log","exitCode":0,"durationMs":3}
 ```
 
-必需字段：
+`ingest` 落盘时会多三类 `file.write`：
+
+```json
+{"ts":"…","runId":"…","seq":3,"event":"file.write","path":".aat/sources/cases.json","bytes":8123,"sha256":"13085c8e…"}
+```
+
+## 事件词表（当前只有 3 类）
+
+| event | 何时写 | 载荷 |
+|---|---|---|
+| `command.start` | 每条命令开头（`--no-log` 时没有） | `cmd` `argv` `cwd` `actor` `redacted` `fingerprint{python,platform,runner}` |
+| `command.end` | 命令收口（成功或 `AatError` / 未预期异常都写） | `cmd` `exitCode` `durationMs`，失败时再带 `error`（错误码） |
+| `file.write` | **只有 `ingest`** 写产物时 | `path`（相对项目根）、`bytes`、`sha256` |
+
+**其它动作不落事件**：`gen` 写了哪些文件记在 `.aat/gen.json`；`plan lock` 的 hash 记在 `.aat/plan.lock.json`；`run` 的产物在 `.aat/runs/<run-id>/`；`decide` 的决策是 `.aat/decisions/*.json`。想知道"写了什么"要去看对应产物，日志只给 `command.start` / `command.end` 两条。
+
+> 历史上文档写过的 `probe` / `command.spawn` / `file.read` / `decision.record` / `rule.hit` / `guard.violation` / `artifact` / `blocked` / `notice` **都不存在**；`logs/decisions.jsonl`、`logs/index.json`、`quarantine.json`、`configHash`、`parentRunId`、`log --check`、`log prune`、`log recurring`、`log reindex`、`--redact` flag 也都不存在。别照着找。
+
+## 必需字段
 
 | 字段 | 说明 |
 |---|---|
-| `ts` | ISO 8601 带偏移，毫秒精度 |
-| `runId` | 一次命令调用一个；父子命令用 `parentRunId` 关联（如 `aat report` 读某个 `aat run` 的产物） |
-| `seq` | 单调递增，同一文件内不重复；断号即"有事件没落盘"，视为损坏 |
-| `event` | 事件名，见下 |
-| `actor` | `agent` / `human` / `ci`，用来回答"是人跑的还是会话跑的" |
+| `ts` | ISO 8601 带偏移，毫秒精度（`Asia/Shanghai` 本机时区） |
+| `runId` | 一次命令调用一个；父命令读子命令产物时**没有**关联字段（`parentRunId` 未实现） |
+| `seq` | 从 1 单调递增，同一文件内不重复；断号＝有事件没落盘，视为损坏 |
+| `event` | 事件名，见上表 |
 
-## 事件名（受控词表）
+`actor` 取自环境变量 `AAT_ACTOR`，默认 `agent`——用来回答"是人跑的还是会话跑的"（值是调用方写的，不做校验）。
 
-`command.start` · `command.end` · `probe` · `command.spawn`（内层调 playwright-cli / npx）· `file.read` · `file.write` · `decision.record` · `rule.hit` · `guard.violation` · `artifact` · `blocked`（硬停）· `notice`（可忽略告警）
+## 凭据：始终脱敏，不看开关
 
-新增事件名要同步本文件，否则 `aat log --check` 会报未知事件。
+写盘前**一定**先过 `aatpy/core/redact.py` 的 `redact_record`（`Logger._write` 的第一步）：
 
-## 每个命令必须记什么
+- URL 的 **userinfo**（`user:pass@`）一律去掉：`https://u:p@h/x?token=1` → `https://h/x?token=***`
+- query 参数名命中 `token|access_token|password|pwd|secret|key|sessionid|cookie|authorization` → 值换成 `***`；**其它参数原样**（`phone=` 会留下）
+- 字段名命中 `password|passwd|pwd|secret|token|access_token|authorization|cookie|sessionid` → 整个值换成 `***`
+- 文本里出现的绝对 URL 也按上面两条洗（console/pageerror 日志用）
 
-| 命令 | 必须落日志 |
-|---|---|
-| `doctor` | 每项 probe 的结果、命令原文、修复建议 |
-| `init` | 目标目录、写入/跳过的文件清单、检测到的既有配置 |
-| `recon` | 每条 CLI 动作、生成的 locator、快照文件名、`completeness` |
-| `decide` | payload 全文、`rationale`、`evidence`、`inputsHash`、`decisionId` |
-| `plan lint/lock` | 每条违规、plan 的 sha256 |
-| `gen` | 每个文件的路径 + sha256 + 模板版本 |
-| `verify` | 违规清单、被检查文件数、跳过的检查项及原因 |
-| `run` | argv、环境指纹、退出码、summary、每份 artifact 的路径与 sha256 |
-| `triage` | `rule.hit`（哪条规则命中哪条用例）、与模型定性的分歧 |
-| `report` | 输入 run-id + triage 版本、输出文件、`--check` 结果 |
+这条**不可关闭**：它是"凭据不进日志"，不是脱敏策略。
 
-## 日志内容（凭据始终脱敏，其余默认原样，`--redact` 可选）
+## 其余内容：默认原样，`redactLogs` 可收紧
 
-> DECISION-003：本工具的验收只在**公司测试环境**跑，日志的价值（复现、对账、审计）高于泄漏风险，所以默认写原样。
-> 唯一例外是**凭据**：URL 的 userinfo 与 password/token 等字段不看开关，始终脱敏（见下）。
+DECISION-003 的取舍：本工具的验收只在公司**测试环境**跑，日志的复现价值高于泄漏风险，所以其余内容默认原样写。
+打开 `guards.redactLogs: true` 后再加严一层（`Logger._write` 里的 `redact()`）：
 
-默认写入：
+- URL 只留 `scheme://host[:port]` + path，query 只留 key；解析不了的 URL 整体记 `***`
+- key 命中 `token|password|passwd|secret|authorization|cookie|session` 的值整体 `***`（注意 `session` 会把 `sessionId` 也打掉，这是已知瑕疵）
 
-- 完整 URL（含 query）、方法、状态码、耗时
-- 请求/响应体：截断到 2KB
-- 页面快照、截图、trace：**只记路径**，不内联
+无论开关如何，单条字符串超过 **2KB** 都截断成前缀 + `…[+N chars]`，防止一次事件把日志撑爆。
 
-无论是否开 `--redact`，以下**永远不进日志**（与脱敏无关，是体积与凭据卫生）：
-
-- URL 的 userinfo：`https://u:p@h/x` 落盘为 `https://h/x`
-- query 参数名命中 `token|access_token|password|pwd|secret|key|sessionid|cookie|authorization` 的值 → `***`（参数名与 path 保留，便于定位）
-- 字段名命中 `password|passwd|pwd|secret|token|access_token|authorization|cookie|sessionid` 的值 → `***`
-- 页面正文全文
-- 截图 / 视频二进制
-- `storageState` 文件内容（只记路径）
-- `.env` 里读到的值
-
-`--redact` 打开时（或配置 `guards.redactLogs: true`），在凭据规则之外再加严：
-
-- URL 只留 `scheme://host[:port]` + path，query 只留 key；解析不了的 URL（如 `http://[::1/x`）整体记 `***`
-- 请求/响应体只留 sha256 + 长度
-- key 命中 `token|password|passwd|secret|authorization` 的值整体替换为 `***`
-
-> **风险（已知，未修）**：默认模式下手机号、身份证号、订单号等**业务 PII 仍会原样进 `.aat/logs/`**（DECISION-003 明确测试环境接受这一取舍）。`.aat/` 已进 `.gitignore`，但日志一旦被外发、贴进工单或上传共享盘，就会带出这些数据；分发前必须人工审查，或开 `guards.redactLogs: true`。
-
-`aat log show` 默认按原样读（`--raw`）；`--redact` 只在**写入时**生效——历史日志不可改。
-
-`verify` 对日志的黑名单扫描降为**提示项**（`notice` 事件），不参与 `--check` 退出码。
-
-## 凭据卫生（与脱敏无关）
-
-三类东西**永远不进日志**，无论 `--redact` 开不开：
-
-| 东西 | 为什么 | 做法 |
-|---|---|---|
-| 命令行里的密码（如 `svn --password`） | 会进 shell history 与 argv 日志 | 命令不碰凭据，更新由人做（见 `07-INPUTS.md`） |
-| `.env` 里读到的值 | 与测试数据无关，且会随仓库/工单扩散 | 只记 key 名，不记 value |
-| `storageState` 内容 | 含会话票据 | 只记路径 |
-
-这条是**习惯**，不是开关：没有「我现在很急，先贴一下」的例外。
-
-## 留存与体积
-
-- 单次运行日志上限 5 MB；超出时 `artifact` 事件改为只记摘要（防日志拖死仓库）。
-- 默认保留最近 30 个 `run-id` 的完整目录，更早的只留 `logs/*.jsonl` 与 `decisions/`；`aat log prune --keep 30`。
-- 日志不压缩成归档包（要能 `grep`），而是按 run-id 分文件。
-
-## 审计查询（`aat log` 背后的三个真实需求）
-
-```bash
-# 1) 这条用例哪来的？（谁决定加的、当时的清单长什么样）
-aat log decisions --kind case --grep CASE-07 --json
-
-# 2) 这次为什么绿？（重试洗过吗、跳过几条、跑了哪些）
-aat log show 20261211-094000-a3f1 --json | jq '.events[] | select(.event=="command.end")'
-
-# 3) 同一处反复挂的规律（按 signature 聚类）
-aat log recurring --since 7d --json
-```
-
-`recurring` 用于抖动判定：连续 3 次同 `signature` 未定性 → 自动建议进隔离清单。
+> ⚠️ **风险（已知）**：默认模式下手机号、订单号、页面文案等**业务 PII 仍会原样落盘**（例如 `recon --url "...?phone=13800138000"` 的 `argv`）。`.aat/` 已 gitignore，但日志一旦外发、贴进工单或上传共享盘就会带出这些数据。外发前人工审查，或开 `guards.redactLogs`。
 
 ## 完整性
 
-- 只追加：已存在的行不改不删（`aat log prune` 是删文件，不是改文件）。
-- `run-id` + `seq` 保证顺序；`command.end` 缺失 = 那次调用异常中断（崩溃/被杀），审计时应标记为 `incomplete`。
-- `index.json` 是 `logs/` 的投影，允许重建：`aat log reindex`。
+- **只追加**：已写入的行不改不删（内容裁剪在写入时完成；历史日志不可改）
+- `command.end` 缺失 = 那次调用异常中断（崩溃/被杀）；`aatpy log list` 会把它标成 `未收口`
+- 没有索引文件：`log list` 每次现场扫描 `.aat/logs/*.jsonl` 的头部与尾部事件（文件多时慢，但不会与真实日志不一致）
+
+## 怎么查（`aatpy log`）
+
+```bash
+# 1) 有哪些运行（默认人读只显示最后 15 条）
+aatpy log list
+aatpy log list --json
+
+# 2) 某次调用到底跑了什么
+aatpy log show 20261214-111927-fa68
+aatpy log show 20261214-111927-fa68 --json
+
+# 3) 决策清单（按 kind 过滤）
+aatpy log decisions
+aatpy log decisions --kind triage
+```
+
+- `log show` 认位置参数 `<run-id>` 或 `--run <run-id>`；run-id 不存在 → `content.run-not-found`（exit 1）
+- `--kind` 只对 `decisions` 生效
+- `log decisions` 输出 `decisionId/kind/createdAt/payload/rationale`——`payload` 落盘前已过 `core/redact`（凭据字段与 URL 脱敏），**业务字段仍原样**，不要把密码写进决策
 
 ## 为什么值得这么多篇幅
 
-AI 辅助测试最难的验收不是"跑通了"，而是"跑通了这件事可信吗"。日志是唯一能事后证伪的载体：
+AI 辅助测试最难的验收不是"跑通了"，而是"跑通了这件事可信吗"。日志 + 产物是唯一能事后证伪的载体：
 
-- 说"已覆盖登录校验"→ 查 `triage/runs` 里有没有对应 case
-- 说"这条是环境问题"→ 查 `rule.hit` 与 `rationale` 是否指向同一证据
-- 说"用例没被改过"→ 查 `file.write` 的 sha256 与 `gen` 记录是否一致
+- 说"已覆盖登录校验"→ 查 `plan.json` 与 `tests/` 里有没有对应 case
+- 说"这条是环境问题"→ 查 `.aat/triage.json` 的 `ruleHits` 与 `rationale` 是否指向同一证据
+- 说"用例没被改过"→ 查 `.aat/gen.json` 的 sha256 与当前文件是否一致（`aatpy verify`）
 
 三种说法的可证伪程度，决定这套东西能不能进生产流程。
+
+> 最后核对：v0.3.0 · 2026-12-14 · 对应 aatpy 17 命令 / 209 测试

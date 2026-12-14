@@ -14,39 +14,39 @@
   <g>
     <rect x="60" y="62" width="1120" height="76" rx="8" fill="#f6f8fa" stroke="#c9d1d9" stroke-width="1.2"/>
     <text x="620.0" y="96.0" text-anchor="middle" font-size="15" font-weight="600" fill="#1f2328">模型（CodeBuddy 里的 AI）—— 只做决策，不写 locator、不改生成物</text>
-    <text x="620.0" y="115.0" text-anchor="middle" font-size="12.5" fill="#57606a">SKILL.md · references/ · plan.json（人确认的清单）</text>
+    <text x="620.0" y="115.0" text-anchor="middle" font-size="12.5" fill="#57606a">plan.json（人确认的清单）· .aat/decisions/（决策记录）</text>
   </g>
 
   <line x1="620" y1="138" x2="620" y2="168" stroke="#8b949e" stroke-width="1.4"  marker-end="url(#arrow)"/>
 
   <g>
     <rect x="60" y="168" width="1120" height="64" rx="8" fill="#ffffff" stroke="#c9d1d9" stroke-width="1.2"/>
-    <text x="620.0" y="196.0" text-anchor="middle" font-size="15" font-weight="600" fill="#1f6feb">aatpy/__main__.py</text>
-    <text x="620.0" y="215.0" text-anchor="middle" font-size="12.5" fill="#57606a">入口 · 参数解析 · 渲染 · 收口退出码（全仓唯一 sys.exit 出口）</text>
+    <text x="620.0" y="196.0" text-anchor="middle" font-size="15" font-weight="600" fill="#1f6feb">aatpy/__main__.py + cli/main.py</text>
+    <text x="620.0" y="215.0" text-anchor="middle" font-size="12.5" fill="#57606a">入口 · 参数白名单 · 建日志 · 渲染 · 收口退出码（全仓唯一出口）</text>
   </g>
 
   <g>
     <rect x="60" y="244" width="1120" height="64" rx="8" fill="#ffffff" stroke="#c9d1d9" stroke-width="1.2"/>
     <text x="620.0" y="272.0" text-anchor="middle" font-size="15" font-weight="600" fill="#1f6feb">aatpy/cli/</text>
-    <text x="620.0" y="291.0" text-anchor="middle" font-size="12.5" fill="#57606a">命令注册表 · 参数解析 · 人读渲染</text>
+    <text x="620.0" y="291.0" text-anchor="middle" font-size="12.5" fill="#57606a">17 个命令（一命令一文件）· registry · 人读渲染</text>
   </g>
 
   <g>
     <rect x="60" y="320" width="1120" height="84" rx="8" fill="#ffffff" stroke="#c9d1d9" stroke-width="1.2"/>
     <text x="620.0" y="358.0" text-anchor="middle" font-size="15" font-weight="600" fill="#1f6feb">aatpy/core/</text>
-    <text x="620.0" y="377.0" text-anchor="middle" font-size="12.5" fill="#57606a">errors · paths · config · audit · facts · plan · gen · verify · triage · report（纯逻辑）</text>
+    <text x="620.0" y="377.0" text-anchor="middle" font-size="12.5" fill="#57606a">errors · paths · config · audit · plan · gen · verify · runner · triage · report · anchors</text>
   </g>
 
   <g>
     <rect x="60" y="416" width="1120" height="84" rx="8" fill="#ffffff" stroke="#c9d1d9" stroke-width="1.2"/>
-    <text x="620.0" y="454.0" text-anchor="middle" font-size="15" font-weight="600" fill="#1f6feb">aatpy/adapters/</text>
-    <text x="620.0" y="473.0" text-anchor="middle" font-size="12.5" fill="#57606a">runner（pytest-playwright）· browser（playwright 同步 API）</text>
+    <text x="620.0" y="454.0" text-anchor="middle" font-size="15" font-weight="600" fill="#1f6feb">aatpy/ingest/ + aatpy/templates/</text>
+    <text x="620.0" y="473.0" text-anchor="middle" font-size="12.5" fill="#57606a">xlsx/docx 零依赖解析（zip + XML）· evidence.py 证据层模板</text>
   </g>
 
   <g>
     <rect x="60" y="512" width="1120" height="56" rx="8" fill="#ffffff" stroke="#c9d1d9" stroke-width="1.2"/>
-    <text x="620.0" y="536.0" text-anchor="middle" font-size="15" font-weight="600" fill="#1f6feb">schemas/</text>
-    <text x="620.0" y="555.0" text-anchor="middle" font-size="12.5" fill="#57606a">6 份 JSON Schema：facts / plan / run / triage / decision / log</text>
+    <text x="620.0" y="536.0" text-anchor="middle" font-size="15" font-weight="600" fill="#1f6feb">tests-py/</text>
+    <text x="620.0" y="555.0" text-anchor="middle" font-size="12.5" fill="#57606a">209 项 unittest：离线可跑，不需要浏览器</text>
   </g>
 <text x="60" y="596" font-size="13" fill="#57606a" text-anchor="start" font-weight="600">产物（谁写谁负责，.aat/ 不进版本库）</text>
 

@@ -2,11 +2,11 @@
 
 ## 一句话
 
-**模型只做决策，命令只做执行。** 决策落成带理由的记录，执行落成带输入的日志，两者都要能被人回头审计。
+**模型只做决策，命令只做执行。** 决策落成带理由的记录（`.aat/decisions/*.json`），执行落成带输入与退出码的日志（`.aat/logs/*.jsonl`），两者都要能被人回头审计。
 
 ## 为什么这么分
 
-AI 做自动化测试翻车，几乎从不是"不会写 Playwright 代码"，而是三类判断失控：
+AI 做自动化测试翻车，几乎不是"不会写 Playwright 代码"，而是三类判断失控：
 
 1. **该测什么**被实现牵着走（测了按钮能点，没测金额对不对）
 2. **红了是谁的问题**判错方向（把产品 bug 改成用例问题）
@@ -14,90 +14,72 @@ AI 做自动化测试翻车，几乎从不是"不会写 Playwright 代码"，而
 
 第 1、2 类是决策，第 3 类是审计。所以：
 
-- 决策 → 收敛成**结构化文件 + 理由 + 证据引用**，由 `aat decide` 落盘，可回放。
-- 执行 → 收敛成**幂等命令**，输入输出都是 JSON，模型不负责"怎么执行"，只负责"执行哪个"。
-- 一切散文式步骤 → 尽量下沉到脚本；文档里只保留"什么情况下选哪个命令"。
+- 决策 → 收敛成**结构化文件 + 理由 + 证据引用**，由 `decide` 落盘，可回放
+- 执行 → 收敛成**幂等命令**，输入输出都是 JSON，模型不负责"怎么执行"，只负责"执行哪个"
+- 散文式步骤 → 尽量下沉到命令；文档只保留"什么情况下选哪个命令"
 
-一句话验收标准：**把 `docs/09-USAGE.md` 交给一个只会填表单的模型，流程也能跑完，且日志能还原每一步。**
+验收标准：**把 [`docs/09-USAGE.md`](09-USAGE.md) 交给一个只会填表单的模型，流程也能跑完，且日志能还原每一步。**
+
+## 五层实际结构
+
+图：[`assets/arch-layers.svg`](assets/arch-layers.svg)（分层）、[`assets/arch-flow.svg`](assets/arch-flow.svg)（一条命令的数据流）、[`assets/arch-stages.svg`](assets/arch-stages.svg)（流水线）。
+三张图由 `python3 tools/render_arch.py` 生成，与 [`docs/08-IMPLEMENTATION.md`](08-IMPLEMENTATION.md) 同源。
+
+```
+┌──────────────────────────────────────────────────────────────┐
+│ 1. cli      aatpy/__main__.py · aatpy/cli/                    │
+│             main.py 解析/分发/收口退出码 · args.py 解析 argv     │
+│             registry.py 17 个命令表 · commands/ 一命令一文件     │
+├──────────────────────────────────────────────────────────────┤
+│ 2. core     aatpy/core/                                       │
+│             plan · gen · verify · runner · triage · report    │
+│             anchors · fill · draft · match · decide · audit   │
+│             config · paths · errors · net · annotate · redact │
+│             （输入侧：aatpy/ingest/ 解析 xlsx/docx）            │
+├──────────────────────────────────────────────────────────────┤
+│ 3. templates aatpy/templates/evidence.py                      │
+│             gen 原样拷进项目的证据层（PII/凭据脱敏在写盘前）      │
+├──────────────────────────────────────────────────────────────┤
+│ 4. scaffold  aatpy/cli/commands/init.py 内联模板               │
+│             + 仓库根 scaffold/（可跑的 demo 工程，验收用）        │
+├──────────────────────────────────────────────────────────────┤
+│ 5. tests-py  tests-py/test_*.py                               │
+│             209 项 unittest，离线可跑，不需要浏览器               │
+└──────────────────────────────────────────────────────────────┘
+```
+
+依赖方向：
+
+- `cli` → `core` → （`errors` / `paths` / `config`）
+- `cli/commands` → `core`、`aatpy/ingest`、`aatpy/templates`
+- `core` → `core`（同层），**不再反向 import `cli`**
+- `tests-py` 只测 `aatpy/`，不碰网络与浏览器
+
+## 当前真实边界（重要）
+
+设计意图里 `core` 应该"不认识浏览器、不碰子进程"。**当前实现没做到**，如实记录如下（改它要动代码，不在文档范围内）：
+
+| 越界点 | 位置 | 做了什么 |
+|---|---|---|
+| 浏览器 | `aatpy/core/annotate.py:58,67` | `from playwright.sync_api import sync_playwright` + `chromium.launch(...)`，把候选锚点画成标注图（`plan fill` 用） |
+| 网络 | `aatpy/core/net.py:6-8` | `socket` + `urllib.request` 做站点连通性探测（`doctor` / `run` 的前置检查） |
+| 子进程 | `aatpy/cli/commands/run.py` | `subprocess.run([...pytest...])` —— 这一处在 `cli` 层，属于编排职责 |
+| 未用 import | `aatpy/core/runner.py:8` | `import subprocess` 但没调用（死代码） |
+| 生成文本 | `aatpy/core/gen.py` | 生成的是 `from playwright.sync_api import expect` 的 pytest 代码——`core` 知道目标栈的**文本形态** |
+
+结论：**当前是"单栈实现"，不是"多 adapter 实现"**。仓库里没有 `adapters/`、没有 `schemas/`、没有 JSON Schema 文件。换栈要改的文件清单见 [`docs/05-ADAPTERS.md`](05-ADAPTERS.md)。
 
 ## 核心原则
 
-| # | 原则 | 具体做法 |
+| # | 原则 | 落到哪 |
 |---|---|---|
-| 1 | 单向依赖 | `cli` → `core` → `schemas`；`adapters` 被 `core` 通过接口调用，永不反向依赖 |
-| 2 | 决策可回放 | 每条决策写 `.aat/decisions.jsonl`，含 `inputs` 的 hash，重跑能对上是同一份输入 |
-| 3 | 命令幂等 | 同一命令同样输入跑两次，产物相同、日志多一条、不产生脏数据 |
-| 4 | 机器契约优先 | 每个命令 `--json` 输出稳定结构，`schemaVersion` 显式；人读的表格是渲染层 |
-| 5 | 没有暗箱 | 命令不许"顺手改测试代码"，除非命令语义就是写文件（`init` / `gen`），且写入的文件清单进日志 |
-| 6 | 换栈只换 adapter | 测试执行器、浏览器驱动、报告格式各是一个可替换 adapter，`core` 不认识 Playwright |
-| 7 | 失败即退出码 | 不靠解析文案判断成败，用退出码（见下） |
-
-## 分层
-
-> 图：`docs/assets/arch-layers.svg`（分层）、`arch-flow.svg`（一条命令的数据流）、`arch-stages.svg`（八个阶段）。
-> 三者由 `python tools/render_arch.py` 生成，与 `docs/08-IMPLEMENTATION.md` 同源。
-
-```
-┌─────────────────────────────────────────────┐
-│  cli/        参数解析 · 子命令注册 · 渲染输出   │  只做 I/O 适配，不含判断
-├─────────────────────────────────────────────┤
-│  core/       领域模型 · 判定规则 · 编排        │  纯函数为主，可单测
-│   ├─ sources    导入的用例池与手册（ingest）   │
-│   ├─ facts      页面事实（recon 产物）        │
-│   ├─ plan       用例清单（模型决策产物）        │
-│   ├─ run        执行结果（归一化）             │
-│   ├─ triage     归因候选 + 规则初判            │
-│   ├─ decide     决策记录 · 理由 · 证据引用     │
-│   └─ audit      日志 · run-id · 截断           │
-├─────────────────────────────────────────────┤
-│  adapters/   ← 唯一与外部技术栈接触的地方        │
-│   ├─ browser    @playwright/cli │ mcp │ cdp   │
-│   ├─ runner     playwright-test │ pytest │ cypress │
-│   └─ report     markdown │ html │ junit       │
-├─────────────────────────────────────────────┤
-│  schemas/   JSON Schema（跨语言契约，真相来源）  │
-└─────────────────────────────────────────────┘
-```
-
-依赖方向只有向下。`core` 里出现 `import { chromium } from 'playwright'` 就是违规——那说明有东西该进 adapter。
-
-## 目录树（实现目标）
-
-```
-agent-auto-test/                       ← skill 本体（装到 ~/.codebuddy/skills/）
-├── docs/09-USAGE.md                 ← 薄壳：只写"什么情况下调哪个命令"
-├── references/                      ← 运行时知识（清单/规约/归因/公司环境）
-│   ├── test-design-checklist.md
-│   ├── playwright-conventions.md
-│   ├── failure-triage.md
-│   ├── （归因规则见 docs/03 与代码）
-│   ├── company-env.md
-│   ├── troubleshooting.md
-│   └── vendor/playwright-cli/        ← 微软官方原文（Apache-2.0）
-├── bin/aat.mjs                      ← 入口（node bin/aat.mjs <cmd>）
-├── src/
-│   ├── cli/            commands/{doctor,init,recon,ingest,decide,plan,gen,run,triage,report,verify,log}.mjs
-│   ├── core/           sources/ facts/ plan/ run/ triage/ decide/ audit/
-│   ├── ingest/         zip · xml · columns · xlsx · docx · index（已实现，零依赖）
-│   ├── adapters/       browser/ runner/ report/
-│   └── gen.mjs         由 plan + facts 直接拼出 spec（不引模板引擎）
-├── schemas/            *.schema.json（facts/plan/triage/decision/log）
-├── assets/scaffold/    ← 测试工程模板（已跑通 7/7）
-└── tests/              ← 对命令自身的测试（不需要浏览器的那部分必须离线可跑）
-```
-
-`docs/` 与 `scaffold/` 属于本仓库，不进 skill 安装包：`docs/` 是工程文档，`scaffold/` 是 `assets/scaffold/` 的源。
-
-## 四条缝隙（换技术栈的落点）
-
-| 缝隙 | 接口 | 现在 | 以后可能换成 |
-|---|---|---|---|
-| 浏览器驱动 | `Browser`：`open/goto/snapshot/locator/eval/state` | `@playwright/cli`（提供 `playwright-cli` 二进制，含 Windows 便携包） | Playwright MCP、CDP 直连、Selenium |
-| 测试执行 | `Runner`：`list/run/readResults` | `@playwright/test` v1.6x | pytest-playwright、Cypress、Jest+jsdom |
-| 报告渲染 | `Reporter`：`render(run, triage) → 文件路径` | markdown + playwright html | junit（给 Jenkins）、allure、企业指标平台 |
-| 输入解析 | `Parser`：`parse(buf) → 结构化` | 内置 zip+XML（零依赖） | 由 pandoc / 企业文档中台 / LLM 抽取替代（须产出同一 schema） |
-
-换栈的完整步骤写在 `05-ADAPTERS.md`，核心是：**`core` 一行不改，只新增 adapter + 改 `.aat/config.json` 的一项**。
+| 1 | 决策可回放 | `.aat/decisions/<kind>-<case>-<hash4>.json`，带 `rationale`（≥20 字）与 `inputsHash` |
+| 2 | 清单先冻结 | `plan lock` 写 `.aat/plan.lock.json`（`sha256:` + plan 的 JS 等价序列化），`gen` 不一致就拒 |
+| 3 | 锚点制 | 用例只能引用 `facts` 里的 `anchor-<page>-<n>`；`gen` 把锚点渲染成 Playwright 表达式 |
+| 4 | 命令幂等 | 同输入重跑产物相同、日志多一条；`gen` 有 `--force` 才覆盖被手改的文件 |
+| 5 | 机器契约优先 | 每个命令 `--json` 输出稳定结构；人读文本只是渲染 |
+| 6 | 没有暗箱 | 写文件的命令只有 `init` / `session` / `gen` / `ingest` / `decide` / `plan lock` / `plan fill` / `triage --apply` / `report` |
+| 7 | 失败即退出码 | 不靠解析文案判成败；`code` 前缀决定退出码（见下） |
 
 ## 失败模型
 
@@ -106,35 +88,56 @@ agent-auto-test/                       ← skill 本体（装到 ~/.codebuddy/sk
 | 码 | 含义 | 典型场景 | 模型该做什么 |
 |---|---|---|---|
 | 0 | 成功 | —— | 继续下一步 |
-| 1 | 内容不达标 | 用例失败、plan 校验不过、lint 违规 | 进归因流程 |
-| 2 | 用法错误 | 参数缺失、未知子命令 | 修正命令，不要重试同一句 |
-| 3 | 环境不满足 | 没有 node、没有 Chrome、便携包路径错、账号登不上 | 停下来问人，不要自己装东西 |
-| 4 | 需人工介入 | 扫码/验证码、权限不足、需要审批人 | 停下来，输出明确指令给人 |
+| 1 | 内容不达标 | 用例失败、lint 违规、`report --check` 不过、配置/事实卡/清单读不出来、未预期异常（`internal.*`） | 进归因/修补流程 |
+| 2 | 用法错误 | 缺参数、未知命令/子命令、决策字段不合法 | 修正命令，不要重试同一句 |
+| 3 | 环境不满足 | 没有 playwright、没有 pytest、没有 Chrome、站点连不上、`schemaVersion` 过新 | **停下来问人**，不要自己装东西 |
+| 4 | 需人工介入 | 已定义（`human.*`），但**当前没有任何命令会返回** | —— |
 
-退出码 3 和 4 是"硬停"。**弱模型最危险的行为就是在 3/4 的情况下开始自己发明绕过方案**，所以这两个码必须在 docs/09-USAGE.md 里明写"停下来问人"。
+退出码 3 是硬停。**弱模型最危险的行为就是在环境缺件时自己发明绕过方案**，所以 [`docs/09-USAGE.md`](09-USAGE.md) 明写"停下来问人"。
 
-## 与 skill 的关系
+`code` 前缀 → 退出码的唯一映射在 `aatpy/core/errors.py`：
 
-- `docs/09-USAGE.md` 是**提示层**：何时调哪个命令、读哪个 JSON 字段、什么条件必须停。
-- `src/` 是**能力层**：所有确定性动作。凡是"两步之间不该有自由度"的地方，都做成命令。
-- `references/` 是**知识层**：判断依据（清单、规约、归因规则），给模型在决策点查阅，不参与执行。
-- `scaffold` 是**工件层**：被 `aat init` 拷进项目，之后归项目所有，不再受 skill 升级影响。
+```json
+{ "error": { "code": "env.playwright-missing", "message": "导入 playwright 失败：ModuleNotFoundError",
+             "fix": "pip install -r requirements.txt（或离线包 install.cmd）" } }
+```
 
-三层可以独立演进：换知识不改代码，换代码不改提示，换工件不动前两者。
+`fix` 必须是**一句可执行的话**（"把 `.aat/config.json` 的 `browser.channel` 改成 `msedge`"），不许写"请检查环境"。
+
+## 三条缝（保持"能换"的部分）
+
+现在是单栈，但下面三处是刻意收窄的，换栈时只动它们：
+
+| 缝 | 落点 | 换栈时要改 |
+|---|---|---|
+| 执行器 | `aatpy/core/runner.py`（`build_command` / `parse_report` / `fingerprint`） | 拼命令、解析报告、环境指纹 |
+| 生成器 | `aatpy/core/gen.py`（`step_code` / `assert_code` / `package` 头部） | 目标栈的代码文本 |
+| 证据 | `aatpy/templates/evidence.py` + `aatpy/cli/commands/run.py` 的 `_evidence` | 采集与归一 |
+
+详细清单（含真实文件路径与函数名）见 [`docs/05-ADAPTERS.md`](05-ADAPTERS.md)。
+
+## 与 agent 的关系
+
+- [`docs/09-USAGE.md`](09-USAGE.md) 是**提示层**：何时调哪个命令、读哪个字段、什么条件必须停
+- `aatpy/` 是**能力层**：所有确定性动作
+- `aatpy/templates/` 是**工件层**：拷进项目后归项目所有，不再受工具升级影响（升级要重跑 `gen`）
+- `scaffold/` 是**验收层**：可跑的样例工程，用来证明工具本身没坏
 
 ## 非目标
 
 - 不做用例管理系统（不建库、不做 Web 界面、不做权限）
-- 不做 CI 平台，只输出 CI 能吃的产物（junit/json/html + 退出码）
+- 不做 CI 平台，只输出 CI 能吃的产物（markdown / html / 退出码）
 - 不做"全自动从需求生成全部用例"——模型必须停在"设计清单"这一关交人确认
-- 不追求跨浏览器矩阵（公司场景只需要本机 Chrome/Edge；要矩阵时加 project，不改架构）
+- 不追求跨浏览器矩阵（公司场景只要本机 Chrome/Edge；要矩阵时改 `browser.channel` 与 `runner.py`）
 
 ## 关键取舍
 
-**为什么决策要落盘而不是只在对话里。** 对话是最不可审计的存储：换一轮上下文就没了。落成 `decisions.jsonl` 后，三个问题才有答案——这条用例是谁决定加的、为什么跳过的、当时看的哪份证据。
+**为什么决策要落盘而不是只在对话里。** 对话是最不可审计的存储：换一轮上下文就没了。落成 `.aat/decisions/*.json` 后，三个问题才有答案——这条用例是谁决定加的、为什么跳过的、当时看的哪份证据。
 
 **为什么命令必须幂等。** 弱模型的典型补救动作是"再跑一遍"。幂等是不让它把环境搞脏的最后一道防线。
 
 **为什么 `--json` 是主契约、表格是渲染。** 模型的输出要能被下一个命令直接吃；人看表格。两者同源才不会出现"报告说成功、日志说不成功"。
 
-**为什么不把判断规则写进命令。** 规则会变（今天要求断言金额，明天要求断言审批流），代码改一次要发版；写在 `core/triage` 的规则表 + `references/` 里，改一次是改配置。所以规则只做**候选与初判**，最终定性仍由 `aat decide` 记录模型判断——命令提供证据，模型给结论，日志留痕。
+**为什么规则只做候选。** 规则会变（今天要求断言金额，明天要求断言审批流），写在 `aatpy/core/triage.py` 的 `RULES` 里改一次就生效；但最终定性仍由 `decide` 记录人的判断——命令提供证据，人给结论，日志留痕。
+
+> 最后核对：v0.3.0 · 2026-12-14 · 对应 aatpy 17 命令 / 209 测试

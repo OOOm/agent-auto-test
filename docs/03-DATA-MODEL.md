@@ -1,33 +1,72 @@
 # 03 · 数据模型
 
-四个核心结构：`facts`（机器产出）、`plan`（模型决策）、`run`（归一化结果）、`triage`（归因）。
-加上贯穿所有结构的 `decision` 与 `log` 记录。
+产物分三层：**输入转录**（`.aat/sources/`）、**人的决策**（`plan.json` / `.aat/decisions/`）、**机器事实**（`.aat/facts/`、`.aat/runs/`、`test-report/`）。
+全部结构都以 `aatpy/` 的实际读写代码为准（本文件末尾写了每个结构的"谁写、谁读"）。
 
-所有 schema 放 `schemas/*.schema.json`，**JSON Schema 是跨语言真相来源**——将来 CLI 换成 Python/Go，只要仍读写这些结构，`docs/` 和既有产物都不作废。
+## 公共约定
 
-公共约定：
+- 路径一律**相对项目根、正斜杠**（Windows 上也写 `/`）；跨盘符时 `_rel` 回退绝对路径
+- 时间用 ISO 8601 带时区偏移；`ingest` 的 `generatedAt` / `mtime` 用 UTC 带 `Z`（与 Node 版对拍过）
+- `schemaVersion` 出现在所有落盘结构里，但**当前只有 `plan` 会被检查**：`plan.schemaVersion > 1` → `env.schema-too-new`（exit 3），其余结构不做校验
+- `id` 形态：锚点 `anchor-<page>-<n>`、用例 `CASE-<nn>`、run `YYYYMMDD-HHMMSS-<4hex>`、决策 `<kind>-<caseId|run>-<4hex>`
 
-- 顶层必有 `schemaVersion`（整数，从 1 起）与 `generatedAt`（ISO 8601 带时区）
-- `id` 用稳定可读格式：`<page>-<n>` / `CASE-<nn>` / `RUN-<id>`
-- 所有路径相对项目根，正斜杠（Windows 上也写 `/`）
-- 时间一律 `Asia/Shanghai` 渲染，存储用 ISO 带偏移
+## 目录布局（真实产物）
+
+```
+<项目根>/
+├── plan.json                   人确认的清单（进版本库）
+├── plan.draft.json             plan draft 的草稿（可选，进版本库）
+├── tests/                      gen 产生的 pytest 用例
+├── support/
+│   ├── evidence.py             证据层（gen 拷贝模板；init/session 也写一份）
+│   └── pages/<slug>.py         页面对象（只挑 high 稳定度的锚点）
+├── .aat/                       全部进 .gitignore
+│   ├── config.json             配置（init/session 写）
+│   ├── session.json            会话标记（session new 写）
+│   ├── plan.lock.json          plan lock 冻结的 hash
+│   ├── gen.json                gen 写入清单（path + sha256）
+│   ├── sources/                ingest 产物
+│   │   ├── cases.json
+│   │   ├── manual.json
+│   │   └── index.json
+│   ├── facts/                  recon 产物
+│   │   ├── <page>.json
+│   │   └── <page>.png
+│   ├── questions/              plan fill 的问人清单
+│   │   ├── questions.json
+│   │   └── <CASE>-<nn>.png     （候选框标注图，能画才画）
+│   ├── decisions/              decide 产物
+│   │   └── <kind>-<case|run>-<hash4>.json
+│   ├── triage.json             triage --apply 产物
+│   ├── runs/                   run 产物
+│   │   └── <run-id>/
+│   │       ├── results.json
+│   │       ├── raw/report.json
+│   │       ├── shots/          <CASE>-<step>-<seq>.png + index.jsonl
+│   │       ├── events/         <CASE>.jsonl
+│   │       └── test-results/   trace.zip（pytest-playwright 的 --output）
+│   └── logs/<run-id>.jsonl     审计日志（见 docs/04）
+└── test-report/                交付物（report 写）
+    ├── summary.md
+    ├── report.html             （--html）
+    └── evidence/{shots,events,traces}/
+```
 
 ## sources（`.aat/sources/`）
 
-三个文件，由 `aat ingest` 产出，是"既有资产"的结构化转录。**模型可引用、不可修改**（`index.json` 带 sha256，改了就是另一个输入版本）。
+由 `ingest` 产出，是"既有资产"的结构化转录。模型可引用、不可修改（`index.json` 带 sha256，改了就是另一个输入版本）。
 
-### cases.json（用例池）
+### cases.json
 
 ```json
 {
   "schemaVersion": 1,
-  "generatedAt": "2026-12-11T09:56:01+08:00",
-  "source": "svn/cases",
+  "generatedAt": "2026-12-11T02:10:53.073Z",
+  "source": "../../test/fixtures/svn-repo",
   "totals": { "files": 1, "sheets": 4, "caseSheets": 3, "cases": 10 },
   "cases": [
     {
       "rowId": 4,
-      "key": "订单列表#4",
       "id": "TC-ORD-001",
       "title": "订单列表首屏加载",
       "module": "订单列表",
@@ -40,23 +79,27 @@
       "author": "",
       "warnings": [],
       "sourceFile": "cases/采购订单-测试用例.xlsx",
-      "sourceSheet": "订单列表"
+      "sourceSheet": "订单列表",
+      "key": "订单列表#4"
     }
   ],
   "sheets": [
     { "file": "cases/采购订单-测试用例.xlsx", "name": "订单列表", "ok": true,
-      "headerRow": 3, "fields": ["id", "title", "..."], "rowCount": 5, "unmapped": [] }
+      "headerRow": 3, "fields": ["id", "title", "module", "precondition", "steps", "expected", "priority", "type", "date"],
+      "rowCount": 5, "unmapped": [] }
   ]
 }
 ```
 
-`rowId` + `sourceSheet` + `sourceFile` 是回溯锚：报告里写"CASE-07 来自订单列表第 8 行"时人能在 Excel 里一眼找到。
+`rowId` + `sourceSheet` + `sourceFile`（合并成 `key = "<sheet>#<row>"`）是回溯锚：报告里说"CASE-07 来自订单列表第 8 行"时人能在 Excel 里一眼找到。
 
-### manual.json（手册结构）
+### manual.json
 
 ```json
 {
   "schemaVersion": 1,
+  "generatedAt": "2026-12-11T02:10:53.073Z",
+  "source": "../../test/fixtures/svn-repo",
   "totals": { "files": 1, "sections": 8, "steps": 6, "tables": 2, "quotedTexts": 6 },
   "manuals": [
     {
@@ -67,7 +110,7 @@
       "sections": [
         { "level": 2, "heading": "1.1 查询订单", "path": ["…"],
           "paragraphs": ["…"],
-          "steps": [{ "marker": "1.", "text": "在顶部搜索区输入订单号或选择状态", "source": "style" }],
+          "steps": [{ "marker": "1.", "text": "在顶部搜索区输入订单号或选择状态", "source": "list" }],
           "tables": [], "images": [] }
       ],
       "tables": [{ "section": "1.2 字段说明", "header": ["字段", "说明", "是否必填", "格式"],
@@ -82,18 +125,20 @@
 }
 ```
 
-`quotedTexts` 是**断言期望值候选**：手册里 `「…」` 包住的多半就是页面文案，比模型自己编的期望值可靠。
-`steps[].source` ∈ `paragraph` / `style` / `literal`，标出这条步骤的编号从哪来——样式编号在少数文档里可能不归 1，有这个字段才能解释。
+`steps[].source` ∈ `paragraph` / `list` / `literal`：编号来自段落自带 `numPr`、样式挂的 `numPr`、还是字面 `1.`。
+`quotedTexts` 是**断言期望值的候选**：手册里 `「…」` 包住的多半就是页面文案，比模型自己编的可靠。
 
-### index.json（输入清单）
+### index.json
 
 ```json
 {
   "schemaVersion": 1,
+  "generatedAt": "2026-12-11T02:10:53.073Z",
   "inputs": [{ "path": "cases/采购订单-测试用例.xlsx", "bytes": 9116,
-               "sha256": "13085c8e…", "mtime": "2026-12-11T09:40:00.000Z", "kind": "cases" }],
-  "skipped": [{ "path": "cases/旧用例.xls", "ext": ".xls", "reason": "旧版二进制格式（97-2003），请另存为 .xlsx/.docx" }],
-  "warnings": [{ "file": "…", "code": "sheet.no-header", "sheet": "说明", "message": "…" }]
+               "sha256": "13085c8ed9ca…", "mtime": "2026-12-11T02:10:53.073Z", "kind": "cases" }],
+  "skipped": [{ "path": "cases/旧用例.xls", "ext": ".xls",
+                "reason": "旧版二进制格式（97-2003），请另存为 .xlsx/.docx" }],
+  "warnings": [{ "file": "…xlsx", "code": "sheet.no-header", "sheet": "说明", "message": "…" }]
 }
 ```
 
@@ -101,37 +146,39 @@
 
 ## facts（`.aat/facts/<page>.json`）
 
+由 `recon` 产出。**锚点 id 全局唯一**，`plan` 只能引用它。
+
 ```json
 {
   "schemaVersion": 1,
-  "generatedAt": "2026-12-11T09:40:00+08:00",
   "page": "order-list",
   "url": "https://uat.example.com/order/list",
   "title": "采购订单",
+  "screenshot": ".aat/facts/order-list.png",
   "anchors": [
     {
-      "id": "anchor-7",
+      "id": "anchor-order-list-1",
       "locator": "getByRole('button', { name: '新建订单' })",
+      "source": "recon",
+      "stability": "high",
       "role": "button",
       "name": "新建订单",
-      "source": "snapshot r12 / page-2026-12-11T09-38-11.yml",
-      "stability": "high",
-      "note": ""
+      "tag": "button",
+      "rect": { "x": 1200, "y": 96, "w": 96, "h": 32 }
     }
   ],
-  "unstable": [
-    { "what": ".el-table__row", "why": "类名随组件库升级变化", "source": "snapshot r12" }
-  ],
-  "async": [
-    { "after": "点击查询", "changes": "表格行", "until": "row count 稳定 300ms" }
-  ],
-  "texts": { "empty": "暂无数据", "loading": "加载中" },
-  "requests": [{ "method": "POST", "url": "/api/order/list", "trigger": "点击查询" }],
-  "completeness": 0.86
+  "stats": { "nodes": 42, "anchors": 18 }
 }
 ```
 
-约束：`anchors[].id` 全局唯一且不复用；`locator` 必须由 `generate-locator` 产生（日志里有对应记录），不接受手写。
+`stability` 判定（`aatpy/core/anchors.py` 的 `to_anchor`）：
+
+| 有 role + name / testid / label | `high` |
+|---|---|
+| placeholder / id | `medium` |
+| 只能退到 `locator('<tag>')` | `low` |
+
+没有 `unstable` / `async` / `texts` / `requests` / `completeness` 这些字段——`recon` 不产出它们。
 
 ## plan（项目根 `plan.json`，人可读）
 
@@ -139,7 +186,6 @@
 {
   "schemaVersion": 1,
   "feature": "采购订单",
-  "baseUrl": "https://uat.example.com",
   "notCovered": [
     { "what": "审批流（需审批人手机确认）", "reason": "依赖人工，本轮不自动化" }
   ],
@@ -151,112 +197,163 @@
       "tags": ["@smoke"],
       "category": "validation",
       "page": "order-form",
-      "precondition": ["已登录", "进入新建订单页"],
       "steps": [
-        { "action": "fill", "anchorId": "anchor-3", "value": "" },
-        { "action": "click", "anchorId": "anchor-9" }
+        { "action": "fill", "anchorId": "anchor-order-form-3", "value": "" },
+        { "action": "click", "anchorId": "anchor-order-form-9" }
       ],
-      "assert": { "type": "text", "anchorId": "anchor-12", "expected": "订单号不能为空" },
-      "externalObservable": "页面出现错误提示且 URL 仍在 form 页",
-      "needsHumanReview": false
+      "assert": { "type": "text", "anchorId": "anchor-order-form-12", "expected": "订单号不能为空" }
     }
   ]
 }
 ```
 
-`assert.type` 词表（**唯一允许的断言自由度**，由 `gen` 渲染成对应 matcher）：
+必填：`schemaVersion` / `feature` / `cases`；每条 case 必填 `id` / `title` / `priority` / `steps` / `assert`。
 
-| type | 字段 | 渲染为 |
+`assert.type` 词表（`aatpy/core/plan.py` 的 `ASSERT_TYPES`，**唯一允许的断言自由度**）：
+
+| type | 必填字段 | `gen` 生成（`tests/test_<slug>.py`） |
 |---|---|---|
-| `text` | `anchorId, expected` | `expect(loc).toHaveText(expected)` |
-| `visible` | `anchorId` | `expect(loc).toBeVisible()` |
-| `count` | `anchorId, expected` | `expect(loc).toHaveCount(expected)` |
-| `rowCount` | `expected`（含表头） | `expect(page.getByRole('row')).toHaveCount(n)` |
-| `url` | `pattern` | `gen` 编译成 `RegExp` 后交给 `toHaveURL`。`pattern` 三种写法：glob（`*` 不吃斜杠、`**` 跨段）、`re:` 前缀正则、`^` 开头的正则。相对路径（`/login.html`）会自动允许任意 origin；字符串会被 Playwright 当字面量，不能直接传 |
-| `value` | `anchorId, expected` | `expect(loc).toHaveValue(expected)` |
-| `api` | `urlPattern, path, expected` | `waitForResponse` + 取字段断言 |
-| `poll` | `fn, expected, timeout` | `expect.poll(...)` |
-| `custom` | `code`（必带 `needsHumanReview: true`） | 原样插入，`verify` 单独告警 |
+| `text` | `anchorId` `expected` | `expect(loc).to_have_text("…")` |
+| `visible` | `anchorId` | `expect(loc).to_be_visible()` |
+| `count` | `anchorId` `expected` | `expect(loc).to_have_count(n)` |
+| `rowCount` | `anchorId` `expected` | 同 `count`（`int(expected)`） |
+| `value` | `anchorId` `expected` | `expect(loc).to_have_value("…")` |
+| `url` | `pattern`（没有就取 `expected`） | `expect(page).to_have_url(re.compile("…"))` |
+| `custom` | `snippet`（非空）+ `needsHumanReview: true` | 原样插入函数体（缩进 4 空格） |
 
-`steps[].action` 词表：`goto|fill|click|select|check|press|upload|waitForResponse|hover`。词表外的一律 `custom`。
+`url` 的 `pattern` 三种写法（`aatpy/core/gen.py` 的 `glob_to_regex`）：glob（`*` 不吃斜杠、`**` 跨段）、`re:` 前缀正则、以 `http(s)://` 开头时按整串锚定；其它写法（如 `/order`）编译成 `^[a-z][a-z0-9+.-]*://[^/]+/order$`——**相对路径自动放宽 origin**。
+
+**不支持的类型**：
+
+| type | 现状 |
+|---|---|
+| `api` / `poll` | `lint` 直接拒（`assert.unsupported`），`gen` 也拒——**不生成必红的占位代码** |
+| `hidden` / `attribute` | `gen` 里有渲染分支，但不在 `ASSERT_TYPES` 里，`lint` 会用 `assert.type` 拒掉（别用） |
+
+`steps[].action` 词表（`ACTIONS`）→ 生成代码：
+
+| action | 生成 |
+|---|---|
+| `goto` | `page.goto(value)` |
+| `fill` | `loc.fill(value)` |
+| `click` | `loc.click()` |
+| `select` | `loc.select_option(value)` |
+| `check` | `loc.check()` |
+| `press` | `loc.press(value or "Enter")` |
+| `hover` | `loc.hover()` |
+| `upload` | `loc.set_input_files(value)` |
+| `waitForResponse` | `page.wait_for_response(value)` |
+
+`anchorId` 会先被渲染成表达式：有 `role` 用 `page.get_by_role(role, name=…)`，否则把 `locator` 文本转换成 `page.get_by_*` / `page.locator`（`js_locator_to_py`，转不了直接报错）。
+
+`tags` 含 `@smoke` → 生成物打 `@pytest.mark.smoke`；`run --smoke` 传 `-m smoke`。
+
+### `.aat/plan.lock.json`
+
+```json
+{ "schemaVersion": 1, "hash": "sha256:3fa8da4d…", "cases": 1, "lockedAt": "2026-12-14T11:19:12+08:00" }
+```
+
+`hash` = `sha256(plan 的 JS 等价 JSON 序列化)`（键序保持、无空格、数字按 JS 规则），与历史实现逐字一致。
+
+## gen（`.aat/gen.json`）
+
+```json
+{
+  "schemaVersion": 1,
+  "files": [
+    { "path": "tests/test_采购订单.py", "sha256": "sha256:…" },
+    { "path": "support/evidence.py", "sha256": "sha256:…" }
+  ]
+}
+```
+
+`verify` 用它对账：文件不在 → `gen.missing`；sha256 不一致 → `gen.hand-edited`。
 
 ## run（`.aat/runs/<run-id>/results.json`）
-
-归一化后不暴露任何 runner 专有字段：
 
 ```json
 {
   "schemaVersion": 1,
   "runId": "20261211-094000-a3f1",
-  "startedAt": "2026-12-11T09:40:00+08:00",
+  "startedAt": "2026-12-11T09:40:00.000+08:00",
   "durationMs": 12700,
-  "command": "aat run --smoke",
-  "exitCode": 0,
+  "command": "aatpy run --smoke",
   "fingerprint": {
-    "node": "24.21.0", "runner": "@playwright/test@1.66.0", "browser": "chrome/141",
-    "gitCommit": "9baf0b1", "gitDirty": false, "baseUrlHash": "sha256:6f2a…", "os": "darwin-arm64"
+    "node": "3.12.4",
+    "runner": "pytest-playwright/1.42.0",
+    "browser": "chrome",
+    "os": "darwin-arm64"
   },
+  "evidence": { "enabled": true, "source": "runner" },
   "summary": { "total": 7, "passed": 7, "failed": 0, "skipped": 0, "flaky": 0 },
   "cases": [
-    { "id": "CASE-01", "title": "…", "status": "passed", "durationMs": 2200,
-      "retries": 0, "file": "tests/order.spec.ts", "line": 42,
-      "artifacts": { "trace": null, "failureShot": null, "shots": [], "events": null } }
+    {
+      "id": "CASE-01",
+      "title": "首页能打开",
+      "status": "passed",
+      "durationMs": 2200,
+      "retries": 0,
+      "artifacts": { "shots": [".aat/runs/<id>/shots/CASE-01-01-001.png"], "trace": ".aat/runs/<id>/test-results/…/trace.zip" },
+      "shotIndex": [{ "step": 1, "label": "完成：goto /", "file": "CASE-01-01-001.png", "schemaVersion": 1 }]
+    }
   ]
 }
 ```
 
-失败用例额外带 `error: { message, stackFirstLine, signature }`。`signature` 是去除数字/路径/耗时后的错误指纹，用于"同一处反复挂"的聚类。
+要点：
 
-pytest 没跑成（退出码不是 0/1，或收集到 0 条用例）时，额外带 `collectError`：
+- `fingerprint.node` 里装的是 **Python 版本**（键名历史遗留）；`report` 的文案写的是 `Python {node}`
+- `flaky` 恒为 0（没有重试机制）；`retries` 恒为 0
+- 失败用例额外带 `error: { message, stackFirstLine, signature }`；`signature` 是数字归一化后的错误指纹，用于"同一处反复挂"的聚类
+- pytest 没跑成（退出码不是 0/1，或收集到 0 条用例）时额外带：
 
 ```json
 { "collectError": { "exitCode": 5, "message": "pytest 退出码 5（没有收集到用例）", "stderr": "…" } }
 ```
 
-`run` 此时以 `content.run-failed`（退出码 1）结束，**空跑不算成功**；`--smoke` 下 0 条会额外提示检查 `tags` 里的 `@smoke`。
+此时 `run` 以 `content.run-failed`（exit 1）结束，`results.json` 仍会写盘。
 
-### run 目录里的证据
-
-一次运行除 `results.json` 外，还可能带这些（**仅 adapter 声明 `capability.evidence` 时**）：
+### 证据（`.aat/runs/<run-id>/`）
 
 ```
-.aat/runs/<run-id>/
+<run-id>/
 ├── results.json
-├── raw/       report-N.json        # runner 原生报告
-├── shots/     <CASE>-<step>-<seq>.png
-│              index.jsonl          # 每行 {schemaVersion,caseId,step,label,file,ts}
-├── events/    <caseId>.jsonl       # 每行 {schemaVersion,t,kind,type?,method?,url?,status?,text?}
-├── test-results/…/trace.zip        # 由 runner 的 --output 定向到 run 目录
-└── artifacts/…
+├── raw/report.json              pytest-json-report 的原生报告
+├── shots/
+│   ├── <CASE>-<step:02d>-<seq:03d>.png
+│   └── index.jsonl              每行 {schemaVersion,caseId,step,label,file,ts}
+├── events/<CASE>.jsonl          每行 {schemaVersion,t,kind,…}
+└── test-results/<用例>/trace.zip
 ```
 
-`results.json` 里对应用例带 `artifacts`：
+`shots` 由生成物里的 `shot(page, caseId, step, label)` 写（`step=99` 表示"断言前"）；`events` 由 `support/evidence.py` 的 `_Collector` 写：
 
-```json
-{
-  "id": "CASE-02",
-  "status": "failed",
-  "artifacts": {
-    "shots": [".aat/runs/<id>/shots/CASE-02-01-001.png"],
-    "trace": ".aat/runs/<id>/test-results/<用例>-<标题>/trace.zip",
-    "failureShot": ".aat/runs/<id>/test-results/<用例>-<标题>/test-failed-1.png",
-    "events": ".aat/runs/<id>/events/CASE-02.jsonl"
-  },
-  "shotIndex": [{ "schemaVersion": 1, "step": 1, "label": "完成：goto", "file": "CASE-02-01-001.png" }]
-}
+| `kind` | 字段 |
+|---|---|
+| `console` | `type`（log/warning/error…）、`text`（≤500 字） |
+| `pageerror` | `text`（≤1000 字） |
+| `request` | `method`、`url`（≤500 字，只记 xhr/fetch） |
+
+上限：单用例 3000 条事件；写盘前脱敏（去 URL userinfo、凭据参数值换 `***`）；没有事件就不落文件。
+
+`results.json` 里对应的 `artifacts` 字段：`shots`（相对路径数组）、`trace`（相对路径）、`events`（相对路径）。
+
+### 报告归档（`test-report/evidence/`）
+
+`report` 把证据复制/脱敏到报告目录，链接才不 404：
+
+```
+test-report/
+├── summary.md
+├── report.html
+└── evidence/
+    ├── shots/<CASE>-<step:02d>-<seq:03d>.png
+    ├── events/<CASE>.jsonl          复制前再脱敏一次（老 run 的脏数据也洗）
+    └── traces/<CASE>/trace.zip      按用例归档
 ```
 
-顶层 `evidence: { enabled, source }` 表示这一轮**是否采集了证据**；交付闸门另有一条独立规则：
-失败用例必须带截图，`enabled=false` 不豁免（关掉采集不能把失败洗成通过）。
-
-证据格式版本在生成物里：`support/evidence.ts` 导出 `EVIDENCE_VERSION`，每条记录带 `schemaVersion`。
-
-**迁移 v0 → v1**：v0 的记录没有 `schemaVersion`（字段集与 v1 完全相同）。
-`Runner.evidence()` 把缺省值按 `1` 归一，并在该条记录上标 `legacy: true`。
-升级 skill 后应先跑一次 `aat gen` 刷新 `support/evidence.ts`；没刷新也不会丢结果，
-但 `legacy` 标记会一直出现在证据里，提醒你项目还在用旧 helper。
-
-## triage（`.aat/triage.json`）
+## triage（`.aat/triage.json`，`--apply` 才写）
 
 ```json
 {
@@ -266,36 +363,26 @@ pytest 没跑成（退出码不是 0/1，或收集到 0 条用例）时，额外
     {
       "caseId": "CASE-07",
       "title": "新建订单：保存后回列表",
+      "errorSignature": "…",
+      "ruleHits": ["api-business-error"],
+      "candidates": [{ "class": "B", "rule": "api-business-error", "confidence": 0.6,
+                       "why": "接口返回业务错误码或空数据，可能是产品缺陷" }],
+      "evidence": [],
       "class": "B",
-      "confidence": 0.8,
-      "ruleHits": ["api-business-error", "manual-repro-fail"],
-      "evidence": [
-        { "kind": "trace", "path": ".aat/runs/…/trace.zip", "sha256": "…" },
-        { "kind": "request", "path": ".aat/runs/…/requests.json", "sha256": "…" }
-      ],
-      "rationale": "接口 /api/order/create 返回 code=200 但 data=null，刷新后无记录；手工复现同样失败。",
-      "action": "保留红。建议查 create 事务是否回滚。",
-      "decisionId": "triage-CASE-07-2f81"
+      "rationale": "接口 /api/order/create 返回 code=200 但 data=null，手工复现同样失败。",
+      "action": "保留红，提缺陷单",
+      "decisionId": "triage-CASE-07-2f81",
+      "ruleAgreement": true
     }
   ],
-  "stillUndetermined": ["CASE-09"]
+  "stillUndetermined": [],
+  "ignoredDecisions": 0
 }
 ```
 
-`class` ∈ `A|B|C|未定性`。规则初判与模型定性的**分歧**要保留（`ruleHits` + `decisionId`），这是日后调规则的数据来源。
+`class` ∈ `A|B|C|未定性`，词表与规则见 [`docs/01-WORKFLOW.md`](01-WORKFLOW.md) 阶段 7。`apply` 只合并**同一 `runId`** 的 triage 决策，其它轮次的计入 `ignoredDecisions`。
 
-### 定性词表（A / B / C）
-
-**以此表为准**——实现见 `aatpy/core/triage.py` 的 `RULES`，`docs/09` 只是面向用户的解释。
-
-| class | 含义 | 典型触发（规则） | 处理 |
-|---|---|---|---|
-| `A` | 用例/锚点问题（定位器失效） | `strict mode violation`、`locator not found`、`resolved to 0 elements` | 改用例或锚点，别急着提缺陷 |
-| `B` | 断言不通过 / 接口业务错误（可能是产品缺陷） | `expect(...)` 不通过、接口业务错误码、`data=null` | 手工复现；同样失败就提缺陷单，测试保留红 |
-| `C` | 网络/限流/超时（环境问题） | `net::ERR_*`、`429/502/503`、超时且没有请求记录 | 排查环境后重跑 |
-| `未定性` | 人还没点头 | 无决策或决策不合法 | 补 `aat decide`，闸门会拦 |
-
-## decision（`.aat/decisions/<kind>-<id>.json`）
+## decision（`.aat/decisions/<id>.json`）
 
 ```json
 {
@@ -306,19 +393,28 @@ pytest 没跑成（退出码不是 0/1，或收集到 0 条用例）时，额外
   "inputsHash": "sha256:1b9e…",
   "payload": { "caseId": "CASE-07", "class": "B", "action": "保留红" },
   "rationale": "接口返回 200 但 data=null，手工复现同样失败，判断为产品缺陷。",
-  "evidence": ["trace", "request"],
+  "evidence": [".aat/runs/20261211-094000-a3f1/shots/CASE-07-01-001.png"],
   "supersedes": null
 }
 ```
 
-`inputsHash` = 决策依据文件（facts/plan/results/trace 清单）的稳定哈希。用途：**重现"当时它看到的是哪一版输入"**。允许 `supersedes` 链式覆盖，历史不删。
+- `kind` ∈ `scope|case|triage|patch|stop`；`rationale` ≥ 20 字符
+- `evidence[]` 必须是**项目内相对路径且文件真实存在**（`triage` 必填）
+- `inputsHash` = `sha256(payload 按键排序的 JSON)`，用来重现"当时基于哪一版输入"
+- 决策是**事件**：同输入再写一次会多一条记录，不承诺幂等；`supersedes` 目前恒为 `null`（没有命令会写它）
+- 落盘前 `payload` 与 `rationale` 过一遍 `aatpy/core/redact.py`：URL 去 userinfo、`password/token/secret` 等字段换 `***`；**业务字段（`caseId`、账号、手机号）原样保留**（DECISION-003）
+
+⚠️ 脱敏只覆盖凭据，不覆盖业务数据：**不要把密码写进决策**，它可能以别的字段名躲过词表。
 
 ## log（`.aat/logs/<run-id>.jsonl`）
 
-一行一个事件，见 `04-AUDIT-LOG.md`。
+一行一个事件，结构与事件词表见 [`docs/04-AUDIT-LOG.md`](04-AUDIT-LOG.md)。
 
-## 版本与迁移
+## 版本与迁移（实际行为）
 
-- 任何结构加字段：不升版本（读取方忽略未知字段）。
-- 改字段语义或删除：`schemaVersion + 1`，并在 `docs/` 记一条迁移说明 + `aat migrate` 子命令。
-- `aat` 读到比自己新的 `schemaVersion` 直接退出码 3 并提示升级，**不做尽力而为的解析**——静默降级会让归因结论失真。
+- 读不出来不静默跳过：`.aat/config.json` 坏 → `content.config-bad`；`.aat/facts/*.json` 有坏文件 → `content.facts-bad`；`.aat/gen.json` 缺失/坏 → `content.not-generated`
+- 加字段：不升版本（读取方忽略未知字段）
+- 改字段语义：升 `schemaVersion`；**当前只有 `plan` 会检查版本**（过新 → exit 3）
+- **没有 `migrate` 命令**，也没有证据格式迁移逻辑：升级工具后重跑 `aatpy gen` 刷新 `support/evidence.py` 即可
+
+> 最后核对：v0.3.0 · 2026-12-14 · 对应 aatpy 17 命令 / 209 测试

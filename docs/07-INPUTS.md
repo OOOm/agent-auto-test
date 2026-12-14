@@ -7,7 +7,7 @@
 - **测试用例表（Excel）**：别人手工写的用例，有编号、前置、步骤、预期、优先级
 - **操作手册（Word）**：菜单路径、字段说明、校验文案、权限矩阵
 
-这两样是**事实**，比模型凭页面猜出来的更可靠。所以 `aat ingest` 把它们转成结构化输入，后面 `plan` 阶段只在"已有的用例 + 手册给的事实"之上做取舍，而不是从零发明。
+这两样是**事实**，比模型凭页面猜出来的更可靠。`aatpy ingest` 把它们转成结构化输入，`plan` 阶段只在"已有用例 + 手册事实"之上做取舍，而不是从零发明。
 
 一句话：**先继承，再增量。**
 
@@ -20,25 +20,26 @@
 cd <svn 工作副本> && svn update
 
 # 然后跑
-aat ingest --source <工作副本下的用例/手册目录>
+python3 -m aatpy ingest --source <工作副本下的用例/手册目录> --probe
 ```
 
 理由：
 
-- `svn` 命令行不支持非交互式密码，写 `--password` 会让明文凭据进命令行历史——无论日志是否脱敏，凭据都不该出现在 argv 里（见 `04-AUDIT-LOG.md` 的「凭据卫生」一节）
+- `svn` 命令行不支持非交互式密码，写 `--password` 会让明文凭据进命令行历史——凭据不该出现在 argv 里（见 [`docs/04-AUDIT-LOG.md`](04-AUDIT-LOG.md)）
 - 公司机器上 svn 可能只在 TortoiseSVN 里，没有 CLI
 - 更新是人的动作，解析是命令的动作，边界清楚
 
-`ingest` 只在日志里记**目录路径 + 每个文件的 sha256 + mtime**，可复核"跑的是哪一版"，但不含任何凭据。
+`ingest` 在 `.aat/sources/index.json` 里记**每个输入文件的 path / bytes / sha256 / mtime**，可复核"跑的是哪一版"；命令不读也不存任何凭据。
 
 ## 输入约定
 
 | 项 | 规则 |
 |---|---|
-| 文件类型 | `.xlsx`、`.docx`（OOXML）。`.xls`/`.doc` 是 97-2003 二进制格式，**不解析**：记入 `skipped`、人读输出提示"另存为 .xlsx/.docx"，退出码 0（只有整轮一条用例都没解析出来才 exit 1） |
-| 目录 | 递归扫描，跳过 `.svn`、`.git`、`node_modules`、`.aat`；跳过 Office 锁文件 `~$*.xlsx` |
+| 文件类型 | `.xlsx`、`.docx`（OOXML）。`.xls`/`.doc` 是 97-2003 二进制格式，**不解析**：记入 `skipped`，人读输出提示"另存为 .xlsx/.docx"，退出码 0；整轮一条用例都没解析出来 → `content.no-cases`（exit 1） |
+| `--source` | 目录，或直接给单个 `.xlsx`/`.docx` 文件 |
+| 目录 | 递归扫描，跳过 `.svn`、`.git`、`node_modules`、`.aat`、`__pycache__`、`.idea`；跳过 Office 锁文件 `~$*` |
 | 分类 | `.xlsx` → 用例源；`.docx` → 手册源；同目录混放没问题 |
-| 文件顺序 | 按路径稳定排序：先比小写、再比原串（与 Node 版 `localeCompare` 对拍），同目录下 `B.xlsx` 不会排在 `a.xlsx` 前 |
+| 文件顺序 | 按路径稳定排序：先比小写、再比原串（`B.xlsx` 不会排在 `a.xlsx` 前面） |
 | 编码 | OOXML 内部统一 UTF-8，中文路径与文件名直接支持 |
 | 加密文档 | 报 `parse.failed`，不猜密码 |
 
@@ -48,36 +49,40 @@ aat ingest --source <工作副本下的用例/手册目录>
 |---|---|
 | sheet = 模块 | **一个 sheet 一个模块**，模块名默认取 sheet 名；行内"所属模块"列优先 |
 | 表头探测 | 在前 12 行里找命中列名最多的那一行当表头（真实表里上面常有标题行、编制人行） |
-| 列名同义词 | 见下表；命中 ≥2 列才算用例表，否则判为非用例 sheet 并跳过（如"说明"页） |
+| 列名同义词 | 见下表；命中 ≥ 2 列才算用例表，否则判为非用例 sheet 并跳过（如"说明"页） |
 | 合并单元格 | 先按区域把左上角的值填满整块，再逐行取值——否则"所属模块"跨两行时第二行会空 |
-| 日期 | 依 `styles.xml` 的日期格式号识别，Excel 序列号转 `YYYY-MM-DD`（不做时区换算，日期就是日期） |
+| 日期 | 依 `styles.xml` 的日期格式号识别，Excel 序列号转 `YYYY-MM-DD`（不做时区换算） |
 | 步骤拆分 | 先按换行；单行时按 `1.` `1、` `1)` `①` 拆；拆完去掉编号前缀 |
-| 优先级 | `P0-P3` 直取；`高/中/低` → `P0/P1/P2`；不认识的原样保留 |
+| 优先级 | `P0–P3` 直取；`高/中/低`、`紧急/严重`、`0/1/2/3` 归一成 `P0–P3`；不认识的原样保留 |
 | 空行 | 编号/标题/步骤/预期全空的整行跳过；部分缺失的**保留**并记 `row.incomplete` |
 
-列名同义词（`src/ingest/columns.mjs`，可在配置里追加）：
+列名同义词（`aatpy/ingest/columns.py` 的 `FIELD_SYNONYMS`，可在配置里追加）：
 
 | 字段 | 认得的写法 |
 |---|---|
-| `id` | 用例编号、编号、用例ID、Case ID、序号、TC编号 |
-| `title` | 用例标题、标题、用例名称、测试点、功能点、场景 |
-| `module` | 所属模块、模块、功能模块、子模块、菜单位置 |
-| `precondition` | 前置条件、预置条件、前提条件、准备工作 |
-| `steps` | 操作步骤、测试步骤、步骤、执行步骤、测试过程 |
-| `expected` | 预期结果、期望结果、预期、结果、测试结果 |
-| `priority` | 优先级、重要级别、级别、严重程度 |
-| `type` | 用例类型、类型、测试类型、用例类别 |
-| `date` / `author` | 更新日期、修改日期 / 编制人、作者、责任人 |
+| `id` | 用例编号、编号、用例id、caseid、case id、序号、用例序号、用例号、tc编号 |
+| `title` | 用例标题、标题、用例名称、测试点、功能点、用例描述、标题描述、场景、title |
+| `module` | 所属模块、模块、功能模块、子模块、菜单位置、菜单、业务模块 |
+| `precondition` | 前置条件、预置条件、前提条件、前置、准备工作、precondition |
+| `steps` | 操作步骤、测试步骤、步骤、执行步骤、测试过程、操作、step、steps |
+| `expected` | 预期结果、期望结果、预期、结果、测试结果、expected |
+| `priority` | 优先级、重要级别、级别、优先、priority、严重程度 |
+| `type` | 用例类型、类型、测试类型、用例类别、category |
+| `date` / `author` | 更新日期、修改日期、日期、更新时间 / 编制人、作者、编写人、owner、designer、责任人 |
+
+匹配优先级：先精确（100）、再前缀（60）、最后包含（40）；同分取更长的同义词。一列只能映射到一个字段，同一字段被多列命中时保留分数高的。
 
 ## Word 解析规则
 
 | 结构 | 提取方式 | 给后面用来干什么 |
 |---|---|---|
 | 标题层级 | `pStyle` → `styles.xml` 的样式名/级别（认 `Heading N`、`标题 N`、`Title`，也认 `outlineLvl`） | 章节树与路径（`采购订单操作手册 › 一、订单列表 › 1.1 查询订单`） |
-| 步骤 | 两种都认：段落自带 `numPr`；样式挂 `numPr`（Word 的 "List Number" 就是这样）；以及字面 `1.` 编号 | `plan.steps[]` 的前置/操作来源 |
+| 步骤 | 三种来源都认：段落自带 `numPr`（`source=list`）、样式挂 `numPr`（`source=style`）、字面 `1.` 编号（`source=literal`） | `plan.steps[]` 的前置/操作来源 |
 | 表格 | 第一行作表头，其余为数据行 | 字段说明表 → 填什么/哪些必填；权限表 → 权限矩阵用例 |
 | 图片 | `a:blip` 的 `r:embed` → `word/media/*`，记路径与字节数（不解析内容） | 提示"有 N 张截图，人工对照"；不做 OCR |
 | 文案 | 段落/步骤/表格里 `「」` `“”` `""` 包住的短语（≤40 字） | **断言期望值候选**，如「订单号不能为空」「金额格式不正确」 |
+
+`steps[].source` 只有三个值：`paragraph` / `list` / `literal`。
 
 ## 输出
 
@@ -85,35 +90,48 @@ aat ingest --source <工作副本下的用例/手册目录>
 .aat/sources/
 ├── cases.json     用例池（每行一条，带 sourceFile/sourceSheet/rowId/key）
 ├── manual.json    手册（章节树 + 步骤 + 表格 + 图片 + 引号文案）
-└── index.json     输入清单（path/bytes/sha256/mtime）+ 全部警告 + 跳过的文件
+└── index.json     输入清单（path/bytes/sha256/mtime）+ 全部 warnings + skipped
 ```
 
-结构定义见 `03-DATA-MODEL.md` 的「sources」一节。两份产物都带 `schemaVersion` 与 `generatedAt`。
+结构与字段级说明见 [`docs/03-DATA-MODEL.md`](03-DATA-MODEL.md) 的 sources 一节。三份产物都带 `schemaVersion` 与 `generatedAt`（UTC，毫秒 + `Z`）。
 
-`key`（`<sheet>#<行号>`）和 `rowId` 是**回溯用的锚**：报告里说"CASE-07 来自订单列表第 8 行"，人能在 Excel 里一眼找到。
+`key = "<sheet>#<row>"` 与 `rowId` 是**回溯用的锚**：报告里说"CASE-07 来自订单列表第 8 行"，人能在 Excel 里一眼找到。
 
 ## 用法：先 probe，再 ingest
 
 ```bash
-aat ingest --source <目录> --probe     # 只探测：sheet 数、表头行、认到的列、未识别列、手册大纲
-aat ingest --source <目录>             # 真正落盘
+python3 -m aatpy ingest --source test/fixtures/svn-repo --probe   # 只探测，不落盘
+python3 -m aatpy ingest --source test/fixtures/svn-repo           # 真正落盘
 ```
 
-`--probe` 不是可选项而是流程要求：**列名认错时，后面所有用例都会错位**，所以先让它把"认到了什么"摊开给人确认。probe 输出长这样：
+`--probe` 不是可选项而是流程要求：**列名认错时后面所有用例都会错位**，所以先让它把"认到了什么"摊开给人确认。真实输出：
 
 ```
-■ cases/采购订单-测试用例.xlsx  (8.9 KB, sha256 13085c8e…)
+扫描目录：test/fixtures/svn-repo
+
+■ test/fixtures/svn-repo/cases/采购订单-测试用例.xlsx  (8.9 KB, sha256 13085c8e…)
   sheet 共 4 个，识别为用例表 3 个
-  · 订单列表：表头在第 3 行，5 条用例
-      认到的列：id, title, module, precondition, steps, expected, priority, type, date
+  · 订单列表：表头在第 3 行，5 条用例；认到的列：id, title, module, precondition, steps, expected, priority, type, date
+  · 新建订单：表头在第 1 行，3 条用例；认到的列：id, title, module, precondition, steps, expected, priority, type, date
+  · 审批流：表头在第 1 行，2 条用例；认到的列：id, title, module, precondition, steps, expected, priority, type, date
   · 说明：未识别表头，跳过
-■ manual/采购订单-操作手册.docx  (37.2 KB, sha256 2e8a5177…)
+
+■ test/fixtures/svn-repo/manual/采购订单-操作手册.docx  (37.2 KB, sha256 2e8a5177…)
   标题：采购订单操作手册
   章节：8 个，步骤：6，表格：2，图片：1
-  可能的文案（断言期望值候选）：采购管理 → 订单列表 / 订单号不能为空 / 金额格式不正确
+  可能的文案（断言期望值候选）：采购管理 → 订单列表 / 查询 / 新建订单 / 保存 / 订单号不能为空 / 金额格式不正确
 ```
 
-未识别列不影响其它列；确实需要时在项目 `.aat/config.json` 里追加同义词，不动代码：
+落盘后人读输出：
+
+```
+已落盘：.aat/sources
+  用例 10 条 / sheet 4 个 / 文件 1 个
+  手册 1 份
+  警告 1 条（见 index.json）
+```
+
+未识别列不影响其它列；确实需要时在 `.aat/config.json` 里追加同义词，不动代码：
 
 ```json
 { "sources": { "columns": { "expected": ["实际结果"], "steps": ["复现步骤"] } } }
@@ -121,25 +139,28 @@ aat ingest --source <目录>             # 真正落盘
 
 ## 已知限制
 
-- **`.xls` / `.doc` 不支持**（二进制格式）。碰到就记 `skipped` 并提示另存——不要指望模型"试着解析"。它们不算错误：整轮仍有可解析文件就 exit 0，只有一条用例都没解析出来才 exit 1。
-- **Word 自动编号只按出现顺序推序号**，不解析 `numbering.xml` 的 `startOverride`。若文档里多个列表使用同一 `numId` 且重置过编号，序号会连续而不归 1。步骤文字仍完整，只是序号可能不对。
-- **公式单元格取缓存值**，不重算。Excel 里公式没算过的空值会读成空。
-- **隐藏 sheet 也会读**（可能含草稿用例）。需要时在 probe 结果里看到后，把目录指到子目录。
-- **不做语义去重**：两个 sheet 写同一条用例会被算成两条。去重是 `plan` 阶段的决策，不是解析阶段的判断。
-- **不做 OCR**：手册里的截图只计数，不识别。
+- **`.xls` / `.doc` 不支持**（二进制格式）。碰到就记 `skipped` 并提示另存——不要指望模型"试着解析"。它们不算错误：整轮仍有可解析文件就 exit 0，只有一条用例都没解析出来才 `content.no-cases`（exit 1，带三步 fix）
+- **Word 自动编号只按出现顺序推序号**，不解析 `numbering.xml` 的 `startOverride`。多个列表共用一个 `numId` 且重置过编号时，序号会连续而不归 1。步骤文字完整，只是序号可能不对
+- **公式单元格取缓存值**，不重算。公式没算过的空值会读成空
+- **隐藏 sheet 也会读**（可能含草稿用例）。在 probe 结果里看到后，把 `--source` 指到子目录
+- **不做语义去重**：两个 sheet 写同一条用例会被算成两条。去重是 `plan` 阶段的决策，不是解析阶段的判断
+- **不做 OCR**：手册里的截图只计数，不识别
 
 ## 与后续阶段的衔接
 
 ```
 Excel 用例池 ─┐
-              ├─→ aat ingest ─→ cases.json / manual.json ─→ plan（模型取舍）→ 后续阶段
+              ├─→ aatpy ingest ─→ cases.json / manual.json ─→ plan（模型取舍）→ 后续阶段
 Word 手册 ────┘
 ```
 
-模型在 `plan` 阶段只做三件事，且都要落 `aat decide`：
+模型在 `plan` 阶段只做三件事，且都要落 `decide`：
 
-1. **取舍**：哪些已有用例值得自动化（可执行的、稳定的、值钱的），哪些明确不自动化并写进 `notCovered`
+1. **取舍**：哪些已有用例值得自动化（可执行、稳定、值钱的），哪些明确不自动化并写进 `notCovered`
 2. **补位**：手册里有、用例表里没有的规则（权限矩阵、校验文案、状态流转）
-3. **绑定**：把用例的步骤/预期绑到 `facts` 的 `anchor.id` 上——**这一步才需要人看页面，前面两步不需要**
+3. **绑定**：把步骤/预期绑到 `facts` 的 `anchor.id` 上——**这一步才需要人看页面**，前两步不需要
+   （`plan draft` 只做机械映射，`plan fill` 负责能自动匹配的部分，剩下的进 `.aat/questions/questions.json` 等人回答）
 
 解析产物是"证据"，不是"答案"。模型可以引用、可以标"这条用例步骤不完整"，但不许改 `cases.json`——它带 sha256，改了就是另一个输入版本。
+
+> 最后核对：v0.3.0 · 2026-12-14 · 对应 aatpy 17 命令 / 209 测试
