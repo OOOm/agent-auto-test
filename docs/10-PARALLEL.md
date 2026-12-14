@@ -78,16 +78,14 @@ aatpy session new --name 订单冒烟
 
 不阻断，只提醒 —— 单会话用户不该被规则烦到。
 
-### 3.3 清理
+### 3.3 不自动清理
 
-一个会话反复跑，`.aat/runs/` 会堆证据（约 100 KB/条 + trace）。
+会话目录就留在工作区，**不提供 `clean` 命令**。
 
-```
-aatpy clean --older 7d      # 只清 runs/ 里的旧轮次
-aatpy clean --all           # 清本会话所有轮次（保留 decisions 与报告）
-```
+- 一个会话跑完，要归档就把整个目录打包（`test-report/` + `.aat/`），要删就整个删
+- 反复跑会让 `.aat/runs/` 变大（约 100 KB/条 + trace），这是使用者的取舍，工具不替人删
 
-只删 `.aat/runs/`，**不动** `decisions/`、`plan.json`、`test-report/`。
+理由：自动删证据是危险动作，删错就查不了当时为什么红。
 
 ## 4. 用户场景
 
@@ -117,7 +115,7 @@ aatpy clean --all           # 清本会话所有轮次（保留 decisions 与报
 | R1 | `session new --name <任务>` 按 `<时间戳>-<任务名>` 建目录并写 `session.json` | 目录名形如 `20261214-101530-订单冒烟` |
 | R2 | 会话目录内所有命令天然隔离（`.aat/`、`tests/`、报告各自独立） | 两会话并发 `pipeline` 互不干扰 |
 | R3 | 非会话目录：命令照常，但 `doctor`/`pipeline` 给一行提示 | 提示文案含 `session new` |
-| R4 | `clean --older <N>d` / `--all` 只清 `.aat/runs/` | decisions、plan、报告不受影响 |
+| R4 | 并发两会话各自 `run`：run-id 不同、报告不串轮 | 两份报告互不含对方用例 |
 | R5 | 并发两会话各自 `run`：run-id 不同、报告不串轮 | 两份报告互不含对方用例 |
 | R6 | 文档：`docs/09` 加"多会话并行"一节；skill 里提示先建会话目录 | 能照着做 |
 
@@ -137,8 +135,7 @@ aatpy clean --all           # 清本会话所有轮次（保留 decisions 与报
 | A1 | `session new` 两次（不同任务名）→ 两个目录，各含 `session.json` |
 | A2 | 两会话同时 `pipeline` → 都成功，各自 `test-report/` 与 `.aat/runs/` 互不可见 |
 | A3 | 在无 `session.json` 的目录跑 `doctor` → 有一行提示但 exit 0 |
-| A4 | `clean --older 1d` 删掉旧轮次，`decisions/` 与 `plan.json` 仍在 |
-| A5 | `python tools/check.py` 全绿，新增测试 ≥ 4 条 |
+| A4 | `python tools/check.py` 全绿，新增测试 ≥ 4 条 |
 
 ## 8. Phase 2（可选，不急）
 
@@ -153,14 +150,14 @@ aatpy clean --all           # 清本会话所有轮次（保留 decisions 与报
 | Q1 | 会话目录放在哪：工作区 `sessions/` 还是用户指定路径 | 默认 `./sessions/`，可用 `--dir` 改 |
 | Q2 | 任务名重复（同名不同秒）怎么处理 | 允许；目录名含时间戳已唯一 |
 | Q3 | 要不要支持"从已有工程复制一份作为会话" | 先不做，`cp -R` 即可 |
-| Q4 | `clean` 默认保留几天 | 7 天 |
+| Q4 | 会话目录攒多了怎么办 | 不做自动清理；使用者自行归档/删除 |
 
 ## 10. 工作量
 
 | 部分 | 改动 |
 |---|---|
-| 新增 | `aatpy/cli/commands/session.py`（new）、`aatpy/cli/commands/clean.py`（约 120 行） |
+| 新增 | `aatpy/cli/commands/session.py`（约 80 行） |
 | 接线 | `doctor` / `pipeline` 各加一行提示（约 10 行） |
 | 文档 | 本篇 + `docs/09` 一节 + skill 提示 |
-| 测试 | ≥ 4 条（建目录、隔离、提示、清理） |
+| 测试 | ≥ 4 条（建目录、隔离、提示、schema） |
 | 估时 | 1–2 小时 |
