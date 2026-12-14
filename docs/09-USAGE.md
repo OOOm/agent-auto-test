@@ -28,7 +28,7 @@
 把安装包丢给它就行——比如在 CodeBuddy 里说：
 
 ```
-这个包你装一下：D:\share\agent-auto-test-v0.6.3-python-3.12-win_amd64.zip
+这个包你装一下：D:\share\agent-auto-test-v0.7.0-python-3.12-win_amd64.zip
 装完把环境自检结果给我
 ```
 
@@ -209,25 +209,24 @@ cd sessions\20261214-101530-订单冒烟
 - 会话目录不自动清理：要归档就把整个目录打包（含 `test-report/` 和 `.aat/`），要删就整个删
 - 不在会话目录里也能跑（老工程兼容），只是 `doctor` 和 `pipeline` 会多一行提示
 
-## 验证码：先本地 OCR，认不出就问你
+## 验证码：截下来交给模型自己读
 
 ```bash
-aatpy.cmd login --url <登录页> \
-  --captcha-selector "#captchaImg" \
-  --captcha-input "#captcha" --submit "#loginBtn" \
+aatpy.cmd login --url <登录页> --session login \
+  --user-selector "#user" --user <账号> \
+  --password-selector "#pwd" --password <密码> \
+  --captcha-selector "#captchaImg" --captcha-input "#captcha" --submit "#loginBtn" \
   --save auth-state.json
 ```
 
-流程：
+1. 它会填账号密码、截验证码到 `.aat/login/captcha.png`，然后以退出码 `4` 停下
+2. **AI 自己读那张图**（多模态能力，不需要 OCR），读出后回填：
+   `aatpy.cmd login ... --session login --captcha 1870 --save auth-state.json`
+3. 同一条 `--session` 复用页面——**验证码不会变**（不要重新 open）
 
-1. 截验证码图片到 `.aat/login/captcha.png`
-2. **本地 OCR 试一次**（有 `tesseract` 就用；Windows 上还能用系统自带 OCR）
-3. 认出来了 → 自动填、自动点、验证成功 → 存登录态
-4. **认不出来** → 退出码 `4`，把图片路径给你，问"这个图片的验证码是多少？"
-   你把图发给用户，拿到答案后重跑：`aatpy login --url ... --captcha 3f8a`
-
-OCR 是可选的：`doctor` 会显示有没有可用后端（没有也不影响，直接问你）。
-**不装任何模型**——模型动辄几十 MB，还要原生 DLL，公司机的应用控制会拦。
+> 之前试过本地 OCR（tesseract / Windows 自带）：对这类扭曲验证码识别率太低，
+> Windows OCR 实测直接返回空。多模态模型读图更准，也少一个依赖。
+> 读不清时再问用户。
 
 ## 需要登录的页面怎么测
 
@@ -346,4 +345,4 @@ aatpy.cmd pipeline --check                :: 一条命令：gen → verify → r
 
 退出码：`0` 通过 · `1` 内容不达标 · `2` 用法错 · `3` 环境问题 · `4` 需要人工（已定义，当前没有命令会返回）。
 
-> 最后核对：v0.6.3 · 2026-12-14 · 对应 aatpy 20 命令 / 251 测试
+> 最后核对：v0.7.0 · 2026-12-14 · 对应 aatpy 20 命令 / 251 测试

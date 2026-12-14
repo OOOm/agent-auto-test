@@ -102,13 +102,6 @@ def probe_cli(cfg):
     return {"name": "playwright", "ok": True, "blocking": True, "detail": f"cli {proc.stdout.strip()[:20]}", "fix": ""}
 
 
-def ocr_note() -> str:
-    """本地 OCR 是可选能力：有就写进输出，没有就不提（不改探针数量与退出码）。"""
-    from aatpy.core import ocr as ocr_mod
-    backends = ocr_mod.available()
-    return ("本地 OCR：" + "、".join(backends)) if backends else ""
-
-
 def probe_browser():
     for channel, path in _candidates():
         if Path(path).exists():
@@ -141,7 +134,9 @@ def probe_target(ctx):
         return {"name": "target", "ok": True, "blocking": False,
                 "detail": "没配 baseUrl（跳过连通性检查）", "fix": ""}
     ok, why = reachable(base)
-    return {"name": "target", "ok": ok, "blocking": False, "detail": f"{base} → {why}",
+    demo = base.rstrip("/") == "http://127.0.0.1:4173"
+    return {"name": "target", "ok": ok, "blocking": False,
+            "detail": f"{base} → {why}" + ("（还是演示默认地址，记得改成你的站点）" if demo else ""),
             "fix": "" if ok else "站点连不上：确认地址/端口、是否要走 VPN、服务是否已启动"}
 
 
@@ -165,9 +160,6 @@ def render(d):
         lines.append(f"  [{mark}] {p['name']:<12} {p['detail']}")
         if not p["ok"] and p["fix"]:
             lines.append(f"         修复：{p['fix']}")
-    note = ocr_note()
-    if note:
-        lines += ["", f"  {note}（验证码可自动识别；认不出会问你）"]
     if (d.get("session") or {}).get("hint"):
         lines += ["", d["session"]["hint"]]
     return "\n".join(lines)

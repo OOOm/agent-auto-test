@@ -1,4 +1,5 @@
 """install —— 把 Python 版装到某个 skills 目录（默认 ~/.dsh/skills/aatpy）。"""
+import json
 import shutil
 from pathlib import Path
 
@@ -15,12 +16,36 @@ description: 给 Web 页面或业务流程写、跑、修端到端自动化测�
 
 # AI 辅助 Web 端到端测试（Python 版）
 
+## 硬规则（任何时候都不许违反）
+
+0. **不许修改工具自身**（`aatpy/` 下的任何文件、`aatpy.cmd`、`aatpy-mode.cmd`）。
+   遇到工具 bug：把命令、输出、报错原样告诉用户，不要自己打补丁——
+   你改的是用户的安装，下次装回来还会冲突。
+1. **每个任务从 `aatpy session new --name <任务>` 开始**，不要自己 `mkdir`
+   （名字必须是 `<时间戳>-<任务名>`，放在 `sessions/` 下；已经建了用 `aatpy session adopt`）。
+2. **不许写一次性脚本**（`*.js` / `*.py` / `*.mjs`）去替代命令。
+   要探索用 `aatpy do ...`，要批量页面用 `aatpy smoke --pages`，要回归用 `plan → gen → run`。
+3. `plan` 是唯一必须人确认的关；不许自己改 `plan.json` 里的期望值。
+4. 失败必须给证据（截图 / 事件流 / trace），`report --check` 会拒没有证据的失败。
+5. exit 3（环境）与 exit 4（需人工）**停下来问人**，不许自己想办法绕过。
+6. 不许手改 `tests/` 下的生成物（`verify` 会抓到）。
+7. 站点连不上（`env.site-unreachable`）先确认地址/VPN/服务，别改测试去"适配"打不开的页面。
+8. 拿不准的锚点要**带截图问人**，不许自己猜。
+
+> 想确认现在走到哪一步、下一条该跑什么：`aatpy status`。
+
 ## 职责边界
 
 你**只做决策**，不做执行。执行全部由命令完成，因为命令幂等、有日志、可审计。
 
 - 你决定：测什么、用哪个锚点、期望什么值、红了算谁的问题、这轮没测什么
 - 命令决定：怎么点、怎么等、证据存哪、报告长什么样
+
+## 数据契约（要自己拼 JSON 时先看这里）
+
+本目录带了 `DATA-MODEL.md`（`plan.json` / `results.json` / `decision.json` / `facts` 结构）
+与 `CLI-CONTRACT.md`（每个命令的参数、退出码、错误码）。
+**不要靠读源码猜格式**——文档里都有。
 
 ## 命令
 
@@ -137,8 +162,9 @@ aatpy session adopt --name 查询冒烟    # 把当前目录改名并挪进 sess
 { "browser": { "driver": "cli", "cli": "npx -y @playwright/cli" } }
 ```
 
-`driver=cli` 用 `@playwright/cli`（Node）驱动浏览器，**不需要 greenlet**；`recon` 已支持，
-`run` 仍在迁移——先确认 `aatpy recon --url <url>` 能出锚点，再谈跑用例。
+`driver=cli` 用 `@playwright/cli` 驱动浏览器（`recon` / `do` / `smoke` 用它）；
+`run` 用的是另一个开关 `runner.kind=playwright-node`（Node 执行器）——两个都不需要 greenlet。
+新建工程默认就是这两项，不用改；只有看老工程时才需要检查。
 
 ## 卡住时的替代路径（别自己写脚本）
 
@@ -147,7 +173,7 @@ aatpy session adopt --name 查询冒烟    # 把当前目录改名并挪进 sess
 
 | 卡在哪 | 换成 |
 |---|---|
-| 需要登录（验证码/扫码） | `aatpy login --url <登录页> --captcha-selector <css> --save auth-state.json`：本地 OCR 先试；**认不出会以 exit 4 抛出 `human.captcha-required`，并把验证码图片路径给你** → 你把图片发给用户问"这是多少"，拿到后重跑 `aatpy login --url ... --captcha <答案>`（可加 `--captcha-input/--submit` 自动填） |
+| 需要登录（验证码/扫码） | `aatpy login --url <登录页> --captcha-selector <css> --session login --save auth-state.json`：它会截验证码并以 exit 4 抛出 `human.captcha-required` + 图片路径。**你是多模态模型：直接读那张图**，读出验证码后重跑 `aatpy login ... --session login --captcha <答案> --save auth-state.json`（同一条 session，验证码不会变）。读不清再问用户 |
 | 探不到页面（没登录/SPA） | 同上，先复用会话；或 `aatpy do snapshot --session smoke` 看当前页面有什么 |
 | 只想点一下看看 | `aatpy do click "查询" --session smoke` / `do shot`，证据落 `.aat/explore/` |
 | 就是要跑一批页面 | `aatpy smoke --pages pages.json`（`[{"title":"派工人员","url":"/#/personManage"}]`） |
@@ -171,14 +197,6 @@ aatpy session adopt --name 查询冒烟    # 把当前目录改名并挪进 sess
 没有候选的（`anchor-missing`）就照原文问："页面上的「导出报表」在哪一层？"，
 必要时让对方截图标位置。
 
-## 硬规则
-
-- `plan` 是唯一必须人确认的关；不许自己改 `plan.json` 里的期望值
-- 失败必须给证据（截图 / 事件流 / trace），`report --check` 会拒没有证据的失败
-- exit 3（环境）与 exit 4（需人工）**停下来问人**，不许自己想办法绕过
-- 不许手改 `tests/` 下的生成物（`verify` 会抓到）
-- 站点连不上（`env.site-unreachable`）先确认地址/VPN/服务，别改测试去"适配"一个打不开的页面
-
 详见本目录的 `USAGE.md`。
 """
 
@@ -193,7 +211,14 @@ def _asset_sources(root: Path) -> list[tuple[Path, str]]:
     if usage is None:
         raise content("找不到使用说明（docs/09-USAGE.md 或 USAGE.md）", code="content.source-missing",
                       fix="在仓库根目录跑 install；或确认 skill 目录里有 USAGE.md")
-    return [(requirements, "requirements.txt"), (usage, "USAGE.md")]
+    out = [(requirements, "requirements.txt"), (usage, "USAGE.md")]
+    # 数据契约：AI 要自己拼 results.json / plan.json 时得看得到结构，否则只能翻源码
+    for src_name, dst_name in (("03-DATA-MODEL.md", "DATA-MODEL.md"),
+                               ("02-CLI-CONTRACT.md", "CLI-CONTRACT.md")):
+        doc = root / "docs" / src_name
+        if doc.is_file():
+            out.append((doc, dst_name))
+    return out
 
 
 LAUNCHER_SH = """#!/bin/sh
@@ -278,6 +303,13 @@ def run(ctx):
     for asset_src, asset_name in assets_to_copy:
         shutil.copy2(asset_src, dest / asset_name)
         assets.append(asset_name)
+    # 工具自身文件的哈希清单：如果目标机上被 AI 手工改过，status 能报出来
+    import hashlib as _hashlib
+    manifest = {}
+    for f in (dest / "aatpy").rglob("*.py"):
+        manifest[str(f.relative_to(dest))] = _hashlib.sha256(f.read_bytes()).hexdigest()
+    (dest / "aatpy" / "manifest.json").write_text(
+        json.dumps(manifest, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
     (dest / "SKILL.md").write_text(SKILL_MD, encoding="utf-8")
     assets += write_launchers(dest)
 

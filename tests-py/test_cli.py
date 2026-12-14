@@ -1067,23 +1067,18 @@ class LoginCliTest(unittest.TestCase):
 
 
 class CaptchaLoginTest(unittest.TestCase):
-    """验证码：本地 OCR 试一次；认不出就把图片交给会话问人。"""
+    """验证码：截下来交给多模态模型读图；同一 session 回填后继续（不重新 open）。"""
 
-    def _mock(self, drv, shot_ok=True, ocr_text=None):
-        instance = drv.return_value
-        instance.element_screenshot.return_value = shot_ok
-        instance.run_code.side_effect = lambda js: {"url": "http://x/#/login", "keys": 0, "pwd": 1}
-        return instance
-
-    def test_no_ocr_backend_asks_human(self):
+    def test_no_captcha_answer_asks_with_image(self):
         from unittest.mock import patch as _patch
         with tempfile.TemporaryDirectory() as d:
             root = Path(d)
-            (root / ".aat").mkdir()
             with _patch("aatpy.cli.commands.login.CliDriver") as drv, \
-                 _patch("aatpy.cli.commands.login.ocr.recognize", return_value=(None, "")):
-                self._mock(drv)
-                rc, out, err = run_cli(["login", "--url", "http://x/#/login",
+                 _patch("aatpy.cli.commands.login.time.sleep", lambda s: None):
+                instance = drv.return_value
+                instance.element_screenshot.return_value = True
+                instance.run_code.return_value = {"url": "http://x/#/login", "keys": 0, "pwd": 1}
+                rc, out, err = run_cli(["login", "--url", "http://x/#/login", "--session", "login",
                                         "--captcha-selector", "#captcha",
                                         "--cwd", d, "--no-log"])
             self.assertEqual(rc, 4, err)
@@ -1093,36 +1088,38 @@ class CaptchaLoginTest(unittest.TestCase):
             self.assertEqual(q["kind"], "captcha")
             self.assertIn("captcha.png", q["image"])
             self.assertIn("--captcha", q["then"])
+            self.assertIn("--session login", q["then"])
 
-    def test_ocr_hit_fills_and_saves(self):
+    def test_given_captcha_fills_without_reopen(self):
         from unittest.mock import patch as _patch
         with tempfile.TemporaryDirectory() as d:
-            root = Path(d)
             seq = [{"url": "http://x/#/login", "keys": 0, "pwd": 1},
                    {"url": "http://x/#/home", "keys": 2, "pwd": 0}]
             with _patch("aatpy.cli.commands.login.CliDriver") as drv, \
-                 _patch("aatpy.cli.commands.login.ocr.recognize", return_value=("ab12", "tesseract")), \
                  _patch("aatpy.cli.commands.login.time.sleep", lambda s: None):
-                instance = self._mock(drv)
+                instance = drv.return_value
                 instance.run_code.side_effect = lambda js: seq.pop(0) if seq else {"url": "http://x/#/home", "keys": 2, "pwd": 0}
                 instance.save_state.side_effect = lambda p: Path(p).write_text("{}", encoding="utf-8")
-                rc, out, err = run_cli(["login", "--url", "http://x/#/login",
-                                        "--captcha-selector", "#captcha",
-                                        "--captcha-input", "#code", "--submit", "#ok",
-                                        "--save", "auth.json", "--cwd", d, "--no-log", "--json"])
+                rc, out, err = run_cli(["login", "--url", "http://x/#/login", "--session", "login",
+                                        "--captcha", "1870", "--captcha-input", "#code",
+                                        "--submit", "#ok", "--save", "auth.json",
+                                        "--cwd", d, "--no-log", "--json"])
             self.assertEqual(rc, 0, err)
-            self.assertEqual(json.loads(out)["ocr"]["text"], "ab12")
-            self.assertTrue((root / "auth.json").is_file())
+            instance.open.assert_not_called()          # 续跑不能重新导航，否则验证码变了
+            self.assertTrue((Path(d) / "auth.json").is_file())
 
-    def test_given_captcha_skips_ocr(self):
+    def test_user_password_selectors_filled(self):
         from unittest.mock import patch as _patch
         with tempfile.TemporaryDirectory() as d:
             with _patch("aatpy.cli.commands.login.CliDriver") as drv, \
-                 _patch("aatpy.cli.commands.login.ocr.recognize", side_effect=AssertionError("不该调 OCR")), \
-                 _patch("aatpy.cli.commands.login.time.sleep", lambda s: None):
-                instance = self._mock(drv)
-                instance.save_state.side_effect = lambda p: Path(p).write_text("{}", encoding="utf-8")
-                rc, out, err = run_cli(["login", "--url", "http://x/#/login",
-                                        "--captcha", "9999", "--save", "a.json",
-                                        "--cwd", d, "--no-log"])
-            self.assertEqual(rc, 0, err)
+                 _patch("aatpy.cli.commands.login.time.sleep", lambda s: None), \
+                 _patch("aatpy.cli.commands.login.time.time", side_effect=[0, 1, 2, 999]):
+                instance = drv.return_value
+                instance.run_code.return_value = {"url": "http://x/#/login", "keys": 0, "pwd": 1}
+                run_cli(["login", "--url", "http://x/#/login", "--session", "login",
+                         "--user-selector", "#u", "--user", "010400",
+                         "--password-selector", "#p", "--password", "pw",
+                         "--cwd", d, "--no-log"])
+            js = " ".join(str(c) for c in instance.run_code.call_args_list)
+            self.assertIn("010400", js)
+            self.assertIn("#u", js)

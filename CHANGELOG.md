@@ -2,6 +2,40 @@
 
 本项目按 [SemVer](https://semver.org/lang/zh-CN/) 打 tag：`0.x` 阶段 **次版本号**用于新能力，**修订号**用于修 bug。
 
+## v0.7.0（2026-12-14）· 按公司机复盘修 4 处 + 去掉 OCR
+
+公司机的 AI 复盘了我们暴露的问题，逐条对：
+
+### 1. SKILL 里写了过期的话
+
+"`run` 仍在迁移"——那是 v0.3.5 时代的话，v0.3.6 起 `run` 就有 Node 执行器了。
+AI 信了这句话，直接放弃 `run` 去手写脚本。**已改正，并把两个开关说清**：
+`browser.driver=cli`（探页面）与 `runner.kind=playwright-node`（跑用例）是两件事。
+
+### 2. 新工程默认 baseUrl 是演示地址
+
+`127.0.0.1:4173` 与被测站点无关，探活直接失败。`doctor` 现在会明说
+"还是演示默认地址，记得改成你的站点"。
+
+### 3. 数据契约文档没跟着装
+
+`results.json` / `plan.json` 格式在 `docs/03`，但 `install` 只复制 `USAGE.md`，
+AI 只能去读源码拼。现在 `install` 会一并复制 `DATA-MODEL.md` 与 `CLI-CONTRACT.md`。
+
+### 4. 去掉 OCR：多模态模型自己读图
+
+之前的本地 OCR（tesseract / Windows OCR）对这类验证码识别率低，
+Windows OCR 实测直接返回空；真正读出验证码的是模型自己。
+
+现在流程：`login` 填账号密码 + 截验证码 → exit 4 交出图片路径 →
+**模型自己读图** → `--captcha 1870` 回填（同一条 `--session`，验证码不会变）。
+
+### 5. 新命令 status
+
+`aatpy status`：当前走到哪一步、下一步命令、**跑偏警告**
+（自己 mkdir / 写了临时脚本 / 改了工具源码都会报出来——
+`install` 现在会写 `manifest.json` 记工具文件哈希）。
+
 ## v0.6.3（2026-12-14）· 目录命名：session new 是第一步，已建的能规整
 
 公司机上 AI 自己 `mkdir vclmop-smoke-20261214` 就开工了：名字不符合约定、也不在 `sessions/` 下。
