@@ -28,13 +28,13 @@ description: 给 Web 页面或业务流程写、跑、修端到端自动化测�
 # 本目录下有 .venv（推荐）
 PYTHONPATH=<本 skill 目录> <本 skill 目录>/.venv/bin/python -m aatpy <command>
 
-# 没有 .venv 时，用你自己的 Python（需已装 requirements.txt）
+# 没有 .venv 时，用你自己的 Python（先装本目录的 requirements.txt）
 PYTHONPATH=<本 skill 目录> python3 -m aatpy <command>
 ```
 
 `version` `doctor` `ingest` `plan`（lint/lock）`gen` `verify` `run` `triage` `decide`
 `recon` `replay` `log` `init` `install` `report`（--html / --check）
-`session`（new）
+`pipeline` `session`（new）
 
 **并行任务先 `session new`**：两个任务同时开工时，先 `aatpy session new --name <任务>` 建独立会话目录，再 `cd` 进去干活——各自 `.aat/`、`tests/`、`test-report/` 互不覆盖。不在会话目录里也能跑（老工程兼容），`doctor` / `pipeline` 只会多一行提示。
 
@@ -45,14 +45,14 @@ PYTHONPATH=<本 skill 目录> python3 -m aatpy <command>
 **Windows 离线包**（`agent-auto-test-python-3.12-win_amd64.zip`）
 
 1. 解压到任意目录，记住路径（记作 `<包>`）
-2. 跑 `<包>\install.cmd`（建 `.venv` + 离线装依赖 + 自检）
+2. 跑 `<包>\\install.cmd`（建 `.venv` + 离线装依赖 + 自检）
 3. 之后用 `<包>\\aatpy.cmd <命令>`，它等价于 `python -m aatpy`
 
 **有网环境**
 
 ```bash
-pip install -r requirements.txt
-python -m aatpy doctor
+pip install -r "<本 skill 目录>/requirements.txt"
+PYTHONPATH=<本 skill 目录> python3 -m aatpy doctor
 ```
 
 **自检通过的标准**：`doctor` 四项全绿（Python ≥3.10 / playwright / 系统 Chrome 或 Edge / pytest）。
@@ -116,8 +116,21 @@ python -m aatpy doctor
 - 不许手改 `tests/` 下的生成物（`verify` 会抓到）
 - 站点连不上（`env.site-unreachable`）先确认地址/VPN/服务，别改测试去"适配"一个打不开的页面
 
-详见 `docs/09-USAGE.md` 与 `docs/02-CLI-CONTRACT.md`。
+详见本目录的 `USAGE.md`。
 """
+
+
+def _asset_sources(root: Path) -> list[tuple[Path, str]]:
+    """要随包复制的清单/文档：源路径 → 目标文件名。"""
+    requirements = root / "requirements.txt"
+    if not requirements.is_file():
+        raise content("找不到依赖清单 requirements.txt", code="content.source-missing",
+                      fix="在仓库根目录跑 install；或确认 skill 目录里有 requirements.txt")
+    usage = next((p for p in (root / "docs" / "09-USAGE.md", root / "USAGE.md") if p.is_file()), None)
+    if usage is None:
+        raise content("找不到使用说明（docs/09-USAGE.md 或 USAGE.md）", code="content.source-missing",
+                      fix="在仓库根目录跑 install；或确认 skill 目录里有 USAGE.md")
+    return [(requirements, "requirements.txt"), (usage, "USAGE.md")]
 
 
 def run(ctx):
@@ -133,9 +146,11 @@ def run(ctx):
         raise content(f"已存在：{dest}", code="content.already-installed",
                       fix="要覆盖加 --force；保留旧版就直接用")
 
-    src = Path(__file__).resolve().parents[3] / "aatpy"   # aatpy/cli/commands/install.py → aatpy/
+    source_root = Path(__file__).resolve().parents[3]
+    src = source_root / "aatpy"   # aatpy/cli/commands/install.py → aatpy/
     if not src.is_dir():
         raise content("找不到 aatpy 源码目录", code="content.source-missing", fix="在仓库里跑这条命令")
+    assets_to_copy = _asset_sources(source_root)   # 先校验，别装了一半才发现缺文件
 
     dest.mkdir(parents=True, exist_ok=True)
     # 只替换我们自己写的内容：保留 .venv 这类环境产物（重建它要联网装依赖）
@@ -143,11 +158,18 @@ def run(ctx):
         shutil.rmtree(dest / "aatpy")
     # 包必须放在 dest/aatpy 下，`python -m aatpy` 才 import 得到
     shutil.copytree(src, dest / "aatpy", ignore=shutil.ignore_patterns("__pycache__", "*.pyc"))
+    # SKILL.md 会让人 `pip install -r requirements.txt`、看 USAGE.md：这两个必须真在目标目录里
+    assets = []
+    for asset_src, asset_name in assets_to_copy:
+        shutil.copy2(asset_src, dest / asset_name)
+        assets.append(asset_name)
     (dest / "SKILL.md").write_text(SKILL_MD, encoding="utf-8")
-    return {"data": {"dest": str(dest), "files": len(list((dest / "aatpy").rglob("*.py")))}, "exitCode": EXIT["OK"]}
+    return {"data": {"dest": str(dest), "files": len(list((dest / "aatpy").rglob("*.py"))),
+                     "assets": assets}, "exitCode": EXIT["OK"]}
 
 
 def render(d):
     return (f"已安装：{d['dest']}\n  aatpy/*.py：{d['files']}\n"
+            f"  requirements.txt / USAGE.md：已复制\n"
             f"用法：PYTHONPATH=<这个目录> <这个目录>/.venv/bin/python -m aatpy <command>\n"
-            f"（没有 .venv 就用你自己的 python3，需先装 requirements.txt）")
+            f"（没有 .venv 就用你自己的 python3，先 pip install -r requirements.txt）")

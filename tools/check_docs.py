@@ -18,6 +18,17 @@ STALE = [
     (re.compile(r"自检 0 error / 0 warn"), "改为可执行检查：python tools/check_docs.py"),
     (re.compile(r"脱敏（硬规则）|脱敏硬规则"), "DECISION-003：默认不脱敏，--redact 可选"),
 ]
+
+# 旧栈漂移的"危险词"：docs/ 与 README 里一律不许出现（P1-7/P2-5）。
+DANGER = [
+    (re.compile(r"playwright-test"), "旧 Node 测试栈已删除；Python 版用 pytest"),
+    (re.compile(r"@playwright/test"), "旧 Node 依赖已删除；Python 版用 pytest"),
+    (re.compile(r"\.mjs\b"), "旧 Node 实现文件；Python 版没有 .mjs"),
+    (re.compile(r"check-layers"), "已删除的旧检查脚本；分层检查不再存在"),
+    (re.compile(r"bin/aat\b"), "不存在的 Node CLI 入口；应写 python -m aatpy"),
+    (re.compile(r"SKILL\.md"), "不存在的独立 skill 文件；SKILL.md 由 aatpy install 生成"),
+]
+DANGER_FILES = [ROOT / "README.md"] + sorted(DOCS.rglob("*.md"))
 CONSISTENT = ["README.md", "SUMMARY.md", "docs/02-CLI-CONTRACT.md", "docs/06-ROADMAP.md"]
 RUNTIME_ARTIFACTS = {"summary.md"}
 
@@ -48,7 +59,7 @@ def main() -> int:
     ap.add_argument("--json", action="store_true")
     args = ap.parse_args()
 
-    errors, checked = [], {"files": 0, "links": 0, "refs": 0, "scanned": 0}
+    errors, checked = [], {"files": 0, "links": 0, "refs": 0, "scanned": 0, "danger": 0}
     files = sorted(p.name for p in DOCS.glob("*.md"))
     numbers = []
     for name in files:
@@ -102,6 +113,19 @@ def main() -> int:
             if idx is not None:
                 errors.append({"file": str(p.relative_to(ROOT)), "msg": f"过时说法（第 {idx + 1} 行）：{why}"})
 
+    for p in DANGER_FILES:
+        if not p.exists():
+            continue
+        text = p.read_text(encoding="utf-8", errors="ignore")
+        checked["danger"] += 1
+        for rx, why in DANGER:
+            for i, line in enumerate(text.split("\n")):
+                m = rx.search(line)
+                if m:
+                    errors.append({"file": str(p.relative_to(ROOT)),
+                                   "msg": f"危险词 `{m.group(0)}`（第 {i + 1} 行）：{why}"})
+                    break
+
     for f in CONSISTENT:
         p = ROOT / f
         if not p.exists():
@@ -116,7 +140,8 @@ def main() -> int:
         print(json.dumps({"ok": not errors, "checked": checked, "errors": errors}, ensure_ascii=False, indent=2))
     elif not errors:
         print(f"OK：{checked['files']} 篇文档 · {checked['links']} 条链接 · "
-              f"{checked['refs']} 处正文引用 · 扫描 {checked['scanned']} 个文件 · 0 问题")
+              f"{checked['refs']} 处正文引用 · 扫描 {checked['scanned']} 个文件 · "
+              f"危险词扫描 {checked['danger']} 个文件 · 0 问题")
     else:
         print(f"发现 {len(errors)} 个问题：")
         for e in errors:

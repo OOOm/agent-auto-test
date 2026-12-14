@@ -9,21 +9,14 @@
     "docs": "python3 tools/build_doc.py",
     "docs:check": "python3 tools/check_docs.py",
     "labels:check": "python3 tools/check_labels.py",
-    "check": "python3 tools/check.py && python3 tools/check_docs.py && python3 tools/check_labels.py",
+    "dist:check": "python3 tools/check_dist.py",
+    "check": "python3 tools/check.py && python3 tools/check_docs.py && python3 tools/check_labels.py && python3 tools/check_dist.py",
     "fixtures": "python3 tools/make-fixtures.py",
     "bundle": "python3 tools/build-offline-bundle.py --python 3.12",
     "arch": "python3 tools/render_arch.py"
   },
-  "devDependencies": {
-    "@playwright/cli": "^0.1.26",
-    "@playwright/test": "^1.66.0",
-    "playwright-core": "^1.63.0"
-  },
   "license": "MIT",
   "bin": {},
-  "engines": {
-    "node": ">=20"
-  },
   "repository": {
     "type": "git",
     "url": "git+https://github.com/OOOm/agent-auto-test.git"
