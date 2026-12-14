@@ -1,7 +1,10 @@
 """生成架构图（三张 SVG + 一页 HTML）：docs/assets/。
 
-与旧 render-arch.mjs 同布局、同文案；图是生成物，改布局就改这里。
+图源事实：docs/00（五层实际结构与当前真实边界）、docs/01（八阶段 / 4 类硬停）、
+docs/02（21 命令 / 退出码）、docs/08（目录树 / 命令数据流）、docs/05（两条执行器 / 两种浏览器驱动）。
+版本、命令数、测试数与测试文件数从仓库派生；只用标准库，不写时间戳/随机数，重复运行零 diff。
 """
+import ast
 import html
 import json
 import sys
@@ -23,28 +26,71 @@ DEFS = """
   </defs>"""
 
 
+def _command_count() -> int:
+    if str(ROOT) not in sys.path:
+        sys.path.insert(0, str(ROOT))
+    from aatpy.cli.registry import COMMANDS
+    return len(COMMANDS)
+
+
+def _test_file_count() -> int:
+    return len(list((ROOT / "tests-py").glob("test_*.py")))
+
+
+def _test_count() -> int:
+    total = 0
+    for path in sorted((ROOT / "tests-py").glob("test_*.py")):
+        tree = ast.parse(path.read_text(encoding="utf-8"))
+        for node in ast.walk(tree):
+            if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef)) and node.name.startswith("test_"):
+                total += 1
+    return total
+
+
+COMMANDS = _command_count()
+TEST_FILES = _test_file_count()
+TESTS = _test_count()
+FOOTER = f"v{VERSION} · {COMMANDS} 命令 · {TESTS} 测试 · {TEST_FILES} 个测试文件"
+
+
 def esc(s) -> str:
     return html.escape(str(s), quote=True)
 
 
-def box(x, y, w, h, title, sub=None, fill="#ffffff", stroke="#c9d1d9",
-        title_size=15, sub_size=12.5, accent="#1f6feb") -> str:
+def box(x, y, w, h, title, sub=None, *, fill="#ffffff", stroke="#c9d1d9",
+        title_size=15, sub_size=12.5, accent="#1f6feb", dash=False,
+        stroke_width=1.3) -> str:
     cx = x + w / 2
-    ty = y + h / 2 - 4 if sub else y + h / 2 + 5
-    sub_txt = (f'<text x="{cx}" y="{ty + 19}" text-anchor="middle" font-size="{sub_size}" '
-               f'fill="#57606a">{esc(sub)}</text>') if sub else ""
-    return f"""
-  <g>
-    <rect x="{x}" y="{y}" width="{w}" height="{h}" rx="8" fill="{fill}" stroke="{stroke}" stroke-width="1.2"/>
-    <text x="{cx}" y="{ty}" text-anchor="middle" font-size="{title_size}" font-weight="600" fill="{accent}">{esc(title)}</text>
-    {sub_txt}
-  </g>"""
+    subs = [line for line in str(sub or "").split("\n") if line]
+    line_h = sub_size + 4.5
+    block_h = title_size + 16 + (line_h * len(subs) if subs else 0)
+    top = y + (h - block_h) / 2
+    title_y = top + title_size
+    dash_attr = ' stroke-dasharray="5 4"' if dash else ""
+    lines = [
+        f'<rect x="{x}" y="{y}" width="{w}" height="{h}" rx="8" fill="{fill}" '
+        f'stroke="{stroke}" stroke-width="{stroke_width}"{dash_attr}/>',
+        f'<text x="{cx}" y="{title_y:.1f}" text-anchor="middle" font-size="{title_size}" '
+        f'font-weight="600" fill="{accent}">{esc(title)}</text>',
+    ]
+    for i, line in enumerate(subs):
+        ly = title_y + 18 + i * line_h
+        lines.append(f'<text x="{cx}" y="{ly:.1f}" text-anchor="middle" font-size="{sub_size}" '
+                     f'fill="#57606a">{esc(line)}</text>')
+    return "\n  <g>\n    " + "\n    ".join(lines) + "\n  </g>"
 
 
-def arrow(x1, y1, x2, y2, dashed=False, color="#8b949e") -> str:
-    dash = 'stroke-dasharray="4 3"' if dashed else ""
+def arrow(x1, y1, x2, y2, dashed=False, color="#8b949e", marker="arrow") -> str:
+    dash = ' stroke-dasharray="4 3"' if dashed else ""
     return (f'\n  <line x1="{x1}" y1="{y1}" x2="{x2}" y2="{y2}" stroke="{color}" stroke-width="1.4" '
-            f'{dash} marker-end="url(#arrow)"/>')
+            f'{dash} marker-end="url(#{marker})"/>')
+
+
+def path_arrow(points, *, dashed=True, color="#cf222e", marker="arrowRed") -> str:
+    d = "M " + " L ".join(f"{x} {y}" for x, y in points)
+    dash = ' stroke-dasharray="4 3"' if dashed else ""
+    return (f'\n  <path d="{d}" fill="none" stroke="{color}" stroke-width="1.4"'
+            f'{dash} marker-end="url(#{marker})"/>')
 
 
 def label(x, y, text, size=12.5, fill="#57606a", anchor="start", weight=400) -> str:
@@ -52,8 +98,17 @@ def label(x, y, text, size=12.5, fill="#57606a", anchor="start", weight=400) -> 
             f'font-weight="{weight}">{esc(text)}</text>')
 
 
+def note(x, y, text, size=12.5, fill="#57606a", weight=400, anchor="start") -> str:
+    return label(x, y, text, size=size, fill=fill, weight=weight, anchor=anchor)
+
+
 def section_title(x, y, num, text) -> str:
-    return label(x, y, num, size=13, fill="#8b949e", weight=700) + label(x + 26, y, text, size=16, fill="#1f2328", weight=600)
+    return label(x, y, num, size=13, fill="#8b949e", weight=700) + label(
+        x + 26, y, text, size=16, fill="#1f2328", weight=600)
+
+
+def footer(y) -> str:
+    return note(60, y, FOOTER + " · 图源 tools/render_arch.py", size=12, fill="#57606a")
 
 
 def wrap(w, h, parts) -> tuple[str, int, int]:
@@ -65,99 +120,188 @@ def wrap(w, h, parts) -> tuple[str, int, int]:
 
 def layers_svg():
     w, parts = 1240, []
-    parts.append(section_title(60, 44, "01", "分层：依赖只能向下"))
-    parts.append(box(60, 62, 1120, 76,
+    parts.append(section_title(60, 44, "01", "五层实际结构：依赖只能向下，模型只做决策"))
+    parts.append(box(60, 62, 1120, 70,
                      "模型（CodeBuddy 里的 AI）—— 只做决策，不写 locator、不改生成物",
-                     "SKILL.md · references/ · plan.json（人确认的清单）",
-                     fill="#f6f8fa", accent="#1f2328"))
-    parts.append(arrow(620, 138, 620, 168))
-    layers = [
-        ("aatpy/__main__.py", "入口 · 参数解析 · 渲染 · 收口退出码（全仓唯一 sys.exit 出口）", 64),
-        ("aatpy/cli/", "命令注册表 · 参数解析 · 人读渲染", 64),
-        ("aatpy/core/", "errors · paths · config · audit · facts · plan · gen · verify · triage · report（纯逻辑）", 84),
-        ("aatpy/adapters/", "runner（pytest-playwright）· browser（playwright 同步 API）", 84),
-        ("schemas/", "6 份 JSON Schema：facts / plan / run / triage / decision / log", 56),
-    ]
-    y = 168
-    for title, sub, h in layers:
-        parts.append(box(60, y, 1120, h, title, sub, fill="#ffffff"))
-        y += h + 12
+                     "内嵌 SKILL_MD · plan.json（人确认的清单）· .aat/decisions/（决策记录）",
+                     fill="#f6f8fa", accent="#1f2328", title_size=15))
 
-    out_y = y + 24
-    parts.append(label(60, out_y - 8, "产物（谁写谁负责，.aat/ 不进版本库）", size=13, fill="#57606a", weight=600))
-    outs = [(".aat/facts/*.json", "recon 写：带编号的锚点"),
-            ("plan.json", "人确认：测什么（唯一真相）"),
-            ("tests/ · support/", "gen 写：不许手改"),
-            ("test-report/", "report 写：三段式报告")]
-    bw = 268
-    for i, (t, s) in enumerate(outs):
-        parts.append(box(60 + i * (bw + 16), out_y, bw, 58, t, s, fill="#f6f8fa", accent="#0a3069",
-                         title_size=13.5, sub_size=11.5))
-    return wrap(w, out_y + 58 + 34, parts)
+    cli_y, cli_h = 150, 76
+    core_y, core_h = 240, 122
+    tpl_y, tpl_h = 376, 62
+    sca_y, sca_h = 452, 62
+    tst_y, tst_h = 528, 62
+    parts.append(arrow(620, 134, 620, 148))
+    parts.append(box(60, cli_y, 1120, cli_h,
+                     "① cli · aatpy/__main__.py · aatpy/cli/",
+                     "main.py：解析 → 建 logger → 调命令 → 渲染 → 收口退出码（全仓唯一出口）；args.py：argv / 白名单\n"
+                     "registry.py：21 命令表 + load() / implemented()；commands/：一命令一文件（21 个命令）"))
+    parts.append(arrow(620, cli_y + cli_h + 2, 620, core_y - 2))
+    parts.append(box(60, core_y, 1120, core_h,
+                     "② core · aatpy/core/ + aatpy/ingest/ 输入解析",
+                     "plan · gen · gen_node · runner · node_runner · triage · report · audit · anchors · clidriver · browser_session · setup_refs · redact · net · annotate …\n"
+                     "ingest/：xlsx · docx · columns · index（零依赖 zip/XML 输入解析）；templates/ 证据层在下一层\n"
+                     "当前真实边界：core 仍直接 import playwright / net / subprocess（annotate · clidriver · recon · run · node_runner · doctor）；\n"
+                     "无独立适配器层；两条执行器 pytest / Node 与两种浏览器驱动 CLI / pytest 按配置分支；verify 是 cli 命令、不在 core",
+                     sub_size=12))
+    parts.append(arrow(620, core_y + core_h + 2, 620, tpl_y - 2))
+    parts.append(box(60, tpl_y, 1120, tpl_h,
+                     "③ templates · aatpy/templates/",
+                     "evidence.py · evidence.ts：gen 原样拷进项目的证据层（写盘前脱敏；Node 原始事件边界见 N7）"))
+    parts.append(arrow(620, tpl_y + tpl_h + 2, 620, sca_y - 2))
+    parts.append(box(60, sca_y, 1120, sca_h,
+                     "④ scaffold · init.py 内联模板 + 仓库根 scaffold/",
+                     "可跑 demo 工程，验收用；不随安装产物分发"))
+    parts.append(arrow(620, sca_y + sca_h + 2, 620, tst_y - 2))
+    parts.append(box(60, tst_y, 1120, tst_h,
+                     "⑤ tests-py · 离线测试",
+                     f"{TEST_FILES} 个测试文件 / {TESTS} 项 unittest（从仓库派生）；不碰网络与浏览器"))
+
+    parts.append(note(60, 622, "产物（谁写谁负责；.aat/ 与 test-report/ 不进版本库）", size=13, fill="#57606a", weight=600))
+    prod_y, prod_h, prod_w, gap = 636, 64, 271, 12
+    products = [
+        (".aat/facts/*.json", "recon：带编号的锚点（facts）"),
+        ("plan.json", "人确认：测什么（唯一真相）"),
+        ("tests/ · support/", "gen：生成物，不许手改"),
+        ("test-report/", "report：三段式报告 + 证据"),
+    ]
+    for idx, (title, sub) in enumerate(products):
+        x = 60 + idx * (prod_w + gap)
+        parts.append(box(x, prod_y, prod_w, prod_h, title, sub, title_size=14, sub_size=12,
+                         fill="#f6f8fa", accent="#1f2328"))
+
+    parts.append(note(60, 730, "两条执行路径：runner.kind=playwright-node（默认）/ pytest；两种浏览器驱动：browser.driver=cli（默认）/ pytest。", size=12.5))
+    parts.append(note(60, 754, "当前实现：单栈按配置分支；core 仍直接 import playwright / net / subprocess（annotate · clidriver · recon · run · node_runner · doctor）；无独立适配器层；无外部结构文件。", size=12.5))
+    parts.append(note(60, 778, "事实源：docs/00-ARCHITECTURE.md（五层 / 真实边界）· docs/08-IMPLEMENTATION.md（目录 / 模块 / 数据流）· docs/05-ADAPTERS.md（换栈清单）", size=12))
+    parts.append(footer(806))
+    return wrap(w, 826, parts)
 
 
 def flow_svg():
     w, parts = 1240, []
-    parts.append(section_title(60, 44, "02", "一条命令的数据流"))
-    steps = ["argv", "args\n解析", "config\n读取", "命令模块", "core / adapters", "schema\n校验", "audit.end\n+ 渲染", "退出码"]
-    bw, gap, y = 128, 16, 80
-    for i, s in enumerate(steps):
-        x = 60 + i * (bw + gap)
-        title, _, sub = s.partition("\n")
-        parts.append(box(x, y, bw, 66, title, sub, fill="#eef4ff" if i == 3 else "#ffffff",
-                         title_size=13.5, sub_size=11.5))
-        if i < len(steps) - 1:
-            parts.append(arrow(x + bw + 2, y + 33, x + bw + gap - 2, y + 33))
-    parts.append(label(60, y + 104, "失败一律走 AatError：code 前缀决定退出码（usage 2 / content 1 / env 3 / human 4 / internal 1），诊断进 stderr。", size=13))
-    parts.append(label(60, y + 126, "--json 时 stdout 只写一行 JSON（成功是 data，失败是 {error:{code,message,fix,detail}}），消费方永远能 JSON.parse。", size=13))
-    return wrap(w, y + 160, parts)
+    parts.append(section_title(60, 44, "02", "一条命令的数据流：先解析，再执行，最后统一收口退出码"))
+    steps = [
+        ("argv", "命令行参数\nlist[str]", 128),
+        ("args 解析", "白名单 / BOOL\nCOMMAND_FLAGS", 128),
+        ("config 读取", "registry.load\n→ load_config", 128),
+        ("commands/<cmd>", "command.start\n（建 logger 后）", 128),
+        ("core/ingest", "纯逻辑 / 输入解析\n单栈按配置分支", 128),
+        ("产物落盘", "facts · plan · tests\n· runs · report", 128),
+        ("command.end+渲染", "--json 一行\n成功/失败都收口", 128),
+        ("退出码", "usage 2 · content 1\nenv 3 · human 4\ninternal 1", 128),
+    ]
+    y, h = 78, 90
+    x = 60
+    for idx, (title, sub, bw) in enumerate(steps):
+        red = idx == 7
+        parts.append(box(x, y, bw, h, title, sub, title_size=13, sub_size=11.2,
+                         stroke="#cf222e" if red else "#c9d1d9",
+                         accent="#cf222e" if red else "#1f6feb"))
+        if idx < len(steps) - 1:
+            parts.append(arrow(x + bw + 1, y + h / 2, x + bw + 11, y + h / 2))
+        x += bw + 12
+
+    parts.append(note(60, 216, "失败统一走 AatError（未预期 → internal.unexpected）：usage 2 / content 1 / env 3 / human 4（login）/ internal 1；command.end 总会收口；诊断进 stderr。", size=12.5))
+    parts.append(note(60, 240, "--json 时 stdout 只写一行 JSON（成功 data；失败 {error:{code,message,fix}}）；--no-log 不建 .aat/logs/。", size=12.5))
+    parts.append(note(60, 264, "成功路径先输出 data / 渲染文本，再写 command.end；失败路径先写 browser.action / command.end，再输出错误并返回退出码。", size=12.5))
+    parts.append(note(60, 288, "当前实现单栈按配置分支：执行器 pytest / Node × 浏览器驱动 CLI / pytest；无独立适配器层；结构校验在 lint / verify 代码内完成；换栈清单见 docs/05-ADAPTERS.md。", size=12.5))
+    parts.append(footer(322))
+    return wrap(w, 342, parts)
 
 
 def stages_svg():
     w, parts = 1240, []
-    parts.append(section_title(60, 44, "03", "八个阶段：plan 是唯一必须人确认的关，四处硬停"))
-    stages = [("ingest", "可选：导入 Excel/Word", False), ("doctor", "环境体检", True),
-              ("recon", "看清页面 → 事实卡", True), ("plan", "清单 + 人确认", False),
-              ("gen", "按清单渲染", False), ("run", "执行", True),
-              ("triage", "失败归因", True), ("report", "交付闸门", False)]
-    bw, gap = 128, 12
-    for i, (name, sub, stop) in enumerate(stages):
-        x = 60 + i * (bw + gap)
-        parts.append(box(x, 78, bw, 74, name, sub,
-                         fill="#fff5f5" if stop else "#ffffff",
-                         stroke="#cf222e" if stop else "#c9d1d9",
-                         accent="#a40e26" if stop else "#1f6feb", title_size=14, sub_size=11))
-        if i < len(stages) - 1:
-            parts.append(arrow(x + bw + 1, 115, x + bw + gap - 1, 115))
-    parts.append(label(60, 180, "硬停（红框）：doctor 缺件 exit 3 · recon 需登录 exit 4 · run 需人工 exit 4 · triage 仍有未定性 exit 1。停下转述给人，不许自己想办法。", size=13, fill="#a40e26"))
-    parts.append(label(60, 204, "人确认：plan 是唯一必须人过的关；report 强制写「这一轮没测什么」，不写不出报告。", size=13))
-    parts.append(label(60, 228, "闭环反馈：triage 的结论回写 plan（用例错 → 改用例；产品坏 → 保留红），下一轮才不重复踩。", size=13))
-    return wrap(w, 262, parts)
+    parts.append(section_title(60, 44, "03", "八个阶段：plan 是唯一必须人确认的关，4 类硬停"))
+    stages = [
+        ("ingest", "可选：导入\nExcel / Word", False),
+        ("doctor", "环境体检\nexit 3", True),
+        ("recon", "看清页面\n→ 事实卡", True),
+        ("plan", "清单 + 人确认\n（待问转人工）", True),
+        ("gen", "按清单渲染\n+ verify", False),
+        ("run", "执行\nexit 3", True),
+        ("triage", "失败归因\n（未定性停问）", True),
+        ("report", "交付闸门\n--check / 兜底", True),
+    ]
+    y, h, bw, gap = 78, 88, 128, 12
+    for idx, (title, sub, red) in enumerate(stages):
+        x = 60 + idx * (bw + gap)
+        parts.append(box(x, y, bw, h, title, sub, title_size=15, sub_size=11.2,
+                         stroke="#cf222e" if red else "#c9d1d9",
+                         accent="#cf222e" if red else "#1f6feb",
+                         stroke_width=1.6 if red else 1.3))
+        if idx < len(stages) - 1:
+            parts.append(arrow(x + bw + 1, y + h / 2, x + bw + gap - 1, y + h / 2))
+
+    login_x, login_y, login_w, login_h = 374, 188, 204, 58
+    parts.append(box(login_x, login_y, login_w, login_h,
+                     "login 2.5（可选）", "验证码 / 登录超时 exit 4",
+                     title_size=13.5, sub_size=11.2, fill="#fff8f0",
+                     stroke="#cf222e", accent="#cf222e", dash=True, stroke_width=1.5))
+    parts.append(path_arrow([(404, y + h), (404, login_y - 2)]))
+    parts.append(path_arrow([(540, login_y - 2), (540, y + h + 2)]))
+    parts.append(note(620, 262, "（可选分支，不是第 9 个主阶段；红虚线 = 可能触发 4 类硬停）",
+                      size=11.5, anchor="middle"))
+
+    parts.append(note(60, 296, "硬停（4 类；红框 / 红虚线标出可能触发的阶段）：", size=13, fill="#cf222e", weight=600))
+    parts.append(note(60, 322, "① 环境缺件 exit 3（doctor / run / recon / do / login）· ② 需人工登录 exit 4（login 验证码 / 超时）", size=12.5))
+    parts.append(note(60, 346, "③ plan fill 待问锚点（.aat/questions/questions.json）· ④ report --check 不过，或 plan lint 同类违规两次", size=12.5))
+    parts.append(note(60, 370, "停止并把原文转述给人，不许自己想办法。", size=12.5))
+    parts.append(note(60, 400, "补充：plan 是唯一必须人确认的关（另算，不属 4 类硬停）；triage 未定性 → 停下问人，最终由 report --check 兜底拦截。", size=12.5))
+    parts.append(note(60, 424, "report 不写「这一轮没测什么」不出报告；闭环反馈：triage 结论回写 plan（用例错 → 改用例；产品坏 → 保留红），下一轮不重复踩。", size=12.5))
+    parts.append(footer(458))
+    return wrap(w, 478, parts)
 
 
-PAGE = """<!DOCTYPE html>
-<html lang="zh-CN"><head><meta charset="utf-8"><title>agent-auto-test · 架构图</title>
+PAGE = """<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>agent-auto-test 架构图 · v__VERSION__</title>
 <style>
-  body{{margin:0;background:#fff;color:#1f2328;
-       font:15px/1.7 -apple-system,BlinkMacSystemFont,"PingFang SC","Microsoft YaHei",sans-serif}}
-  .wrap{{max-width:1320px;margin:0 auto;padding:40px 32px 80px}}
-  h1{{font-size:26px;margin:0 0 6px}}
-  .sub{{color:#57606a;font-size:13px;margin-bottom:28px}}
-  figure{{margin:0 0 12px;padding:20px 16px;border:1px solid #e3e6ea;border-radius:12px}}
-  img{{display:block;width:100%;height:auto}}
-  figcaption{{margin-top:12px;color:#57606a;font-size:13px}}
-  @media print{{body{{padding:0}}.wrap{{padding:12px}}figure{{break-inside:avoid;border:0;padding:0 0 8px}}}}
-</style></head>
-<body><div class="wrap">
-  <h1>agent-auto-test · 架构图</h1>
-  <div class="sub">v{version} · 生成于 tools/render_arch.py · 与 docs/08-IMPLEMENTATION.md 同源</div>
-  <figure><img src="arch-layers.svg" alt="分层架构">
-    <figcaption><b>分层</b>：模型只做决策；入口只做参数与收口；<code>core</code> 不碰子进程；<code>adapters</code> 是唯一接触外部技术栈的地方。</figcaption></figure>
-  <figure><img src="arch-flow.svg" alt="一条命令的数据流">
-    <figcaption><b>数据流</b>：退出码由 <code>code</code> 前缀推导，命令不自己退出；<code>--json</code> 与失败路径都保证 stdout 可解析。</figcaption></figure>
-  <figure><img src="arch-stages.svg" alt="阶段链路">
-    <figcaption><b>阶段</b>：红框是硬停；<code>plan</code> 是唯一必须人过的关；<code>report</code> 不写"没测什么"就不出报告。</figcaption></figure>
-</div></body></html>"""
+  :root { color-scheme: light; }
+  body { margin: 0; padding: 32px 20px 48px; background: #ffffff; color: #1f2328;
+         font-family: -apple-system, BlinkMacSystemFont, "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", sans-serif; }
+  header, main, footer { max-width: 1280px; margin: 0 auto; }
+  h1 { font-size: 26px; margin: 0 0 8px; }
+  .meta { color: #57606a; font-size: 13.5px; line-height: 1.7; margin: 0 0 24px; }
+  code { background: #f6f8fa; border: 1px solid #d0d7de; border-radius: 4px; padding: 1px 5px; font-size: 0.92em; }
+  figure { margin: 0 0 28px; padding: 14px; border: 1px solid #d0d7de; border-radius: 10px; background: #ffffff; }
+  figure img { display: block; width: 100%; height: auto; }
+  figcaption { color: #57606a; font-size: 13px; line-height: 1.65; margin-top: 10px; }
+  footer { color: #57606a; font-size: 12.5px; border-top: 1px solid #d0d7de; padding-top: 12px; }
+</style>
+</head>
+<body>
+<header>
+  <h1>agent-auto-test 架构图</h1>
+  <p class="meta">v__VERSION__ · __COMMANDS__ 命令 / __TESTS__ 测试 / __TEST_FILES__ 个测试文件 · 由 <code>tools/render_arch.py</code> 生成，与 <code>docs/00-ARCHITECTURE.md</code>、<code>docs/08-IMPLEMENTATION.md</code> 同源</p>
+</header>
+<main>
+  <figure>
+    <img src="arch-layers.svg" alt="五层实际结构与当前真实边界">
+    <figcaption><b>五层</b>：cli → core → templates → scaffold → tests-py；模型只做决策、不写 locator、不改生成物；core 仍直接使用 playwright / net / subprocess（annotate · clidriver · recon · run · node_runner · doctor），无独立适配器层，两条执行器与两种浏览器驱动按配置分支。</figcaption>
+  </figure>
+  <figure>
+    <img src="arch-flow.svg" alt="一条命令的数据流">
+    <figcaption><b>数据流</b>：退出码由 <code>code</code> 前缀推导，命令不自己退出；<code>command.end</code> 总会收口；<code>--json</code> 与失败路径都保证 stdout 可解析；单栈按配置分支、无独立适配器层。</figcaption>
+  </figure>
+  <figure>
+    <img src="arch-stages.svg" alt="八个阶段、可选 login 2.5 与 4 类硬停">
+    <figcaption><b>阶段</b>：八个阶段 + 可选 <code>login 2.5</code>；红框 / 红虚线是 4 类硬停的可能触发阶段；<code>plan</code> 是唯一必须人确认的关；<code>triage</code> 未定性停下问人，<code>report --check</code> 兜底。</figcaption>
+  </figure>
+</main>
+<footer>v__VERSION__ · __COMMANDS__ 命令 · __TESTS__ 测试 · __TEST_FILES__ 个测试文件 · 图源 <code>tools/render_arch.py</code></footer>
+</body>
+</html>
+"""
+
+
+def render_page() -> str:
+    return (PAGE.replace("__VERSION__", esc(VERSION))
+                .replace("__COMMANDS__", str(COMMANDS))
+                .replace("__TESTS__", str(TESTS))
+                .replace("__TEST_FILES__", str(TEST_FILES)))
 
 
 def main() -> int:
@@ -165,9 +309,10 @@ def main() -> int:
     a, b, c = layers_svg(), flow_svg(), stages_svg()
     for name, (svg, _, _) in (("arch-layers.svg", a), ("arch-flow.svg", b), ("arch-stages.svg", c)):
         (OUT / name).write_text(svg, encoding="utf-8")
-    (OUT / "architecture.html").write_text(PAGE.format(version=VERSION), encoding="utf-8")
+    (OUT / "architecture.html").write_text(render_page(), encoding="utf-8")
     print("已生成：docs/assets/{arch-layers,arch-flow,arch-stages}.svg + architecture.html")
     print(f"  尺寸：{a[1]}×{a[2]} / {b[1]}×{b[2]} / {c[1]}×{c[2]}")
+    print(f"  派生：{FOOTER}")
     return 0
 
 

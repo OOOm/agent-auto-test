@@ -2,41 +2,46 @@
 
 Repository: OOOm/agent-auto-test
 Recorded by: ORCH-01
-Last verified: 2026-12-11
-Next review: when triggers, branch protection, release steps, or path filters change
+Last verified: 2026-12-15
+Next review: when triggers, branch protection, release steps, path filters, or release status / batching change
 
 ## Facts
 
 | # | Fact | Value | Status | Evidence |
 |---|---|---|---|---|
-| 1 | Triggers | `pull_request`（所有分支）+ `push` 到 `main`；单 job `offline checks` | verified | `.github/workflows/ci.yml`（2026-12-11 加） |
-| 2 | Cost per run | 本地全量 `npm run check`（Python 编译 + unittest + 文档）≈ 1 s；CI 单 job **15 s**（setup-python + setup-node） | verified | 本地实测；2026-12-11 的 CI run |
-| 3 | Required checks | **无法配置必过检查**：私有仓 + 免费计划，`branches/main/protection` 返回 403（需 GitHub Pro 或公开仓库）。现状靠协议：PR + Review APPROVE + CI 绿后合并 | unverified（平台不可达，已复现） | `gh api repos/OOOm/agent-auto-test/branches/main/protection` → 403 |
-| 4 | How a change lands | 规则：PR + Review APPROVE + CI 绿后由 Owner-Agent 合并，不直推。历史：初始化与改名两次直推发生在 Mission 之前 | verified | `git log --oneline main` |
-| 5 | How it ships | 不发 PyPI/npm；"交付"= 打 `vX.Y.Z` tag + GitHub Release + 离线 zip。已发：v0.1.0、v0.2.0（Node 时代）、v0.3.0（Python 唯一实现，附离线包）、**v0.3.1（审计修复版，17 命令 / 251 测试）** | verified | `git tag -l`；`gh release list`；`dist/*.zip` |
-| 6 | Docs and small changes | 无 path filter：docs 改动与代码改动同价（同一个 `offline checks` job） | verified | `.github/workflows/ci.yml` |
+| 1 | Triggers | `pull_request`（所有分支）+ `push` 到 `main`；单 job `offline checks`（步骤：`python tools/check.py` → `check_docs.py` → `check_labels.py`；`timeout-minutes: 5`；`concurrency` cancel-in-progress；无 path filter） | verified | `.github/workflows/ci.yml`（2026-12-15 核对）；PR #97 run `49346362104`、main run `49348499720` |
+| 2 | Cost per run | 本地 `python3 tools/check.py`（编译 + 592 tests）≈ **26–29 s**（2026-12-15 本机 27.3 s；003 收尾 26.1–28.9 s）；CI 单 job 近期实测 **26–46 s**：003 PR `49340101637` 39 s、`49343862444` 44 s、`49346362104` 46 s；003 的 main run `49348499720` 35 s；002 PR 26–37 s（5 runs：`49292760804`、`49297470510`、`49301378729`、`49306816695`、`49311172443`）；002 的 main run `49314024870` 44 s | verified | 本地 `time python3 tools/check.py`；`gh run list/view`（2026-12-15）；`missions/ATO-2026-002/flow/FLOW-REVIEW-001.md`、`missions/ATO-2026-003/flow/FLOW-REVIEW-001.md` |
+| 3 | Required checks | **无法配置必过检查**：私有仓 + 免费计划，`branches/main/protection` 返回 **403**（`Upgrade to GitHub Pro or make this repository public…`）；按 **DECISION-004**（默认 A：不设必过检查）以**协议合并**执行：PR + Review APPROVE + CI 绿 + DOC-SYNC 记录后由 Owner-Agent 合并；本轮不尝试平台变更 | unverified（平台不可达，已复现；协议替代已由 DECISION-004 接受） | `gh api repos/OOOm/agent-auto-test/branches/main/protection` → 403；`#12` MISSION-EVIDENCE（DECISION-004）；`docs/06-ROADMAP.md` 与本档案 |
+| 4 | How a change lands | 规则：PR + Review APPROVE + CI 绿 + DOC-SYNC 记录后由 Owner-Agent 合并，不直推；实证：PR #97 squash `dfa0e5a`（2026-12-15）、PR #94 squash `0173b27`（2026-12-14）；历史初始化与改名两次直推发生在 Mission 之前 | verified | `git log --oneline main`；`gh pr view 94/97`（MERGED）；`missions/ATO-2026-002/flow/FLOW-REVIEW-001.md`、`missions/ATO-2026-003/flow/FLOW-REVIEW-001.md` |
+| 5 | How it ships | 不发 PyPI/npm；"交付"= 打 `vX.Y.Z` tag + GitHub Release + 离线 zip（按需构建）。当前 latest tag/Release = **v0.8.0**；**v0.9.0 未发布**（无 v0.9.0 tag/Release；版本文件已是 0.9.0；仓库**无 dist**（无 `dist/` 目录））；历史已发范围 **v0.1.0–v0.8.0（24 个 tag / 24 个 Release）**。发布/SPEC 决策由 Human Owner 决定，本档案只记事实、不代决 | verified（发布状态事实；发布/SPEC 决定未做） | `git tag -l --sort=-v:refname`（latest v0.8.0，24 个）；`gh release list --limit 100`（latest v0.8.0，24 个）；`git tag -l v0.9.0` 空；`ls dist` 不存在；`aatpy/__init__.py` / `package.json` / `pyproject.toml` = 0.9.0 |
+| 6 | Docs and small changes | 无 path filter：docs / README / CHANGELOG / 本档案 / 锁文件改动与代码改动同价，都跑同一个 `offline checks` job（`check.py` → `check_docs.py` → `check_labels.py`）；无 docs-only 专用 job | verified | `.github/workflows/ci.yml`（无 `paths` 过滤、单 job 3 步）；2026-12-15 复核 |
 
 ## Batching plan derived from the profile
 
 ```text
-Expected runs per reviewable change: 3 change-request + 3 main（阶段级 PR，见下）
-Rule: 每个阶段一个 PR，阶段内 issue 分支的提交先落到阶段分支，检查通过后再开 PR；
-      PR 只开一次，review 意见折叠回去后合并；合并后不再向 main 补丁。
+Expected runs per reviewable change: 1 change-request + 1 main（单 Mission 单 PR；docs / 返工 push 会重跑同一 PR）
+Rule: 一个 Mission 一个 PR；PR 只开一次，review 意见与 docs 收尾折叠回同一 PR；合并后不再向 main 补丁；
+      PR + Review APPROVE + CI 绿 + DOC-SYNC 记录后由 Owner-Agent 合并
 Path-aware job: no（单 job 只跑离线检查，不跑浏览器；docs 与代码同价）
+Project tracking: 无 GitHub Project（#98 声明）；进度以 issue 状态、lane/* 标签、PR 与协议评论为准
 ```
 
-阶段划分（与 `missions/ATO-2026-001/MISSION.md` 的 issue 分组一致）：
+实际 batching（以 FLOW-REVIEW 记录为准）：
 
-| PR | 覆盖 issue | 内容 | 预期 CI |
-|---|---|---|---|
-| PR-A | #1 #2 #3 #4 | 架构定稿、文档口径修正、治理基线、离线 CI | 1 + 1 |
-| PR-B | #5 #6 #7 | M0 骨架、schemas、M1 事实层 | 1 + 1 |
-| PR-C | #8 #9 #10 #11 | M2 清单/执行、M3 归因交付、v0.1 验收与收尾 | 1 + 1 |
+| Mission | PR | PR runs | main runs | 说明 |
+|---|---|---|---|---|
+| ATO-2026-002 | #94 | 5 | 1 | 实际 **5+1**（5 PR + 1 main）；4 轮 REVISE 返工 push 各重跑同一 PR；目标 1+1 |
+| ATO-2026-003 | #97 | 3 | 1 | 实际 **3+1**（3 PR + 1 main）；2 次 docs-only 收尾（O1–O4、F1）重跑同一 PR；0 次代码 REVISE；目标 1+1 |
+| ATO-2026-004 | 本 PR | 目标 1 | 目标 1 | A0 文档/元数据；返工 push 只重跑同一 PR；实际由 FLOW-REVIEW 记录 |
+
+> `1 change-request + 1 main` 是目标而非硬上限：返工 / docs 收尾导致同一 PR 多次 run，不额外产生 main run；**002 实际 5+1、003 实际 3+1**，已列在上表。无 GitHub Project；不新建 Project 或 label。
 
 ## Unverified
 
-- Fact 3 的**结果已确认**（不可达），但"接受不设必过检查"需要 Human Owner 明确一次：公开仓库或升级 Pro 才能配 ruleset。当前按"协议合并"执行（见 DECISION-004）。
-- Fact 5 的**执行**：v0.1.0、v0.2.0 均已按此路径发布（tag + Release），本行可删
+- **Fact 3**：403 仍复现；不设必过检查已按 **DECISION-004** 接受（**协议合并**：PR + Review APPROVE + CI 绿 + DOC-SYNC 记录 → Owner-Agent 合并），未在平台配置必过检查；若仓库公开或升级 Pro，再评估 ruleset。不声称已配置 required checks。
+- **发布 / SPEC**：latest tag/Release = v0.8.0；v0.9.0 未发布；仓库无 dist（无 `dist/` 目录）；是否/何时发布 v0.9.0、构建离线包、SPEC 口径由 Human Owner 决定，本档案不代决、本 Mission 不创建 tag/Release。
+- **已知残差（非本档案 Facts 1–6；本 Mission 不修）**：`SKILL_MD` 内 `browser.cli` / `AATPY_NODE` 文案残差（`N10`；`aatpy/**` forbidden）；`package-lock.json` 根 `devDependencies` 与 `package.json` 漂移（`N11`；本 Mission 仅对齐两处根版本）；其他 N9/N7/N8/R3b/N6/N2 见 `docs/06-ROADMAP.md`。
+- **未新增自动验证**：GitHub Project API / 平台必过检查 / 发布动作均未执行、不伪造验证；CI 时间随运行波动，以上为 2026-12-15 的实测范围与 run id。
 
 ## Rules
 

@@ -162,7 +162,6 @@ agent-auto-test/
 - **`recon --auth-state` 注入失败摘要**：CLI 的 `addCookies`/`addInitScript` 步骤只给摘要、`open`/`goto` 只留清洗后的 URL/错误、超时只报子命令名；pytest 的 `new_context(storage_state)` 失败给 `env.auth-state-bad` 固定安全摘要（`原文已隐去`）、`add_init_script(sessionStorage)` 失败给 `env.browser-launch` 固定安全摘要，`launch`/`new_page`/`goto`/`collect`/`shot` 用 auth-state 值 + URL 凭据清洗；排障看步骤名、错误码与 `doctor`。**非注入步骤**（`launch`/`new_page`/`goto`/`collect`/`shot`/`close`）的清洗后文本不剥离脚本结构，可能保留静态 JS 关键字（如 `const stores`/`location.origin`）或 URL 形态值的裸路径片段（无已知 auth-state 值/完整 URL 凭据；见 [`docs/06-ROADMAP.md`](docs/06-ROADMAP.md) N9）；注入步骤失败只给固定安全摘要，校验错误只含 `target` + 固定 reason。
 - **配置写坏会让所有命令停下**：`.aat/config.json` 不是合法 JSON（或 `browser.cliSession` 不是非空字符串）时，任何命令（含 `version` / `log`）都报 `content.config-bad`（exit 1）——配置在读日志之前加载，所以连日志都没有。修好 JSON 或删掉它用默认值（`--no-log` 能绕过，但不建议）。
 - **`--help` 只打印命令的 name/summary/usage**，不列参数表；参数以 [`docs/02-CLI-CONTRACT.md`](docs/02-CLI-CONTRACT.md) 为准。
-- **`docs/assets/**` 架构图仍为旧版**（v0.3.0 / 17 命令 / 旧测试数 209 / 旧分层）：已登记延后（owner/trigger 见 [`docs/06-ROADMAP.md`](docs/06-ROADMAP.md) 欠账表）；以文字文档为准。
 - **离线 Python 栈需自备 wheels**：`requirements-pytest.txt` 随技能目录/离线包提供，但离线包只带默认 Node 栈的 `node/node_modules`；要离线跑 Python 执行器需另备 wheels（已登记延后）。
 - **只覆盖 Web UI**：接口测试、App、性能压测不在范围内；不支持 `.xls`/`.doc`（97-2003 二进制），请另存为 `.xlsx`/`.docx`。
 - **Windows 上未做完整实测**：离线包按 Windows 打的，第一次跑遇到环境问题请把 `doctor` 原文和窗口截图发回来；普通终端请保持 `PYTHONUTF8=1`（`aatpy.cmd` 已内置）。

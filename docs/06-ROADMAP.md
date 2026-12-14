@@ -145,19 +145,26 @@ python3 -m aatpy pipeline --check         # 有失败或闸门问题 → exit 1
 | 5 | 参数表三处维护 | `args.py` 的 `COMMAND_FLAGS`、命令文件的 `meta`、`main.py` 的 `SUMMARY` 各有一份 | 加命令时容易漂移；`tools/check_drift.py` 已把命令/参数与文档对账，但 `meta` 仍未消费 |
 | 6 | 会话进程清理 | 默认会话 keep-open，不自动清理残留浏览器进程 | 用 `do close` 显式收尾；如需自动清理需单独设计 |
 | 7 | 密码填表残余 | `--password-env`/`--password-stdin` 不进日志与 shell 历史，但填表 JS 仍经子进程参数传给 CLI | 在 CLI 支持 stdin/文件传值前，文档明示本机进程列表可见 |
-| 8 | 默认 `browser.cli` 依赖 npx | 离线环境要写本机/随包路径（离线包已随包 node） | 离线包安装时自动写 `browser.cli` |
+| 8 | 默认 `browser.cli` 依赖 npx | 默认命令 `npx -y @playwright/cli`；随包/离线环境由 `AATPY_NODE` 指向 `node_modules`，`vendored_cli()` 优先用随包 CLI，不会自动改 `browser.cli`；非随包环境才需 Node/npx 或显式 `browser.cli` | 文档已校正（`AATPY_NODE` 优先；不改行为）；`SKILL_MD` 文案残差见 N10 |
 
 ### 已登记延后（owner + trigger；本 Mission 不扩范围）
 
 | ID | 项 | 现状 | Owner | Trigger |
 |---|---|---|---|---|
-| G5 | `docs/assets/**` 架构图与 `tools/render_arch.py` 过期 | 三张图仍是 v0.3.0 / 17 命令 / 旧测试数 209 / 旧分层；`render_arch.py` 文案仍写不存在的 `adapters/`、`schemas/`；`docs/00`/`docs/08` 已注明以文字为准 | DISC-01（图源文案）+ DEV-01（脚本/重跑） | 下一次架构图/文档图刷新，或 v1.0 发布前；本 PR 不重跑图源 |
 | R3b | 离线 Python 栈 wheels | `requirements-pytest.txt` 已随 install/离线包复制、`check_install`/`check_dist` 已要求，但离线包只带默认 Node 栈的 `node/node_modules`，不含 Python 栈 wheels | DEV-01 + ORCH-01 | 首次出现「必须离线用 Python 执行器」的机器/需求时（构建机下载 win_amd64 wheels 并扩展 `check_dist.REQUIRED_WHEELS`） |
 | N6 | 漂移检查的语义覆盖 | `tools/check_drift.py` 只校验结构/词表/计数/版本/SKILL token；不校验 `--driver` 语义、文件是否真被复制、生成图是否过期（本 PR 通过单测与安装产物自检覆盖 R3/G2） | DEV-01 | 下一轮：把「安装资产 vs SKILL 声称」「文档里的 `--driver` 行为」抽成静态断言 |
 | N2 | `results.json.setup.login` 语义 | 取项目**最近一次** login 的 `state.json`，不校验本轮是否配置了 `browser.authState`（Packet §3.7.2 设计；文档口径已写明） | DISC-01（文档口径） | 若将来改为按本轮实际登录态生成 setup，再同步 docs/03/04 与 report |
 | N7 | 证据边界（页面文本 / path 段 / raw 报告 / test-results / trace / shots index / plan·smoke 输入） | **Owner-Agent 明确接受为 documented evidence-boundary residual（不构成 R10 豁免）**。保留业务/证据原文：页面正文（snapshot 节点、facts 锚点 `name`/`locator`、explore 文本非 URL 部分）、`recon --url` 的 path 段、用户显式 plan/smoke pages/非 URL `--name`/`--save`（及其派生标签）；**`.aat/runs/<id>/raw/`**（pytest `raw/report.json`、Node `raw/playwright-report.json`）、**`test-results/` 原始附件**、`trace.zip`、**`results.json` 的 `cases[].shotIndex[].label`**、**`.aat/runs/<id>/shots/index.jsonl`**、**`test-report/evidence/shots/index.jsonl`**（`report` 原样复制 shots）、`.aat/runs/<id>/events` 的 Node 原始事件与截图。**不自动脱敏**：raw 报告、test-results、trace.zip、shots 与 shots index、Node 原始 events；`report` 只对复制到 `test-report/evidence/events/*.jsonl` 的 events、`summary.md`、`report.html` 再脱敏（`results.json` 的 `collectError.stderr`/`cases[].error` 在 `run` 写盘前清洗）。`.aat/` 与 `test-report/` 外发前必须自审（raw/trace/shots 可能含 URL path、会话 token、业务数据与 plan 派生标签） | DEV-01 + DISC-01 | 首次需要外发含敏感路径/页面文本/raw/trace/shot 标签的证据时，或 v1.0 前评估路径/raw/trace/shot index 脱敏策略 |
 | N8 | 安全扫尾残差（CODE-REVIEW-004 非阻断观察；未扩代码范围） | ① R9 只收绝对 URL：`do click '/path?token=...'` 等相对 URL 文本仍保留；② `url_secrets` 不收集 `<3` 短值（`?token=ab`、空用户名+短密码），完整 URL 仍脱敏；③ 非敏感参数内嵌 URL 凭据（`?next=https://u:p@...`、`redirect=`）不递归脱敏（非凭据参数保留口径）；④ 修复前写入的旧 `.aat/logs`/旧 run 原样保留（`log show`/report 复制 events 已脱敏）；⑤ `baseUrl` 的 userinfo/query 仍透传给 pytest `--base-url` 与生成的 `playwright.config.ts`（运行必需；本机进程/配置暴露，非日志/输出）；⑥ raw/trace/shot 标签见 N7 | DEV-01 + DISC-01 | 下一轮安全加固或 v1.0 前；若业务要求相对 URL/嵌套 redirect/短值/baseUrl 隐藏则另立需求 |
 | N9 | auth-state 非注入步骤错误的静态 JS / 裸片段边界（CODE-REVIEW-001 O1；非凭据泄漏） | 非注入步骤（`launch`/`new_page`/`goto`/`collect`/`shot`/`close`）的通用异常走 `scrub_text(auth_state_secrets + url_secrets)`：已知 auth-state 值与完整 URL 凭据会被清洗，但不剥离脚本结构，可能保留静态 JS 关键字（`const stores`/`location.origin`/`sessionStorage.setItem`/`origin.startsWith`）或 URL 形态值的裸路径片段（如 `COOKIEURLSECRET`/`SSVALUE88`，非完整 URL 时 R4/R10 值替换不覆盖）；注入步骤（`new_context(storage_state)`/`add_init_script`）失败与校验路径只给固定安全摘要 / `target`+固定 reason（不含 state/JS）；真实 Playwright 不会把注入脚本/state 传入非注入步骤（T14）；测试在整份 state+script+脏 URL 回显下断言已知值/完整 URL 凭据 0 次、`phone=` 保留 | DEV-01 + DISC-01 | 下一轮安全加固或 v1.0 前；若要求非注入错误也不保留静态 JS/裸片段，则改为固定安全摘要或脚本清理（会降低排障细节，另立需求） |
+| N10 | SKILL_MD `browser.cli` / `AATPY_NODE` 文案残差（forbidden `aatpy/**`） | `aatpy/cli/commands/install.py:239` 仍写“`browser.cli` 默认 `npx -y @playwright/cli`，离线时改成随包/本机路径”；实际 `aatpy/core/clidriver.py:22-35` 的 `vendored_cli()` 在 `AATPY_NODE` 指向随包 `node_modules` 时优先用 `<AATPY_NODE>/@playwright/cli/playwright-cli.js`，离线包/启动器写 `AATPY_NODE`（`install.py:448`、`tools/build-offline-bundle.py:67`），不写 `browser.cli`；本 Mission 仅校正 `docs/06` #8 与 `docs/02:102`，`aatpy/**` 禁改 | DEV-01 + DISC-01 | 下一轮 SKILL/文档校准或经 manifest 批准修改 `aatpy/**` 时 |
+| N11 | package-lock 根 `devDependencies` 与 `package.json` 漂移 | lock 根 `devDependencies`（`@playwright/cli ^0.1.26`、`@playwright/test ^1.66.0`、`playwright-core ^1.63.0`）与当前 `package.json` 无依赖字段的既有漂移；本 Mission 只对齐 `package-lock.json` 两处根版本（0.2.0→0.9.0），不修依赖树/不运行 npm，不声称依赖树与 `package.json` 一致 | DEV-01 + ORCH-01 | 首次依赖清理/锁文件维护 Mission，或首次 npm/发布打包变更时 |
+
+### 已关闭（保留记录）
+
+| ID | 项 | 完成记录 |
+|---|---|---|
+| G5 | `docs/assets/**` 架构图与 `tools/render_arch.py` 过期 | 2026-12-15 ATO-2026-004（#98/#99）完成：重写 `render_arch.py` 并重生成 4 个 assets（v0.9.0 / 21 命令 / 592 测试 / 26 个测试文件）；五层/真实边界、命令数据流、八阶段/4 类硬停与 `docs/00/01/02/08` 同源；当前 G5 说明已同步；历史记录（`docs/11`、旧 CHANGELOG）不改；详见 CHANGELOG ATO-2026-004。 |
 
 ## 不做（明确放弃）
 

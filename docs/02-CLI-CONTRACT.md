@@ -99,7 +99,7 @@ $ echo $?
 | `baseUrl` | `run` / `doctor`（target 探针） | 无 | 探活（连不上 exit 3）+ 透传 `--base-url` 给 pytest / 生成 `playwright.config.ts` |
 | `browser.driver` | `recon` / `doctor` / `do` / `login` 用哪个驱动 | `cli` | `cli` = `@playwright/cli`（不依赖 greenlet）；`pytest` = Playwright Python；其它值 doctor 阻塞 |
 | `runner.kind` | `gen` / `run` / `doctor` 用哪个执行器 | `playwright-node` | `playwright-node` 生成 TS 用例并用 `@playwright/test` 跑；`pytest` 生成 pytest 用例；其它值 doctor 阻塞 |
-| `browser.cli` | `driver=cli` 时用的命令 | `npx -y @playwright/cli` | 离线环境写本机已装路径或随包 `node` 入口；会话名以 `-s=<名>` 插在子命令前 |
+| `browser.cli` | `driver=cli` 时用的命令 | `npx -y @playwright/cli` | 默认 `npx -y @playwright/cli`；`AATPY_NODE` 指向随包 `node_modules` 时 `vendored_cli` 优先用 `<AATPY_NODE>/@playwright/cli/playwright-cli.js`，否则按本项/本机路径；会话名以 `-s=<名>` 插在子命令前 |
 | `browser.cliSession` | `do` / `login` / `recon` / `doctor` | `default` | 浏览器会话默认名；必须是非空字符串，否则 `content.config-bad` |
 | `browser.timeout` | CLI 单步超时（秒） | 120 | 传给 `CliDriver` |
 | `browser.channel` | `recon` / `run` / `plan fill`（标注图） | `chrome` | 没有 Chrome 时改 `msedge` |
@@ -677,8 +677,7 @@ aatpy status [--json]
 6. **默认会话保持打开、不自动清理浏览器进程**：用完显式 `aatpy do close --session <名>`
 7. **`runner.options.trace` 仍生效但已弃用**：请改用 `runner.options.tracing`
 8. **`schemaVersion` / `report.kind` 仍只是声明**：换栈要改代码，见 [`docs/05-ADAPTERS.md`](05-ADAPTERS.md)
-9. **`docs/assets/**` 架构图与 `tools/render_arch.py` 仍是旧版**（v0.3.0 / 17 命令 / 旧测试数 209 / 旧分层）：已登记延后（owner/trigger 见 [`docs/06-ROADMAP.md`](06-ROADMAP.md) 欠账表），本 PR 未重跑图源
-10. **`requirements-pytest.txt` 只随包提供清单**：Python 栈依赖仍需联网或自备 wheels（离线包只带默认 Node 栈的 `node/node_modules`）
-11. **页面文本与执行期原始证据边界（N7；Owner-Agent 已接受，不豁免 R10）**：页面正文（`do snapshot` 节点文本、facts 锚点 `name`/`locator`、explore 文本的非 URL 部分）按业务数据保留；`recon --url` 的 path 段保留（定位需要）；`.aat/runs/<id>/raw/`（pytest `raw/report.json`、Node `raw/playwright-report.json`）、`test-results/` 原始附件、`trace.zip`、截图、`shots/index.jsonl` 与 `results.json` 的 `cases[].shotIndex[].label`、复制后的 `test-report/evidence/shots/index.jsonl`、Node 原始 `.aat/runs/<id>/events`、用户 plan/smoke 输入及其派生标签均保留原文（不自动脱敏）；`report` 只对复制到 `test-report/evidence/events` 的 JSONL 与 `summary.md`/`report.html` 再脱敏；`results.json` 的 `collectError.stderr`/`cases[].error` 在 `run` 写盘前清洗；`.aat/` 与 `test-report/` 外发前自审
+9. **`requirements-pytest.txt` 只随包提供清单**：Python 栈依赖仍需联网或自备 wheels（离线包只带默认 Node 栈的 `node/node_modules`）
+10. **页面文本与执行期原始证据边界（N7；Owner-Agent 已接受，不豁免 R10）**：页面正文（`do snapshot` 节点文本、facts 锚点 `name`/`locator`、explore 文本的非 URL 部分）按业务数据保留；`recon --url` 的 path 段保留（定位需要）；`.aat/runs/<id>/raw/`（pytest `raw/report.json`、Node `raw/playwright-report.json`）、`test-results/` 原始附件、`trace.zip`、截图、`shots/index.jsonl` 与 `results.json` 的 `cases[].shotIndex[].label`、复制后的 `test-report/evidence/shots/index.jsonl`、Node 原始 `.aat/runs/<id>/events`、用户 plan/smoke 输入及其派生标签均保留原文（不自动脱敏）；`report` 只对复制到 `test-report/evidence/events` 的 JSONL 与 `summary.md`/`report.html` 再脱敏；`results.json` 的 `collectError.stderr`/`cases[].error` 在 `run` 写盘前清洗；`.aat/` 与 `test-report/` 外发前自审
 
 > 最后核对：v0.9.0 · 2026-12-15 · 对应 aatpy 21 命令 / 592 测试

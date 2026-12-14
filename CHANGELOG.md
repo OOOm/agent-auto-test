@@ -137,6 +137,19 @@
 - **文档**：`docs/02`（配置表、recon 两驱动、错误码表、删除已知缺口 #4 并重排）、`docs/09`/`01`/`03`/`04`/`05`/`06`（删除欠账 #8、后续重排）/`08`/`00`/`07`/`10`/`11`（计数/页脚）、README、内嵌 `SKILL_MD` 同步；`env.auth-state-bad` 登记。
 - 测试：567 → **592** 项（26 个测试文件，不新增 `test_*.py`）；`test_browser_commands.py` 新增假 Playwright 端到端 25 条（成功/parity/优先级/路径/默认页名/校验矩阵/运行时失败/`--no-log`/泄漏矩阵）；R1–R10 回归保持全绿。
 
+### ATO-2026-004 文档与交付事实校正（2026-12-15）
+
+对应 Mission #98 / Task #99（A0 / low / refactor；单 PR）。仅文档 / 元数据 / 文档生成器；**不改产品行为、代码、测试、版本号、发布、CI、label、Project**；测试仍 592 / 26 个测试文件 / 21 命令 / 0.9.0；14 行页脚不变；无 tag/Release、无 dist、无 SPEC/发布决定。
+
+- **G5 关闭**：重写 `tools/render_arch.py` 并重生成 `docs/assets/arch-layers.svg`、`arch-flow.svg`、`arch-stages.svg`、`architecture.html`（v0.9.0 / 21 命令 / 592 测试 / 26 个测试文件，从仓库派生；标准库、无时间戳/随机、重复运行零 diff；SVG 可 XML 解析、HTML 自包含/相对图链正确）。
+  - 内容按当前事实：五层实际结构（cli → core → templates → scaffold → tests-py）与真实边界（core 仍直接 import playwright / net / subprocess；无独立适配器层；两条执行器 pytest / Node 与两种浏览器驱动 CLI / pytest 按配置分支）；命令数据流（解析 → 执行 → 统一收口）；八阶段 + 可选 `login 2.5`；**4 类硬停**（环境缺件 exit 3、需人工登录 exit 4、`plan fill` 待问锚点、`report --check` / `plan lint` 兜底）；plan 唯一人确认、triage 停问、闭环回写；移除旧版本号/旧计数/旧分层/不存在的目录/旧硬停口径。
+  - `docs/01` 修正为“**四个硬停点** / 遇到这四种情况”（4 条现有条件为权威；`plan` 人确认另算；`triage` 停问/report 兜底）；顶部阶段图与 `docs/00` exit 3/4 交叉引用对齐；不改行为/退出码。
+  - 当前说明同步：`docs/00`、`docs/08` 改为当前正向状态；`docs/02` 删除 G5 缺口；`docs/09`、README 删除旧图限制；`docs/06` 移出延后并保留“已关闭（保留记录）”；历史 `docs/11`、旧 CHANGELOG、旧 WORK-INDEX、旧 tag/Release 不改。
+- **DELIVERY-PROFILE 按 2026-12-15 实测刷新**：Facts 1–6 更新（触发 / 实测耗时与 run id / 403 不可达 + DECISION-004 协议合并 / 落地含 DOC-SYNC 与 PR #97/#94 squash / 交付 latest tag/Release v0.8.0、v0.9.0 未发布、仓库无 dist；无 GitHub Project；docs 与代码同价）；Batching 改为单 Mission 单 PR、目标 1+1，列出 002 实际 5+1 / 003 实际 3+1；Unverified 清理旧行并记 Fact 3、发布/SPEC 未决、N10/N11 残差；Rules 保留；不代 Human Owner 做发布/SPEC 决定。
+- **package-lock 仅两处根版本**：`package-lock.json:3` / `:9` 的 `0.2.0` → `0.9.0`（`numstat 2/2`）；不运行 npm、不重生成、不改依赖树/`devDependencies`/`resolved`/`integrity`；既有 lock 根 `devDependencies` 与 `package.json` 漂移登记 **N11**，不声称依赖树一致；`package.json`/`pyproject.toml`/`aatpy/__init__.py` 无 diff。
+- **docs/06 / docs/02 / 残差**：`#8` 按 `AATPY_NODE` 优先 / 默认 `npx` / 不自动改 `browser.cli` 校正；`docs/02` 删除 G5 缺口并把原 #10→#9、#11→#10（已知缺口 1–10）；`docs/02` 的 `browser.cli` 行补 `AATPY_NODE` 优先；G5 移出“已登记延后”并新增“已关闭（保留记录）”；新增 **N10**（`SKILL_MD` 的 `browser.cli` / `AATPY_NODE` 文案残差，forbidden `aatpy/**`）与 **N11**（lock `devDependencies` 漂移，owner+trigger）；N9/N7/N8/R3b/N6 原文保留，N2 不纳入/原文不动。
+- 验证：`check.py` 592 tests OK；`check_docs.py` 0 问题；`check_drift.py` / `check_labels.py` OK；`check_install.py` 无 dist 跳过；`render_arch.py` 两次重跑零 diff；SVG XML / HTML 图链 / 旧词 grep / 人工视觉核对；范围 15 files（全部 allowed_paths）。
+
 ## v0.8.0（2026-12-14）· 公司机 9 条问题里的 6 个工具 bug
 
 公司机把重跑里遇到的问题按性质分了四类，其中 6 条是我们的 bug：

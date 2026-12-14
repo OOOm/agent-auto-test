@@ -1,4 +1,4 @@
-<svg xmlns="http://www.w3.org/2000/svg" width="1240" height="262" viewBox="0 0 1240 262" font-family='-apple-system, BlinkMacSystemFont, "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", sans-serif'>
+<svg xmlns="http://www.w3.org/2000/svg" width="1240" height="478" viewBox="0 0 1240 478" font-family='-apple-system, BlinkMacSystemFont, "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", sans-serif'>
 
   <defs>
     <marker id="arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
@@ -8,71 +8,94 @@
       <path d="M 0 0 L 10 5 L 0 10 z" fill="#cf222e"/>
     </marker>
   </defs>
-<rect width="1240" height="262" fill="#ffffff"/>
-<text x="60" y="44" font-size="13" fill="#8b949e" text-anchor="start" font-weight="700">03</text><text x="86" y="44" font-size="16" fill="#1f2328" text-anchor="start" font-weight="600">八个阶段：plan 是唯一必须人确认的关，四处硬停</text>
+<rect width="1240" height="478" fill="#ffffff"/>
+<text x="60" y="44" font-size="13" fill="#8b949e" text-anchor="start" font-weight="700">03</text><text x="86" y="44" font-size="16" fill="#1f2328" text-anchor="start" font-weight="600">八个阶段：plan 是唯一必须人确认的关，4 类硬停</text>
 
   <g>
-    <rect x="60" y="78" width="128" height="74" rx="8" fill="#ffffff" stroke="#c9d1d9" stroke-width="1.2"/>
-    <text x="124.0" y="111.0" text-anchor="middle" font-size="14" font-weight="600" fill="#1f6feb">ingest</text>
-    <text x="124.0" y="130.0" text-anchor="middle" font-size="11" fill="#57606a">可选：导入 Excel/Word</text>
+    <rect x="60" y="78" width="128" height="88" rx="8" fill="#ffffff" stroke="#c9d1d9" stroke-width="1.3"/>
+    <text x="124.0" y="105.8" text-anchor="middle" font-size="15" font-weight="600" fill="#1f6feb">ingest</text>
+    <text x="124.0" y="123.8" text-anchor="middle" font-size="11.2" fill="#57606a">可选：导入</text>
+    <text x="124.0" y="139.5" text-anchor="middle" font-size="11.2" fill="#57606a">Excel / Word</text>
   </g>
 
-  <line x1="189" y1="115" x2="199" y2="115" stroke="#8b949e" stroke-width="1.4"  marker-end="url(#arrow)"/>
+  <line x1="189" y1="122.0" x2="199" y2="122.0" stroke="#8b949e" stroke-width="1.4"  marker-end="url(#arrow)"/>
 
   <g>
-    <rect x="200" y="78" width="128" height="74" rx="8" fill="#fff5f5" stroke="#cf222e" stroke-width="1.2"/>
-    <text x="264.0" y="111.0" text-anchor="middle" font-size="14" font-weight="600" fill="#a40e26">doctor</text>
-    <text x="264.0" y="130.0" text-anchor="middle" font-size="11" fill="#57606a">环境体检</text>
+    <rect x="200" y="78" width="128" height="88" rx="8" fill="#ffffff" stroke="#cf222e" stroke-width="1.6"/>
+    <text x="264.0" y="105.8" text-anchor="middle" font-size="15" font-weight="600" fill="#cf222e">doctor</text>
+    <text x="264.0" y="123.8" text-anchor="middle" font-size="11.2" fill="#57606a">环境体检</text>
+    <text x="264.0" y="139.5" text-anchor="middle" font-size="11.2" fill="#57606a">exit 3</text>
   </g>
 
-  <line x1="329" y1="115" x2="339" y2="115" stroke="#8b949e" stroke-width="1.4"  marker-end="url(#arrow)"/>
+  <line x1="329" y1="122.0" x2="339" y2="122.0" stroke="#8b949e" stroke-width="1.4"  marker-end="url(#arrow)"/>
 
   <g>
-    <rect x="340" y="78" width="128" height="74" rx="8" fill="#fff5f5" stroke="#cf222e" stroke-width="1.2"/>
-    <text x="404.0" y="111.0" text-anchor="middle" font-size="14" font-weight="600" fill="#a40e26">recon</text>
-    <text x="404.0" y="130.0" text-anchor="middle" font-size="11" fill="#57606a">看清页面 → 事实卡</text>
+    <rect x="340" y="78" width="128" height="88" rx="8" fill="#ffffff" stroke="#cf222e" stroke-width="1.6"/>
+    <text x="404.0" y="105.8" text-anchor="middle" font-size="15" font-weight="600" fill="#cf222e">recon</text>
+    <text x="404.0" y="123.8" text-anchor="middle" font-size="11.2" fill="#57606a">看清页面</text>
+    <text x="404.0" y="139.5" text-anchor="middle" font-size="11.2" fill="#57606a">→ 事实卡</text>
   </g>
 
-  <line x1="469" y1="115" x2="479" y2="115" stroke="#8b949e" stroke-width="1.4"  marker-end="url(#arrow)"/>
+  <line x1="469" y1="122.0" x2="479" y2="122.0" stroke="#8b949e" stroke-width="1.4"  marker-end="url(#arrow)"/>
 
   <g>
-    <rect x="480" y="78" width="128" height="74" rx="8" fill="#ffffff" stroke="#c9d1d9" stroke-width="1.2"/>
-    <text x="544.0" y="111.0" text-anchor="middle" font-size="14" font-weight="600" fill="#1f6feb">plan</text>
-    <text x="544.0" y="130.0" text-anchor="middle" font-size="11" fill="#57606a">清单 + 人确认</text>
+    <rect x="480" y="78" width="128" height="88" rx="8" fill="#ffffff" stroke="#cf222e" stroke-width="1.6"/>
+    <text x="544.0" y="105.8" text-anchor="middle" font-size="15" font-weight="600" fill="#cf222e">plan</text>
+    <text x="544.0" y="123.8" text-anchor="middle" font-size="11.2" fill="#57606a">清单 + 人确认</text>
+    <text x="544.0" y="139.5" text-anchor="middle" font-size="11.2" fill="#57606a">（待问转人工）</text>
   </g>
 
-  <line x1="609" y1="115" x2="619" y2="115" stroke="#8b949e" stroke-width="1.4"  marker-end="url(#arrow)"/>
+  <line x1="609" y1="122.0" x2="619" y2="122.0" stroke="#8b949e" stroke-width="1.4"  marker-end="url(#arrow)"/>
 
   <g>
-    <rect x="620" y="78" width="128" height="74" rx="8" fill="#ffffff" stroke="#c9d1d9" stroke-width="1.2"/>
-    <text x="684.0" y="111.0" text-anchor="middle" font-size="14" font-weight="600" fill="#1f6feb">gen</text>
-    <text x="684.0" y="130.0" text-anchor="middle" font-size="11" fill="#57606a">按清单渲染</text>
+    <rect x="620" y="78" width="128" height="88" rx="8" fill="#ffffff" stroke="#c9d1d9" stroke-width="1.3"/>
+    <text x="684.0" y="105.8" text-anchor="middle" font-size="15" font-weight="600" fill="#1f6feb">gen</text>
+    <text x="684.0" y="123.8" text-anchor="middle" font-size="11.2" fill="#57606a">按清单渲染</text>
+    <text x="684.0" y="139.5" text-anchor="middle" font-size="11.2" fill="#57606a">+ verify</text>
   </g>
 
-  <line x1="749" y1="115" x2="759" y2="115" stroke="#8b949e" stroke-width="1.4"  marker-end="url(#arrow)"/>
+  <line x1="749" y1="122.0" x2="759" y2="122.0" stroke="#8b949e" stroke-width="1.4"  marker-end="url(#arrow)"/>
 
   <g>
-    <rect x="760" y="78" width="128" height="74" rx="8" fill="#fff5f5" stroke="#cf222e" stroke-width="1.2"/>
-    <text x="824.0" y="111.0" text-anchor="middle" font-size="14" font-weight="600" fill="#a40e26">run</text>
-    <text x="824.0" y="130.0" text-anchor="middle" font-size="11" fill="#57606a">执行</text>
+    <rect x="760" y="78" width="128" height="88" rx="8" fill="#ffffff" stroke="#cf222e" stroke-width="1.6"/>
+    <text x="824.0" y="105.8" text-anchor="middle" font-size="15" font-weight="600" fill="#cf222e">run</text>
+    <text x="824.0" y="123.8" text-anchor="middle" font-size="11.2" fill="#57606a">执行</text>
+    <text x="824.0" y="139.5" text-anchor="middle" font-size="11.2" fill="#57606a">exit 3</text>
   </g>
 
-  <line x1="889" y1="115" x2="899" y2="115" stroke="#8b949e" stroke-width="1.4"  marker-end="url(#arrow)"/>
+  <line x1="889" y1="122.0" x2="899" y2="122.0" stroke="#8b949e" stroke-width="1.4"  marker-end="url(#arrow)"/>
 
   <g>
-    <rect x="900" y="78" width="128" height="74" rx="8" fill="#fff5f5" stroke="#cf222e" stroke-width="1.2"/>
-    <text x="964.0" y="111.0" text-anchor="middle" font-size="14" font-weight="600" fill="#a40e26">triage</text>
-    <text x="964.0" y="130.0" text-anchor="middle" font-size="11" fill="#57606a">失败归因</text>
+    <rect x="900" y="78" width="128" height="88" rx="8" fill="#ffffff" stroke="#cf222e" stroke-width="1.6"/>
+    <text x="964.0" y="105.8" text-anchor="middle" font-size="15" font-weight="600" fill="#cf222e">triage</text>
+    <text x="964.0" y="123.8" text-anchor="middle" font-size="11.2" fill="#57606a">失败归因</text>
+    <text x="964.0" y="139.5" text-anchor="middle" font-size="11.2" fill="#57606a">（未定性停问）</text>
   </g>
 
-  <line x1="1029" y1="115" x2="1039" y2="115" stroke="#8b949e" stroke-width="1.4"  marker-end="url(#arrow)"/>
+  <line x1="1029" y1="122.0" x2="1039" y2="122.0" stroke="#8b949e" stroke-width="1.4"  marker-end="url(#arrow)"/>
 
   <g>
-    <rect x="1040" y="78" width="128" height="74" rx="8" fill="#ffffff" stroke="#c9d1d9" stroke-width="1.2"/>
-    <text x="1104.0" y="111.0" text-anchor="middle" font-size="14" font-weight="600" fill="#1f6feb">report</text>
-    <text x="1104.0" y="130.0" text-anchor="middle" font-size="11" fill="#57606a">交付闸门</text>
+    <rect x="1040" y="78" width="128" height="88" rx="8" fill="#ffffff" stroke="#cf222e" stroke-width="1.6"/>
+    <text x="1104.0" y="105.8" text-anchor="middle" font-size="15" font-weight="600" fill="#cf222e">report</text>
+    <text x="1104.0" y="123.8" text-anchor="middle" font-size="11.2" fill="#57606a">交付闸门</text>
+    <text x="1104.0" y="139.5" text-anchor="middle" font-size="11.2" fill="#57606a">--check / 兜底</text>
   </g>
-<text x="60" y="180" font-size="13" fill="#a40e26" text-anchor="start" font-weight="400">硬停（红框）：doctor / recon / run 缺件 exit 3 · run 空跑或没跑成 exit 1 · triage 仍有未定性 exit 1 · report --check 不过 exit 1。停下转述给人，不许自己想办法。</text>
-<text x="60" y="204" font-size="13" fill="#57606a" text-anchor="start" font-weight="400">人确认：plan 是唯一必须人过的关；report 强制写「这一轮没测什么」，不写不出报告。</text>
-<text x="60" y="228" font-size="13" fill="#57606a" text-anchor="start" font-weight="400">闭环反馈：triage 的结论回写 plan（用例错 → 改用例；产品坏 → 保留红），下一轮才不重复踩。</text>
+
+  <g>
+    <rect x="374" y="188" width="204" height="58" rx="8" fill="#fff8f0" stroke="#cf222e" stroke-width="1.5" stroke-dasharray="5 4"/>
+    <text x="476.0" y="207.9" text-anchor="middle" font-size="13.5" font-weight="600" fill="#cf222e">login 2.5（可选）</text>
+    <text x="476.0" y="225.9" text-anchor="middle" font-size="11.2" fill="#57606a">验证码 / 登录超时 exit 4</text>
+  </g>
+
+  <path d="M 404 166 L 404 186" fill="none" stroke="#cf222e" stroke-width="1.4" stroke-dasharray="4 3" marker-end="url(#arrowRed)"/>
+
+  <path d="M 540 186 L 540 168" fill="none" stroke="#cf222e" stroke-width="1.4" stroke-dasharray="4 3" marker-end="url(#arrowRed)"/>
+<text x="620" y="262" font-size="11.5" fill="#57606a" text-anchor="middle" font-weight="400">（可选分支，不是第 9 个主阶段；红虚线 = 可能触发 4 类硬停）</text>
+<text x="60" y="296" font-size="13" fill="#cf222e" text-anchor="start" font-weight="600">硬停（4 类；红框 / 红虚线标出可能触发的阶段）：</text>
+<text x="60" y="322" font-size="12.5" fill="#57606a" text-anchor="start" font-weight="400">① 环境缺件 exit 3（doctor / run / recon / do / login）· ② 需人工登录 exit 4（login 验证码 / 超时）</text>
+<text x="60" y="346" font-size="12.5" fill="#57606a" text-anchor="start" font-weight="400">③ plan fill 待问锚点（.aat/questions/questions.json）· ④ report --check 不过，或 plan lint 同类违规两次</text>
+<text x="60" y="370" font-size="12.5" fill="#57606a" text-anchor="start" font-weight="400">停止并把原文转述给人，不许自己想办法。</text>
+<text x="60" y="400" font-size="12.5" fill="#57606a" text-anchor="start" font-weight="400">补充：plan 是唯一必须人确认的关（另算，不属 4 类硬停）；triage 未定性 → 停下问人，最终由 report --check 兜底拦截。</text>
+<text x="60" y="424" font-size="12.5" fill="#57606a" text-anchor="start" font-weight="400">report 不写「这一轮没测什么」不出报告；闭环反馈：triage 结论回写 plan（用例错 → 改用例；产品坏 → 保留红），下一轮不重复踩。</text>
+<text x="60" y="458" font-size="12" fill="#57606a" text-anchor="start" font-weight="400">v0.9.0 · 21 命令 · 592 测试 · 26 个测试文件 · 图源 tools/render_arch.py</text>
 </svg>
