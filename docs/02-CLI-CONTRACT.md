@@ -54,7 +54,7 @@ Windows PowerShell 里 `$HOME` 可用；`cmd.exe` 用 `%USERPROFILE%`。SKILL.md
 
 | 命令 | 一句话 | 退出码语义 | 状态 |
 |---|---|---|---|
-| `doctor` | 环境自检，逐项 probe | 3 = 有阻塞缺件 | **已实现** |
+| `doctor` | 环境自检，逐项 probe（含 `session` / `target` 提示） | 3 = 有阻塞缺件 | **已实现** |
 | `ingest` | 解析 SVN 工作副本里的 Excel/Word | 1 = 一条用例都没解析出来 | **已实现** |
 | `init` | 把 scaffold 拷进项目 | 1 = 目标目录已有测试工程 | **已实现** |
 | `recon` | 探查页面，产出事实卡 | 4 = 需人工登录 | **已实现** |
@@ -66,7 +66,9 @@ Windows PowerShell 里 `$HOME` 可用；`cmd.exe` 用 `%USERPROFILE%`。SKILL.md
 | `triage` | 规则初判失败原因 | 1 = 存在未定性 | **已实现** |
 | `report` | 渲染交付物（`--html` 出网页版）+ `--check` | 1 = 交付物不达交付标准 | **已实现** |
 | `log` | 查审计日志 | 1 = run-id 不存在 | **已实现** |
-| `version` | 打印版本与已实现命令（辅助，不计入 12 个契约命令） | 0 | **已实现** |
+| `pipeline` | 一条命令跑完 gen → verify → run → [triage] → report | 1 = 有失败或闸门不过 | **已实现** |
+| `session` | `session new --name <任务>` 建会话目录（多会话并行） | 1 = 目录已存在；2 = 用法 | **已实现** |
+| `version` | 打印版本与已实现命令（辅助） | 0 | **已实现** |
 | `install` | 把 skill 装到 CodeBuddy / DSH（辅助） | 1 = 已存在且没 `--force` | **已实现** |
 | `replay` | 回放某次运行的 trace（辅助） | 1 = 没有 trace / run-id 不存在 | **已实现** |
 
@@ -219,6 +221,8 @@ python -m aatpy <command> [options]
 | `triage` / `decide` | 规则候选 + 唯一写入口；只认本轮 runId |
 | `recon` | 用系统浏览器取锚点 → `.aat/facts/<page>.json` |
 | `replay` | 回放某轮 trace（`--list` / `--print`） |
+| `pipeline` | 一条命令跑完 gen → verify → run → report |
+| `session` | `session new --name <任务>` 建会话目录 |
 | `log` | `list` / `show <run-id>` / `decisions` |
 | `init` / `install` | 初始化 Python 工程 / 装到 skills 目录 |
 | `report` | markdown + `--html` + `--check` 六项闸门 |
