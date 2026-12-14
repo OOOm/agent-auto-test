@@ -55,7 +55,7 @@ PYTHONPATH=<本 skill 目录> python3 -m aatpy <command>
 
 如果发现 `aatpy` 跑不起来（`No module named aatpy` / doctor 有阻塞项），按环境走：
 
-**Windows 离线包**（`agent-auto-test-python-3.12-win_amd64.zip`）
+**Windows 离线包**（`agent-auto-test-v<版本>-python-3.12-win_amd64.zip`）
 
 1. 解压到任意目录，记住路径（记作 `<包>`）
 2. 跑 `<包>\\install.cmd`（建 `.venv` + 离线装依赖 + 自检）

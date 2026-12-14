@@ -176,7 +176,8 @@ def main() -> int:
     ap.add_argument("--platform", default="win_amd64", help="pip 平台标签，如 win_amd64")
     args = ap.parse_args()
 
-    out = DIST / f"agent-auto-test-python-{args.python}-{args.platform}.zip"
+    from aatpy import __version__
+    out = DIST / f"agent-auto-test-v{__version__}-python-{args.python}-{args.platform}.zip"
     path = build(args.python, args.platform, out)
     size = path.stat().st_size / 1024 / 1024
     print(f"\n完成：{path}  ({size:.1f} MB)")
