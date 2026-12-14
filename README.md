@@ -70,7 +70,7 @@ npm run py:test        # 只跑 Python 单测
 
 | 部分 | 状态 |
 |---|---|
-| Python 版 `aatpy/` | **唯一实现**：17 个命令，146 项 unittest |
+| Python 版 `aatpy/` | **唯一实现**：17 个命令，148 项 unittest |
 | `scaffold/` 测试工程 | **已跑通**：7/7 绿（登录态复用、搜索、分页、空态、必填校验、新建回显），作为被测样例 |
 | `docs/00–09` | 完成（输入源见 `07`，实现架构见 `08`，使用说明见 `09`） |
 | `test/fixtures/` | 真实样例：SVN 风格的 Excel 用例表 + Word 手册 |
