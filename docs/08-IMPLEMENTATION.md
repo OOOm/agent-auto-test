@@ -12,28 +12,36 @@
 ```text
 agent-auto-test/
 ├── aatpy/
-│   ├── __init__.py            __version__ = "0.3.1"
+│   ├── __init__.py            __version__ = "0.9.0"
 │   ├── __main__.py            python -m aatpy 入口：Python ≥3.10 闸 + main(sys.argv[1:])
 │   ├── cli/
 │   │   ├── main.py            解析 → 建 logger → 调命令 → 渲染 → 退出码（全仓唯一出口）
 │   │   ├── args.py            argv → {command, sub, positional, flags} + 参数白名单 COMMAND_FLAGS
-│   │   ├── registry.py        COMMANDS 表（17 项）+ load() + implemented()
+│   │   ├── registry.py        COMMANDS 表（21 项）+ load() + implemented()
 │   │   └── commands/          一命令一文件：version doctor ingest plan gen verify run triage
 │   │                          decide report pipeline recon log replay init session install
+│   │                          do login smoke status
 │   ├── core/
 │   │   ├── errors.py          AatError / EXIT / content() usage() env()
 │   │   ├── paths.py           project_root / aat_dir / runs_dir / logs_dir / to_rel
 │   │   ├── config.py          DEFAULTS + 深合并一层
 │   │   ├── audit.py           run-id / JSONL 追加 / 凭据脱敏 / 2KB 截断 / create_logger
+│   │   │                      EVENTS（6 类）/ BrowserAudit / redact_argv
+│   │   ├── browser_session.py 浏览器会话名解析 / browserSessionId（bs-+sha256[:12]）
+│   │   ├── clidriver.py       @playwright/cli 驱动：open/navigate/dialog/current_url/run-code/save_state
+│   │   ├── setup_refs.py      准备步骤引用：login/recon runId → results.json.setup
 │   │   ├── redact.py          URL 与凭据字段脱敏（日志与证据共用）
 │   │   ├── anchors.py         COLLECT_JS / to_anchor / dedupe / page_slug
 │   │   ├── annotate.py        候选锚点标注图（生成 HTML，用浏览器截图）
 │   │   ├── facts.py           读 .aat/facts/*.json
-│   │   ├── plan.py            ASSERT_TYPES / lint() / schema_violations() / plan_hash()
+│   │   ├── vocab.py           断言/动作唯一词表（ASSERTS/ACTIONS/CUSTOM_LANGUAGES）
+│   │   ├── plan.py            case_asserts / custom_language / lint() / schema_violations() / plan_hash()
 │   │   ├── draft.py           .aat/sources/cases.json → plan 草稿
 │   │   ├── match.py           中文步骤 → {action,target,value} → 锚点
 │   │   ├── fill.py            草稿 + 源用例 + facts → 可跑清单 + 问题清单
 │   │   ├── gen.py             锚点/断言 → pytest 代码；幂等写盘；手改检测
+│   │   ├── gen_node.py        锚点/断言 → @playwright/test TS 代码 + config/auth 辅助
+│   │   ├── node_runner.py     跑 Node 执行器并把 JSON 报告归一成 run 结构
 │   │   ├── runner.py          拼 pytest 命令 / 解析 json-report / 收 trace / 环境指纹
 │   │   ├── triage.py          RULES / classify() / triage_run() / apply_decisions()
 │   │   ├── decide.py          决策校验与落盘 / load_decisions()
@@ -48,20 +56,21 @@ agent-auto-test/
 │   │   ├── zip.py  xml.py     最小 zip / XML 读取
 │   │   └── __init__.py
 │   └── templates/
-│       └── evidence.py        拷进项目的证据层（shot / _Collector / install）
-├── tests-py/                  16 个测试文件，310 项 unittest（离线可跑）
-├── docs/                      00–10 + assets/
+│       ├── evidence.py        拷进项目的证据层（shot / _Collector / install）
+│       └── evidence.ts        Node 执行器的证据层（shot 等）
+├── tests-py/                  26 个测试文件，470 项 unittest（离线可跑）
+├── docs/                      00–11 + assets/
 ├── scaffold/                  可跑的示例工程（本地 demo 站点 + 用例）
-├── tools/                     check.py · check_docs.py · check_labels.py
+├── tools/                     check.py · check_docs.py · check_drift.py · check_labels.py
 │                              build_doc.py · render_arch.py · build-offline-bundle.py · make-fixtures.py
 ├── test/fixtures/svn-repo/    真实样例：Excel 用例表 + Word 手册
 ├── pyproject.toml             包定义（name=aatpy，console_scripts: aatpy）
 ├── package.json               只是脚本包装（check/docs/labels 都调 python3），运行不依赖 Node
-├── requirements.txt           playwright / pytest / pytest-playwright / pytest-json-report
+├── requirements.txt           核心零依赖说明；Python 执行器依赖在 requirements-pytest.txt
 └── LICENSE                    MIT
 ```
 
-`docs/`、`scaffold/`、`tests-py/` 属于本仓库，不进安装产物；`install` 只复制 `aatpy/` 与一份技能说明。
+`docs/`、`scaffold/`、`tests-py/` 属于本仓库，不进安装产物；`install` 复制 `aatpy/`、技能说明（内嵌 `SKILL_MD`）与 `requirements.txt` / 使用说明（USAGE）/ 数据模型（DATA-MODEL）/ 命令行契约（CLI-CONTRACT）（存在时）。
 
 ## 依赖规则
 
@@ -99,7 +108,7 @@ class AatError(Exception):
 | `usage.*` | 2 | 未知命令/子命令、缺参数、决策字段不合法 |
 | `content.*` | 1 | lint 不过、用例失败、没跑成、闸门问题 |
 | `env.*` | 3 | 没 playwright、没 pytest、没浏览器、站点连不上、schema 太新 |
-| `human.*` | 4 | 已定义，**当前无命令产出** |
+| `human.*` | 4 | `login` 的 `human.captcha-required` / `human.login-timeout`（需人工介入） |
 | `internal.*` | 1 | 未预期异常（`fix` = "这是 bug，请附 `.aat/logs/` 里的日志提 issue"）；与 `content.*` 同为 1，靠 `code` 区分 |
 
 `fix` 必须是**一句可执行的话**，不许写"请检查环境"。
@@ -149,7 +158,8 @@ def render(data) -> str:       # 可选；没有就退回 indent=2 的 JSON
 | 脚本 | 作用 |
 |---|---|
 | `tools/check.py` | 全仓 `compileall` + `unittest discover -s tests-py` |
-| `tools/check_docs.py` | 文档编号连续、首行 `# NN · 标题`、链接与正文引用存在、过时说法、口径一致 |
+| `tools/check_docs.py` | 文档编号连续、首行 `# NN · 标题`、链接与正文引用存在、过时说法、口径一致、测试计数；并调用 `tools/check_drift.py` |
+| `tools/check_drift.py` | 代码 vs 契约文档/README/SKILL 的漂移：命令/参数/布尔集/词表/事件/章节词/SKILL token/计数/版本 |
 | `tools/check_labels.py` | `.github/labels.yml` 与远端标签比对（`gh` 未登录时跳过） |
 | `tools/build_doc.py` | 把 `docs/*.md` 合成单文件 HTML（`docs/agent-auto-test-设计文档.html`，gitignore） |
 | `tools/render_arch.py` | 生成 `docs/assets/arch-*.svg` 与 `architecture.html` |
@@ -175,6 +185,8 @@ def render(data) -> str:       # 可选；没有就退回 indent=2 的 JSON
 | `.aat/runs/<run-id>/` | `run` | 否（截图与 trace 体积大） |
 | `.aat/decisions/*.json` | `decide` | 导出后可选留存 |
 | `.aat/triage.json` | `triage --apply` | 否 |
+| `.aat/login/*` | `login`（`question.json` / `state.json` / `captcha.png`） | 否（含登录态线索） |
+| `.aat/explore/<ts>/` | `do` 的截图/快照/`actions.jsonl` | 否 |
 | `.aat/logs/*.jsonl` | 所有命令 | 否 |
 | `test-report/**` | `report` | 视项目而定 |
 
@@ -197,10 +209,18 @@ def render(data) -> str:       # 可选；没有就退回 indent=2 的 JSON
 | `test_ingest.py` | probe/落盘、坏文件、警告码、CLI 退出码 | 否 |
 | `test_session.py` | 建目录、命名归一、已存在、提示 | 否 |
 | `test_commands.py` | init/install/log/replay 等命令级行为 | 否 |
+| `test_browser_session.py` | resolve_session / browserSessionId / BrowserAudit / redact_argv / --no-log | 否 |
+| `test_browser_commands.py` | 假 CLI 端到端：会话/弹窗/登录续跑/审计链/setup/报告（`fake_cli.py`） | 否 |
+| `test_asserts_multi.py` | 断言数组、contains/notContains、custom language、双渲染器、闸门、旧 plan hash | 否 |
+| `test_doctor_matrix.py` | runner.kind × browser.driver 矩阵、缺件、未知值、真实探针行为 | 否 |
+| `test_drift.py` | 漂移检查 0 错误 + 9 类文档变异拦截 + check_docs 集成 | 否 |
+| `test_clidriver.py` | CLI 驱动原语（current_url/is_open/navigate/dialog/storageState） | 否（mock 子进程） |
+| `test_node_mode.py` | Node 渲染器、custom js、报告归一 | 否 |
 | `test_match.py` / `test_net.py` | 步骤匹配、探活 | 否（net 用本地假服务器） |
 | `test_p1b.py` | 错误路径专项：错误码/退出码/参数白名单/坏配置与坏事实卡/decide 脱敏 | 否 |
+| `test_dist.py` | 离线包结构检查（无 zip 时跳过） | 否 |
 
-**离线可跑是硬约束**：`python3 tools/check.py` 不许依赖网络与浏览器。需要真浏览器/真 pytest 的场景（`recon`、真实 `run`）没有自动化覆盖——这是已知缺口，见 [`docs/06-ROADMAP.md`](06-ROADMAP.md) 的欠账表。
+**离线可跑是硬约束**：`python3 tools/check.py` 不许依赖网络、浏览器、Node 或第三方依赖；浏览器命令用 `tests-py/fake_cli.py`（独立进程、状态落 JSON）模拟 `@playwright/cli`，doctor 探针全部可注入。真实 `@playwright/cli` + Chrome、真实 `run`/`smoke` 与 Windows 真机没有自动化覆盖——见 [`docs/06-ROADMAP.md`](06-ROADMAP.md) 的欠账表与 [`docs/11-FIELD-FEEDBACK.md`](11-FIELD-FEEDBACK.md)。
 
 ## 加一个命令要改哪
 
@@ -210,6 +230,8 @@ def render(data) -> str:       # 可选；没有就退回 indent=2 的 JSON
 4. `aatpy/cli/args.py`：`COMMAND_FLAGS` 加一行白名单（否则任何 `--x` 都会被当成未知参数）
 5. `tests-py/test_commands.py`（或新文件）：至少一条命令级行为测试
 6. [`docs/02-CLI-CONTRACT.md`](02-CLI-CONTRACT.md) 与 [`README.md`](../README.md) 的命令表
-7. `README.md` 与本文里的"21 个命令 / 310 测试"数字
+7. `README.md` 与本文里的"21 个命令 / 470 测试 / 26 个测试文件"数字（`tools/check_docs.py` 会报错对账）
+8. 跑 `python3 tools/check_docs.py` 与 `python3 tools/check_drift.py`：命令表/参数白名单/词表/事件/关键章节词/版本页脚必须与代码一致
+9. 加断言/动作/事件/参数时，同步 `docs/02`（参数白名单与章节）、`docs/03`（断言/动作表）、`docs/04`（事件表）与内嵌 `SKILL_MD`
 
-> 最后核对：v0.8.0 · 2026-12-14 · 对应 aatpy 21 命令 / 310 测试
+> 最后核对：v0.9.0 · 2026-12-14 · 对应 aatpy 21 命令 / 470 测试

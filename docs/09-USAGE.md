@@ -28,11 +28,11 @@
 把安装包丢给它就行——比如在 CodeBuddy 里说：
 
 ```
-这个包你装一下：D:\share\agent-auto-test-v0.8.0-python-3.12-win_amd64.zip
+这个包你装一下：D:\share\agent-auto-test-v0.9.0-python-3.12-win_amd64.zip
 装完把环境自检结果给我
 ```
 
-它会自己：解压 → 建运行环境 → 离线装依赖 → 跑自检 → **注册成客户端技能** → 把五项结果报给你（Python 版本 / playwright / 浏览器 / pytest / 站点连通性）。
+它会自己：解压 → 建运行环境 → 离线装依赖 → 跑自检 → **注册成客户端技能** → 把自检结果报给你（按 `runner.kind` × `browser.driver` 的探针：默认 Node 栈是 python / 浏览器 / `@playwright/cli` / node / `@playwright/test` / 站点连通性）。
 装完后技能目录是自包含的（带 `.venv` 和 `aatpy.cmd`），重启客户端就能在技能列表里看到。
 
 安装包**不联网、不下载浏览器、不写注册表**，只用机器上已装的 Chrome。
@@ -212,21 +212,51 @@ cd sessions\20261214-101530-订单冒烟
 ## 验证码：截下来交给模型自己读
 
 ```bash
+# 首次：验证码三件套一次给全（question.json 会记住它们），密码走环境变量（推荐）
+set AAT_LOGIN_PASSWORD=<密码>
 aatpy.cmd login --url <登录页> --session login \
   --user-selector "#user" --user <账号> \
-  --password-selector "#pwd" --password <密码> \
+  --password-selector "#pwd" --password-env AAT_LOGIN_PASSWORD \
   --captcha-selector "#captchaImg" --captcha-input "#captcha" --submit "#loginBtn" \
   --save auth-state.json
 ```
 
-1. 它会填账号密码、截验证码到 `.aat/login/captcha.png`，然后以退出码 `4` 停下
-2. **AI 自己读那张图**（多模态能力，不需要 OCR），读出后回填：
-   `aatpy.cmd login ... --session login --captcha 1870 --save auth-state.json`
-3. 同一条 `--session` 复用页面——**验证码不会变**（不要重新 open）
+1. 它会填账号密码、截验证码到 `.aat/login/captcha.png`，把续跑参数写进 `.aat/login/question.json`（不含密码/答案），然后以退出码 `4` 停下（`human.captcha-required`）
+2. **AI 自己读那张图**（多模态能力，不需要 OCR），读出后回填（同一条 `--session`，**不会重新 open**，所以验证码不会变）：
+   `aatpy.cmd login --session login --captcha 1870 --save auth-state.json`
+3. 续跑默认参数从 `question.json` 取；若页面清空了账号/密码，再加 `--user <账号> --password-env <VAR>`（或 `--password-stdin`）补填
+4. 成功后写 `.aat/login/state.json` 并删除 `question.json`；**日志、状态、`question.json` 里都没有密码与验证码答案**
+
+**密码来源**（三选一，校验在打开浏览器之前完成）：
+
+| 来源 | 用法 | 说明 |
+|---|---|---|
+| 环境变量（推荐） | `--password-env AAT_LOGIN_PASSWORD` | 不进 shell 历史与审计 argv；未设置 → `usage.password-env-missing` |
+| 管道（推荐） | `echo <密码> \| aatpy login ... --password-stdin` | 只读一行；空/EOF → `usage.password-stdin-empty`；PowerShell：`'<密码>' \| aatpy.cmd login ... --password-stdin` |
+| 参数（已弃用） | `--password <密码>` | 保留但 stderr 告警；会进 shell 历史与子进程参数；审计 argv 打码 |
+
+已经登录过、只是想把当前会话的登录态存下来：`aatpy.cmd login --save-only --session login --save auth-state.json`（不导航、不填表、不轮询；会话没开 → `env.browser-not-open`）。
 
 > 之前试过本地 OCR（tesseract / Windows 自带）：对这类扭曲验证码识别率太低，
 > Windows OCR 实测直接返回空。多模态模型读图更准，也少一个依赖。
 > 读不清时再问用户。
+
+## 浏览器会话与弹窗：跨命令续用（不用手工 CLI）
+
+`do` / `login` / `recon` 默认共用命名会话 `default`（`--session <名>` 或 `.aat/config.json` 的 `browser.cliSession` 可改）。同一 `--session` 的命令接同一个浏览器；**成功与失败都不隐式关闭**，所以出错后下一步还能继续。
+
+```bash
+aatpy.cmd do attach --url https://uat.example.com/#/login --session login   # 未开→打开；已开→不导航、返回当前 URL
+aatpy.cmd do dialog dismiss --session login                                 # 关掉 alert/confirm（或 do dialog accept）
+aatpy.cmd do snapshot --session login                                       # 看当前页面有什么
+aatpy.cmd recon --url https://uat.example.com/order/list --session login   # 复用已登录会话（已开用 goto，保留 sessionStorage）
+aatpy.cmd do close --session login                                          # 收尾关闭（幂等）
+```
+
+- `recon` 不再隐式关浏览器；`do goto` 已开会话时复用当前页（不重新 open）
+- 弹窗显式处理：`do dialog dismiss` → CLI `dialog-dismiss`；`do dialog accept` → `dialog-accept`；失败报 `env.do-failed` 不吞（不隐式 accept）
+- 每个语义动作都写 `browser.action`、人工节点写 `human.intervention` 到 `.aat/logs/<runId>.jsonl`；`browserSessionId` 同名跨命令一致，`aatpy log list --session login` 可过滤
+- 错误路径不会丢会话：下一步照常执行，或 `do attach` 恢复；但**会话不会自动清理**，用完 `do close`
 
 ## 需要登录的页面怎么测
 
@@ -252,16 +282,21 @@ aatpy.cmd login --url http://你的站点/#/login --save auth-state.json
 aatpy.cmd smoke --pages pages.json      # 或 recon / run
 ```
 
-登录态过期时会表现为"页面被踢回登录页"——重跑一次 `login` 即可。
+登录态过期时会表现为"页面被踢回登录页"——重跑一次 `login` 即可。同一会话内继续探查/操作不需要重新登录：
 
-2. 让工具用它：
+```bash
+aatpy.cmd recon --url <登录后页面> --session login
+```
+
+让工具默认用登录态（可选）：
 
 ```json
 { "browser": { "authState": "auth-state.json" } }
 ```
 
-- `recon` 会把 cookie 与 localStorage **注入**当前会话（不用 CLI 的 `state-load`——那条在已开会话上会挂住）
-- `gen` 生成的 `playwright.config.ts` 会带上 `storageState`，`run` 直接复用
+- `recon` 用 `--auth-state auth-state.json` 或复用已登录会话 `--session <名>` 时会注入 cookie/localStorage/sessionStorage（CLI 驱动）；`browser.driver=pytest` 下 `--auth-state` 暂不生效
+- `gen` 生成的 `playwright.config.ts`（Node 执行器）会带上 `storageState`，并生成 `support/auth.ts` 用 `addInitScript` 恢复 `sessionStorage`；`run` 直接复用
+- `run`/`smoke` 执行期不接实时 CLI 会话：登录态经 `auth-state.json` 交接；准备步骤（哪次 `login`/`recon` 产出的登录态与事实卡）记在 `results.json.setup` 与报告「准备步骤」一节
 
 > `auth-state.json` 里有登录凭据，**不要提交到版本库**。
 
@@ -283,10 +318,9 @@ aatpy-mode.cmd 里决定的（AATPY_DEPS → AATPY_PY）→ 技能目录内的 .
 | 报错 | 被拦的是什么 | 怎么办 |
 |---|---|---|
 | `... .venv\Scripts\python.exe was blocked by your organization's Device Guard policy`（exitCode 4551） | **复制的 python.exe**（用户目录下的解释器） | 安装器会**自动**改用「系统 Python + 本地 `.deps`」，不新建 exe；看到日志里 `[!] 无法运行 .venv 里的 python.exe` 就说明已切换 |
-| `ImportError`，`doctor` 里 playwright 导入失败 | **greenlet 的 `.pyd`**（playwright 必需的原生扩展，同步/异步 API 都依赖） | **绕不开**。把离线包根目录的白名单申请单发给 IT，按哈希放行这一个文件，或让 IT 信任整个 Python 目录 |
+| `doctor` 的 `browser-driver` 报"原生扩展被应用控制策略拦截" | **greenlet 的 `.pyd`**（Playwright Python 必需的原生扩展） | **改走 Node 栈**：新建工程默认就是 `browser.driver=cli` + `runner.kind=playwright-node`（都不需要 greenlet）；老工程把这两项改过去即可。坚持 Python 栈才需要 IT 按白名单放行 greenlet |
 
-第二种情况下，`plan` / `ingest` / `gen` / `verify` / `report` 仍可用（不需要浏览器），
-只有 `recon` / `run` / `replay` 用不了。**重装依赖不会有帮助**——`doctor` 会直接这么说。
+Node 栈下 `plan` / `ingest` / `gen` / `verify` / `run` / `report` / `recon` / `do` / `login` 全都能用（浏览器走 `@playwright/cli`，执行走 `@playwright/test`，都不依赖 greenlet）。**重装依赖不会有帮助**——`doctor` 会直接这么说。
 
 ## 公司机杀毒拦截 `python.exe` 怎么办
 
@@ -306,8 +340,10 @@ aatpy-mode.cmd 里决定的（AATPY_DEPS → AATPY_PY）→ 技能目录内的 .
 ## 已知限制（试用期间）
 
 - **还没在 Windows 上实测过**——离线包是按 Windows 打的，第一次跑可能遇到环境问题，遇到就把窗口截图发回来
-- **需要登录后才能看的页面，暂时探不了**（下个版本补）
-- **Excel 用例表导入后**，AI 会整理成清单给你确认，这一步没法全自动
+- **浏览器会话默认保持打开、不自动清理**：`do`/`login`/`recon` 成功与失败都不隐式关闭；用完显式 `aatpy.cmd do close --session <名>`
+- **密码填表时的本机残余**：`--password-env`/`--password-stdin` 不进 shell 历史与审计，但填表时密码仍会经 CLI 子进程参数传递，本机进程列表可见；`--password` 已弃用并打码
+- **`recon --auth-state` 只在 `browser.driver=cli` 生效**；`browser.driver=pytest` 时请用已登录会话（`--session`）
+- **Excel 用例表导入后**，AI 会整理成清单给你确认，这一步没法全自动；未识别列（如「通过标准」「二级菜单（功能名）」）的值会保留在 `cases[].unmappedValues`（业务数据，外发前自审）
 - 只管 Web 页面；接口、App、压测不在范围内
 
 ## 出问题时发什么
@@ -329,11 +365,13 @@ aatpy-mode.cmd 里决定的（AATPY_DEPS → AATPY_PY）→ 技能目录内的 .
 装完后的目录里：
 
 ```bat
-aatpy.cmd doctor                          :: 环境自检（5 项探针；exit 3 = 环境不满足）
+aatpy.cmd doctor                          :: 环境自检（按 runner.kind × browser.driver 的探针；exit 3 = 环境不满足）
 aatpy.cmd session new --name 订单冒烟      :: 多任务并行时先建会话目录（单任务可跳过）
 aatpy.cmd init --dir my-e2e               :: 建一个测试工程（注意是 --dir，不是位置参数）
 cd my-e2e
-aatpy.cmd recon --url https://你的页面      :: 取锚点事实卡
+aatpy.cmd login --url https://你的页面/#/login --session login --save auth-state.json  :: 需要登录时先登录（验证码读图后续跑）
+aatpy.cmd recon --url https://你的页面 --session login  :: 取锚点事实卡（复用已登录会话）
+aatpy.cmd do close --session login         :: 用完显式收尾浏览器会话
 aatpy.cmd plan lint                       :: 清单校验（示例清单会有 1 条覆盖类别违规，正常）
 aatpy.cmd plan lock                       :: 冻结清单（先要有一条 scope 决策）
 aatpy.cmd gen && aatpy.cmd verify          :: 生成 pytest 用例 + 规范检查
@@ -343,6 +381,6 @@ aatpy.cmd pipeline --check                :: 一条命令：gen → verify → r
 
 `pipeline` 里已经包含 `run` 和 `report`；要单独跑某一步再分别用 `run` / `report --html --check`。
 
-退出码：`0` 通过 · `1` 内容不达标 · `2` 用法错 · `3` 环境问题 · `4` 需要人工（已定义，当前没有命令会返回）。
+退出码：`0` 通过 · `1` 内容不达标 · `2` 用法错 · `3` 环境问题 · `4` 需要人工（`login` 的待验证码 `human.captcha-required` / 登录超时 `human.login-timeout`）。
 
-> 最后核对：v0.8.0 · 2026-12-14 · 对应 aatpy 21 命令 / 310 测试
+> 最后核对：v0.9.0 · 2026-12-14 · 对应 aatpy 21 命令 / 470 测试

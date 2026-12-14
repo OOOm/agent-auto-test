@@ -2,7 +2,7 @@
 
 日志要能回答四个问题，缺一个就不算可审计：
 
-1. **它做了什么**（命令、参数、写了哪些文件）
+1. **它做了什么**（命令、参数、浏览器动作、人工介入、写了哪些文件）
 2. **它看到了什么**（输入文件的版本与哈希）
 3. **它凭什么这么判断**（决策记录 + 证据引用）
 4. **能不能重放**（同样的输入重跑，结论是否一致）
@@ -18,7 +18,7 @@
 
 - `run-id` = `YYYYMMDD-HHMMSS-<4hex>`，由 `aatpy/core/audit.py` 的 `create_run_id` 生成
 - 日志在**参数校验与配置加载之后**才创建：未知命令、`usage.unknown-flag`、坏 `.aat/config.json`（`content.config-bad`）都不产生日志
-- `--no-log` 完全不碰 `.aat/logs/`
+- `--no-log` 完全不碰 `.aat/logs/`（`do` 的 `.aat/explore/` 证据、`login` 的 `question.json`/`state.json`、`recon` 的 facts 照写，其中 `runId` 为 `null`）
 - `.aat/` 全在 `.gitignore` 里；要长期留存只导出 `.aat/decisions/` 与 `.aat/logs/*.jsonl`
 
 ## 一次命令的日志长这样
@@ -26,37 +26,94 @@
 ```json
 {"ts":"2026-12-14T11:19:27.005+08:00","runId":"20261214-111927-fa68","seq":1,"event":"command.start",
  "cmd":"log","argv":["log","list","--json"],"cwd":"/path/to/proj","actor":"agent","redacted":false,
- "fingerprint":{"python":"3.14.7","platform":"darwin-arm64","runner":"pytest"}}
+ "fingerprint":{"python":"3.12.4","platform":"darwin-arm64","runner":"pytest"}}
 {"ts":"2026-12-14T11:19:27.007+08:00","runId":"20261214-111927-fa68","seq":2,"event":"command.end",
  "cmd":"log","exitCode":0,"durationMs":3}
 ```
 
-`ingest` 落盘时会多三类 `file.write`：
+非浏览器命令（`version`、`plan lint` 等）仍然只有 `command.start` + `command.end` 两条——`browser.*` 字段**不会**塞进 `command.start`。`ingest` 落盘时多三条 `file.write`：
 
 ```json
 {"ts":"…","runId":"…","seq":3,"event":"file.write","path":".aat/sources/cases.json","bytes":8123,"sha256":"13085c8e…"}
 ```
 
-## 事件词表（当前只有 3 类）
+一次 `login → recon → do` 的浏览器审计链（`browserSessionId` 由会话名确定性派生，同名跨命令一致）：
 
-| event | 何时写 | 载荷 |
-|---|---|---|
-| `command.start` | 每条命令开头（`--no-log` 时没有） | `cmd` `argv` `cwd` `actor` `redacted` `fingerprint{python,platform,runner}` |
-| `command.end` | 命令收口（成功或 `AatError` / 未预期异常都写） | `cmd` `exitCode` `durationMs`，失败时再带 `error`（错误码） |
-| `file.write` | **只有 `ingest`** 写产物时 | `path`（相对项目根）、`bytes`、`sha256` |
+```json
+{"event":"browser.session","driver":"cli","browserSessionId":"bs-0123456789ab","browserSession":"login","source":"flag"}
+{"event":"browser.action","driver":"cli","browserSessionId":"bs-0123456789ab","browserSession":"login",
+ "action":"open","ok":true,"target":"http://site/#/login","opened":true}
+{"event":"browser.action","driver":"cli","browserSessionId":"bs-0123456789ab","browserSession":"login",
+ "action":"login-fill","ok":true,"target":"#pwd","field":"password"}
+{"event":"browser.action","driver":"cli","browserSessionId":"bs-0123456789ab","browserSession":"login",
+ "action":"captcha-shot","ok":true,"target":"#captchaImg","evidence":".aat/login/captcha.png"}
+{"event":"human.intervention","kind":"captcha","phase":"requested","browserSessionId":"bs-0123456789ab",
+ "browserSession":"login","image":".aat/login/captcha.png"}
+```
 
-**其它动作不落事件**：`gen` 写了哪些文件记在 `.aat/gen.json`；`plan lock` 的 hash 记在 `.aat/plan.lock.json`；`run` 的产物在 `.aat/runs/<run-id>/`；`decide` 的决策是 `.aat/decisions/*.json`。想知道"写了什么"要去看对应产物，日志只给 `command.start` / `command.end` 两条。
+## 事件词表（6 类）
+
+| event | 何时写 | 必填载荷（除公共 `ts/runId/seq/event`） | 可选载荷 |
+|---|---|---|---|
+| `command.start` | 每条命令开头（`--no-log` 时没有） | `cmd` `argv` `cwd` `actor` `redacted` `fingerprint{python,platform,runner}` | — |
+| `command.end` | 命令收口（成功或 `AatError` / 未预期异常都写） | `cmd` `exitCode` `durationMs`，失败时再带 `error`（错误码） | — |
+| `file.write` | **只有 `ingest`** 写产物时 | `path`（相对项目根）、`bytes`、`sha256` | — |
+| `browser.session` | 浏览器命令开头（`do` / `login` / `recon`，含 Python 驱动 recon） | `driver`（`cli`\|`pytest`）`browserSessionId`（pytest 为 `null`）`browserSession`（pytest 为 `null`）`source`（`flag`\|`question`\|`config`\|`default`\|`driver`） | — |
+| `browser.action` | 每个语义浏览器动作（见下表） | `driver` `browserSessionId` `browserSession` `action` `ok` | `target` `evidence` `field` `mode` `opened` `count` `url` `durationMs` `error` `reason` |
+| `human.intervention` | 人工/模型介入节点 | `kind`（`captcha`\|`manual-login`）`phase`（`requested`\|`resolved`\|`completed`\|`timeout`）`browserSessionId` `browserSession` | `image`（相对路径） |
 
 > 历史上文档写过的 `probe` / `command.spawn` / `file.read` / `decision.record` / `rule.hit` / `guard.violation` / `artifact` / `blocked` / `notice` **都不存在**；`logs/decisions.jsonl`、`logs/index.json`、`quarantine.json`、`configHash`、`parentRunId`、`log --check`、`log prune`、`log recurring`、`log reindex`、`--redact` flag 也都不存在。别照着找。
+
+## `browser.action` 受控词表与粒度
+
+**一个语义动作一条事件**；内部轮询（login 轮询 `_snapshot`）、`attach` 探测的内部 `run-code`、`do snapshot` 的多次 `run-code`、`open()` 自带的自动 `dialog-dismiss` 不逐条记（属于对应动作的一部分）。
+
+| action | 产生命令 | `target` | 其他载荷 |
+|---|---|---|---|
+| `open` | `do goto`（新建）、`recon`（含 pytest）、`login` 首开、`do` 隐式 `_ensure_open` | URL（隐式为 `about:blank`） | `opened:true`；隐式 open 带 `reason:"ensure-open"` |
+| `goto` | `do goto`（复用）、`recon`（复用） | URL | `opened:false` |
+| `attach` | `do attach`、`login` 续跑/`--save-only` 探测失败 | 当前/目标 URL 或 `null` | `opened` |
+| `close` | `do close`、Python 驱动 `recon` 收尾 | — | — |
+| `click` | `do click` | 元素文字（≤200 字） | `evidence` |
+| `fill` | `do fill` | 标签/标签文本 | **不含 value** |
+| `press` | `do press` | 键名 | — |
+| `shot` | `do shot`、`recon` | 相对截图路径 | `evidence` |
+| `snapshot` | `do snapshot` | 页面 URL | `count`、`evidence`（不记节点文本） |
+| `dialog-dismiss` | `do dialog dismiss` | — | `mode:"dismiss"` |
+| `dialog-accept` | `do dialog accept` | — | `mode:"accept"` |
+| `state-apply` | `recon --auth-state`（cli） | auth-state 相对路径 | 不记内容 |
+| `state-save` | `login` 成功、`login --save-only` | 相对保存路径 | 不记内容 |
+| `captcha-shot` | `login` 截验证码 | 验证码选择器 | `evidence` |
+| `login-fill` | `login` 填表 | 选择器 | `field ∈ {user,password,captcha}`；**不含值** |
+| `login-submit` | `login` 点提交 | 提交选择器 | — |
+| `collect` | `recon` | 页面 URL | `count` |
+
+失败约定：动作抛错时先写 `browser.action`（`ok:false`，`error` 截断 ≤300 字），再按命令既有映射抛错（`env.do-failed` / `env.cli-failed` / `env.login-failed` 等）。**不记**：填充值、登录账号/密码、验证码答案、密码/验证码来源、`run-code` 原始 JS、页面节点文本、`state-save` 文件内容、`auth-state.json` 内容。
+
+### `human.intervention` 词表
+
+| kind | phase | 触发 | 载荷 |
+|---|---|---|---|
+| `captcha` | `requested` | 首次带验证码、无答案 → exit 4 前 | `image`（`.aat/login/captcha.png`） |
+| `captcha` | `resolved` | `--captcha` 续跑开始处理时 | `image`（若存在） |
+| `captcha` | `timeout` | 续跑后等待登录超时 | `image`（若存在） |
+| `manual-login` | `completed` | 无验证码路径轮询检测到登录成功 | — |
+| `manual-login` | `timeout` | 无验证码路径等待超时 | — |
+
+## 运行期证据边界（`run` / `smoke`）
+
+`run` / `smoke` 的用例执行由 Playwright 直接驱动（pytest 或 Node），**不逐动作写 `browser.action`**：执行期证据在 `.aat/runs/<runId>/`（`shots/`、`events/`、`test-results/`、`results.json`），由 `report` 归档进 `test-report/evidence/`。准备步骤（`login` / `recon`）通过 `results.json.setup` + 报告「准备步骤」一节引用它的 `runId` / `browserSessionId`，把「用例用的登录态/事实卡是哪次命令产出的」串起来（见 [`docs/03-DATA-MODEL.md`](03-DATA-MODEL.md)）。
 
 ## 必需字段
 
 | 字段 | 说明 |
 |---|---|
 | `ts` | ISO 8601 带偏移，毫秒精度（`Asia/Shanghai` 本机时区） |
-| `runId` | 一次命令调用一个；父命令读子命令产物时**没有**关联字段（`parentRunId` 未实现） |
+| `runId` | 一次命令调用一个；`browser.*` / `human.*` 与同文件 `command.start/end` 同 `runId` |
 | `seq` | 从 1 单调递增，同一文件内不重复；断号＝有事件没落盘，视为损坏 |
 | `event` | 事件名，见上表 |
+| `browserSessionId` | `bs-` + `sha256(会话名)[:12]`；同名会话跨命令稳定，用来串联 login/recon/do 与 `.aat/explore/`、`.aat/facts/`、`.aat/login/` |
+| `browserSession` | 会话名（默认 `default`；来自 `--session` / `question.json` / `browser.cliSession` / `default`） |
 
 `actor` 取自环境变量 `AAT_ACTOR`，默认 `agent`——用来回答"是人跑的还是会话跑的"（值是调用方写的，不做校验）。
 
@@ -69,7 +126,13 @@
 - 字段名命中 `password|passwd|pwd|secret|token|access_token|authorization|cookie|sessionid` → 整个值换成 `***`
 - 文本里出现的绝对 URL 也按上面两条洗（console/pageerror 日志用）
 
-这条**不可关闭**：它是"凭据不进日志"，不是脱敏策略。
+这条**不可关闭**：它是"凭据不进日志"，不是脱敏策略。另外，`command.start.argv` 会打码敏感参数：
+
+- `--password` / `--captcha` 的值 → `***`
+- `--password-env` 的变量名 → `***`
+- `--password-selector` / `--captcha-*` 的值 → `***`
+- `--password-stdin` 是布尔 flag：**不会**把它后面的参数当值打码
+- `--user`（账号）按业务数据保留
 
 ## 其余内容：默认原样，`redactLogs` 可收紧
 
@@ -81,7 +144,7 @@ DECISION-003 的取舍：本工具的验收只在公司**测试环境**跑，日
 
 无论开关如何，单条字符串超过 **2KB** 都截断成前缀 + `…[+N chars]`，防止一次事件把日志撑爆。
 
-> ⚠️ **风险（已知）**：默认模式下手机号、订单号、页面文案等**业务 PII 仍会原样落盘**（例如 `recon --url "...?phone=13800138000"` 的 `argv`）。`.aat/` 已 gitignore，但日志一旦外发、贴进工单或上传共享盘就会带出这些数据。外发前人工审查，或开 `guards.redactLogs`。
+> ⚠️ **风险（已知）**：默认模式下手机号、订单号、页面文案、`ingest` 的 `unmappedValues` 等**业务数据仍会原样落盘**（例如 `recon --url "...?phone=13800138000"` 的 `argv`）。`.aat/` 已 gitignore，但日志/产物一旦外发、贴进工单或上传共享盘就会带出这些数据。外发前人工审查，或开 `guards.redactLogs`。
 
 ## 完整性
 
@@ -92,20 +155,24 @@ DECISION-003 的取舍：本工具的验收只在公司**测试环境**跑，日
 ## 怎么查（`aatpy log`）
 
 ```bash
-# 1) 有哪些运行（默认人读只显示最后 15 条）
+# 1) 有哪些运行（默认人读只显示最后 15 条；有浏览器事件的行尾带 session=/actions=/human=）
 aatpy log list
 aatpy log list --json
+aatpy log list --session login                # 按会话名或 browserSessionId 过滤
+aatpy log list --session bs-0123456789ab
 
 # 2) 某次调用到底跑了什么
 aatpy log show 20261214-111927-fa68
-aatpy log show 20261214-111927-fa68 --json
+aatpy log show --run 20261214-111927-fa68 --json
 
 # 3) 决策清单（按 kind 过滤）
 aatpy log decisions
 aatpy log decisions --kind triage
 ```
 
-- `log show` 认位置参数 `<run-id>` 或 `--run <run-id>`；run-id 不存在 → `content.run-not-found`（exit 1）
+- `log list` 的 `runs[]` 含 `runId` / `command` / `startedAt` / `exitCode` / `events` / `incomplete`，以及 additive 的 `browserSessionId` / `browserSession` / `browserActions` / `humanInterventions`；旧日志（无浏览器事件）这几项为 `null` / `0`
+- `--session` 只对 `list` 生效；无值 → `usage.bad-value`；无匹配 → 空列表（exit 0）；其它子命令忽略它不报错
+- `log show` 认位置参数 `<run-id>` 或 `--run <run-id>`；run-id 不存在 → `content.run-not-found`（exit 1）；人读渲染会补 `action=/target=/kind=/phase=/mode=/browserSessionId=` 摘要
 - `--kind` 只对 `decisions` 生效
 - `log decisions` 输出 `decisionId/kind/createdAt/payload/rationale`——`payload` 落盘前已过 `core/redact`（凭据字段与 URL 脱敏），**业务字段仍原样**，不要把密码写进决策
 
@@ -116,7 +183,8 @@ AI 辅助测试最难的验收不是"跑通了"，而是"跑通了这件事可�
 - 说"已覆盖登录校验"→ 查 `plan.json` 与 `tests/` 里有没有对应 case
 - 说"这条是环境问题"→ 查 `.aat/triage.json` 的 `ruleHits` 与 `rationale` 是否指向同一证据
 - 说"用例没被改过"→ 查 `.aat/gen.json` 的 sha256 与当前文件是否一致（`aatpy verify`）
+- 说"这轮用的是哪次登录、哪个浏览器会话"→ 查 `results.json.setup`、报告「准备步骤」与 `.aat/logs/` 里的 `browserSessionId`
 
 三种说法的可证伪程度，决定这套东西能不能进生产流程。
 
-> 最后核对：v0.8.0 · 2026-12-14 · 对应 aatpy 21 命令 / 310 测试
+> 最后核对：v0.9.0 · 2026-12-14 · 对应 aatpy 21 命令 / 470 测试

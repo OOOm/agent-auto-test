@@ -2,6 +2,80 @@
 
 本项目按 [SemVer](https://semver.org/lang/zh-CN/) 打 tag：`0.x` 阶段 **次版本号**用于新能力，**修订号**用于修 bug。
 
+## v0.9.0（2026-12-14）· #92 公司机剩余项：会话 / 登录 / 审计 / 断言 / doctor / 漂移
+
+对应 `OOOm/agent-auto-test#92`「五、待办」剩余 P0/P1/P2 与「四、共同问题」四项设计方向。**不创建 tag / GitHub Release**（发布由人决定）。
+
+### M1 会话连续 + 原语封装
+
+- 浏览器会话沿用 `--session <名>` / `browser.cliSession`（默认 `default`）；`do` / `login` / `recon` 跨命令共用同一个命名浏览器
+- `do` 新增动作：`attach`、`close`、`dialog dismiss|accept`（动作数 6→9）；`goto` 已开会话时复用当前页（`goto`，保留 `sessionStorage`），未开才 `open`
+- `do attach`：已开不导航并返回当前 URL；未开 + `--url` 打开；未开无 `--url` → `env.browser-not-open`
+- `do dialog dismiss` → CLI `dialog-dismiss`；`do dialog accept` → `dialog-accept`；失败不吞（`ok:false` + `env.do-failed`）；`open` 后的自动 `dialog-dismiss` 一次（v0.8.0 行为）保留
+- `recon`：修复 `--session` 被忽略的 bug；**成功与失败都不再隐式 `close`**；已开会话用 `goto` 复用页面；`--auth-state` 在已开会话上注入当前页；facts 新增 `driver` / `runId` / `browserSessionId` / `browserSession`
+- 受支持流程不再需要手工调用 `@playwright/cli`；**不暴露**通用 `run-code` 透传；**不新增** `session attach`（`session new/adopt` 工作目录语义不动）或第 22 个命令
+
+### M2 登录续跑与凭据安全
+
+- `login` 新增 `--password-env <VAR>`、`--password-stdin`、`--save-only`；`--password` 保留但弃用（stderr 告警，argv 打码）
+- 验证码流程要求 `--captcha-selector` + `--captcha-input` + `--submit` 三件套齐全（可来自 `question.json` 默认）
+- 续跑（`--session ... --captcha <答案>`）从 `.aat/login/question.json` 取默认参数、**不重新 `open`**；按需补填账号/密码；成功后写 `.aat/login/state.json` 并删除 `question.json`
+- `--save-only`：从已登录会话保存 `auth-state.json`，不导航/不填表/不轮询；未开会话 → `env.browser-not-open`；与登录/验证码参数混用 → `usage.bad-value`
+- 密码（三种来源）与验证码答案不落盘、不进 `.aat/logs/`、`.aat/explore/`、`.aat/login/*`、`.aat/runs/`、`test-report/`；`--no-log` 不创建 `.aat/logs/`
+- 新增错误码：`usage.password-env-missing`、`usage.password-stdin-empty`、`env.browser-not-open`、`env.session-unavailable`、`env.cli-failed`、`env.cli-missing`/`env.cli-timeout`、`env.auth-state-missing`、`content.captcha-not-found`
+
+### M3 断言与双渲染器
+
+- `assert` 允许**单对象或非空对象数组**（字段名仍是 `assert`）；数组按顺序渲染，`shot(..., 99, "断言前：type+type")` 只发一次；空数组/非对象/缺 `type` 报 `schema`
+- 新增无锚点正文断言 `contains` / `notContains`（`expected` 必须是非空字符串；两渲染器都支持）
+- `custom` 新增 `language`：`python`（默认，省略/空等价）或 `js`；Python 渲染器只渲染 `python`，Node 渲染器只渲染 `js`（不匹配报 `content.assert-unsupported` 并给可执行 fix）；同一 plan 混用报 `assert.custom-language`（`caseId=null`）
+- `custom` 不再强制 `anchorId`；`needsHumanReview: true` 保持 case 级（数组内任一 `custom` 都要求）；`verify` 的 `spec.custom-snippet` 与 `report --check` 的「custom 未人审」按数组逐条检查
+- `hidden` 在词表内（文档旧说法已改）；`api`/`poll` 继续显式拒绝
+- **旧 plan 兼容**：单对象 `assert`、无 `language` 的 Python `custom` 继续通过 lint/lock/gen，同一份旧 plan 的 `plan_hash` 逐字节不变，`schemaVersion` 仍为 1
+
+### M4 审计链贯通
+
+- `audit.EVENTS` 扩到 6 类：新增 `browser.session`、`browser.action`、`human.intervention`；`BrowserAudit` 是唯一写入口
+- `browserSessionId = "bs-" + sha256(会话名)[:12]`，与 `runId` 一起写入 `.aat/logs/<runId>.jsonl`；`log list` 新增 `browserSessionId` / `browserSession` / `browserActions` / `humanInterventions`，支持 `--session <名|id>` 过滤；`log show` 渲染补动作/介入摘要
+- `browser.action` 只记语义动作（`open`/`goto`/`attach`/`close`/`click`/`fill`/`press`/`shot`/`snapshot`/`dialog-dismiss`/`dialog-accept`/`state-apply`/`state-save`/`captcha-shot`/`login-fill`/`login-submit`/`collect`），**不记**填充值/密码/验证码答案/页面全文
+- `human.intervention` 记录验证码 `requested`/`resolved`/`timeout` 与人工登录 `completed`/`timeout`
+- `do` 的 `.aat/explore/<ts>/actions.jsonl` 增 `runId`/`browserSessionId`/`browserSession`
+- `run` 的 `results.json` 增可选 `setup`（login/recon 的 runId 引用），`report` 在「结果」与「失败归因」之间渲染「准备步骤（setup）」（markdown + HTML）；无 `setup` 时输出与旧版一致
+- `redact_argv`：`--password-stdin` 是布尔 flag，不再把下一个参数当密码打码；`--password-env` 变量名与 `--captcha*` 值继续打码
+
+### M5 doctor 阻塞矩阵
+
+- `doctor` 改为按 `runner.kind` × `browser.driver` 组装探针并**阻塞校验**：
+  - `playwright-node`：`node` + `playwright-test`（`@playwright/test`）
+  - `pytest`：`pytest` + `pytest-json-report` + `pytest-playwright`（`browser.driver=cli` 时再加 `playwright-python`）
+  - `browser-driver`：`cli` → 探 `@playwright/cli`；`pytest` → 探 Playwright Python；未知 driver 阻塞
+  - 未知 `runner.kind` → 阻塞探针 `runner`；`target` 仍非阻塞
+- 缺任何阻塞依赖 → exit 3 + 可执行 `fix`；`playwright` 探针不再因 CLI 可用而放行（修 #92 一-2 的「假绿」）
+- 探针名由 `playwright` 改为 `browser-driver`（默认 6 探针：`python`、`browser`、`browser-driver`、`node`、`playwright-test`、`target`）
+
+### M6 ingest、契约文档、SKILL 与漂移检查
+
+- `ingest`：`cases[].unmappedValues` 保留未识别列（如「通过标准」「二级菜单（功能名）」）每行非空值；`probe` 每个 sheet 增 `unmappedSamples`（每列最多 3 个非空样本）；不做 `--file`（`--source <单个文件>` 是唯一单文件入口，只处理该文件）
+- 新增 `tools/check_drift.py`（代码为唯一事实源：命令/参数/布尔集/词表/事件/关键章节词/SKILL token/计数/版本），由 `tools/check_docs.py` 调用——CI 既有 `offline checks` 自动成为漂移门禁；**未改 `.github/**`**
+- 契约文档全面同步：`docs/02`（21 命令清单 + `do`/`login`/`smoke`/`status` 章节 + 参数白名单/错误码/缺口）、`docs/03`（断言数组/contains/custom language/`unmappedValues`/`setup`/登录产物）、`docs/04`（6 类事件/动作粒度/脱敏）、`docs/01`/`00`/`05`/`06`/`07`/`08`/`09`/`10`/`11`、`README.md`
+- 内嵌 `SKILL_MD`：21 命令、断言/动作块、GBK/`PYTHONUTF8=1`、doctor 矩阵、登录续跑与密码来源、会话/弹窗、审计、ingest 单文件与 `unmappedValues`
+- 修正既有漂移：17 vs 21 命令、`docs/02` 缺 `do`/`login`/`smoke`/`status` 章节、退出码 4「无产出」、`run 尚在迁移`、`recon` 探不了登录页、`@playwright/test` 被误判 DANGER 等
+- 版本号：`aatpy` / `package.json` / `pyproject.toml` → `0.9.0`；`package.json` 增 `drift:check` 脚本；`package-lock.json` 保持不动（不在本 PR 范围）
+- 测试：从 310 项增到 470 项（26 个测试文件），新增 `fake_cli.py`（离线假 `@playwright/cli`）、`test_browser_session.py`、`test_browser_commands.py`、`test_asserts_multi.py`、`test_doctor_matrix.py`、`test_drift.py`；doctor 测试全部改为可注入/离线
+
+### 行为变化与升级提示
+
+- **`recon` 不再在结束时关闭浏览器**：默认保持会话打开，显式收尾用 `aatpy do close --session <名>`；不自动清理残留浏览器进程
+- **默认会话 `default`**：不写 `--session` 时 `do`/`login`/`recon` 共用 `default`（可用 `browser.cliSession` 改）；命名会话以 `-s=<名>` 传给 CLI
+- **`doctor` 语义变严**：旧环境缺 `pytest-json-report`、`@playwright/test` 等会从「警告/假绿」变为「阻塞 exit 3」；按提示补依赖或改 `runner.kind`/`browser.driver`
+- **`smoke` 移除声明未实现的 `--session` / `--report`**（传了报 `usage.unknown-flag`）
+- **断言数组 / 新断言 / `custom.language`**：旧 plan 不受影响；新 plan 里 `custom` 在 Node 执行器下要加 `language: "js"` 并改写为 JS 片段
+- **`--password` 弃用**：改用 `--password-env` / `--password-stdin`；密码填表时仍会出现在 CLI 子进程参数里（本机进程列表可见），已在 docs/02、docs/04、README 明示
+- **`--help` 带命令只打 name/summary/usage 后 exit 0**（不执行命令）
+- **`ingest --source <单个文件>`** 是唯一单文件入口（不新增 `--file`）
+- **`login` 的 `human.captcha-required` / `human.login-timeout` 是退出码 4 的实际产出口**
+- 旧 `question.json` / 旧 `results.json`（无 `setup`）/ 旧日志（无浏览器字段）保持可读
+
 ## v0.8.0（2026-12-14）· 公司机 9 条问题里的 6 个工具 bug
 
 公司机把重跑里遇到的问题按性质分了四类，其中 6 条是我们的 bug：

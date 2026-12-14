@@ -1,7 +1,12 @@
 # 10 · 并行与多会话（需求）
 
-> 状态：**已实现**（v0.8.0 起可用），跟踪：[#55](https://github.com/OOOm/agent-auto-test/issues/55)
+> 状态：**已实现**（v0.8.0 起可用；v0.9.0 起与「浏览器会话」明确区分），跟踪：[#55](https://github.com/OOOm/agent-auto-test/issues/55)
 > 目标读者：决定"要不要开新会话"的人；以及将来维护它的人。
+>
+> ⚠️ 先分清两种「会话」（v0.9.0）：
+> - **工作目录会话**（本篇）：`aatpy session new/adopt`，一次任务一个目录，解决"文件互相覆盖"。
+> - **浏览器会话**：`--session <名>` / `browser.cliSession`（默认 `default`），解决"跨命令续用同一个浏览器"（`do`/`login`/`recon` 共用；成功失败都不隐式 close，收尾 `aatpy do close`）。
+> 两者互不影响：一个工作目录会话里可以有多个命名浏览器会话（例如 `login` 与 `smoke` 各一个）。
 
 ## 1. 背景
 
@@ -134,7 +139,7 @@ aatpy session new --name 订单冒烟
 | A1 | `session new` 两次（不同任务名）→ 两个目录，各含 `session.json` |
 | A2 | 两会话同时 `pipeline` → 都成功，各自 `test-report/` 与 `.aat/runs/` 互不可见（**未自动化验证**：`tests-py` 里只有隔离的单会话用例，没有真实并发集成测试） |
 | A3 | 在无 `session.json` 的目录跑 `doctor` → 有一行提示；提示不改变退出码 |
-| A4 | `python tools/check.py` 全绿，新增测试 ≥ 4 条 |
+| A4 | `python tools/check.py` 全绿（470 项）；浏览器会话与工作目录会话互不混淆（`--session` 只影响浏览器，`session new/adopt` 语义不变） |
 
 ## 8. Phase 2（不做）
 
@@ -142,7 +147,18 @@ aatpy session new --name 订单冒烟
 再补工程级互斥锁：工程被占用时拒绝并发写 + 锁过期自愈 + 审计事件。
 **当前不做**：没有这个需求，而且"一个会话一个目录"已经覆盖了并发场景。
 
-## 9. 待定（已定）
+## 9. 浏览器会话（v0.9.0 起，与工作目录会话分开）
+
+| 项 | 工作目录会话 | 浏览器会话 |
+|---|---|---|
+| 命令 | `session new` / `session adopt` | `--session <名>` / `browser.cliSession`；`do attach` / `do close` / `do dialog` |
+| 目标 | 隔离 `.aat/`、`tests/`、`test-report/` | 跨命令复用同一个浏览器（保留 `sessionStorage`） |
+| 默认 | 无（按当前目录） | `default` |
+| 生命周期 | 目录留着，不自动清理 | 默认 keep-open，不自动清理；显式 `do close` |
+| 关联字段 | `.aat/session.json` 的 `sessionId` | 日志 `browserSessionId` / `browserSession` |
+| 测试 | `test_session.py` | `test_browser_session.py`、`test_browser_commands.py` |
+
+## 10. 待定（已定）
 
 | # | 问题 | 结论 |
 |---|---|---|
@@ -151,7 +167,7 @@ aatpy session new --name 订单冒烟
 | Q3 | 要不要支持"从已有工程复制一份作为会话" | 先不做，`cp -R` 即可 |
 | Q4 | 会话目录攒多了怎么办 | 不做自动清理；使用者自行归档/删除 |
 
-## 10. 实现落点
+## 11. 实现落点
 
 | 部分 | 位置 |
 |---|---|
@@ -159,6 +175,7 @@ aatpy session new --name 订单冒烟
 | 模板复用 | `session new` 直接调 `init.py` 的 `write_scaffold()`，与 `init` 同一份模板，避免两处漂移 |
 | 接线 | `doctor` 的 `session.hint`、`pipeline` 的 `sessionHint`（各一行提示，不改变退出码） |
 | 文档 | 本篇 + [`docs/09-USAGE.md`](09-USAGE.md) 的「多会话并行」一节 |
-| 测试 | `tests-py/test_session.py`（15 条：建目录、命名归一、已存在、`--dir` 非目录、提示、schema） |
+| 测试 | `tests-py/test_session.py`（建目录、命名归一、已存在、`--dir` 非目录、提示、schema、adopt） |
+| 浏览器会话 | 见 [`docs/02-CLI-CONTRACT.md`](02-CLI-CONTRACT.md) 的 `do` / `login` / `recon`；`browserSessionId = bs- + sha256(会话名)[:12]` 写入 `.aat/logs/<runId>.jsonl` |
 
-> 最后核对：v0.8.0 · 2026-12-14 · 对应 aatpy 21 命令 / 310 测试
+> 最后核对：v0.9.0 · 2026-12-14 · 对应 aatpy 21 命令 / 470 测试

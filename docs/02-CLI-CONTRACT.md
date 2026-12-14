@@ -2,7 +2,7 @@
 
 `aatpy` 是一组幂等命令。**命令名、参数、退出码、`--json` 结构一旦发布就视为契约**，改要同步本文件与 [`docs/03-DATA-MODEL.md`](03-DATA-MODEL.md)，并在 [`CHANGELOG.md`](../CHANGELOG.md) 记一条。
 
-本文件的事实来源是 `aatpy/cli/`（`args.py` / `main.py` / `registry.py` / `commands/*.py`）；文档与代码不一致时**以代码为准，并回来改这里**。
+本文件的事实来源是 `aatpy/cli/`（`args.py` / `main.py` / `registry.py` / `commands/*.py`）；文档与代码不一致时**以代码为准，并回来改这里**。`tools/check_docs.py`（经 `tools/check_drift.py`）会核对命令清单、参数白名单、布尔集、断言/动作/事件词表、关键章节词与版本页脚。
 
 ## 调用方式
 
@@ -28,34 +28,34 @@ Windows 离线包用 `aatpy.cmd <命令>`，等价于 `python -m aatpy`。
 | `--x` 后面没有值 | `flags["x"] = True` |
 | 位置参数 | 第 1 个是命令，第 2 个是子命令，其余进 `positional` |
 
-布尔 flag 集合（这些不需要值）：`json` `check` `smoke` `apply` `force` `dry-run` `help` `html` `list` `print` `no-log` `probe`。
+布尔 flag 集合（与 `args.BOOL` 活跃集对账；这些不需要值）：`json` `check` `smoke` `apply` `force` `dry-run` `help` `html` `list` `print` `no-log` `probe` `with-venv` `headed` `no-ask` `password-stdin` `save-only`。
 
-**参数白名单**（`aatpy/cli/args.py` 的 `COMMAND_FLAGS`）：每个命令只接受下表中列出的参数；其余一律 `usage.unknown-flag`（exit 2）并打印可用参数。**不认识的参数不再静默忽略**——`aatpy run --case CASE-02` 会直接报错，而不是跑全量。
+**参数白名单**（`aatpy/cli/args.py` 的 `COMMAND_FLAGS`）：每个命令只接受下表中列出的参数（**此外都接受全局参数 `--json` `--cwd` `--no-log` `--help`**）；其余一律 `usage.unknown-flag`（exit 2）并打印可用参数。**不认识的参数不再静默忽略**——`aatpy run --case CASE-02` 会直接报错，而不是跑全量。
 
 | 命令 | 白名单参数（此外都接受 `--json` `--cwd` `--no-log` `--help`） |
 |---|---|
-| `version` `doctor` `plan` `verify` | （无） |
+| `version` `doctor` `plan` `verify` `status` | （无） |
 | `ingest` | `--source` `--out` `--probe` |
 | `gen` | `--force` `--dry-run` |
-| `run` | `--smoke` `--run` |
+| `run` | `--smoke` `--run` `--driver` `--headed` `--no-ask` |
 | `triage` | `--run` `--apply` |
 | `decide` | `--kind` `--file` `--run` |
 | `report` | `--run` `--check` `--html` |
-| `smoke` | `--pages <json>` / `--from-facts <page>` / `--session <名>` / `--report` |
-| `do` | `<动作> [参数]`；`--session <名>` / `--headed` |
-| `login` | `--url <登录页>` / `--save <文件>` / `--session <名>` / `--timeout <秒>` |
 | `pipeline` | `--smoke` `--check` |
-| `recon` | `--url` `--name` `--headed` |
-| `log` | `--run` `--kind` |
+| `smoke` | `--pages` `--from-facts` `--name` `--smoke` `--headed` |
+| `do` | `<动作> [参数]`；`--session` `--headed` `--url` |
+| `login` | `--url` `--save` `--session` `--timeout` `--captcha-selector` `--captcha-input` `--submit` `--captcha` `--user-selector` `--password-selector` `--user` `--password` `--password-env` `--password-stdin` `--save-only` |
+| `recon` | `--url` `--name` `--headed` `--driver` `--auth-state` `--session` |
+| `log` | `--run` `--kind` `--session` |
 | `replay` | `--run` `--case` `--list` `--print` |
 | `init` | `--dir` `--force` |
 | `session` | `new` / `adopt`；`--name` `--dir` |
-| `install` | `--to` `--name` `--force` `--dsh` `--codebuddy` |
+| `install` | `--to` `--name` `--force` `--dsh` `--codebuddy` `--with-venv` |
 
 ```bash
 $ python3 -m aatpy run --case CASE-02
 usage.unknown-flag: 未知参数：--case
-修复：aatpy run 只接受：--cwd --json --no-log --run --smoke（不认识的参数不再静默忽略）
+修复：aatpy run 只接受：--cwd --driver --headed --json --no-ask --no-log --run --smoke（不认识的参数不再静默忽略）
 $ echo $?
 2
 ```
@@ -68,14 +68,15 @@ $ echo $?
 |---|---|
 | 输出 | 默认人读文本；`--json` 时 **stdout 只有一行 JSON**。诊断信息一律 stderr，不污染 JSON |
 | 错误输出 | stderr：`<code>: <message>` + `修复：<fix>`；同时若带 `--json`，stdout 再输出一行 `{"error":{"code","message","fix"}}` |
-| 退出码 | `0` 成功 / `1` 内容不达标（含 `internal.*`）/ `2` 用法错误 / `3` 环境不满足 / `4` 需人工介入（已定义，当前无命令产出） |
+| 退出码 | `0` 成功 / `1` 内容不达标（含 `internal.*`）/ `2` 用法错误 / `3` 环境不满足 / `4` 需人工介入（`login` 的 `human.captcha-required` / `human.login-timeout` 会产出） |
 | 工作目录 | 默认当前目录；`--cwd <dir>` 指定项目根。**不向上搜索**，子目录里跑就是子目录 |
 | 参数 | 全局只有 `--json` `--cwd` `--no-log` `--help`；其余按上表白名单，未知即 exit 2 |
 | 无参数 | 打印帮助到 stdout，退出码 `2`（带 `--help` 时 `0`）。注意：这种情况下即使写了 `--json` 也是文本 |
-| `--help` / `-h` / `-V` | 只在"没有命令"时生效（打印帮助）；带命令时**不改变行为**（子命令帮助未实现） |
+| `--help` / `-h` / `-V` | 不带命令：打印帮助；带命令：只打印该命令的 name / summary / usage 后 exit 0，**不执行命令**（参数表见本文件） |
 | 幂等 | 同输入重复执行 = 产物相同 + 日志多一条；`gen`/`init` 用 `--force` 才覆盖已存在文件 |
 | 干跑 | 只有 `gen --dry-run`：只算清单与 sha256，不写生成物、不写 `.aat/gen.json` |
 | 日志 | 每条命令自动写 `.aat/logs/<run-id>.jsonl`，字段见 [`docs/04-AUDIT-LOG.md`](04-AUDIT-LOG.md)；`--no-log` 完全不创建日志。**参数校验在建日志之前**，所以 `usage.unknown-flag` 不留日志 |
+| 浏览器会话 | `do` / `login` / `recon` 的 CLI 驱动共用命名会话 `--session <名>`（默认 `browser.cliSession` 或 `default`）；**成功与失败都不隐式关闭**，收尾用 `do close` |
 
 ## `.aat/config.json`
 
@@ -85,58 +86,60 @@ $ echo $?
 {
   "schemaVersion": 1,
   "baseUrl": "https://uat.example.com",
-  "browser": { "driver": "pytest", "channel": "chrome", "cli": "npx -y @playwright/cli" },
-  "runner": { "kind": "pytest", "testDir": "tests", "options": { "tracing": "retain-on-failure" } },
+  "browser": { "driver": "cli", "channel": "chrome", "cli": "npx -y @playwright/cli", "cliSession": "default" },
+  "runner": { "kind": "playwright-node", "testDir": "tests", "options": { "tracing": "retain-on-failure" } },
   "report": { "kind": "markdown", "outDir": "test-report" },
   "guards": { "maxP0": 8, "redactLogs": false, "forbidPatterns": ["waitForTimeout", "networkidle"] },
   "sources": { "columns": { "expected": ["实际结果"], "steps": ["复现步骤"] } }
 }
 ```
 
-| 键 | 谁读 | 作用 |
-|---|---|---|
-| `baseUrl` | `run` / `doctor`（target 探针） | 探活（连不上 exit 3）+ 透传 `--base-url` 给 pytest |
-| `browser.driver` | `recon` 用哪个驱动：`pytest`（默认，Playwright Python）或 `cli`（`@playwright/cli`） | 公司机被应用控制拦 `greenlet` 时设 `cli`——它走 Node，不需要原生扩展 |
-| `runner.kind` | 执行器：`pytest`（默认）或 `playwright-node` | `playwright-node` 生成 TS 用例并用 `npx playwright test` 跑；**同样不需要 greenlet** |
-| `browser.cli` | `driver=cli` 时用的命令 | 默认 `npx -y @playwright/cli`；离线环境写本机已装的路径 |
-| `browser.timeout` | CLI 单步超时（秒） | 默认 120 |
-| `browser.channel` | `recon` / `run` / `plan fill`（标注图） | 默认 `chrome`；没有 Chrome 时改 `msedge` |
-| `runner.testDir` | `run` | 用例目录，默认 `tests` |
-| `runner.options.tracing` | `run` | 非空时加 `--tracing=<值>`（`on` / `retain-on-failure` / `off`） |
-| `runner.options.trace` | `run` | 旧键，仍生效（stderr 一行 warning 提醒改成 `tracing`） |
-| `report.outDir` | `report` | 报告目录，默认 `test-report`（返回的 `path` 跟着变） |
-| `guards.maxP0` | `plan lint` | 冒烟上限，默认 8 |
-| `guards.redactLogs` | `main`（建 logger 前） | `true` = 日志整体裁剪（见 [`docs/04-AUDIT-LOG.md`](04-AUDIT-LOG.md)） |
-| `guards.forbidPatterns` | `verify` | 项目自定义禁用写法，出现在生成物里 → `spec.forbidden` |
-| `sources.columns` | `ingest` | 列名同义词覆盖 |
+| 键 | 谁读 | 默认 | 作用 |
+|---|---|---|---|
+| `baseUrl` | `run` / `doctor`（target 探针） | 无 | 探活（连不上 exit 3）+ 透传 `--base-url` 给 pytest / 生成 `playwright.config.ts` |
+| `browser.driver` | `recon` / `doctor` / `do` / `login` 用哪个驱动 | `cli` | `cli` = `@playwright/cli`（不依赖 greenlet）；`pytest` = Playwright Python；其它值 doctor 阻塞 |
+| `runner.kind` | `gen` / `run` / `doctor` 用哪个执行器 | `playwright-node` | `playwright-node` 生成 TS 用例并用 `@playwright/test` 跑；`pytest` 生成 pytest 用例；其它值 doctor 阻塞 |
+| `browser.cli` | `driver=cli` 时用的命令 | `npx -y @playwright/cli` | 离线环境写本机已装路径或随包 `node` 入口；会话名以 `-s=<名>` 插在子命令前 |
+| `browser.cliSession` | `do` / `login` / `recon` / `doctor` | `default` | 浏览器会话默认名；必须是非空字符串，否则 `content.config-bad` |
+| `browser.timeout` | CLI 单步超时（秒） | 120 | 传给 `CliDriver` |
+| `browser.channel` | `recon` / `run` / `plan fill`（标注图） | `chrome` | 没有 Chrome 时改 `msedge` |
+| `browser.authState` | `login` 默认保存路径 / `gen`（Node 执行器） | 无 | 未给 `--save` 时用作保存路径；`gen` 用它生成 auth 辅助文件 |
+| `runner.testDir` | `run` | `tests` | 用例目录 |
+| `runner.options.tracing` | `run`（pytest） | 无 | 非空时加 `--tracing=<值>`（`on` / `retain-on-failure` / `off`） |
+| `runner.options.trace` | `run`（pytest） | 无 | 旧键，仍生效（stderr 一行 warning 提醒改成 `tracing`） |
+| `report.outDir` | `report` | `test-report` | 报告目录（返回的 `path` 跟着变） |
+| `guards.maxP0` | `plan lint` | 8 | 冒烟上限 |
+| `guards.redactLogs` | `main`（建 logger 前） | `false` | `true` = 日志整体裁剪（见 [`docs/04-AUDIT-LOG.md`](04-AUDIT-LOG.md)） |
+| `guards.forbidPatterns` | `verify` | 无 | 项目自定义禁用写法，出现在生成物里 → `spec.forbidden` |
+| `sources.columns` | `ingest` | 无 | 列名同义词覆盖 |
 
-**当前 `browser.driver` 已生效**：`pytest` 走 Playwright Python；`cli` 走 `@playwright/cli`（recon 已支持，run 尚在迁移）。
-`runner.kind=playwright-node` 已生效（Node 执行器）。其余键（`schemaVersion` / `report.kind`）仍只是声明，换栈要改代码，见 [`docs/05-ADAPTERS.md`](05-ADAPTERS.md)。
+`browser.driver` 与 `runner.kind` 都已真实生效（`driver=cli` 走 `@playwright/cli`，`runner.kind=playwright-node` 走 Node 执行器，新建工程默认就是这套组合）。`schemaVersion` / `report.kind` 仍只是声明，换栈要改代码，见 [`docs/05-ADAPTERS.md`](05-ADAPTERS.md)。
 
-## 命令清单（17 个）
+## 命令清单（21 个）
 
 | 命令 | 一句话 | 退出码语义 |
 |---|---|---|
 | `version` | 版本与已实现命令 | 0 |
-| `doctor` | 环境自检（5 探针） | 3 = 有阻塞项 |
+| `doctor` | 环境自检（按 `runner.kind` × `browser.driver` 的探针矩阵） | 3 = 有阻塞项 |
 | `ingest` | 解析 Excel/Word → `.aat/sources/` | 1 = 一条用例都没解析出来 |
 | `plan` | `draft` / `fill` / `lint` / `lock` | 1 = 违规或缺前置 |
-| `gen` | plan + facts → pytest 用例 | 1 = 缺 plan/facts/未 lock/断言不支持 |
+| `gen` | plan + facts → 用例（pytest 或 Node） | 1 = 缺 plan/facts/未 lock/断言不支持 |
 | `verify` | 生成物手改 + 禁用写法检查 | 1 = 有违规 |
-| `run` | 执行 pytest 并归一结果 | 1 = 有用例失败或没跑成；3 = 环境 |
+| `run` | 执行用例并归一结果 | 1 = 有用例失败或没跑成；3 = 环境 |
 | `triage` | 失败归因：规则初判 + 合并决策 | 1 = `--apply` 后仍有未定性 |
 | `decide` | 落一条决策（唯一写入口） | 2 = 决策不合法 |
 | `report` | 渲染报告 + 交付闸门 | 1 = `--check` 有 `problems` |
-| `smoke` | 页面清单 → 生成用例 → 跑 → 报告 | 1 = 有页面失败；2 = 用法 |
-| `do` | 探索动作（goto/click/fill/press/shot/snapshot） | 2 = 用法；3 = 动作失败 |
-| `login` | 开可见窗口人工登录一次，存 `auth-state.json` | 4 = 等登录超时；3 = CLI 失败 |
 | `pipeline` | gen → verify → run → [triage] → report | 1 = 停下或有失败/闸门问题 |
-| `recon` | 探查页面 → 锚点事实卡 | 3 = 没 playwright / 打不开浏览器 |
+| `recon` | 探查页面 → 锚点事实卡 | 3 = 缺驱动 / 打不开页面 / 登录态缺失 |
 | `log` | `list` / `show` / `decisions` | 1 = run-id 不存在 |
 | `replay` | 回放 trace | 1 = 没有 run / 没有 trace |
 | `init` | 初始化测试工程 | 1 = 目标已有工程；2 = 传了位置参数 |
-| `session` | `new` 建会话目录 / `adopt` 规整已有目录 | 1 = 目录已存在 |
+| `session` | `new` 建工作目录会话 / `adopt` 规整已有目录 | 1 = 目录已存在 |
 | `install` | 装到 skills 目录 | 1 = 已存在且没 `--force` |
+| `do` | 探索动作（9 个动作，跨命令续用会话） | 2 = 用法；3 = 动作/会话失败 |
+| `login` | 登录（验证码续跑 / 密码来源 / --save-only） | 4 = 待验证码 / 登录超时；3 = 会话/CLI 失败 |
+| `smoke` | 页面清单 → 生成用例 → 跑 → 报告 | 1 = 有页面失败；2 = 用法 |
+| `status` | 当前进度 + 下一步 + 跑偏警告 | 0 |
 
 ---
 
@@ -147,15 +150,16 @@ aatpy version [--json]
 ```
 
 ```json
-{"version": "0.3.2", "implemented": ["decide", "doctor", "gen", "ingest", "init", "install", "log",
-  "pipeline", "plan", "recon", "replay", "report", "run", "session", "triage", "verify", "version"]}
+{"version": "0.9.0", "implemented": ["decide", "doctor", "do", "gen", "ingest", "init", "install",
+  "log", "login", "pipeline", "plan", "recon", "replay", "report", "run", "session", "smoke",
+  "status", "triage", "verify", "version"]}
 ```
 
 人读：
 
 ```
-aatpy 0.8.0
-已实现：decide, doctor, gen, ingest, init, install, log, pipeline, plan, recon, replay, report, run, session, triage, verify, version
+aatpy 0.9.0
+已实现：decide, doctor, do, gen, ingest, init, install, log, login, pipeline, plan, recon, replay, report, run, session, smoke, status, triage, verify, version
 ```
 
 ## doctor
@@ -164,20 +168,37 @@ aatpy 0.8.0
 aatpy doctor [--json]
 ```
 
-5 个探针，`blocking` 为 `true` 的探针失败 → exit 3：
+探针按 `runner.kind` × `browser.driver` 组装（`aatpy/cli/commands/doctor.py`，顺序固定）：
+
+| 探针 | 何时出现 | 阻塞？ | 看什么 / fix 要点 |
+|---|---|---|---|
+| `python` | 总是 | 是 | Python ≥ 3.10 |
+| `browser` | 总是 | 是 | 系统 Chrome（→ Edge 兜底） |
+| `browser-driver` | 总是 | 是 | `driver=cli` → `@playwright/cli --version`；`driver=pytest` → Playwright Python；未知 driver 阻塞 |
+| `node` | `runner.kind=playwright-node` | 是 | `node --version`（子进程显式 UTF-8） |
+| `playwright-test` | `runner.kind=playwright-node` | 是 | 项目 `node_modules/@playwright/test/cli.js` 或随包 `AATPY_NODE` |
+| `pytest` | `runner.kind=pytest` | 是 | `importlib.metadata.version("pytest")` |
+| `pytest-json-report` | `runner.kind=pytest` | 是 | `run` 归一结果需要它（#92 一-2 的直接修复） |
+| `pytest-playwright` | `runner.kind=pytest` | 是 | page fixture 来自它 |
+| `playwright-python` | `runner.kind=pytest` 且 `browser.driver=cli` | 是 | Python 执行器仍需要 Playwright Python（`driver=pytest` 时由 `browser-driver` 覆盖、不重复） |
+| `runner` | 未知 `runner.kind` | 是 | 只支持 `playwright-node` / `pytest` |
+| `target` | 总是 | 否 | 配了 `baseUrl` 才探连通性；401/403/500 都算可达 |
+
+默认配置（`runner.kind=playwright-node`、`browser.driver=cli`）是 6 个探针：`python`、`browser`、`browser-driver`、`node`、`playwright-test`、`target`。任一阻塞探针失败 → exit 3，`fix` 必须可执行：
 
 ```json
-{"ok": false, "blocking": ["playwright"], "probes": [
-  {"name": "python", "ok": true, "blocking": true, "detail": "3.14.7", "fix": ""},
-  {"name": "playwright", "ok": false, "blocking": true, "detail": "导入失败：ModuleNotFoundError",
-   "fix": "离线安装：pip install --no-index --find-links wheels -r requirements.txt"},
+{"ok": false, "blocking": ["browser-driver"], "probes": [
+  {"name": "python", "ok": true, "blocking": true, "detail": "3.12.4", "fix": ""},
   {"name": "browser", "ok": true, "blocking": true, "detail": "chrome: /Applications/Google Chrome.app/Contents/MacOS/Google Chrome", "fix": ""},
-  {"name": "pytest", "ok": false, "blocking": false, "detail": "未安装", "fix": "离线安装 pytest（run 需要它执行用例）"},
+  {"name": "browser-driver", "ok": false, "blocking": true,
+   "detail": "CLI 不可用：dyld: Library not loaded", "fix": "手动跑一次 npx -y @playwright/cli --version 看报错（确认 Node 与 @playwright/cli 已装好）"},
+  {"name": "node", "ok": true, "blocking": true, "detail": "v20.11.0", "fix": ""},
+  {"name": "playwright-test", "ok": true, "blocking": true, "detail": "/proj/node_modules/@playwright/test/cli.js", "fix": ""},
   {"name": "target", "ok": true, "blocking": false, "detail": "没配 baseUrl（跳过连通性检查）", "fix": ""}],
  "session": {"ok": false, "hint": "提示：当前目录不是会话目录；…"}}
 ```
 
-`fix` 必须是一句可执行的话。`session.hint` 只在目录里没有 `.aat/session.json` 时给出，**不改变退出码**。
+`session.hint` 只在目录里没有 `.aat/session.json` 时给出，**不改变退出码**。`target` 永远非阻塞。
 
 ## ingest
 
@@ -185,9 +206,10 @@ aatpy doctor [--json]
 aatpy ingest --source <目录|单个文件> [--probe] [--out .aat/sources] [--json]
 ```
 
-- `--source`：SVN 工作副本下的用例/手册目录（**由人 `svn update`，命令不碰凭据**）。递归扫 `.xlsx`/`.docx`，跳过 `.svn`/`.git`/`node_modules`/`.aat`/`__pycache__`/`.idea` 与 Office 锁文件 `~$*`
-- `--probe`：只探测不落盘，输出每个 sheet 的表头行/认到的列/未识别列，以及手册的章节大纲与"引号文案候选"。**这是流程要求的一步**，列认错则后面全错
+- `--source`：SVN 工作副本下的用例/手册目录，**或单个文件**（`.xlsx` / `.docx`）。目录模式递归扫描，跳过 `.svn`/`.git`/`node_modules`/`.aat`/`__pycache__`/`.idea` 与 Office 锁文件 `~$*`；**单个文件模式只处理该文件**，不扫兄弟文件（只导/只探一份表用 `--source path/to/one.xlsx`，不提供 `--file`，传了会报 `usage.unknown-flag`）
+- `--probe`：只探测不落盘，输出每个 sheet 的表头行/认到的列/未识别列 + `unmappedSamples`（每个未识别列最多 3 个非空值样本），以及手册的章节大纲与"引号文案候选"。**这是流程要求的一步**，列认错则后面全错
 - `--out`：相对项目根的输出目录，默认 `.aat/sources`（当前不限制越出项目根，别写成 `../xxx`）
+- 未识别列（如「通过标准」「二级菜单（功能名）」）的值会保真进 `cases[].unmappedValues`（每行只收非空单元格）；`sheets[].unmapped` 仍是列名列表
 - 部分 sheet 失败只记 `warnings`，仍 exit 0；`.xls`/`.doc`（97-2003 二进制）不解析，记入 `skipped`，exit 0
 - **一条用例都没解析出来 → `content.no-cases`（exit 1）并给三步 `fix`**。注意：这时三份 JSON 已经写出来了（`cases.json` 里 0 条），别把空清单当成"导进来了"
 
@@ -199,7 +221,7 @@ aatpy ingest --source <目录|单个文件> [--probe] [--out .aat/sources] [--js
  "inputs": [{"path": "…xlsx", "bytes": 9116, "sha256": "13085c8e…", "mtime": "2026-12-11T02:10:53.073Z", "kind": "cases"}]}
 ```
 
-错误码：`usage.missing-arg`（缺 `--source`）、`usage.bad-path`（路径不存在）、`content.source-bad`（目录在扫描途中被移走/读不出来）、`content.no-cases`（0 条用例）。
+错误码：`usage.missing-arg`（缺 `--source`）、`usage.bad-path`（路径不存在）、`content.source-bad`（目录在扫描途中被移走/读不出来）、`content.no-cases`（0 条用例）、`usage.unknown-flag`（含 `--file`）。
 
 ## plan
 
@@ -212,15 +234,13 @@ aatpy plan lock  [--json]     # 校验 + 冻结 sha256 → .aat/plan.lock.json
 
 - `draft`：只做机械映射（标题/优先级/分类/来源），**不猜锚点与期望**；每条带 `draft: true`
 - `fill`：用 `aatpy/core/match.py` 把步骤绑到锚点，补不上的写进 `.aat/questions/questions.json`，能画图的再画 `.aat/questions/<CASE>-NN.png`；产物是 `plan.json`（带 `draft` 标记的条目不能 lock）。画不出标注图**不阻断**，但 stderr 会有一行 `warning: N 个问题没画出标注图（原因）`
-- `lint`：输出 `{"violations": [{"rule","caseId","message","fixHint"}], "cases": n}`，有违规 exit 1
+- `lint`：输出 `{"violations": [{"rule","caseId","message","fixHint"}], "cases": n}`，有违规 exit 1；规则见 [`docs/01-WORKFLOW.md`](01-WORKFLOW.md) 阶段 4 与 [`docs/03-DATA-MODEL.md`](03-DATA-MODEL.md)
 - `lock`：**先要求一条 `scope` 决策**（否则 `content.scope-missing`）；通过后写 `.aat/plan.lock.json`
 
 ```json
 {"locked": true, "hash": "sha256:3fa8da4d…", "cases": 1, "path": ".aat/plan.lock.json",
  "schemaVersion": 1, "lockedAt": "2026-12-14T11:19:12+08:00"}
 ```
-
-`lint` 规则见 [`docs/01-WORKFLOW.md`](01-WORKFLOW.md) 阶段 4，实现见 `aatpy/core/plan.py`。
 
 错误码：`content.plan-missing`、`content.plan-bad-json`、`env.schema-too-new`（plan 的 `schemaVersion` 比工具新）、`content.draft-missing`、`content.sources-missing`、`content.scope-missing`、`usage.unknown-subcommand`（exit 2）。
 
@@ -230,11 +250,10 @@ aatpy plan lock  [--json]     # 校验 + 冻结 sha256 → .aat/plan.lock.json
 aatpy gen [--dry-run] [--force] [--json]
 ```
 
-只读已 lock 的 `plan.json` + `.aat/facts/*.json`，写：
+只读已 lock 的 `plan.json` + `.aat/facts/*.json`，按 `runner.kind` 写：
 
-- `tests/test_<feature-slug>.py`（一个 plan 一个文件）
-- `support/evidence.py`（模板原样拷贝）
-- `support/pages/<feature-slug>.py`（只挑 `stability: high` 且被引用到的锚点，最多 8 个）
+- `runner.kind=playwright-node`（默认）：`tests/<feature-slug>.spec.ts`、`support/evidence.ts`（+ 配了 `browser.authState` 时的 `support/auth.ts`）、`playwright.config.ts`
+- `runner.kind=pytest`：`tests/test_<feature-slug>.py`、`support/evidence.py`（模板原样拷贝）、`support/pages/<feature-slug>.py`（只挑 `stability: high` 且被引用到的锚点，最多 8 个）
 - `.aat/gen.json`（`{"schemaVersion":1,"files":[{"path","sha256"}]}`，`verify` 靠它发现手改）
 
 ```json
@@ -244,9 +263,11 @@ aatpy gen [--dry-run] [--force] [--json]
  "dryRun": true}
 ```
 
-跳过规则：内容一致 → 跳过；内容不同且不是上次 `gen` 写的（`sha256` 对不上）→ 跳过并提示加 `--force`。
+- `assert` 支持单对象或非空对象数组，按顺序渲染，`shot(..., 99, "断言前：type+type")` 只发一次
+- `contains` / `notContains` 无锚点（正文包含/不包含）；`custom` 按 `language` 分流：`python`（默认）只由 Python 渲染器生成，`js` 只由 Node 渲染器生成
+- 跳过规则：内容一致 → 跳过；内容不同且不是上次 `gen` 写的（`sha256` 对不上）→ 跳过并提示加 `--force`
 
-错误码：`content.plan-missing`、`content.plan-bad-json`、`env.schema-too-new`、`content.facts-missing`、`content.plan-changed`（plan 改了没重新 lock）、`content.assert-unsupported`（`api`/`poll`/缺锚点/`custom` 缺 `snippet`）。
+错误码：`content.plan-missing`、`content.plan-bad-json`、`env.schema-too-new`、`content.facts-missing`、`content.plan-changed`（plan 改了没重新 lock）、`content.assert-unsupported`（`api`/`poll`、缺锚点、`custom` 缺 `snippet`、`custom` 语言与执行器不匹配）。
 
 ## verify
 
@@ -262,7 +283,7 @@ aatpy verify [--json]
 | `gen.hand-edited` | sha256 与 `gen` 记录不一致 | 改 plan 后重跑 `gen` |
 | `spec.forbidden` | 出现 `wait_for_timeout` / `networkidle` / `.catch(`，或命中 `guards.forbidPatterns` | 用 `expect` 自动等待；确要保留就先删掉那条配置并写明理由 |
 | `spec.no-assert` | `tests/` 下的文件没有 `expect(` | 没有断言的用例不算用例 |
-| `spec.custom-snippet` | `custom` 断言的 `snippet` 为空 | 把人工断言写进 `assert.snippet` |
+| `spec.custom-snippet` | `custom` 断言的 `snippet` 为空（`assert` 数组逐条检查） | 把人工断言写进 `assert.snippet` |
 
 ```json
 {"violations": [], "checked": 3}
@@ -273,12 +294,16 @@ aatpy verify [--json]
 ## run
 
 ```bash
-aatpy run [--smoke] [--run <run-id>] [--json]
+aatpy run [--smoke] [--run <run-id>] [--driver <node|pytest>] [--headed] [--no-ask] [--json]
 ```
 
-- `--smoke`：加 `-m smoke`，只跑 plan `tags` 含 `@smoke` 的用例
+- `--smoke`：pytest 路径加 `-m smoke`；Node 路径只跑打了 `@smoke` 的用例
 - `--run`：指定 run-id（默认 `<YYYYMMDD-HHMMSS>-<4hex>`）；只写 `--run` 不给值 → `usage.bad-value`（exit 2），不会被当成布尔
-- 拼出的命令：`python -m pytest <testDir> -q --json-report --json-report-file=<raw/report.json> -p no:cacheprovider [--output=<run>/test-results] [--tracing=…] [--browser-channel=chrome] [--base-url=…] [-m smoke]`
+- `--driver`：`pytest` 走 Python 执行器；`node` 强制走 Node 执行器；省略则按 `runner.kind`
+- `--headed`：显示浏览器窗口；`--no-ask`：交互终端里不再询问"要不要看过程"
+- **准备步骤引用**：当存在 `.aat/login/state.json` 或 plan 引用到锚点的 `.aat/facts/*.json`（且带 `runId`）时，`results.json` 额外写 `setup`（`login` / `recon`），没有则**不写该键**（旧形状不变）
+- pytest 拼出的命令：`python -m pytest <testDir> -q --json-report --json-report-file=<raw/report.json> -p no:cacheprovider [--output=<run>/test-results] [--tracing=…] [--browser-channel=chrome] [--base-url=…] [-m smoke]`
+- Node 拼出的命令：`node node_modules/@playwright/test/cli.js test [--headed] --output=<run>/test-results --reporter=json`
 - 追踪参数优先读 `runner.options.tracing`；只写了旧键 `runner.options.trace` 仍生效，但 stderr 会提示迁移
 - 证据环境变量：`AAT_SHOTS_DIR`、`AAT_EVIDENCE_DIR`（由 `support/evidence.py` 读取）
 
@@ -289,7 +314,7 @@ aatpy run [--smoke] [--run <run-id>] [--json]
  "exitCode": 0}
 ```
 
-错误码：`env.site-unreachable`（配了 `baseUrl` 但连不上）、`env.tests-missing`（没有测试目录）、`env.run-report-missing`（pytest 没产出 JSON 报告，通常没装 `pytest-json-report`）、`content.run-failed`（pytest 退出码不是 0/1，或收集到 0 条用例）——**都是"这一轮没跑成"，不会假装成功**。
+错误码：`env.site-unreachable`（配了 `baseUrl` 但连不上）、`env.tests-missing`（没有测试目录）、`env.run-report-missing`（pytest 没产出 JSON 报告）、`env.node-missing` / `env.node-timeout`（Node 执行器）、`content.run-failed`（pytest 退出码不是 0/1，或收集到 0 条用例）——**都是"这一轮没跑成"，不会假装成功**。
 
 ## triage
 
@@ -307,7 +332,7 @@ aatpy triage --apply [--json]               # 合并本轮 decide，写 .aat/tri
  "stillUndetermined": ["CASE-02"]}
 ```
 
-`--apply` 后：`items[].class` 来自本轮 `decide --kind triage`（只认同一 `runId`，其它轮次的决策计入 `ignoredDecisions`）；仍有 `未定性` → exit 1。
+`--apply` 后：`items[].class` 来自本轮 `decide --kind triage`（只认同一 `runId`，其它轮次的决策计入 `ignoredDecisions`）；仍有 `未定性` → exit 1。`triage` 不读 `results.json.setup`。
 
 错误码：`content.no-run`（还没有任何 `results.json`）、`content.run-not-found`。
 
@@ -341,6 +366,7 @@ aatpy report [--run <run-id>] [--html] [--check] [--json]
 ```
 
 - 写 `<report.outDir>/summary.md`（默认 `test-report/summary.md`）；`--html` 额外写 `report.html`（自包含、零外链）
+- **准备步骤**：`results.json` 带 `setup` 时，报告在「结果」之后、「失败归因」之前渲染 `## 准备步骤（setup）`（HTML 为 `<h2>准备步骤</h2>`），列出 login / recon 的 run-id 与 browserSessionId；无 `setup` 时输出与旧版一致
 - 证据跟着报告走：`.aat/runs/<id>/shots/`、`events/`（复制前再脱敏一次）、`test-results/**/trace.zip` → `<outDir>/evidence/{shots,events,traces}/`
 - 不写 `--html` 时会删掉上一轮遗留的 `report.html`，并在 `htmlNotice` 里说明
 - `--check`：有 `problems` → exit 1；不加 `--check` 时只渲染，不拦
@@ -349,7 +375,7 @@ aatpy report [--run <run-id>] [--html] [--check] [--json]
 {"runId": "…", "path": "test-report/summary.md", "problems": ["有 1 条失败未定性：CASE-02"], "ok": false}
 ```
 
-`problems` 的九条来源见 [`docs/01-WORKFLOW.md`](01-WORKFLOW.md) 阶段 8。`path` 跟着 `report.outDir` 走（配了根外绝对路径时返回绝对路径）。
+`problems` 的九条来源见 [`docs/01-WORKFLOW.md`](01-WORKFLOW.md) 阶段 8；`setup` 不增减 `problems`。`path` 跟着 `report.outDir` 走（配了根外绝对路径时返回绝对路径）。
 
 错误码：`content.no-run`（一次运行都没有）、`content.run-not-found`（`--run` 指的 run-id 不存在）。
 
@@ -373,14 +399,21 @@ aatpy pipeline [--smoke] [--check] [--json]
 ## recon
 
 ```bash
-aatpy recon --url <url> [--name <page>] [--headed] [--json]
+aatpy recon --url <url> [--name <page>] [--session <名>] [--driver <cli|pytest>] [--auth-state <文件>] [--headed] [--json]
 ```
 
-用系统 Chrome（`browser.channel`）打开页面，`page.evaluate` 收集节点 → 归一成锚点：
+用系统浏览器打开页面、收集节点 → 归一成锚点，写 `.aat/facts/<page>.json` + `<page>.png`：
+
+- **`browser.driver=cli`（默认）**：命名会话 `--session <名>`（默认 `browser.cliSession` 或 `default`）。会话已开 → 用 `goto` 复用当前页（保留 `sessionStorage`）；未开 → `open`；**成功与失败都不调用 `close`**（收尾用 `aatpy do close`）。`--auth-state <文件>` 把登录态注入会话（已开则注入当前页再 `goto`）
+- **`browser.driver=pytest`**：自己启动/关闭浏览器（行为保持）；`--auth-state` 仍不生效（既有缺口）
+- 审计：开头写 `browser.session`（`driver` / `browserSessionId` / `browserSession` / `source`），随后按实际动作写 `browser.action`（`open` / `goto` / `state-apply` / `collect` / `shot`；失败 `ok:false`）；Python 驱动 `browserSessionId` 为 `null`、`source="driver"`
+- facts 新增字段（additive）：`driver`（`cli`|`pytest`）、`runId`（`--no-log` 时 `null`）、`browserSessionId`、`browserSession`
 
 ```json
 {"schemaVersion": 1, "page": "order-list", "url": "https://uat.example.com/order/list",
  "title": "采购订单", "screenshot": ".aat/facts/order-list.png",
+ "driver": "cli", "runId": "20261214-203500-ef01",
+ "browserSessionId": "bs-0123456789ab", "browserSession": "login",
  "anchors": [{"id": "anchor-order-list-1", "locator": "getByRole('button', { name: '新建订单' })",
               "source": "recon", "stability": "high", "role": "button", "name": "新建订单",
               "tag": "button", "rect": {"x": 10, "y": 20, "w": 96, "h": 32}}],
@@ -388,23 +421,25 @@ aatpy recon --url <url> [--name <page>] [--headed] [--json]
  "path": ".aat/facts/order-list.json"}
 ```
 
-锚点 id 规则 `anchor-<page-slug>-<n>`（`page` 由 `--name` 或 URL 最后一段归一，非字母数字换成 `-`）。
+锚点 id 规则 `anchor-<page-slug>-<n>`（`page` 由 `--name` 或 URL 最后一段归一，非字母数字换成 `-`）。`--driver` 临时覆盖 `browser.driver`。
 
-错误码：`usage.missing-arg`（缺 `--url`）、`env.playwright-missing`、`env.browser-launch`。
+错误码：`usage.missing-arg`（缺 `--url`）、`usage.bad-value`（`--session` 非法）、`content.config-bad`（`browser.cliSession` 非法）、`env.playwright-missing`、`env.browser-launch`、`env.auth-state-missing`、`env.cli-failed`、`env.cli-missing` / `env.cli-timeout`。
 
 ## log
 
 ```bash
-aatpy log list [--json]
+aatpy log list [--session <名|browserSessionId>] [--json]
 aatpy log show <run-id> [--json]
 aatpy log decisions [--kind <kind>] [--json]
 ```
 
-- `list`：`{"runs": [{"runId","command","startedAt","exitCode","events","incomplete"}]}`（人读只显示最后 15 条）
-- `show`：`{"runId","events": [...]}`，事件按 `seq` 顺序
+- `list`：`{"runs": [{"runId","command","startedAt","exitCode","events","incomplete","browserSessionId","browserSession","browserActions","humanInterventions"}]}`（人读只显示最后 15 条；有浏览器事件的运行在行尾附 `session=<id> actions=N human=M`）
+- `--session <名字|browserSessionId>`：只对 `list` 生效，按 `browserSessionId == 值 or browserSession == 值` 过滤；不给值 → `usage.bad-value`；无匹配 → 空列表（exit 0）；其它子命令忽略 `--session` 不报错
+- `show`：`log show <run-id>` 或 `log show --run <run-id>`；`{"runId","events": [...]}`，事件按 `seq` 顺序；人读渲染补充 `action` / `target` / `kind` / `phase` / `mode` / `browserSessionId` 摘要
 - `decisions`：读 `.aat/decisions/*.json`，输出 `decisionId/kind/createdAt/payload/rationale`
+- 旧日志（无浏览器字段）仍可读：`browserSessionId` / `browserSession` 为 `null`，计数为 0
 
-错误码：`usage.missing-arg`（缺 run-id）、`content.run-not-found`、`usage.unknown-subcommand`（exit 2）。
+错误码：`usage.missing-arg`（缺 run-id）、`usage.bad-value`（`--session` 无值）、`content.run-not-found`、`usage.unknown-subcommand`（exit 2）。
 
 ## replay
 
@@ -412,7 +447,7 @@ aatpy log decisions [--kind <kind>] [--json]
 aatpy replay [run-id] [--case <CASE-01>] [--list] [--print] [--json]
 ```
 
-- run-id 缺省取最近一次（有 `results.json` 的目录里字典序最大）
+- run-id 可作位置参数，也可用 `--run <run-id>`；缺省取最近一次（有 `results.json` 的目录里字典序最大）
 - `--list`：列出这一轮所有带 trace 的用例
 - `--print`：只打印回放命令，不启动
 - 默认：`python -m playwright show-trace <trace.zip>` 起一个子进程
@@ -427,6 +462,7 @@ aatpy init [--dir <目录>] [--force] [--json]
 ```
 
 - 目标目录默认当前目录（`--dir` 相对当前目录）；写入模板：`scope.example.json`、`pytest.ini`、`conftest.py`、`tests/test_example.py`、`support/__init__.py`、`support/evidence.py`、`.aat/config.json`、`plan.example.json`、`.gitignore`
+- 默认 `.aat/config.json` 写的是 `browser.driver=cli` + `runner.kind=playwright-node`（Node 栈，不依赖 greenlet）；Python 栈可自己改成 `runner.kind=pytest` + `browser.driver=pytest`
 - **拒绝位置参数**：`aatpy init my-e2e` 会报 `usage.unexpected-arg`（exit 2），要用 `aatpy init --dir my-e2e`
 - 目标已有 `pytest.ini` 且没 `--force` → `content.already-initialized`（exit 1）
 
@@ -439,8 +475,10 @@ aatpy init [--dir <目录>] [--force] [--json]
 
 ```bash
 aatpy session new --name <任务> [--dir <sessions 根>] [--json]
+aatpy session adopt --name <任务> [--json]
 ```
 
+- **只做工作目录会话**（`session new` / `session adopt`，见 [`docs/10-PARALLEL.md`](10-PARALLEL.md)）；浏览器会话用 `--session` / `browser.cliSession` + `do attach` / `do close`，不新增 `session attach`
 - 目录名 `<YYYYMMDD-HHMMSS>-<任务名>`；任务名里 `<>:"/\|?*` 与控制符换成 `_`，合并重复 `_`，截 40 字符
 - `--dir` 相对项目根解析，默认 `./sessions`
 - 先 `mkdir(exist_ok=False)`，再把模板写进去，最后原子写 `.aat/session.json`（写成功才算会话目录）
@@ -456,19 +494,111 @@ aatpy session new --name <任务> [--dir <sessions 根>] [--json]
 ## install
 
 ```bash
-aatpy install (--dsh | --codebuddy | --to <skills 目录>) [--name <目录名>] [--force] [--json]
+aatpy install (--dsh | --codebuddy | --to <skills 目录>) [--name <目录名>] [--with-venv] [--force] [--json]
 ```
 
 - `--dsh` → `~/.dsh/skills`；`--codebuddy` → `~/.codebuddy/skills`；`--to` 用指定目录
 - 目标目录名默认 `aatpy`（`--name` 可改）
-- 实际写入：`<dest>/aatpy/**`（含 `__pycache__`/`*.pyc` 除外）+ 一份给 agent 读的技能说明（markdown，自包含命令表与 6 问）
+- 实际写入：`<dest>/aatpy/**`（含 `__pycache__`/`*.pyc` 除外）+ 复制 `requirements.txt` / 使用说明（USAGE）/ 数据模型（DATA-MODEL）/ 命令行契约（CLI-CONTRACT） + 启动器 `aatpy.sh` / `aatpy.cmd`、`aatpy-mode.cmd` + 内嵌技能说明（`install.py` 的 `SKILL_MD`，写为 `SKILL` 说明文件）
+- `--with-venv`：把当前仓库的 `.venv` 一起复制（自包含运行环境）；存在 `node/node_modules` 或 `.deps` 时也一并复制
 - 已存在且没 `--force` → `content.already-installed`（exit 1）；`--force` 只替换 `aatpy/`，保留 `.venv` 这类环境产物
 
 ```json
-{"dest": "/Users/x/.dsh/skills/aatpy", "files": 51}
+{"dest": "/Users/x/.dsh/skills/aatpy", "files": 51, "assets": ["requirements.txt", "USAGE.md", "DATA-MODEL.md", "CLI-CONTRACT.md", "aatpy.sh", "aatpy.cmd", "aatpy-mode.cmd"], "venv": false, "node": false, "deps": false}
 ```
 
----
+## do
+
+```bash
+aatpy do <goto|attach|click|fill|press|shot|snapshot|dialog|close> [参数...] [--session <名>] [--headed] [--url <url>] [--json]
+```
+
+探索原语：不写 plan，直接对命名浏览器会话做一次动作，证据落 `.aat/explore/<ts>/actions.jsonl` 与截图；**同时写 `browser.action` 审计**（`--no-log` 时只写 explore、`runId` 为 `null`）。成功与失败都不关闭会话。
+
+| 动作 | 行为 | 关键 JSON 字段 | 审计 `browser.action` |
+|---|---|---|---|
+| `goto <url>` / `--url <url>` | 已开 → 复用当前页 `goto`；未开 → `open`；截图 `goto.png` | `action:"goto"` `url` `shot` `dir` `opened` `runId` `browserSessionId` `session` | 新建页 `open`、复用页 `goto`（`target=url` `evidence=shot`） |
+| `attach [--url <url>]` | 已开 → 不导航，返回当前 URL（`--url` 被忽略）；未开 + `--url` → `open`；未开无 `--url` → `env.browser-not-open` | `action:"attach"` `url` `opened` `session` `browserSessionId` `runId` | `attach`（`target` = 当前/目标 URL，`opened` 布尔；失败 `ok:false`） |
+| `click <text>` | 未开会话时先隐式 `open about:blank` 再重试 | 保持 + `session` `browserSessionId` `runId` | `click`（`target` ≤200 字，`evidence`）；隐式 open 另记 `open`（`reason:"ensure-open"`） |
+| `fill <label> <value>` | 值只进页面，不进日志/explore | 保持 + 会话字段 | `fill`（`target=label`；**不记 value**） |
+| `press [key]` | 默认 `Enter` | 保持 + 会话字段 | `press`（`target=key`） |
+| `shot [name]` | 截图 | 保持 + 会话字段 | `shot`（`target=evidence=相对路径`） |
+| `snapshot` | 当前 URL/title/可交互节点数，写 `snapshot.json` | `nodes` `path` 等 + 会话字段 | `snapshot`（`target=url` `count`；**不记节点文本**） |
+| `dialog <dismiss\|accept>` | 显式处理弹窗：`dialog-dismiss` / `dialog-accept`；失败不吞 | `action:"dialog"` `mode` `session` `browserSessionId` `runId` | `dialog-dismiss` / `dialog-accept`（`mode`；失败 `ok:false` 并抛 `env.do-failed`） |
+| `close` | 幂等收尾（没开也成功） | `action:"close"` `closed:true` `session` `browserSessionId` `runId` | `close` |
+
+- 每条 `do` 命令开头写一条 `browser.session`；未知动作的 `fix` 列出 9 个动作
+- `dialog` 缺模式 → `usage.missing-arg`；模式非法 → `usage.bad-value`
+- `do attach` 探测到非「未开」失败 → `env.session-unavailable`；会话确实未开且无 `--url` → `env.browser-not-open`
+- `--no-log` 下 explore 证据照写，`runId` 为 `null`
+
+错误码：`usage.missing-arg`、`usage.bad-value`、`env.browser-not-open`、`env.session-unavailable`、`env.do-failed`、`env.cli-missing` / `env.cli-timeout`。
+
+## login
+
+```bash
+aatpy login --url <登录页> [--session <名>] [--save <文件>] [--timeout <秒>]
+            [--user-selector <css>] [--user <账号>]
+            [--password-selector <css>] (--password-env <VAR> | --password-stdin | --password <密码>)
+            [--captcha-selector <css>] [--captcha-input <css>] [--submit <css>] [--captcha <答案>]
+            [--save-only] [--json]
+```
+
+三种模式（会话沿用 `--session` / `browser.cliSession`，默认 `default`；**不隐式 close**）：
+
+- **首次登录**（无 `--captcha`、非 `--save-only`）：`open` → 可选填账号/密码 → 有验证码则截图并以 exit 4 抛 `human.captcha-required`（写 `.aat/login/question.json`）→ 否则轮询登录成功 → 存登录态 + `.aat/login/state.json`
+- **验证码续跑**（带 `--captcha <答案>`）：从 `question.json` 取默认 url/selectors/save/session，**不重新 `open`**（否则验证码会换）；按需补填账号/密码；刷新验证码截图；填验证码 + 点提交；轮询成功 → 存登录态、写 `state.json`、删除 `question.json`。验证码流程要求 `--captcha-selector` + `--captcha-input` + `--submit` 三件套齐全（可来自 question 默认），缺任一 → `usage.missing-arg`
+- **仅保存**（`--save-only`）：不接受登录/验证码类参数；探测会话已开 → `save_state` → 写 `state.json`（`mode:"save-only"`）；不导航、不填表、不轮询、不产生 `human.intervention`；`--url`/`--timeout` 允许但忽略
+
+密码来源三选一（校验在启动浏览器之前）：`--password-env <VAR>`（`os.environ[VAR]` 缺失/空 → `usage.password-env-missing`）、`--password-stdin`（读一行，空/EOF → `usage.password-stdin-empty`）、`--password <值>`（保留但弃用：stderr 告警，argv 日志打码）。多来源 → `usage.bad-value`。`--user-selector`/`--user` 成对、密码来源/`--password-selector` 成对（续跑时 selector 可来自 question）。`--save` 默认 `browser.authState` 或 `auth-state.json`。
+
+`question.json`（**不含** user / password / 验证码答案 / 密码来源；`save` 为相对项目根路径或绝对路径）：
+
+```json
+{"kind": "captcha", "image": ".aat/login/captcha.png", "url": "http://site/#/login",
+ "session": "login", "browserSessionId": "bs-0123456789ab", "runId": "20261214-203000-abcd",
+ "captchaSelector": "#captchaImg", "captchaInput": "#captcha", "submit": "#loginBtn",
+ "userSelector": "#user", "passwordSelector": "#pwd", "save": "auth-state.json",
+ "ask": "读出图片里的验证码，用 --captcha <答案> 续跑（同一个 --session）",
+ "then": "aatpy login --session login --captcha <答案> --save auth-state.json"}
+```
+
+`.aat/login/state.json`（成功与 `--save-only` 都写；`--no-log` 时 `runId` 为 `null`；`url` 经脱敏）：
+
+```json
+{"schemaVersion": 1, "savedAt": "2026-12-14T20:30:00+08:00", "runId": "20261214-203000-abcd",
+ "browserSessionId": "bs-0123456789ab", "browserSession": "login", "save": "auth-state.json",
+ "mode": "login", "url": "http://site/#/home"}
+```
+
+审计事件：`browser.session` → `browser.action`（`open` / `login-fill`（`field ∈ user|password|captcha`，不记值）/ `captcha-shot` / `login-submit` / `state-save`）→ `human.intervention`（`captcha requested|resolved|timeout`、`manual-login completed|timeout`）。密码、验证码答案**不落盘、不进日志**（`.aat/logs`、`.aat/login/*`、explore、state 全文可扫）；`--json` 也不回显。
+
+错误码：`usage.missing-arg`（缺 `--url` / 验证码三件套不齐 / 选择器与值不成对）、`usage.bad-value`（`--session`/`--save`/`--captcha` 无值或非法 / 多密码来源 / `--save-only` 混用）、`usage.password-env-missing`、`usage.password-stdin-empty`、`env.browser-not-open`、`env.session-unavailable`、`env.login-failed`、`content.captcha-not-found`、`human.captcha-required`（exit 4）、`human.login-timeout`（exit 4）。
+
+## smoke
+
+```bash
+aatpy smoke (--pages <json> | --from-facts <page>) [--name <feature>] [--smoke] [--headed] [--json]
+```
+
+页面清单 → 生成 plan（每条只用 `url` 断言 + `@smoke` 标签）→ 自动 scope 决策 + lock → gen → verify → run → report --html。**不接受 `--session` / `--report`**（声明未实现的旧 flag 已移除，传了报 `usage.unknown-flag`）；执行器与浏览器栈按 `.aat/config.json` 的 `runner.kind` / `browser.driver`。
+
+错误码：`usage.missing-arg`（`--pages` / `--from-facts` 都没给）、`content.pages-missing`、`content.no-pages`、`content.facts-missing`。
+
+## status
+
+```bash
+aatpy status [--json]
+```
+
+只回答三件事：**状态、下一步、跑偏警告**。「下一步」是第一个未完成步骤对应的命令（会话目录 → plan → 冻结 → 事实卡 → 生成物 → 跑过一轮 → 报告）；跑偏警告包括：不是会话目录、plan 未冻结、根目录有临时脚本、安装后的工具文件被改过。
+
+```json
+{"root": "/path/to/proj",
+ "steps": [{"name": "会话目录", "done": true, "command": "aatpy session new --name <任务> 或 session adopt"},
+           {"name": "清单 plan.json", "done": false, "command": "写 plan.json（或用 aatpy smoke --pages 生成）"}],
+ "next": "写 plan.json（或用 aatpy smoke --pages 生成）", "warnings": []}
+```
 
 ## 错误码总表
 
@@ -477,26 +607,29 @@ aatpy install (--dsh | --codebuddy | --to <skills 目录>) [--name <目录名>] 
 | code | exit | 出现在 |
 |---|---|---|
 | `usage.unknown-command` | 2 | `main`（未知命令） |
-| `usage.unknown-flag` | 2 | `main`（不在白名单的参数，`fix` 列出可用参数） |
-| `usage.missing-arg` | 2 | `ingest` / `decide` / `recon` / `log show` |
-| `usage.bad-value` | 2 | `run --run` 没给字符串值 |
+| `usage.unknown-flag` | 2 | `main`（不在白名单的参数，`fix` 列出可用参数；含 `ingest --file`、`smoke --session`/`--report`） |
+| `usage.missing-arg` | 2 | `ingest` / `decide` / `recon` / `login` / `do` / `log show` / `smoke` |
+| `usage.bad-value` | 2 | `--session` / `--save` / `--captcha` 无值或非法；多密码来源；`do dialog` 非法模式；`--save-only` 混用；`log list --session` 无值 |
+| `usage.password-env-missing` | 2 | `login --password-env` 对应环境变量未设置/为空 |
+| `usage.password-stdin-empty` | 2 | `login --password-stdin` 读到空/EOF |
 | `usage.bad-path` | 2 | `ingest --source` 不存在 |
 | `usage.bad-file` / `usage.bad-json` | 2 | `decide --file` 不存在/不是合法 JSON/顶层不是对象 |
 | `usage.unexpected-arg` | 2 | `init` 传位置参数 |
 | `usage.unknown-subcommand` | 2 | `plan` / `log` |
 | `usage.session-subcommand` | 2 | `session` |
-| `usage.name-required` / `usage.name-invalid` | 2 | `session new` |
+| `usage.name-required` / `usage.name-invalid` | 2 | `session new/adopt` |
 | `usage.dir-not-directory` | 2 | `session new --dir` 指向文件 |
 | `usage.target-required` | 2 | `install` 没给安装位置 |
 | `usage.bad-decision` / `evidence-required` / `evidence-bad` / `evidence-missing` | 2 | `decide` |
 | `usage.case-no-trace` | 2 | `replay --case` 没有该用例的 trace |
 | `usage.no-python` | 2 | `replay` 找不到 python |
 | `usage.generic` | 2 | `usage()` 的默认码 |
-| `content.config-bad` | 1 | 任何读配置的命令（`.aat/config.json` 不是合法 JSON / 顶层不是对象 / 读不出来） |
+| `content.config-bad` | 1 | 任何读配置的命令（`.aat/config.json` 坏 / 顶层不是对象 / `browser.cliSession` 非法） |
 | `content.facts-bad` | 1 | 读 `.aat/facts/*.json` 的命令（有坏文件） |
 | `content.plan-missing` / `plan-bad-json` / `plan-changed` / `scope-missing` | 1 | `plan` / `gen` |
 | `content.sources-missing` / `draft-missing` | 1 | `plan draft` / `plan fill` |
-| `content.facts-missing` / `assert-unsupported` | 1 | `gen` |
+| `content.facts-missing` / `assert-unsupported` | 1 | `gen`（`assert-unsupported` 含 custom 语言不匹配、缺 snippet、缺锚点） |
+| `content.captcha-not-found` | 1 | `login` 找不到验证码元素 |
 | `content.not-generated` | 1 | `verify`（没有/空的/坏掉的 `.aat/gen.json`） |
 | `content.run-failed` | 1 | `run`（没跑成） |
 | `content.no-run` / `run-not-found` / `no-trace` | 1 | `triage` / `report` / `replay` / `log show` |
@@ -505,10 +638,17 @@ aatpy install (--dsh | --codebuddy | --to <skills 目录>) [--name <目录名>] 
 | `content.already-initialized` / `already-installed` / `source-missing` | 1 | `init` / `install` |
 | `content.generic` | 1 | `content()` 的默认码 |
 | `env.python-too-old` | 3 | `aatpy/__main__.py`（< 3.10） |
-| `env.playwright-missing` / `browser-launch` | 3 | `recon` |
+| `env.playwright-missing` / `browser-launch` | 3 | `recon`（pytest 驱动） |
+| `env.cli-missing` / `env.cli-timeout` / `env.cli-failed` | 3 | `CliDriver`（`do` / `login` / `recon` 的 CLI 路径） |
+| `env.auth-state-missing` | 3 | `recon --auth-state` 文件不存在 |
+| `env.browser-not-open` | 3 | `do attach`（无 `--url`）、`login` 续跑 / `--save-only` |
+| `env.session-unavailable` | 3 | 会话探测因非「未开」原因失败（`do attach` / `login`） |
 | `env.site-unreachable` / `tests-missing` / `run-report-missing` | 3 | `run` |
+| `env.node-missing` / `node-timeout` | 3 | `run`（Node 执行器） |
 | `env.schema-too-new` | 3 | `plan` / `gen`（plan 的 `schemaVersion` 太新） |
 | `env.generic` | 3 | `env()` 的默认码 |
+| `human.captcha-required` | 4 | `login` 首次带验证码无答案（写 `question.json`） |
+| `human.login-timeout` | 4 | `login` 等待登录超时 |
 | `internal.unexpected` | 1 | `main`（未预期异常，`fix` = "这是 bug，请附 `.aat/logs/` 里的日志提 issue"） |
 
 ## 已知契约缺口（如实记录）
@@ -517,9 +657,12 @@ aatpy install (--dsh | --codebuddy | --to <skills 目录>) [--name <目录名>] 
 
 1. **没命令时 `--json` 不输出 JSON**（打印帮助文本，exit 2）
 2. **`ingest --out` 可以写到项目根之外**
-3. **`runner.kind` / `browser.driver` / `report.kind` 配了不生效**（只有一个实现）
-4. **退出码 4 没有产出**：`human.*` 只有映射，没有命令会抛
-5. **`install` 只复制 `aatpy/` 与技能说明**：不含 `requirements.txt` 与 `docs/`，目标机要自己备依赖
-6. **`<command> --help` 不打印子命令帮助**：只在没有命令时打印
+3. **`--help` 只打印命令的 name/summary/usage**，不列出参数表（参数见本文件）
+4. **`recon --auth-state` 只在 `browser.driver=cli` 生效**：`driver=pytest` 时被忽略
+5. **密码填表时仍会出现在 CLI 子进程参数里**：`--password-env`/`--password-stdin` 不进 shell 历史与审计 argv，但填表 JS 仍经 `code` 参数传给 CLI 子进程；本机进程列表可见。`--password` 已弃用并打码
+6. **`run` / `smoke` 执行期不接实时浏览器会话**：登录态经 `auth-state.json` 交接；执行期证据在 `.aat/runs/<run-id>/`，不逐动作写 `browser.action`（准备步骤靠 `results.json.setup` 与报告关联）
+7. **默认会话保持打开、不自动清理浏览器进程**：用完显式 `aatpy do close --session <名>`
+8. **`runner.options.trace` 仍生效但已弃用**：请改用 `runner.options.tracing`
+9. **`schemaVersion` / `report.kind` 仍只是声明**：换栈要改代码，见 [`docs/05-ADAPTERS.md`](05-ADAPTERS.md)
 
-> 最后核对：v0.8.0 · 2026-12-14 · 对应 aatpy 21 命令 / 310 测试
+> 最后核对：v0.9.0 · 2026-12-14 · 对应 aatpy 21 命令 / 470 测试
