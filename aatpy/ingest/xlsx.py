@@ -189,6 +189,7 @@ def _parse_sheet(xml, *, name, shared, date_styles, file):
     # 2) 取行
     cases = []
     seen_ids = set()
+    unmatched = header.get("unmatched") or []
     for r in range(header_row + 1, max_row + 1):
         def pick(field):
             idx = header["mapping"].get(field)
@@ -224,7 +225,7 @@ def _parse_sheet(xml, *, name, shared, date_styles, file):
         if not steps and not expected:
             continue
 
-        cases.append({
+        case = {
             "rowId": r,
             "id": case_id,
             "title": title,
@@ -237,7 +238,19 @@ def _parse_sheet(xml, *, name, shared, date_styles, file):
             "date": pick("date"),
             "author": pick("author"),
             "warnings": row_warnings,
-        })
+        }
+        # 未识别列（如「通过标准」「二级菜单（功能名）」）的每行值保真带出：
+        # 只收录非空单元格；没有未识别列或全空时不写该键（fixture / 旧工程形状不变）。
+        if unmatched:
+            unmapped_values = {}
+            for item in unmatched:
+                key = item["text"]
+                value = str(grid.get(f"{r}:{item['index'] + 1}", "")).strip()
+                if value:
+                    unmapped_values[key] = value
+            if unmapped_values:
+                case["unmappedValues"] = unmapped_values
+        cases.append(case)
 
     result_warnings = list(warnings)
     if header["unmatched"]:
