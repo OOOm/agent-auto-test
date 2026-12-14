@@ -1,0 +1,892 @@
+"""关键命令的 CLI 级行为测试（标准库 unittest）。
+
+任务 ATO-2026-011 / P1-4：run / gen / triage / decide / recon / doctor / pipeline
+原先只有 core 函数测试，命令层（main() 分发 → 退出码 → stdout/stderr → 落盘副作用）
+没有任何断言。这里统一走 `main(argv)`（in-process，但和 `python -m aatpy` 同一条
+分发路径），外部依赖（pytest 子进程、playwright）一律打桩，离线可跑。
+
+每条测试都对应 PR 里的一个反向变异：把被测实现改坏，这条测试必须红。
+"""
+import io
+import json
+import sys
+import tempfile
+import types
+import unittest
+from contextlib import redirect_stderr, redirect_stdout
+from pathlib import Path
+from unittest.mock import patch
+
+from aatpy.cli.main import main
+
+# ---------------------------------------------------------------- 公共夹具
+
+
+def run_cli(argv):
+    """与 `python -m aatpy ...` 同一条分发路径；返回 (rc, stdout, stderr)。"""
+    out, err = io.StringIO(), io.StringIO()
+    with redirect_stdout(out), redirect_stderr(err):
+        code = main(argv)
+    return code, out.getvalue(), err.getvalue()
+
+
+def write_json(path: Path, doc) -> None:
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(json.dumps(doc, ensure_ascii=False), encoding="utf-8")
+
+
+def read_json(path: Path):
+    return json.loads(Path(path).read_text(encoding="utf-8"))
+
+
+FACTS = {
+    "schemaVersion": 1,
+    "page": "index",
+    "url": "http://x/index.html",
+    "title": "演示页",
+    "anchors": [
+        {"id": "anchor-1", "locator": "getByRole('button', { name: '登录' })",
+         "role": "button", "name": "登录", "stability": "high"},
+        {"id": "anchor-2", "locator": "getByLabel('用户名')", "stability": "high"},
+    ],
+    "stats": {"nodes": 2, "anchors": 2},
+}
+
+PLAN = {
+    "schemaVersion": 1,
+    "feature": "登录与任务列表",
+    "notCovered": [{"what": "并发", "reason": "本轮不做"}],
+    "cases": [{
+        "id": "CASE-01", "title": "登录页可用", "priority": "P0", "page": "index",
+        "steps": [{"action": "click", "anchorId": "anchor-1"}],
+        "assert": {"type": "text", "anchorId": "anchor-2", "expected": "用户名"},
+    }],
+}
+
+
+def make_locked_project(root: Path, plan: dict | None = None, facts: dict | None = None, lock: bool = True) -> None:
+    """plan + facts + plan.lock.json 的最小可生成工程（与 test_gen 同形）。"""
+    from aatpy.core.gen import plan_hash
+
+    plan = plan if plan is not None else PLAN
+    if facts is not False:
+        write_json(root / ".aat" / "facts" / "index.json", facts if facts is not None else FACTS)
+    write_json(root / "plan.json", plan)
+    if lock:
+        write_json(root / ".aat" / "plan.lock.json",
+                   {"schemaVersion": 1, "hash": plan_hash(plan)})
+
+
+def make_run(root: Path, run_id: str, cases: list[dict], **over) -> Path:
+    """写一份 run results.json（triage/decide/report 的输入）。"""
+    doc = {
+        "schemaVersion": 1, "runId": run_id, "startedAt": "2026-12-14T10:00:00+08:00",
+        "durationMs": 10,
+        "fingerprint": {"os": "darwin-arm64", "browser": "chrome", "runner": "pytest-playwright/1.66"},
+        "evidence": {"enabled": False, "source": "runner"},
+        "summary": {
+            "total": len(cases),
+            "passed": sum(1 for c in cases if c["status"] == "passed"),
+            "failed": sum(1 for c in cases if c["status"] == "failed"),
+            "skipped": sum(1 for c in cases if c["status"] == "skipped"),
+            "flaky": 0,
+        },
+        "cases": cases,
+    }
+    doc.update(over)
+    path = root / ".aat" / "runs" / run_id / "results.json"
+    write_json(path, doc)
+    return path
+
+
+class _Proc:
+    def __init__(self, rc, stderr="", stdout=""):
+        self.returncode = rc
+        self.stderr = stderr
+        self.stdout = stdout
+
+
+def fake_pytest(report_tests, rc, stderr=""):
+    """伪造 pytest 子进程：按 --json-report-file 落报告，返回指定退出码。"""
+    def fake(cmd, **kwargs):
+        arg = next(a for a in cmd if a.startswith("--json-report-file="))
+        Path(arg.split("=", 1)[1]).write_text(
+            json.dumps({"tests": report_tests}, ensure_ascii=False), encoding="utf-8")
+        return _Proc(rc, stderr)
+    return fake
+
+
+def only_results(root: Path) -> dict:
+    root = Path(root)
+    files = list((root / ".aat" / "runs").glob("*/results.json"))
+    assert len(files) == 1, files
+    return read_json(files[0])
+
+
+# ---------------------------------------------------------------- run
+
+
+class RunCommandCliTest(unittest.TestCase):
+    def test_missing_tests_dir_is_env_error(self):
+        """run ①：没有 tests 目录 → exit 3 env.tests-missing，不启动 pytest。"""
+        with tempfile.TemporaryDirectory() as d:
+            with patch("aatpy.cli.commands.run.subprocess.run") as sub:
+                rc, out, err = run_cli(["run", "--cwd", d, "--no-log", "--json"])
+            self.assertEqual(rc, 3, err)
+            self.assertEqual(json.loads(out)["error"]["code"], "env.tests-missing")
+            self.assertIn("env.tests-missing", err)
+            self.assertIn("没有测试目录 tests", err)
+            self.assertIn("修复：", err)
+            sub.assert_not_called()
+
+    def test_missing_pytest_maps_to_env_error(self):
+        """run ②：python -m pytest 起不来（rc=1 且没有报告）→ env.run-report-missing。"""
+        with tempfile.TemporaryDirectory() as d:
+            (Path(d) / "tests").mkdir()
+            proc = _Proc(1, "No module named pytest")
+            with patch("aatpy.cli.commands.run.subprocess.run", return_value=proc):
+                rc, out, err = run_cli(["run", "--cwd", d, "--no-log", "--json"])
+            self.assertEqual(rc, 3, err)
+            self.assertEqual(json.loads(out)["error"]["code"], "env.run-report-missing")
+            self.assertIn("env.run-report-missing", err)
+            self.assertIn("pytest 没有产出 JSON 报告", err)
+
+    def test_zero_collected_is_content_error(self):
+        """run：rc=0 但收集到 0 条也是空跑 → content.run-failed，结果仍落盘。"""
+        with tempfile.TemporaryDirectory() as d:
+            (Path(d) / "tests").mkdir()
+            with patch("aatpy.cli.commands.run.subprocess.run", side_effect=fake_pytest([], 0)):
+                rc, out, err = run_cli(["run", "--cwd", d, "--no-log", "--json"])
+            self.assertEqual(rc, 1, err)
+            self.assertEqual(json.loads(out)["error"]["code"], "content.run-failed")
+            self.assertIn("0 条用例", err)
+            doc = only_results(d)
+            self.assertEqual(doc["summary"]["total"], 0)
+            self.assertIn("0 条用例", doc["collectError"]["message"])
+            self.assertEqual(doc["collectError"]["exitCode"], 0)
+
+    def test_results_structure_and_exit_code_mapping(self):
+        """run ④：正常跑 + mock pytest → results.json 结构 + exitCode 0/1 映射。"""
+        with tempfile.TemporaryDirectory() as d:
+            root = Path(d)
+            (root / "tests").mkdir()
+            ok_tests = [{"nodeid": "tests/test_登录.py::test_case_01_可用",
+                         "outcome": "passed", "duration": 0.12}]
+            with patch("aatpy.cli.commands.run.subprocess.run", side_effect=fake_pytest(ok_tests, 0)):
+                rc, out, err = run_cli(["run", "--run", "R-OK", "--cwd", d, "--no-log", "--json"])
+            self.assertEqual(rc, 0, err)
+            data = json.loads(out)
+            self.assertEqual(data["exitCode"], 0)
+            self.assertEqual(data["summary"], {"total": 1, "passed": 1, "failed": 0,
+                                               "skipped": 0, "flaky": 0})
+            doc = read_json(root / ".aat" / "runs" / "R-OK" / "results.json")
+            for key in ("schemaVersion", "runId", "startedAt", "durationMs", "command",
+                        "fingerprint", "evidence", "summary", "cases"):
+                self.assertIn(key, doc)
+            self.assertEqual(doc["runId"], "R-OK")
+            self.assertEqual(doc["cases"][0]["id"], "CASE-01")
+            self.assertEqual(doc["cases"][0]["status"], "passed")
+            self.assertFalse(doc["evidence"]["enabled"])
+
+            bad_tests = [{"nodeid": "tests/test_登录.py::test_case_01_可用", "outcome": "failed",
+                          "duration": 0.2,
+                          "call": {"longrepr": "AssertionError: expect(locator).to_have_text() failed"}}]
+            with patch("aatpy.cli.commands.run.subprocess.run", side_effect=fake_pytest(bad_tests, 1)):
+                rc, out, err = run_cli(["run", "--run", "R-FAIL", "--cwd", d, "--no-log", "--json"])
+            self.assertEqual(rc, 1, err)
+            data = json.loads(out)
+            self.assertEqual(data["exitCode"], 1)
+            self.assertEqual(data["summary"]["failed"], 1)
+            doc = read_json(root / ".aat" / "runs" / "R-FAIL" / "results.json")
+            self.assertEqual(doc["cases"][0]["status"], "failed")
+            self.assertIn("AssertionError", doc["cases"][0]["error"]["message"])
+            self.assertNotIn("collectError", doc)
+
+    def test_smoke_passes_marker_and_records_command(self):
+        """run ⑤：--smoke 必须真的把 `-m smoke` 传给 pytest，并记进 command。"""
+        with tempfile.TemporaryDirectory() as d:
+            (Path(d) / "tests").mkdir()
+            tests = [{"nodeid": "tests/test_x.py::test_case_01_ok", "outcome": "passed", "duration": 0.1}]
+            seen = {}
+
+            def capture(cmd, **kwargs):
+                seen["cmd"] = cmd
+                return fake_pytest(tests, 0)(cmd, **kwargs)
+
+            with patch("aatpy.cli.commands.run.subprocess.run", side_effect=capture):
+                rc, out, err = run_cli(["run", "--smoke", "--cwd", d, "--no-log", "--json"])
+            self.assertEqual(rc, 0, err)
+            cmd = seen["cmd"]
+            self.assertTrue(any(cmd[i] == "-m" and cmd[i + 1] == "smoke"
+                                for i in range(len(cmd) - 1)), cmd)
+            doc = only_results(d)
+            self.assertEqual(doc["command"], "aatpy run --smoke")
+
+    def test_evidence_attaches_shots_and_events_to_case(self):
+        """run：_evidence 坏掉（返回空 dict）时，这条必须红。
+
+        审计用「把 run._evidence 改成返回空 dict，209 条测试仍全绿」证明没有行为测试。
+        """
+        with tempfile.TemporaryDirectory() as d:
+            root = Path(d)
+            (root / "tests").mkdir()
+            run_dir = root / ".aat" / "runs" / "R-EVT"
+            (run_dir / "shots").mkdir(parents=True)
+            (run_dir / "shots" / "index.jsonl").write_text(
+                json.dumps({"caseId": "CASE-01", "step": 1, "label": "登录页",
+                            "file": "s1.png", "schemaVersion": 1}, ensure_ascii=False) + "\n",
+                encoding="utf-8")
+            (run_dir / "events").mkdir(parents=True)
+            (run_dir / "events" / "CASE-01.jsonl").write_text('{"kind":"console"}\n', encoding="utf-8")
+
+            tests = [{"nodeid": "tests/test_x.py::test_case_01", "outcome": "passed", "duration": 0.1}]
+            with patch("aatpy.cli.commands.run.subprocess.run", side_effect=fake_pytest(tests, 0)):
+                rc, out, err = run_cli(["run", "--run", "R-EVT", "--cwd", d, "--no-log", "--json"])
+            self.assertEqual(rc, 0, err)
+            doc = read_json(run_dir / "results.json")
+            self.assertTrue(doc["evidence"]["enabled"])
+            case = doc["cases"][0]
+            self.assertEqual(case["artifacts"]["shots"], [".aat/runs/R-EVT/shots/s1.png"])
+            self.assertEqual(case["artifacts"]["events"], ".aat/runs/R-EVT/events/CASE-01.jsonl")
+            self.assertEqual(case["shotIndex"][0]["label"], "登录页")
+
+
+# ---------------------------------------------------------------- gen
+
+
+class GenCommandCliTest(unittest.TestCase):
+    def test_no_facts_is_content_error(self):
+        """gen ①：没有事实卡 → exit 1 content.facts-missing（不落半成品）。"""
+        with tempfile.TemporaryDirectory() as d:
+            make_locked_project(Path(d), facts=False)
+            rc, out, err = run_cli(["gen", "--cwd", d, "--no-log", "--json"])
+            self.assertEqual(rc, 1, err)
+            self.assertEqual(json.loads(out)["error"]["code"], "content.facts-missing")
+            self.assertIn("content.facts-missing", err)
+            self.assertIn("aat recon", err)
+            self.assertFalse((Path(d) / "tests").exists())
+            self.assertFalse((Path(d) / ".aat" / "gen.json").exists())
+
+    def test_generates_files_and_manifest(self):
+        """gen ②：正常生成 → 3 个文件 + .aat/gen.json（sha256 清单）。"""
+        with tempfile.TemporaryDirectory() as d:
+            root = Path(d)
+            make_locked_project(root)
+            rc, out, err = run_cli(["gen", "--cwd", d, "--no-log"])
+            self.assertEqual(rc, 0, err)
+            self.assertIn("生成 3 个文件", out)
+            expected = ["tests/test_登录与任务列表.py", "support/evidence.py",
+                        "support/pages/登录与任务列表.py"]
+            for rel in expected:
+                self.assertTrue((root / rel).is_file(), rel)
+            self.assertIn("expect(", (root / expected[0]).read_text(encoding="utf-8"))
+
+            rc, out, err = run_cli(["gen", "--cwd", d, "--no-log", "--json"])
+            self.assertEqual(rc, 0, err)
+            data = json.loads(out)
+            self.assertFalse(data["dryRun"])
+            self.assertEqual(data["files"], expected)
+            manifest = read_json(root / ".aat" / "gen.json")
+            self.assertEqual([f["path"] for f in manifest["files"]], expected)
+            self.assertTrue(all(f["sha256"].startswith("sha256:") for f in manifest["files"]))
+
+    def test_plan_changed_is_content_error(self):
+        """gen：plan 在 lock 之后被改过 → exit 1 content.plan-changed（run 侧由 gen 负责）。"""
+        with tempfile.TemporaryDirectory() as d:
+            root = Path(d)
+            make_locked_project(root)
+            changed = json.loads(json.dumps(PLAN))
+            changed["cases"][0]["title"] = "登录页可用（改了）"
+            write_json(root / "plan.json", changed)
+            rc, out, err = run_cli(["gen", "--cwd", d, "--no-log", "--json"])
+            self.assertEqual(rc, 1, err)
+            self.assertEqual(json.loads(out)["error"]["code"], "content.plan-changed")
+            self.assertIn("plan 在 lock 之后被改过", err)
+            self.assertIn("aat plan lock", err)
+            self.assertFalse((root / "tests").exists())
+
+
+# ---------------------------------------------------------------- triage
+
+
+class TriageCommandCliTest(unittest.TestCase):
+    def test_no_run_is_content_error(self):
+        """triage ①：没有任何 run → exit 1 content.no-run。"""
+        with tempfile.TemporaryDirectory() as d:
+            rc, out, err = run_cli(["triage", "--cwd", d, "--no-log", "--json"])
+            self.assertEqual(rc, 1, err)
+            self.assertEqual(json.loads(out)["error"]["code"], "content.no-run")
+            self.assertIn("content.no-run", err)
+            self.assertIn("先跑 aatpy run", err)
+
+    def test_apply_with_decision_merges_class_and_writes_triage_json(self):
+        """triage ②：有失败 → 规则命中 + 本轮决策合并 → .aat/triage.json、exit 0。"""
+        with tempfile.TemporaryDirectory() as d:
+            root = Path(d)
+            results = make_run(root, "R-TRI", [
+                {"id": "CASE-01", "title": "找不到元素", "status": "failed",
+                 "error": {"message": "strict mode violation: resolved to 0 elements",
+                           "stackFirstLine": "strict mode violation"}},
+            ])
+            write_json(root / "decision.json", {
+                "caseId": "CASE-01", "class": "A", "action": "修锚点",
+                "rationale": "元素定位器失效，手工确认页面上已改名，按用例/锚点问题处理。",
+                "evidence": [".aat/runs/R-TRI/results.json"],
+            })
+            rc, out, err = run_cli(["decide", "--kind", "triage", "--file", "decision.json",
+                                    "--cwd", d, "--no-log", "--json"])
+            self.assertEqual(rc, 0, err)
+
+            rc, out, err = run_cli(["triage", "--apply", "--cwd", d, "--no-log", "--json"])
+            self.assertEqual(rc, 0, err)
+            data = json.loads(out)
+            self.assertEqual(data["path"], ".aat/triage.json")
+            self.assertEqual(data["stillUndetermined"], [])
+            item = data["items"][0]
+            self.assertEqual(item["class"], "A")
+            self.assertIn("locator-missing", item["ruleHits"])
+            self.assertEqual(item["action"], "修锚点")
+            self.assertTrue(item["decisionId"])
+            on_disk = read_json(root / ".aat" / "triage.json")
+            self.assertEqual(on_disk["runId"], "R-TRI")
+            self.assertEqual(on_disk["items"][0]["class"], "A")
+            self.assertEqual(on_disk["items"][0]["ruleHits"], ["locator-missing"])
+            self.assertTrue(results.is_file())
+
+    def test_apply_undetermined_is_marked_and_exits_content(self):
+        """triage ③：没定性就 --apply → 不假装定性成功：落盘标注 + exit 1。"""
+        with tempfile.TemporaryDirectory() as d:
+            root = Path(d)
+            make_run(root, "R-UND", [
+                {"id": "CASE-01", "title": "超时", "status": "failed",
+                 "error": {"message": "Timeout 7000ms exceeded", "stackFirstLine": "Timeout"}},
+            ])
+            rc, out, err = run_cli(["triage", "--apply", "--cwd", d, "--no-log", "--json"])
+            self.assertEqual(rc, 1, err)
+            data = json.loads(out)
+            self.assertEqual(data["stillUndetermined"], ["CASE-01"])
+            self.assertEqual(data["items"][0]["class"], "未定性")
+            self.assertIn("timeout-no-network", data["items"][0]["ruleHits"])
+            on_disk = read_json(root / ".aat" / "triage.json")
+            self.assertEqual(on_disk["stillUndetermined"], ["CASE-01"])
+            self.assertEqual(on_disk["items"][0]["class"], "未定性")
+            # 不带 --apply 的默认输出也必须标"未定性（候选 C）"，不能露出 None
+            text = run_cli(["triage", "--cwd", d, "--no-log"])[1]
+            self.assertIn("未定性（候选 C）", text)
+            self.assertIn("aatpy decide", text)
+
+
+# ---------------------------------------------------------------- decide
+
+
+class DecideCommandCliTest(unittest.TestCase):
+    def test_writes_decision_binds_run_and_audits(self):
+        """decide ①：正常落盘 → decision 文件（绑定最近 run）+ 审计 command.start/end。"""
+        with tempfile.TemporaryDirectory() as d:
+            root = Path(d)
+            make_run(root, "R-DEC", [
+                {"id": "CASE-01", "title": "可用", "status": "passed", "durationMs": 1},
+            ])
+            write_json(root / "decision.json", {
+                "caseId": "CASE-01", "class": "A", "action": "修锚点",
+                "rationale": "定位器在页面上已改名，手工复现同样失败，按用例问题处理。",
+                "evidence": [".aat/runs/R-DEC/results.json"],
+            })
+            rc, out, err = run_cli(["decide", "--kind", "triage", "--file", "decision.json",
+                                    "--cwd", d, "--json"])
+            self.assertEqual(rc, 0, err)
+            data = json.loads(out)
+            self.assertTrue(data["decisionId"].startswith("triage-CASE-01"))
+            self.assertEqual(data["path"], f".aat/decisions/{data['decisionId']}.json")
+            on_disk = read_json(root / data["path"])
+            self.assertEqual(on_disk["payload"]["runId"], "R-DEC", "证据类决策要绑定本轮 run")
+            self.assertEqual(on_disk["payload"]["class"], "A")
+            self.assertEqual(on_disk["evidence"], [".aat/runs/R-DEC/results.json"])
+            self.assertIn("定位器", on_disk["rationale"])
+            text = run_cli(["decide", "--kind", "triage", "--file", "decision.json",
+                            "--cwd", d, "--no-log"])[1]
+            self.assertIn("已记录：", text)
+            self.assertIn("kind：triage", text)
+
+            logs = list((root / ".aat" / "logs").glob("*.jsonl"))
+            self.assertEqual(len(logs), 1, logs)  # 第二次 --no-log，不建日志
+            events = [json.loads(line) for line in logs[0].read_text(encoding="utf-8").splitlines()]
+            self.assertEqual([e["event"] for e in events], ["command.start", "command.end"])
+            self.assertEqual([e["seq"] for e in events], [1, 2])
+            self.assertEqual(events[1]["exitCode"], 0)
+            self.assertEqual(events[1]["cmd"], "decide")
+
+    def test_short_rationale_is_usage_error(self):
+        """decide ②：rationale 太短 → exit 2 usage.bad-decision（带可执行 fix）。"""
+        with tempfile.TemporaryDirectory() as d:
+            root = Path(d)
+            write_json(root / "decision.json", {"caseId": "CASE-01", "class": "A", "rationale": "太短"})
+            rc, out, err = run_cli(["decide", "--kind", "case", "--file", "decision.json",
+                                    "--cwd", d, "--no-log", "--json"])
+            self.assertEqual(rc, 2, err)
+            self.assertEqual(json.loads(out)["error"]["code"], "usage.bad-decision")
+            self.assertIn("rationale 太短", err)
+            self.assertIn("至少 20", err)
+            self.assertIn("修复：", err)
+            self.assertFalse((root / ".aat" / "decisions").exists())
+
+
+# ---------------------------------------------------------------- recon
+
+
+def _fake_playwright(launch):
+    """把 playwright.sync_api 换成假模块（离线跑，不依赖真 playwright/Chrome）。"""
+    pkg = types.ModuleType("playwright")
+    pkg.__path__ = []
+    sync_api = types.ModuleType("playwright.sync_api")
+    sync_api.sync_playwright = launch
+    pkg.sync_api = sync_api
+    return patch.dict(sys.modules, {"playwright": pkg, "playwright.sync_api": sync_api})
+
+
+class ReconCommandCliTest(unittest.TestCase):
+    def test_browser_launch_failure_is_env_error(self):
+        """recon ①：浏览器起不来 → exit 3 env.browser-launch，不写 facts。"""
+        class Chromium:
+            def launch(self, **kwargs):
+                raise RuntimeError("Executable doesn't exist at /nope/chrome")
+
+        class Cm:
+            chromium = Chromium()
+
+            def __enter__(self):
+                return self
+
+            def __exit__(self, *args):
+                return False
+
+        with tempfile.TemporaryDirectory() as d:
+            with _fake_playwright(lambda: Cm()):
+                rc, out, err = run_cli(["recon", "--url", "http://x/index.html", "--name", "index",
+                                        "--cwd", d, "--no-log", "--json"])
+            self.assertEqual(rc, 3, err)
+            self.assertEqual(json.loads(out)["error"]["code"], "env.browser-launch")
+            self.assertIn("env.browser-launch", err)
+            self.assertIn("打不开浏览器（channel=chrome）", err)
+            self.assertFalse(list((Path(d) / ".aat" / "facts").glob("*.json")))
+
+    def test_writes_facts_with_anchors_rect_and_screenshot(self):
+        """recon ②：正常探查 → facts 结构（anchors/rect/screenshot/stats）+ PNG 落盘。"""
+        nodes = [
+            {"tag": "button", "id": "", "testid": "login", "role": "button", "type": "",
+             "nameAttr": "", "ariaLabel": "登录", "placeholder": "", "label": "", "text": "登录",
+             "visible": True, "rect": {"x": 10, "y": 20, "w": 80, "h": 32}},
+            {"tag": "h1", "id": "", "testid": "", "role": "", "type": "",
+             "nameAttr": "", "ariaLabel": "", "placeholder": "", "label": "", "text": "演示页",
+             "visible": True, "rect": {"x": 0, "y": 0, "w": 400, "h": 40}},
+        ]
+
+        class Page:
+            def goto(self, *args, **kwargs):
+                pass
+
+            def evaluate(self, script):
+                return nodes
+
+            def title(self):
+                return "演示页"
+
+            def screenshot(self, path, full_page=False):
+                Path(path).write_bytes(b"\x89PNG")
+
+        class Browser:
+            def new_page(self):
+                return Page()
+
+            def close(self):
+                pass
+
+        class Chromium:
+            def launch(self, **kwargs):
+                return Browser()
+
+        class Cm:
+            chromium = Chromium()
+
+            def __enter__(self):
+                return self
+
+            def __exit__(self, *args):
+                return False
+
+        with tempfile.TemporaryDirectory() as d:
+            root = Path(d)
+            with _fake_playwright(lambda: Cm()):
+                rc, out, err = run_cli(["recon", "--url", "http://x/index.html", "--name", "index",
+                                        "--cwd", d, "--no-log", "--json"])
+                text = run_cli(["recon", "--url", "http://x/index.html", "--name", "index",
+                                "--cwd", d, "--no-log"])[1]
+            self.assertEqual(rc, 0, err)
+            data = json.loads(out)
+            self.assertEqual(data["page"], "index")
+            self.assertEqual(data["title"], "演示页")
+            self.assertEqual(data["screenshot"], ".aat/facts/index.png")
+            self.assertEqual(data["path"], ".aat/facts/index.json")
+            self.assertEqual(data["stats"], {"nodes": 2, "anchors": 2})
+            self.assertGreaterEqual(len(data["anchors"]), 1)
+            self.assertTrue(all("rect" in a for a in data["anchors"]))
+            self.assertEqual(data["anchors"][0]["id"], "anchor-index-1")
+            self.assertTrue((root / ".aat" / "facts" / "index.png").is_file())
+            on_disk = read_json(root / ".aat" / "facts" / "index.json")
+            self.assertEqual(on_disk["anchors"], data["anchors"])
+            self.assertIn("探查完成：index（演示页）", text)
+            self.assertIn("锚点 2 个", text)
+
+
+# ---------------------------------------------------------------- doctor
+
+
+def _probe(name, ok=True, blocking=True, detail="ok", fix=""):
+    return {"name": name, "ok": ok, "blocking": blocking, "detail": detail, "fix": fix}
+
+
+class DoctorCommandCliTest(unittest.TestCase):
+    def _patches(self, probes):
+        by = {p["name"]: p for p in probes}
+        return [
+            patch("aatpy.cli.commands.doctor.probe_python", return_value=by["python"]),
+            patch("aatpy.cli.commands.doctor.probe_playwright", return_value=by["playwright"]),
+            patch("aatpy.cli.commands.doctor.probe_browser", return_value=by["browser"]),
+            patch("aatpy.cli.commands.doctor.probe_pytest", return_value=by["pytest"]),
+            patch("aatpy.cli.commands.doctor.probe_target", return_value=by["target"]),
+        ]
+
+    def test_blocking_probe_exits_3(self):
+        """doctor ①：缺 playwright 等阻塞项 → exit 3，文本里给出阻塞与修复。"""
+        probes = [_probe("python", True), _probe("playwright", False, True,
+                                                  "导入失败：ModuleNotFoundError", "离线安装 playwright"),
+                  _probe("browser", True), _probe("pytest", True, False), _probe("target", True, False)]
+        with tempfile.TemporaryDirectory() as d:
+            patches = self._patches(probes)
+            with patches[0], patches[1], patches[2], patches[3], patches[4]:
+                rc, out, err = run_cli(["doctor", "--cwd", d, "--no-log"])
+            self.assertEqual(rc, 3, out)
+            self.assertIn("环境自检：有问题", out)
+            self.assertIn("[阻塞] playwright", out)
+            self.assertIn("修复：离线安装 playwright", out)
+
+    def test_all_green_exits_0(self):
+        """doctor ②：全部探针 OK → exit 0（--json 里 ok=true、blocking 空）。"""
+        probes = [_probe("python", True), _probe("playwright", True), _probe("browser", True),
+                  _probe("pytest", True, False), _probe("target", True, False)]
+        with tempfile.TemporaryDirectory() as d:
+            patches = self._patches(probes)
+            with patches[0], patches[1], patches[2], patches[3], patches[4]:
+                rc, out, err = run_cli(["doctor", "--cwd", d, "--no-log", "--json"])
+            self.assertEqual(rc, 0, out)
+            data = json.loads(out)
+            self.assertTrue(data["ok"])
+            self.assertEqual(data["blocking"], [])
+            self.assertEqual([p["name"] for p in data["probes"]],
+                             ["python", "playwright", "browser", "pytest", "target"])
+
+
+# ---------------------------------------------------------------- pipeline
+
+
+class PipelineCommandCliTest(unittest.TestCase):
+    def test_stops_at_failed_run_without_report(self):
+        """pipeline ①：gen/verify 过了，run 收集失败 → 停在 run，exit 1，不出报告。"""
+        with tempfile.TemporaryDirectory() as d:
+            root = Path(d)
+            make_locked_project(root)
+            with patch("aatpy.cli.commands.run.subprocess.run",
+                       return_value=_Proc(5, "no tests ran")):
+                rc, out, err = run_cli(["pipeline", "--cwd", d, "--no-log"])
+            self.assertEqual(rc, 1, err)
+            self.assertIn("content.run-failed", err)
+            self.assertIn("没有跑出结果", err)
+            # 确实已经走到 run：gen 产物 + 失败结果都在
+            self.assertTrue((root / ".aat" / "gen.json").is_file())
+            doc = only_results(root)
+            self.assertEqual(doc["collectError"]["exitCode"], 5)
+            # 但没有继续到 report
+            self.assertFalse((root / "test-report").exists())
+
+    def test_green_writes_report_and_prints_path(self):
+        """pipeline ②：全绿 → 生成 report.html/summary.md 并打印报告路径，exit 0。"""
+        with tempfile.TemporaryDirectory() as d:
+            root = Path(d)
+            make_locked_project(root)
+            tests = [{"nodeid": "tests/test_登录与任务列表.py::test_case_01_登录页可用",
+                      "outcome": "passed", "duration": 0.2}]
+            with patch("aatpy.cli.commands.run.subprocess.run", side_effect=fake_pytest(tests, 0)):
+                rc, out, err = run_cli(["pipeline", "--cwd", d, "--no-log"])
+            self.assertEqual(rc, 0, err)
+            self.assertIn("pipeline 完成。", out)
+            self.assertIn("报告：test-report/report.html", out)
+            self.assertTrue((root / "test-report" / "summary.md").is_file())
+            self.assertTrue((root / "test-report" / "report.html").is_file())
+            self.assertTrue((root / "test-report" / "summary.md")
+                            .read_text(encoding="utf-8").count("这一轮没测什么") >= 1)
+            doc = only_results(root)
+            self.assertEqual(doc["summary"]["total"], 1)
+            self.assertEqual(doc["summary"]["passed"], 1)
+
+# ---------------------------------------------------------------- 补充：错误路径与停止条件
+
+
+class RunExtraCliTest(unittest.TestCase):
+    def test_site_unreachable_is_env_error(self):
+        """run：baseUrl 连不上 → exit 3 env.site-unreachable，一条用例都不执行。"""
+        with tempfile.TemporaryDirectory() as d:
+            root = Path(d)
+            (root / "tests").mkdir()
+            write_json(root / ".aat" / "config.json",
+                       {"schemaVersion": 1, "baseUrl": "http://127.0.0.1:59999"})
+            with patch("aatpy.core.net.reachable", return_value=(False, "连接被拒绝")), \
+                    patch("aatpy.cli.commands.run.subprocess.run") as sub:
+                rc, out, err = run_cli(["run", "--cwd", d, "--no-log", "--json"])
+            self.assertEqual(rc, 3, err)
+            self.assertEqual(json.loads(out)["error"]["code"], "env.site-unreachable")
+            self.assertIn("目标站点连不上", err)
+            self.assertIn("127.0.0.1:59999", err)
+            self.assertIn("本轮没有执行任何用例", err)
+            sub.assert_not_called()
+
+    def test_pytest_interrupted_maps_to_collect_error(self):
+        """run：pytest 被中断（rc=2）→ content.run-failed，collectError 带原因。"""
+        with tempfile.TemporaryDirectory() as d:
+            (Path(d) / "tests").mkdir()
+            with patch("aatpy.cli.commands.run.subprocess.run",
+                       return_value=_Proc(2, "KeyboardInterrupt")):
+                rc, out, err = run_cli(["run", "--cwd", d, "--no-log", "--json"])
+            self.assertEqual(rc, 1, err)
+            self.assertIn("content.run-failed", err)
+            self.assertIn("被中断", err)
+            doc = only_results(d)
+            self.assertEqual(doc["collectError"]["exitCode"], 2)
+            self.assertIn("被中断", doc["collectError"]["message"])
+
+
+class GenExtraCliTest(unittest.TestCase):
+    def test_force_overwrites_hand_edit(self):
+        """gen：手改生成物默认跳过；--force 才覆盖，并刷新 manifest。"""
+        with tempfile.TemporaryDirectory() as d:
+            root = Path(d)
+            make_locked_project(root)
+            self.assertEqual(run_cli(["gen", "--cwd", d, "--no-log"])[0], 0)
+            target = root / "tests" / "test_登录与任务列表.py"
+            target.write_text("HAND EDIT\n", encoding="utf-8")
+
+            rc, out, err = run_cli(["gen", "--cwd", d, "--no-log", "--json"])
+            self.assertEqual(rc, 0, err)
+            data = json.loads(out)
+            self.assertEqual(data["written"], [])
+            self.assertIn("手改", data["skipped"][0]["reason"])
+            self.assertEqual(target.read_text(encoding="utf-8"), "HAND EDIT\n")
+
+            rc, out, err = run_cli(["gen", "--force", "--cwd", d, "--no-log", "--json"])
+            self.assertEqual(rc, 0, err)
+            data = json.loads(out)
+            self.assertEqual(len(data["written"]), 3)
+            self.assertIn("expect(", target.read_text(encoding="utf-8"))
+            from aatpy.core.gen import sha256
+            manifest = read_json(root / ".aat" / "gen.json")
+            by = {f["path"]: f["sha256"] for f in manifest["files"]}
+            self.assertEqual(by["tests/test_登录与任务列表.py"],
+                             sha256(target.read_text(encoding="utf-8")))
+
+    def test_missing_plan_is_content_error(self):
+        """gen：没有 plan.json → exit 1 content.plan-missing。"""
+        with tempfile.TemporaryDirectory() as d:
+            rc, out, err = run_cli(["gen", "--cwd", d, "--no-log", "--json"])
+            self.assertEqual(rc, 1, err)
+            self.assertEqual(json.loads(out)["error"]["code"], "content.plan-missing")
+            self.assertIn("先写 plan.json", err)
+
+    def test_bad_plan_json_is_content_error(self):
+        """gen：plan.json 不是合法 JSON → exit 1 content.plan-bad-json。"""
+        with tempfile.TemporaryDirectory() as d:
+            root = Path(d)
+            (root / "plan.json").write_text("{not json", encoding="utf-8")
+            rc, out, err = run_cli(["gen", "--cwd", d, "--no-log", "--json"])
+            self.assertEqual(rc, 1, err)
+            self.assertEqual(json.loads(out)["error"]["code"], "content.plan-bad-json")
+            self.assertIn("不是合法 JSON", err)
+
+
+class TriageExtraCliTest(unittest.TestCase):
+    def test_unknown_run_id_is_content_run_not_found(self):
+        """triage：--run 指向不存在的 run → exit 1 content.run-not-found。"""
+        with tempfile.TemporaryDirectory() as d:
+            root = Path(d)
+            make_run(root, "R1", [{"id": "CASE-01", "title": "x", "status": "passed"}])
+            rc, out, err = run_cli(["triage", "--run", "NOPE", "--cwd", d, "--no-log", "--json"])
+            self.assertEqual(rc, 1, err)
+            self.assertEqual(json.loads(out)["error"]["code"], "content.run-not-found")
+            self.assertIn("NOPE", err)
+            self.assertIn("aatpy log list", err)
+
+    def test_stale_decisions_from_other_run_are_ignored(self):
+        """triage：只合并本轮决策；别的 run 的决策 ignored 且不算定性。"""
+        with tempfile.TemporaryDirectory() as d:
+            root = Path(d)
+            make_run(root, "R0", [
+                {"id": "CASE-01", "title": "找不到", "status": "failed",
+                 "error": {"message": "strict mode violation: resolved to 0 elements"}},
+            ])
+            write_json(root / "decision.json", {
+                "caseId": "CASE-01", "class": "A", "action": "修锚点",
+                "rationale": "元素定位器失效，手工确认页面上已改名，按用例/锚点问题处理。",
+                "evidence": [".aat/runs/R0/results.json"],
+            })
+            rc, out, err = run_cli(["decide", "--kind", "triage", "--file", "decision.json",
+                                    "--run", "R2", "--cwd", d, "--no-log", "--json"])
+            self.assertEqual(rc, 0, err)
+
+            rc, out, err = run_cli(["triage", "--run", "R0", "--apply",
+                                    "--cwd", d, "--no-log", "--json"])
+            self.assertEqual(rc, 1, err)
+            data = json.loads(out)
+            self.assertEqual(data["ignoredDecisions"], 1)
+            self.assertEqual(data["stillUndetermined"], ["CASE-01"])
+            self.assertEqual(data["items"][0]["class"], "未定性")
+            on_disk = read_json(root / ".aat" / "triage.json")
+            self.assertEqual(on_disk["ignoredDecisions"], 1)
+
+    def test_plain_triage_does_not_write_triage_json(self):
+        """triage：不带 --apply 只做规则初判，不落 .aat/triage.json。"""
+        with tempfile.TemporaryDirectory() as d:
+            root = Path(d)
+            make_run(root, "R0", [
+                {"id": "CASE-01", "title": "超时", "status": "failed",
+                 "error": {"message": "Timeout 7000ms exceeded"}},
+            ])
+            rc, out, err = run_cli(["triage", "--run", "R0", "--cwd", d, "--no-log", "--json"])
+            self.assertEqual(rc, 0, err)
+            data = json.loads(out)
+            self.assertIn("timeout-no-network", data["items"][0]["ruleHits"])
+            self.assertFalse((root / ".aat" / "triage.json").exists())
+
+
+class DecideExtraCliTest(unittest.TestCase):
+    def test_triage_without_evidence_is_usage_error(self):
+        """decide：triage 决策没带 evidence → exit 2 usage.evidence-required。"""
+        with tempfile.TemporaryDirectory() as d:
+            root = Path(d)
+            write_json(root / "decision.json", {
+                "caseId": "CASE-01", "class": "A",
+                "rationale": "元素定位器失效，手工确认页面上已改名，按用例/锚点问题处理。",
+            })
+            rc, out, err = run_cli(["decide", "--kind", "triage", "--file", "decision.json",
+                                    "--cwd", d, "--no-log", "--json"])
+            self.assertEqual(rc, 2, err)
+            self.assertEqual(json.loads(out)["error"]["code"], "usage.evidence-required")
+            self.assertIn("必须带 evidence", err)
+            self.assertFalse((root / ".aat" / "decisions").exists())
+
+    def test_absolute_evidence_path_is_usage_error(self):
+        """decide：evidence 必须是项目内相对路径 → 绝对路径 exit 2 usage.evidence-bad。"""
+        with tempfile.TemporaryDirectory() as d:
+            root = Path(d)
+            write_json(root / "decision.json", {
+                "caseId": "CASE-01", "class": "A",
+                "rationale": "元素定位器失效，手工确认页面上已改名，按用例/锚点问题处理。",
+                "evidence": [str(root / "outside.json")],
+            })
+            rc, out, err = run_cli(["decide", "--kind", "triage", "--file", "decision.json",
+                                    "--cwd", d, "--no-log", "--json"])
+            self.assertEqual(rc, 2, err)
+            self.assertEqual(json.loads(out)["error"]["code"], "usage.evidence-bad")
+            self.assertIn("相对项目根", err)
+
+
+class ReconExtraCliTest(unittest.TestCase):
+    def test_missing_url_is_usage_error(self):
+        """recon：缺 --url → exit 2 usage.missing-arg。"""
+        with tempfile.TemporaryDirectory() as d:
+            rc, out, err = run_cli(["recon", "--cwd", d, "--no-log", "--json"])
+            self.assertEqual(rc, 2, err)
+            self.assertEqual(json.loads(out)["error"]["code"], "usage.missing-arg")
+            self.assertIn("缺 --url", err)
+
+    def test_playwright_import_failure_is_env_error(self):
+        """recon：没装 playwright → exit 3 env.playwright-missing。"""
+        with tempfile.TemporaryDirectory() as d:
+            with patch.dict(sys.modules, {"playwright": None, "playwright.sync_api": None}):
+                rc, out, err = run_cli(["recon", "--url", "http://x/i.html",
+                                        "--cwd", d, "--no-log", "--json"])
+            self.assertEqual(rc, 3, err)
+            self.assertEqual(json.loads(out)["error"]["code"], "env.playwright-missing")
+            self.assertIn("导入 playwright 失败", err)
+            self.assertIn("requirements.txt", err)
+
+
+class DoctorExtraCliTest(unittest.TestCase):
+    def test_non_blocking_pytest_missing_warns_but_exits_0(self):
+        """doctor：pytest 缺失是警告不是阻塞 → exit 0，但文本里标 [警告] + 修复。"""
+        probes = [_probe("python", True), _probe("playwright", True), _probe("browser", True),
+                  _probe("pytest", False, False, "未安装", "离线安装 pytest"),
+                  _probe("target", True, False)]
+        by = {p["name"]: p for p in probes}
+        with tempfile.TemporaryDirectory() as d:
+            with patch("aatpy.cli.commands.doctor.probe_python", return_value=by["python"]), \
+                    patch("aatpy.cli.commands.doctor.probe_playwright", return_value=by["playwright"]), \
+                    patch("aatpy.cli.commands.doctor.probe_browser", return_value=by["browser"]), \
+                    patch("aatpy.cli.commands.doctor.probe_pytest", return_value=by["pytest"]), \
+                    patch("aatpy.cli.commands.doctor.probe_target", return_value=by["target"]):
+                rc, out, err = run_cli(["doctor", "--cwd", d, "--no-log"])
+            self.assertEqual(rc, 0, out)
+            self.assertIn("环境自检：通过", out)
+            self.assertIn("[警告] pytest", out)
+            self.assertIn("修复：离线安装 pytest", out)
+
+
+class PipelineExtraCliTest(unittest.TestCase):
+    def test_stops_at_gen_when_facts_missing(self):
+        """pipeline：gen 失败 → 不进入 verify/run/report。"""
+        with tempfile.TemporaryDirectory() as d:
+            root = Path(d)
+            make_locked_project(root, facts=False)
+            rc, out, err = run_cli(["pipeline", "--cwd", d, "--no-log"])
+            self.assertEqual(rc, 1, err)
+            self.assertIn("content.facts-missing", err)
+            self.assertFalse((root / "tests").exists())
+            self.assertFalse((root / ".aat" / "gen.json").exists())
+            self.assertFalse((root / "test-report").exists())
+
+    def test_stops_at_verify_when_generated_file_hand_edited(self):
+        """pipeline：verify 发现手改 → 停在该步（有 stoppedAt 文本），不出报告。"""
+        with tempfile.TemporaryDirectory() as d:
+            root = Path(d)
+            make_locked_project(root)
+            (root / "tests").mkdir()
+            (root / "tests" / "test_登录与任务列表.py").write_text("HAND EDIT\n", encoding="utf-8")
+            rc, out, err = run_cli(["pipeline", "--cwd", d, "--no-log"])
+            self.assertEqual(rc, 1, err)
+            self.assertIn("pipeline 在「verify」停下。", out)
+            self.assertIn("verify  exit 1", out)
+            self.assertFalse((root / "test-report").exists())
+
+    def test_smoke_flag_reaches_pytest(self):
+        """pipeline --smoke：透传到 run，pytest 命令带 -m smoke。"""
+        with tempfile.TemporaryDirectory() as d:
+            root = Path(d)
+            make_locked_project(root)
+            tests = [{"nodeid": "tests/test_登录与任务列表.py::test_case_01_登录页可用",
+                      "outcome": "passed", "duration": 0.1}]
+            seen = {}
+
+            def capture(cmd, **kwargs):
+                seen["cmd"] = cmd
+                return fake_pytest(tests, 0)(cmd, **kwargs)
+
+            with patch("aatpy.cli.commands.run.subprocess.run", side_effect=capture):
+                rc, out, err = run_cli(["pipeline", "--smoke", "--cwd", d, "--no-log"])
+            self.assertEqual(rc, 0, err)
+            cmd = seen["cmd"]
+            self.assertTrue(any(cmd[i] == "-m" and cmd[i + 1] == "smoke"
+                                for i in range(len(cmd) - 1)), cmd)
+            self.assertEqual(only_results(root)["command"], "aatpy run --smoke")
+            self.assertIn("报告：test-report/report.html", out)
+
+
+
+if __name__ == "__main__":
+    unittest.main()
