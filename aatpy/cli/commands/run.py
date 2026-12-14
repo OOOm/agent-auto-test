@@ -73,6 +73,28 @@ def _evidence(run_dir: Path) -> dict:
     return {"enabled": bool(by_case), "byCase": by_case}
 
 
+def _ask_headed(flags: dict, config: dict) -> bool:
+    """开跑前问一次"要不要看过程"。
+
+    只在**交互终端**里问：AI 客户端/CI 没有 TTY，问会挂住流程。
+    已被 --headed / --no-ask 或配置决定过，就不再问。
+    """
+    if flags.get("headed"):
+        return True
+    if flags.get("no-ask"):
+        return False
+    options = (config.get("runner") or {}).get("options") or {}
+    if "headed" in options:
+        return bool(options["headed"])
+    if not sys.stdin.isatty():
+        return False
+    try:
+        answer = input("要不要显示浏览器窗口（看得见它在操作）？[y/N] ").strip().lower()
+    except (EOFError, KeyboardInterrupt):
+        return False
+    return answer in ("y", "yes", "是")
+
+
 def run(ctx):
     root = Path(ctx["root"])
     flags = ctx["flags"]
@@ -104,11 +126,11 @@ def run(ctx):
     if not (root / tests_dir).exists():
         raise env(f"没有测试目录 {tests_dir}", code="env.tests-missing", fix="先跑 aat gen")
 
+    headed = _ask_headed(flags, config)
     # Node 执行器：不依赖 greenlet（公司机被应用控制拦时用）
     runner_kind = (config.get("runner") or {}).get("kind", "playwright-node")
     if runner_kind == "playwright-node" or flags.get("driver") == "node":
         from aatpy.core.node_runner import run_node
-        headed = bool(flags.get("headed")) or bool((config.get("runner") or {}).get("options", {}).get("headed"))
         results, code = run_node(root, run_dir, config, headed=headed)
         (run_dir / "results.json").write_text(json.dumps(results, ensure_ascii=False, indent=2) + "\n",
                                               encoding="utf-8")

@@ -921,3 +921,34 @@ class PipelineExtraCliTest(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class AskHeadedTest(unittest.TestCase):
+    """开跑前问"要不要看过程"：只在交互终端里问，AI/CI 不能被挂住。"""
+
+    def test_no_tty_does_not_ask(self):
+        from aatpy.cli.commands.run import _ask_headed
+        with patch("sys.stdin.isatty", return_value=False):
+            self.assertFalse(_ask_headed({}, {}))
+
+    def test_tty_yes(self):
+        from aatpy.cli.commands.run import _ask_headed
+        with patch("sys.stdin.isatty", return_value=True), patch("builtins.input", return_value="y"):
+            self.assertTrue(_ask_headed({}, {}))
+
+    def test_tty_default_no(self):
+        from aatpy.cli.commands.run import _ask_headed
+        with patch("sys.stdin.isatty", return_value=True), patch("builtins.input", return_value=""):
+            self.assertFalse(_ask_headed({}, {}))
+
+    def test_explicit_flags_skip_prompt(self):
+        from aatpy.cli.commands.run import _ask_headed
+        with patch("builtins.input", side_effect=AssertionError("不该问")):
+            self.assertTrue(_ask_headed({"headed": True}, {}))
+            self.assertFalse(_ask_headed({"no-ask": True}, {}))
+            self.assertTrue(_ask_headed({}, {"runner": {"options": {"headed": True}}}))
+
+    def test_eof_is_no(self):
+        from aatpy.cli.commands.run import _ask_headed
+        with patch("sys.stdin.isatty", return_value=True), patch("builtins.input", side_effect=EOFError):
+            self.assertFalse(_ask_headed({}, {}))
