@@ -112,7 +112,7 @@
 
 整个报告目录可以打包走：截图、事件流、trace 都归档在 `test-report/evidence/` 下，链接不会断。
 
-> 外发前注意：事件流（`evidence/events/*.jsonl`）里的 URL 已做凭据脱敏（userinfo、token/password 等 query 与 fragment 参数值换成 `***`），但 **path 与其它参数（如手机号）保留**，而且**截图与 trace.zip 是页面/执行原文**，可能含业务数据。发出去之前自己过一眼。
+> 外发前注意：事件流（`evidence/events/*.jsonl`）里的 URL 已做凭据脱敏（userinfo、token/password 等 query 与 fragment 参数值换成 `***`），但 **path 与其它参数（如手机号）保留**，而且**截图、`trace.zip`、`evidence/shots/index.jsonl` 标签、`.aat/runs/<id>/raw/` 原始报告与 `test-results/` 附件都是页面/执行原文**，可能含业务数据或 plan 派生 URL 凭据（N7）；发出去之前自己过一眼。
 
 ## 你必须做的两个判断
 
@@ -346,9 +346,10 @@ Node 栈下 `plan` / `ingest` / `gen` / `verify` / `run` / `report` / `recon` / 
 - **离线 Python 栈需自备 wheels**：`requirements-pytest.txt` 已随包装备，但离线包只带默认 Node 栈的 `node/node_modules`；要离线跑 Python 执行器需另备 wheels（已登记延后，见 [`docs/06-ROADMAP.md`](06-ROADMAP.md) 欠账表）
 - **`docs/assets/**` 架构图仍为旧版**（已登记延后，见 docs/06）；以文字文档为准
 - **错误文本清洗**：CLI 错误回显 `run-code` JS 或只回显无 scheme 片段（`secret@host`、`token=...`）时，密码/验证码答案/账号、`auth-state` 的 cookie/localStorage/sessionStorage 值、URL 凭据片段在进日志、`--json`、stderr 前都会清洗/隐去；`recon --auth-state` 的 `state-apply`：`addCookies`/`addInitScript` 只给步骤摘要、`open`/`goto` 只留清洗后的 URL/错误、超时只报子命令名；`do fill` 的值在 argv 日志、explore、错误文本里都打码；`doctor`/`run` 的 `InvalidURL` 片段与 `run` 的 `collectError.stderr`/`cases[].error` 同样清洗
-- **URL 凭据在所有输出里打码**：`--json`、stderr、explore `actions.jsonl`（含 `click.text`/`fill.label`/`press.key` 里的 URL）、facts `<page>.json`、`login` 的 `question.json`/`state.json`、`report` 的 summary/HTML 中的 URL 都会去掉 userinfo、把 `token=` 等凭据 query 参数换成 `***`——**fragment/hash 路由里的 query**（`#/home?token=...`、`#access_token=...`）同样处理；`phone=` 等非凭据参数保留；`--no-log` 下 explore/facts 也按同规则脱敏
+- **URL 凭据在输出里打码（N7 原始证据除外）**：`--json`、stderr、explore `actions.jsonl`（含 `click.text`/`fill.label`/`press.key` 里的绝对 URL）、facts `<page>.json`、`login` 的 `question.json`/`state.json`、`report` 的 summary/HTML 中的 URL 都会去掉 userinfo、把 `token=` 等凭据 query 参数换成 `***`——**fragment/hash 路由里的 query**（`#/home?token=...`、`#access_token=...`）同样处理；`phone=` 等非凭据参数保留；`--no-log` 下 explore/facts 也按同规则脱敏。**例外（N7）**：`raw/` 原始报告、`test-results/` 附件、`trace.zip`、截图、`shots/index.jsonl` 与 `results.json` 的 `shotIndex[].label`、复制到 `test-report/evidence/shots/index.jsonl` 的标签、Node 原始 events、用户 plan/smoke 输入及其派生标签不自动脱敏
 - **默认 page 名 / 文件名不含凭据**：`recon` 不传 `--name` 时 `page` 只取 URL 的 hash 路由 / path 末段（userinfo、query、fragment 内 query 不参与；都没有时取 host[:port]），`do shot` 的 URL 形式名称同理；文件名/路径/audit 不出现凭据
-- **边界（页面文本 / 原始证据）**：页面正文（`do snapshot` 节点文本、facts 锚点 `name`/`locator`、explore 文本的非 URL 部分）、`recon --url` 的 path 段属业务/定位数据，保留原文；执行期 `.aat/runs/<id>/events` 的 Node 原始事件与 `trace.zip` 属原始证据（`report` 复制 events 时会再脱敏，`trace.zip` 不自动脱敏，外发前自审）
+- **边界（页面文本 / 原始证据，N7）**：页面正文（`do snapshot` 节点文本、facts 锚点 `name`/`locator`、explore 文本的非 URL 部分）、`recon --url` 的 path 段、用户显式 plan/smoke 输入及其派生 shot 标签属业务/定位数据，保留原文；`.aat/runs/<id>/raw/`（pytest/Node 原始报告）、`test-results/` 附件、`trace.zip`、截图、`shots/index.jsonl`、`results.json` 的 `shotIndex[].label`、复制后的 `test-report/evidence/shots/index.jsonl`、Node 原始 `.aat/runs/<id>/events` 均为原始证据，不自动脱敏；`report` 只对复制到 `test-report/evidence/events` 的 JSONL 与 `summary.md`/`report.html` 再脱敏；`.aat/` 与 `test-report/` 外发前自审
+- **安全扫尾残差（`docs/06` N8）**：R9 仅处理绝对 URL（`do click '/path?token=...'` 等相对 URL 文本保留）；`url_secrets` 不收集 `<3` 短值（`?token=ab`、空用户名+短密码；完整 URL 仍脱敏）；非敏感参数内嵌 URL 凭据（`?next=https://u:p@...`/`redirect=`）不递归洗；存量旧日志/旧 run 原样；`baseUrl` 凭据仍会进 pytest `--base-url` 与生成的 `playwright.config.ts`（运行必需，非日志/输出）
 - **Excel 用例表导入后**，AI 会整理成清单给你确认，这一步没法全自动；未识别列（如「通过标准」「二级菜单（功能名）」）的值会保留在 `cases[].unmappedValues`（业务数据，外发前自审）
 - 只管 Web 页面；接口、App、压测不在范围内
 
@@ -389,4 +390,4 @@ aatpy.cmd pipeline --check                :: 一条命令：gen → verify → r
 
 退出码：`0` 通过 · `1` 内容不达标 · `2` 用法错 · `3` 环境问题 · `4` 需要人工（`login` 的待验证码 `human.captcha-required` / 登录超时 `human.login-timeout`）。
 
-> 最后核对：v0.9.0 · 2026-12-14 · 对应 aatpy 21 命令 / 552 测试
+> 最后核对：v0.9.0 · 2026-12-14 · 对应 aatpy 21 命令 / 567 测试

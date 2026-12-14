@@ -676,6 +676,6 @@ aatpy status [--json]
 9. **`schemaVersion` / `report.kind` 仍只是声明**：换栈要改代码，见 [`docs/05-ADAPTERS.md`](05-ADAPTERS.md)
 10. **`docs/assets/**` 架构图与 `tools/render_arch.py` 仍是旧版**（v0.3.0 / 17 命令 / 旧测试数 209 / 旧分层）：已登记延后（owner/trigger 见 [`docs/06-ROADMAP.md`](06-ROADMAP.md) 欠账表），本 PR 未重跑图源
 11. **`requirements-pytest.txt` 只随包提供清单**：Python 栈依赖仍需联网或自备 wheels（离线包只带默认 Node 栈的 `node/node_modules`）
-12. **页面文本与执行期原始证据边界**：页面正文（`do snapshot` 节点文本、facts 锚点 `name`/`locator`、explore 文本的非 URL 部分）按业务数据保留；`recon --url` 的 path 段保留（定位需要）；`.aat/runs/<id>/events` 的 Node 模板原始事件与 `trace.zip` 属执行期证据（`report` 复制 events 时会再按 URL 规则脱敏，`trace.zip` 不自动脱敏）；`results.json` 的 `collectError.stderr`/`cases[].error` 在 `run` 写盘前清洗
+12. **页面文本与执行期原始证据边界（N7；Owner-Agent 已接受，不豁免 R10）**：页面正文（`do snapshot` 节点文本、facts 锚点 `name`/`locator`、explore 文本的非 URL 部分）按业务数据保留；`recon --url` 的 path 段保留（定位需要）；`.aat/runs/<id>/raw/`（pytest `raw/report.json`、Node `raw/playwright-report.json`）、`test-results/` 原始附件、`trace.zip`、截图、`shots/index.jsonl` 与 `results.json` 的 `cases[].shotIndex[].label`、复制后的 `test-report/evidence/shots/index.jsonl`、Node 原始 `.aat/runs/<id>/events`、用户 plan/smoke 输入及其派生标签均保留原文（不自动脱敏）；`report` 只对复制到 `test-report/evidence/events` 的 JSONL 与 `summary.md`/`report.html` 再脱敏；`results.json` 的 `collectError.stderr`/`cases[].error` 在 `run` 写盘前清洗；`.aat/` 与 `test-report/` 外发前自审
 
-> 最后核对：v0.9.0 · 2026-12-14 · 对应 aatpy 21 命令 / 552 测试
+> 最后核对：v0.9.0 · 2026-12-14 · 对应 aatpy 21 命令 / 567 测试

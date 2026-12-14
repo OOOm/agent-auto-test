@@ -61,7 +61,7 @@
 - 内嵌 `SKILL_MD`：21 命令、断言/动作块、GBK/`PYTHONUTF8=1`、doctor 矩阵、登录续跑与密码来源、会话/弹窗、审计、ingest 单文件与 `unmappedValues`
 - 修正既有漂移：17 vs 21 命令、`docs/02` 缺 `do`/`login`/`smoke`/`status` 章节、退出码 4「无产出」、`run 尚在迁移`、`recon` 探不了登录页、`@playwright/test` 被误判 DANGER 等
 - 版本号：`aatpy` / `package.json` / `pyproject.toml` → `0.9.0`；`package.json` 增 `drift:check` 脚本；`package-lock.json` 保持不动（不在本 PR 范围）
-- 测试：从 310 项增到 497 项（26 个测试文件；两轮复审修补后共 520 项，第三轮后共 552 项），新增 `fake_cli.py`（离线假 `@playwright/cli`）、`test_browser_session.py`、`test_browser_commands.py`、`test_asserts_multi.py`、`test_doctor_matrix.py`、`test_drift.py`；doctor 测试全部改为可注入/离线
+- 测试：从 310 项增到 497 项（26 个测试文件；两轮复审修补后共 520 项，第三轮后 552 项，第四轮后 567 项），新增 `fake_cli.py`（离线假 `@playwright/cli`）、`test_browser_session.py`、`test_browser_commands.py`、`test_asserts_multi.py`、`test_doctor_matrix.py`、`test_drift.py`；doctor 测试全部改为可注入/离线
 
 ### 行为变化与升级提示
 
@@ -110,9 +110,21 @@
 - **R8 fragment / hash 路由凭据**：`redact_url` 对 fragment 内 `?` 后的 query 及 `#access_token=...&token_type=...` 形式按同一词表打码（路由段 `#/login`、普通锚点 `#section`、非凭据参数保留）；`templates/evidence.py` 同步；`question.json`/`state.json`/facts/explore/`--json`/report/log 全链路生效。
 - **R9 `do` explore 文本字段**：`record()` 对所有字段过 `redact_record`；`click.text`/`fill.label`/`press.key` 的展示值经 URL 规则清洗后再进 audit/explore/`--json`（普通业务文本原样）；新增 click/fill/press URL 文本回归。
 - **最终扫尾**：`run` 的 `results.json`（`collectError.stderr`、`cases[].error`、Node `title`/`error`）写盘前清洗；`report` 的 `summary.md`/`report.html` 写盘前按 baseUrl 再洗一次；`do attach/goto` 的 scheme-less 回显与 `--no-log` 路径均有矩阵回归；`explore/facts` 加入 `assert_no_secret` 扫描、文件名单独扫描。
-- **G9/G10 文档对齐**：`docs/02:424` page 名规则；`docs/04`/`docs/09`/README/`SKILL_MD` 统一为「URL 凭据（userinfo / 凭据 query / fragment/hash query / 无 scheme 片段）在输出、facts、explore、state/question、results、report、doctor/run 全部清洗；`addCookies`/`addInitScript` 只给步骤摘要、`open`/`goto` 只给清洗后的 URL/错误、超时只报子命令名；R9 explore 文本；R6 默认 page 名」，并明确页面文本/路径段/trace 证据边界（`docs/06` N7 登记延后）。
+- **G9/G10 文档对齐**：`docs/02:424` page 名规则；`docs/04`/`docs/09`/README/`SKILL_MD` 统一为「URL 凭据（userinfo / 凭据 query / fragment/hash query / 无 scheme 片段）在输出、facts、explore、state/question、results 错误字段、report 的 summary/HTML、doctor/run 清洗（raw 报告/test-results/trace/shots index 按 N7 原样保留）；`addCookies`/`addInitScript` 只给步骤摘要、`open`/`goto` 只给清洗后的 URL/错误、超时只报子命令名；R9 explore 文本；R6 默认 page 名」，并明确页面文本/路径段/trace 证据边界（`docs/06` N7 登记延后）。
 - **G5 仍按 Owner-Agent 接受延后（未修）**：`docs/assets/**`、`tools/render_arch.py` 无 diff。
 - 测试：520 → **552** 项（26 个测试文件）；新增 `test_redact`（FragmentUrlTest/UrlSecretsTest/evidence/report/main）、`test_net`（真实 InvalidURL）、`test_doctor_matrix`（真实 probe_target + CLI）、`test_run`（真实 site-unreachable / collectError / case error / results）、`test_browser_commands`（R6 矩阵、R7 4 命令×2 片段×日志/`--no-log` 矩阵、R8/R9、`do shot` URL 名）。
+
+### PR #94 第四轮复审修补（REVISE → 修复，2026-12-14）
+
+第四轮 Code Review（CODE-REVIEW-004）确认 R6–R9/G9/G10 关闭、N7 为可接受 documented residual，但发现 R7 引入的阻断回归 **R10**：`scrub_text` 把完整 URL 先占位、后做值替换，导致 URL 形态/URL 内的已知敏感值（URL 形态 fill 值、密码、验证码答案、auth-state 值、URL 形态 token）绕过清洗。修复：
+
+- **R10（阻断 · 安全回归）`scrub_text` 顺序/算法重写**：① 先替换 **URL 形态**的已知敏感值（含 JSON/JS 转义与 percent-encode 形式），整段变 `***`；② 对剩余完整 URL 占位：`redact_url` 后套用**非 URL 变体**（覆盖 path / 非敏感 query / host 中出现的已知值；userinfo 先去，保留 R7 host 诊断）；③ 占位符之外做非 URL 变体替换；④ 还原。URL 形态敏感值同时经 `url_secrets()` 展开 userinfo/敏感 query 子片段一并清洗。`_secret_variants` 增加 `quote`/`quote_plus` 形式。
+  - 直接回归（`test_redact.R10ScrubOrderingTest`）：URL 形态 fill/密码/验证码/auth-state cookie/token 值、带 userinfo+path 密钥的 URL、URL path/非敏感 query 中的已知值、URL 内嵌另一 URL、转义/percent-encoded 回显、R7 host 保留 + `phone=` 保留。
+  - 端到端回归（`test_browser_commands.R10UrlShapedSecretsTest`）：`do fill` URL 形态值与 userinfo+path 值（含 `--no-log`、成功路径）、`login` URL 形态密码（含 `--no-log`）/验证码答案、`recon --auth-state` URL 形态 cookie `goto` 回显（含 `--no-log`）、`do goto` URL 形态 token 回显；断言 `.aat/logs`/explore/`--json`/stderr 零命中、exit/error code 不变、成功路径仍工作。
+- **N7 文档补齐（Owner-Agent 接受为 documented evidence-boundary residual；不构成 R10 豁免）**：`docs/06` N7 补 `.aat/runs/<id>/raw/`（pytest `raw/report.json`、Node `raw/playwright-report.json`）、`test-results/` 原始附件、用户 plan/smoke 输入、`results.json` 的 `cases[].shotIndex[].label`、`.aat/runs/<id>/shots/index.jsonl`、`test-report/evidence/shots/index.jsonl`；明确 raw/test-results/trace/shots/Node 原始 events 不自动脱敏，`report` 只再脱敏复制的 events 与 summary/HTML，`.aat/` 与 `test-report/` 外发前自审；`docs/02`/`03`/`04`/`09`/README/SKILL/`docs/11` 同步，并收窄“report 复制证据各洗一遍 / 所有输出 / results、report 全部清洗”等偏宽口径。
+- **非阻断观察登记（未扩代码范围）**：`docs/06` 新增 **N8**（CODE-REVIEW-004 Obs-1/2/3/5/6）：R9 仅绝对 URL（相对 URL 文本保留）、`url_secrets` 不收集 `<3` 短值、非敏感参数内嵌 URL 凭据（`next=`/`redirect=`）不递归洗、存量旧日志/旧 run 原样、`baseUrl` 凭据透传 pytest `--base-url`/生成的 `playwright.config.ts`；docs/04/README/SKILL 明示边界。
+- **G5 仍按 Owner-Agent 接受延后（未修，无 diff）**。
+- 测试：552 → **567** 项（26 个测试文件）；新增 `R10ScrubOrderingTest`（6 条）与 `R10UrlShapedSecretsTest`（9 条）。
 
 ## v0.8.0（2026-12-14）· 公司机 9 条问题里的 6 个工具 bug
 

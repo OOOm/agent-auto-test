@@ -113,7 +113,7 @@
 
 ## 运行期证据边界（`run` / `smoke`）
 
-`run` / `smoke` 的用例执行由 Playwright 直接驱动（pytest 或 Node），**不逐动作写 `browser.action`**：执行期证据在 `.aat/runs/<runId>/`（`shots/`、`events/`、`test-results/`、`results.json`），由 `report` 归档进 `test-report/evidence/`。`results.json` 的 `collectError.stderr`/`cases[].error` 在 `run` 写盘前清洗；`.aat/runs/<runId>/events` 的 Node 原始事件与 `trace.zip` 是执行期原始证据（`report` 只对复制到 `test-report/evidence/events` 的 JSONL 再脱敏，trace 不自动脱敏）。准备步骤（`login` / `recon`）通过 `results.json.setup` + 报告「准备步骤」一节引用它的 `runId` / `browserSessionId`，把「这轮用例关联的登录态/事实卡是哪次命令产出的」串起来（见 [`docs/03-DATA-MODEL.md`](03-DATA-MODEL.md)）。
+`run` / `smoke` 的用例执行由 Playwright 直接驱动（pytest 或 Node），**不逐动作写 `browser.action`**：执行期证据在 `.aat/runs/<runId>/`（`raw/`、`shots/`、`events/`、`test-results/`、`results.json`），由 `report` 归档进 `test-report/evidence/`。`results.json` 的 `collectError.stderr`/`cases[].error` 在 `run` 写盘前清洗；`report` 只对复制到 `test-report/evidence/events` 的 JSONL 与 `summary.md`/`report.html` 再脱敏。**N7 原始证据边界（不自动脱敏）**：`.aat/runs/<id>/raw/`（pytest `raw/report.json`、Node `raw/playwright-report.json`）、`test-results/` 原始附件、`trace.zip`、截图、`shots/index.jsonl`（含 shot 标签）与 `results.json` 的 `cases[].shotIndex[].label`、`test-report/evidence/shots/index.jsonl`（`report` 原样 copy）、Node 写入的 `.aat/runs/<id>/events/*.jsonl`，以及用户 plan/smoke pages 输入与非 URL `--name`/`--save` 均保留原文；`.aat/` 与 `test-report/` 外发前自审。准备步骤（`login` / `recon`）通过 `results.json.setup` + 报告「准备步骤」一节引用它的 `runId` / `browserSessionId`，把「这轮用例关联的登录态/事实卡是哪次命令产出的」串起来（见 [`docs/03-DATA-MODEL.md`](03-DATA-MODEL.md)）。
 
 > 口径说明（setup 的边界）：`setup.login` 取**项目最近一次**成功 `login` / `login --save-only` 的 `state.json`（不校验本轮是否配置了 `browser.authState`）；`setup.recon` 只收录被 plan 引用到锚点且有 `runId` 的事实卡。它是「最近准备步骤引用」，不是「本轮实际用到的登录态证明」。
 
@@ -140,7 +140,8 @@
 - 文本里出现的绝对 URL 也按上面两条洗（console/pageerror 日志用）；**fragment / hash 路由里的 query 参数**同样按词表打码（`#/home?token=TOK` → `#/home?token=***`；`#access_token=...` → `#access_token=***`；`#/login` 路由不动）
 - 同一规则也用于 **CLI 输出兜底**（`main`：`--json`/stderr/文本）、**explore/facts/`--json` 的 URL 字段**、`run` 的 `results.json` 错误、`report` 文本/HTML、`doctor` target 与 `run` 的 URL 消息；`auth-state.json` 的内容（cookies/localStorage/sessionStorage 值）**永不进**日志/错误/输出，`state-apply` 失败只写安全摘要（`addCookies`/`addInitScript` 只给步骤名；`open`/`goto` 只给清洗后的 URL/错误）
 - 无 scheme 的 URL 凭据片段（`secret@host`、`token=...`）不在 `redact_text` 的 URL 正则内：由 `url_secrets` 从命令收到的 URL 提取后，在 `net.reachable`/`doctor`/`run`/`do`/`recon`/`login` 的错误构造与 audit 写入前清洗
-- **边界**：URL 字段、错误文本、URL 派生名（page 名 / shot 名）全脱敏；页面正文（snapshot 节点、facts 锚点 `name`/`locator`、explore 文本的非 URL 部分）、`recon --url` 的 path 段、执行期原始事件（`.aat/runs/<id>/events` 的 Node 模板）与 `trace.zip` 保留业务/证据原文；`report` 复制 events 时再脱敏，`trace.zip` 不自动脱敏（外发前审查）；用户显式写入的 `plan.json` / smoke pages / 非 URL 形式的 `--name` / `--save` 等业务输入按原样保留
+- **边界（N7 证据边界，Owner-Agent 已接受；不豁免 R10）**：URL 字段、错误文本、URL 派生名（page 名 / shot 名）脱敏；保留原文的包括：页面正文（snapshot 节点、facts 锚点 `name`/`locator`、explore 文本的非 URL 部分）、`recon --url` 的 path 段、用户显式 `plan.json` / smoke pages / 非 URL `--name` / `--save` 及其派生的 `cases[].shotIndex[].label`、`shots/index.jsonl`、复制后的 `test-report/evidence/shots/index.jsonl`；执行期 `.aat/runs/<id>/raw/`（pytest/Node 原始报告）、`test-results/` 附件、`trace.zip`、Node 原始 events、截图。`report` 只对复制的 events 与 summary/HTML 再脱敏；raw/test-results/trace/shots 不自动脱敏；`.aat/` 与 `test-report/` 外发前自审。
+- **安全扫尾残差（`docs/06` N8，CODE-REVIEW-004 Obs-1/2/3/5/6，未扩代码）**：R9 仅做绝对 URL（相对 URL 文本如 `click '/path?token=...'` 保留）；`url_secrets` 不收集 `<3` 短值（完整 URL 仍脱敏）；非敏感参数内嵌 URL 凭据（`next=`/`redirect=`）按「非凭据参数保留」不递归洗；存量旧 `.aat/logs`/旧 run 原样；`baseUrl` 凭据仍透传 pytest `--base-url` 与生成的 `playwright.config.ts`（运行必需）
 
 这条**不可关闭**：它是"凭据不进日志"，不是脱敏策略。另外，`command.start.argv` 会打码敏感参数：
 
@@ -204,4 +205,4 @@ AI 辅助测试最难的验收不是"跑通了"，而是"跑通了这件事可�
 
 三种说法的可证伪程度，决定这套东西能不能进生产流程。
 
-> 最后核对：v0.9.0 · 2026-12-14 · 对应 aatpy 21 命令 / 552 测试
+> 最后核对：v0.9.0 · 2026-12-14 · 对应 aatpy 21 命令 / 567 测试

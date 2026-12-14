@@ -356,7 +356,7 @@
 要点：
 
 - `fingerprint.node` 里装的是 **Python 版本**（键名历史遗留）；`report` 的文案写的是 `Python {node}`
-- `cases[].error` 与 `collectError.stderr` 在 `run` 写盘前经 `scrub_text`（URL userinfo/query/fragment 与 baseUrl 凭据片段 → `***`）；`report` 复制 events 时再脱敏一次。
+- `cases[].error` 与 `collectError.stderr` 在 `run` 写盘前经 `scrub_text`（URL userinfo/query/fragment 与 baseUrl 凭据片段 → `***`）；`report` 复制 events 时再脱敏一次。**N7 原始证据不自动脱敏**：`raw/report.json`（pytest）与 `raw/playwright-report.json`（Node）、`test-results/` 附件、`trace.zip`、截图、`shots/index.jsonl`、`cases[].shotIndex[].label`（plan label 派生）与复制到 `test-report/evidence/shots/index.jsonl` 的索引保留原文。
 - `setup`（可选，additive）：只收录有非空 `runId` 的 `.aat/login/state.json` 与被 plan 引用到锚点的 `.aat/facts/*.json`；两类都没有时**不写该键**（旧形状不变）。`report` 据此渲染「准备步骤」，`triage` / `replay` 不读它；加字段不升 `schemaVersion`
 - `flaky` 恒为 0（没有重试机制）；`retries` 恒为 0
 - 失败用例额外带 `error: { message, stackFirstLine, signature }`；`signature` 是数字归一化后的错误指纹，用于"同一处反复挂"的聚类
@@ -391,7 +391,7 @@
 
 上限：单用例 3000 条事件；写盘前脱敏（去 URL userinfo、凭据 query 与 fragment/hash query 参数值换 `***`）；没有事件就不落文件。Python 采集器（`evidence.py`）写盘前脱敏；Node 模板（`evidence.ts`）记录原始事件，`report` 复制 events 时会再按同一规则脱敏。
 
-`results.json` 里对应的 `artifacts` 字段：`shots`（相对路径数组）、`trace`（相对路径）、`events`（相对路径）。
+`results.json` 里对应的 `artifacts` 字段：`shots`（相对路径数组）、`trace`（相对路径）、`events`（相对路径）。`report` 归档时：`events/*.jsonl` 再脱敏后复制，`shots/` 与 `trace.zip` 原样复制（N7）；`shots/index.jsonl` 的 `label` 来自 plan/用例标签，不自动清洗。
 
 ### 报告归档（`test-report/evidence/`）
 
@@ -507,7 +507,7 @@ test-report/
 - 改字段语义：升 `schemaVersion`；**当前只有 `plan` 会检查版本**（过新 → exit 3）
 - **没有 `migrate` 命令**，也没有证据格式迁移逻辑：升级工具后重跑 `aatpy gen` 刷新 `support/evidence.py` 即可
 
-> 最后核对：v0.9.0 · 2026-12-14 · 对应 aatpy 21 命令 / 552 测试
+> 最后核对：v0.9.0 · 2026-12-14 · 对应 aatpy 21 命令 / 567 测试
 
 ## 覆盖类别（`category`）与 `notCovered`
 
@@ -517,4 +517,4 @@ test-report/
 `notCovered[].what` **写中文也认**（`搜索` / `查询` 匹配 `search`，`分页` 匹配 `paging`，以此类推），
 不要求先查英文词表；`plan lint` 的错误提示会列出可选类别。
 
-> 最后核对：v0.9.0 · 2026-12-14 · 对应 aatpy 21 命令 / 552 测试
+> 最后核对：v0.9.0 · 2026-12-14 · 对应 aatpy 21 命令 / 567 测试
