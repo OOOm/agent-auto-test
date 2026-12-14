@@ -2,6 +2,15 @@
 
 本项目按 [SemVer](https://semver.org/lang/zh-CN/) 打 tag：`0.x` 阶段 **次版本号**用于新能力，**修订号**用于修 bug。
 
+## v0.3.2（2026-12-14）· 离线包补 SKILL.md
+
+v0.3.1 的离线包缺 `SKILL.md`，CodeBuddy 认不出这是技能（只能当独立 CLI 用）。
+
+- 打包脚本带上 `SKILL.md`（与 `install --dsh` 生成的一致，含 frontmatter）
+- `tools/check_dist.py` 把 `SKILL.md` 列入必备文件，再漏就构建失败
+- 离线包 README 补"给 AI 客户端用"一节
+- 版本号 0.3.1 → 0.3.2
+
 ## v0.3.1（2026-12-14）· 交付准备度审计与修复
 
 **3 个 P0（都会让交付结论出错）**

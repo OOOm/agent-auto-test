@@ -16,7 +16,7 @@ ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT))
 
 PREFIX = "aatpy/cli/commands/"
-REQUIRED = ("requirements.txt", "install.cmd", "aatpy.cmd", "USAGE.md")
+REQUIRED = ("requirements.txt", "install.cmd", "aatpy.cmd", "USAGE.md", "SKILL.md")
 
 
 def expected_commands() -> list[str]:
