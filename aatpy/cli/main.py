@@ -27,6 +27,7 @@ SUMMARY = {
     "log": "查审计日志（list / show / decisions）",
     "replay": "回放某次运行的 trace",
     "init": "初始化测试工程",
+    "session": "新建会话目录（多会话并行）",
     "install": "装到 skills 目录",
 }
 

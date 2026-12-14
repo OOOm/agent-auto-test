@@ -1,6 +1,6 @@
 # 10 · 并行与多会话（需求）
 
-> 状态：**需求草案**，未实现。跟踪：[#55](https://github.com/OOOm/agent-auto-test/issues/55)
+> 状态：**已实现**（v0.4.0 待发），跟踪：[#55](https://github.com/OOOm/agent-auto-test/issues/55)
 > 目标读者：决定"要不要做、做到什么程度"的人；以及将来实现它的人。
 
 ## 1. 背景
@@ -134,7 +134,7 @@ aatpy session new --name 订单冒烟
 |---|---|
 | A1 | `session new` 两次（不同任务名）→ 两个目录，各含 `session.json` |
 | A2 | 两会话同时 `pipeline` → 都成功，各自 `test-report/` 与 `.aat/runs/` 互不可见 |
-| A3 | 在无 `session.json` 的目录跑 `doctor` → 有一行提示但 exit 0 |
+| A3 | 在无 `session.json` 的目录跑 `doctor` → 有一行提示；提示不改变退出码 |
 | A4 | `python tools/check.py` 全绿，新增测试 ≥ 4 条 |
 
 ## 8. Phase 2（可选，不急）

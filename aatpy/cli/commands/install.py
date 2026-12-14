@@ -34,6 +34,9 @@ PYTHONPATH=<本 skill 目录> python3 -m aatpy <command>
 
 `version` `doctor` `ingest` `plan`（lint/lock）`gen` `verify` `run` `triage` `decide`
 `recon` `replay` `log` `init` `install` `report`（--html / --check）
+`session`（new）
+
+**并行任务先 `session new`**：两个任务同时开工时，先 `aatpy session new --name <任务>` 建独立会话目录，再 `cd` 进去干活——各自 `.aat/`、`tests/`、`test-report/` 互不覆盖。不在会话目录里也能跑（老工程兼容），`doctor` / `pipeline` 只会多一行提示。
 
 ## 第一次：装与自检（你可以自己做）
 

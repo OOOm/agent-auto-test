@@ -1,0 +1,126 @@
+"""session —— 新建会话目录（多会话并行：一个会话一个目录）。
+
+不做 clean：会话目录留在工作区，归档/删除由使用者自己决定。
+"""
+import json
+import os
+import re
+from datetime import datetime
+from pathlib import Path
+
+from aatpy.cli.commands.init import write_scaffold
+from aatpy.core.errors import EXIT, content, usage
+
+meta = {"name": "session", "summary": "新建会话目录（多会话并行）",
+        "usage": "aatpy session new --name <任务> [--dir <sessions 根>] [--json]"}
+
+# 非会话目录的唯一提示文案（doctor / pipeline 共用）
+SESSION_HINT = "提示：当前目录不是会话目录；多会话并行时可能互相覆盖。aatpy session new --name <任务>"
+
+INVALID_CHARS = re.compile(r'[<>:"/\\|?*\x00-\x1f\x7f]')
+MAX_NAME = 40
+
+
+def sanitize(name: str) -> str:
+    """目录名合法化：Windows 非法字符/控制符 → _，合并重复 _，strip(" .")，截 40。"""
+    s = INVALID_CHARS.sub("_", name or "")
+    s = re.sub(r"_+", "_", s)
+    s = s.strip(" .")[:MAX_NAME]
+    return s.strip(" .")
+
+
+def is_session_dir(root) -> bool:
+    """只判 .aat/session.json 是不是文件；不解析内容（损坏也算会话目录）。"""
+    return (Path(root) / ".aat" / "session.json").is_file()
+
+
+def session_hint(root):
+    """非会话目录 → 提示文案；是会话目录 → None。"""
+    return None if is_session_dir(root) else SESSION_HINT
+
+
+def _now(ctx) -> datetime:
+    now = ctx.get("now")
+    return now if now is not None else datetime.now().astimezone()
+
+
+def _rel(root_path, target) -> str:
+    """相对 root 的路径（正斜杠）。Windows 跨盘符时相对路径无解，回退绝对路径。
+
+    与 `aatpy/ingest/index.py` 的 `_rel` 同一写法：`os.path.relpath` 在 `D:\\` 与
+    `C:\\` 之间会抛 ValueError（path is on mount ...）。这行在会话目录**已经落盘之后**
+    才执行，所以绝不能让它把一次成功的 `session new` 变成 internal 错误——否则用户
+    重试还会撞上 content.session-exists（目录明明建好了）。
+    """
+    try:
+        return os.path.relpath(str(target), str(root_path)).replace(os.sep, "/")
+    except ValueError:
+        return str(target).replace(os.sep, "/")
+
+
+def run(ctx):
+    root = Path(ctx["root"])
+    flags = ctx["flags"]
+
+    if ctx.get("sub") != "new":
+        raise usage(f"未知 session 子命令：{ctx.get('sub') or '(缺)'}", code="usage.session-subcommand",
+                    fix="只有 new：aatpy session new --name <任务>")
+
+    raw_name = flags.get("name")
+    if not isinstance(raw_name, str):
+        raise usage("缺 --name <任务>", code="usage.name-required",
+                    fix="aatpy session new --name 订单冒烟")
+    name = sanitize(raw_name)
+    if not name:
+        raise usage(f"任务名不能为空：{raw_name!r}", code="usage.name-invalid",
+                    fix="给一个人能看懂的任务名，比如：订单冒烟")
+
+    raw_dir = flags.get("dir")
+    if raw_dir is not None and not isinstance(raw_dir, str):
+        raise usage("--dir 需要一个目录路径", code="usage.dir-not-directory",
+                    fix="aatpy session new --name 订单冒烟 --dir ./sessions")
+    if raw_dir:
+        dir_path = Path(raw_dir).expanduser()
+        # 相对 --dir 按 root（即 --cwd）解析，不按进程 cwd：--cwd 换了目录时语义才一致
+        sessions_root = (root / dir_path if not dir_path.is_absolute() else dir_path).resolve()
+    else:
+        sessions_root = (root / "sessions").resolve()
+    if sessions_root.exists() and not sessions_root.is_dir():
+        raise usage(f"--dir 不是目录：{sessions_root}", code="usage.dir-not-directory",
+                    fix="换一个目录，或先删掉同名的文件")
+    sessions_root.mkdir(parents=True, exist_ok=True)
+
+    now = _now(ctx)
+    session_id = f"{now.strftime('%Y%m%d-%H%M%S')}-{name}"
+    target = sessions_root / session_id
+    try:
+        target.mkdir(exist_ok=False)
+    except FileExistsError:
+        raise content(f"会话目录已存在：{target}", code="content.session-exists",
+                      fix="同一秒同名会冲突：换一个任务名，或等一秒再试（现有会话不会被覆盖）")
+
+    written = write_scaffold(target)
+    # session.json 最后写：模板全齐才把目录标记成会话目录
+    payload = {"schemaVersion": 1, "sessionId": session_id,
+               "createdAt": now.isoformat(timespec="seconds")}
+    marker = target / ".aat" / "session.json"
+    tmp = marker.with_suffix(".json.tmp")
+    tmp.write_text(json.dumps(payload, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
+    os.replace(tmp, marker)
+    written.append(".aat/session.json")
+
+    relative = _rel(root, target)
+    return {"data": {"sessionId": session_id, "path": str(target), "relativePath": relative,
+                     "name": name, "renamedFrom": raw_name if raw_name != name else None,
+                     "sessionsRoot": str(sessions_root), "written": written},
+            "exitCode": EXIT["OK"]}
+
+
+def render(d):
+    lines = []
+    if d.get("renamedFrom"):
+        lines.append(f"任务名已规范化：{d['renamedFrom']} → {d['name']}")
+    lines += [f"已创建会话：{d['relativePath']}",
+              f"  会话标记：.aat/session.json（sessionId={d['sessionId']}）", "",
+              f"接下来：cd \"{d['relativePath']}\" && aatpy doctor"]
+    return "\n".join(lines)
