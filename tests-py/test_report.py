@@ -1,4 +1,5 @@
 """report：闸门规则与 HTML 渲染（标准库 unittest）。"""
+import copy
 import json
 import subprocess
 import sys
@@ -327,3 +328,106 @@ class LegacyCliTest(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+class N7LabelRenderTest(unittest.TestCase):
+    """N7-A：report Markdown/HTML 渲染时清洗 shot 标签（含旧 dirty results）。"""
+
+    DIRTY_LABELS = [
+        ("完成：fill 010400", "完成：fill ***"),
+        ("完成：goto https://alice:secret@h/p?token=TOK&phone=13800138000",
+         "完成：goto https://h/p?token=***&phone=13800138000"),
+        ("完成：goto /p?next=https://u:p@h/x?token=INNERTOK88&phone=1",
+         "完成：goto /p?next=https://h/x?token=***&phone=1"),
+        ("完成：press S3cr3tKey", "完成：press ***"),
+        ("完成：click anchor-1", "完成：click anchor-1"),
+        ("断言前：text", "断言前：text"),
+    ]
+
+    def _dirty_run(self):
+        run = copy.deepcopy(RUN)
+        run["cases"][0]["shotIndex"] = [
+            {"step": i + 1, "label": raw, "file": f"CASE-01-{i + 1:02d}-001.png"}
+            for i, (raw, _) in enumerate(self.DIRTY_LABELS)
+        ]
+        run["cases"][1]["shotIndex"] = []
+        return run
+
+    def test_render_markdown_cleans_labels(self):
+        md = render_markdown(self._dirty_run(), triage(), PLAN)
+        for raw, want in self.DIRTY_LABELS:
+            if raw != want:
+                self.assertNotIn(raw, md)
+            self.assertIn(want, md)
+        for bad in ("010400", "alice", "secret@h", "TOK", "INNERTOK88", "S3cr3tKey"):
+            self.assertNotIn(bad, md)
+        self.assertIn("phone=13800138000", md)
+        self.assertIn("完成：goto", md)
+
+    def test_render_html_cleans_alt_and_figcaption(self):
+        html = render_html(self._dirty_run(), triage(), PLAN, [], True)
+        for bad in ("010400", "alice", "secret@h", "TOK", "INNERTOK88", "S3cr3tKey"):
+            self.assertNotIn(bad, html)
+        for _, want in self.DIRTY_LABELS:
+            # HTML 里 & 被转义为 &amp;；断言关键片段即可
+            key = want.split("&")[0]
+            self.assertIn(key, html)
+        self.assertIn("phone=13800138000", html)
+        self.assertIn("alt=\"完成：fill ***\"", html)
+        self.assertIn("完成：press ***", html)
+
+    def test_old_dirty_run_report_e2e_source_raw_and_png_bytes(self):
+        run_id = "R-N7-OLD"
+        dirty = [
+            {"schemaVersion": 1, "caseId": "CASE-01", "step": 1,
+             "label": "完成：fill 010400", "file": "CASE-01-01-001.png", "extra": "keep-me"},
+            {"schemaVersion": 1, "caseId": "CASE-01", "step": 2,
+             "label": "完成：goto https://alice:secret@h/p?token=TOK&phone=13800138000",
+             "file": "CASE-01-02-001.png"},
+        ]
+        with tempfile.TemporaryDirectory() as d:
+            root = Path(d)
+            rd = root / ".aat" / "runs" / run_id
+            (rd / "shots").mkdir(parents=True)
+            png = rd / "shots" / "CASE-01-01-001.png"
+            png.write_bytes(b"\x89PNG\r\n\x1a\nOLD-PNG")
+            source_text = ("\n".join(json.dumps(x, ensure_ascii=False) for x in dirty)
+                           + "\n{broken-line\n")
+            source = rd / "shots" / "index.jsonl"
+            source.write_text(source_text, encoding="utf-8")
+            results = {
+                "schemaVersion": 1, "runId": run_id, "startedAt": "2026-12-14T10:00:00+08:00",
+                "durationMs": 1, "fingerprint": {"python": "3.12.14"},
+                "evidence": {"enabled": True, "source": "runner"},
+                "summary": {"total": 1, "passed": 1, "failed": 0, "skipped": 0, "flaky": 0},
+                "cases": [{"id": "CASE-01", "title": "t", "status": "passed", "durationMs": 1,
+                           "artifacts": {"shots": [f".aat/runs/{run_id}/shots/CASE-01-01-001.png"]},
+                           "shotIndex": [dict(x) for x in dirty]}],
+            }
+            rp = rd / "results.json"
+            results_text = json.dumps(results, ensure_ascii=False)
+            rp.write_text(results_text, encoding="utf-8")
+            (root / "plan.json").write_text(json.dumps({
+                "schemaVersion": 1, "feature": "f",
+                "notCovered": [{"what": "x", "reason": "y"}], "cases": [{"id": "CASE-01"}]}),
+                encoding="utf-8")
+            r = subprocess.run([sys.executable, "-m", "aatpy", "report", "--run", run_id,
+                                "--html", "--json"], cwd=root, capture_output=True, text=True,
+                               env={"PYTHONPATH": str(ROOT)})
+            self.assertEqual(r.returncode, 0, r.stderr)
+            summary = (root / "test-report/summary.md").read_text(encoding="utf-8")
+            html = (root / "test-report/report.html").read_text(encoding="utf-8")
+            idx = (root / "test-report/evidence/shots/index.jsonl").read_text(encoding="utf-8")
+            copied_png = (root / "test-report/evidence/shots/CASE-01-01-001.png").read_bytes()
+            self.assertEqual(source.read_text(encoding="utf-8"), source_text, "源 index 保持 raw")
+            self.assertEqual(rp.read_text(encoding="utf-8"), results_text, "旧 results 不迁移")
+            self.assertEqual(copied_png, b"\x89PNG\r\n\x1a\nOLD-PNG")
+            rows = [json.loads(x) for x in idx.splitlines()]
+            self.assertEqual(len(rows), 2, "坏行跳过")
+            self.assertEqual(rows[0]["label"], "完成：fill ***")
+            self.assertEqual(rows[0]["extra"], "keep-me")
+            self.assertEqual(rows[1]["label"], "完成：goto https://h/p?token=***&phone=13800138000")
+            for text in (summary, html, r.stdout + r.stderr):
+                for bad in ("010400", "alice", "secret@h", "TOK"):
+                    self.assertNotIn(bad, text)
+            self.assertNotIn("完成：", r.stdout, "--json 不输出标签")
+            self.assertIn("phone=13800138000", summary)
+            self.assertIn("phone=13800138000", html)

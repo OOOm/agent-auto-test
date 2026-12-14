@@ -3222,5 +3222,62 @@ class ReconPytestAuthFailureTest(ReconAuthBase):
                         self.assertNotIn(marker, out + err)
 
 
+# ================================================================ ATO-2026-006 final fallback：R1/R2 fill 值一律 ***（old-main）
+
+
+class FallbackFillRegressionTest(FakeCliBase):
+    """Final fallback：结构 known 值的 fill 值也必须整段 ***（非 URL/URL 上下文；失败/成功/--no-log）。"""
+
+    STRUCTURAL = ("#secret", "//secret", "?secret", "https://", "x?secret",
+                  "/p?token=SECRET99", "?token=SECRET99", "#token=SECRET99",
+                  "p?token=SECRET99", "/p?token=S")
+
+    def test_fill_structural_values_always_masked_failure(self):
+        for value in self.STRUCTURAL:
+            with self.subTest(value=value):
+                self.patch_state(open=True, url=HOME_URL, fail_fill=True)
+                self.last_run_id = None
+                rc, out, err = self.invoke("do", "fill", "密码框", value, "--json")
+                self.assertEqual(rc, 3, err)
+                blob = out + err
+                self.assertNotIn(value, blob)
+                self.assertIn('fill("***")', blob)
+                self.assert_no_secret(value, texts=(out, err))
+                self.assert_no_secret_paths(value)
+                if self.last_run_id:
+                    for row in self.explore_rows():
+                        self.assertNotIn(value, json.dumps(row, ensure_ascii=False))
+                    for action in self.actions(self.last_run_id):
+                        self.assertNotIn(value, json.dumps(action, ensure_ascii=False))
+
+    def test_fill_structural_values_with_url_label_and_nolog(self):
+        label = "https://alice:secret@h/p?token=S&token=AB"
+        for value in ("#secret", "/p?token=SECRET99", "?token=SECRET99", "#token=SECRET99"):
+            with self.subTest(value=value):
+                self.patch_state(open=True, url=HOME_URL, fail_fill=True)
+                self.last_run_id = None
+                rc, out, err = self.invoke("do", "fill", label, value, "--json", "--no-log")
+                self.assertEqual(rc, 3, err)
+                blob = out + err
+                for bad in (value, "token=AB", "alice", "secret@h"):
+                    self.assertNotIn(bad, blob)
+                self.assertIn("***", blob)
+                self.assertIn("https://h/p?token=***&token=***", blob)
+                self.assertFalse((self.root / ".aat" / "logs").exists(), "--no-log 不建日志目录")
+                for row in self.explore_rows():
+                    text = json.dumps(row, ensure_ascii=False)
+                    for bad in (value, "token=AB", "alice", "secret@h"):
+                        self.assertNotIn(bad, text)
+
+    def test_fill_structural_value_success_masked(self):
+        self.patch_state(open=True, url=HOME_URL)
+        rc, out, err = self.invoke("do", "fill", "密码框", "#secret", "--json")
+        self.assertEqual(rc, 0, err)
+        self.assertNotIn("#secret", out + err)
+        row = next(r for r in self.explore_rows() if r["kind"] == "fill")
+        self.assertEqual((row["label"], row["value"]), ("密码框", "***"))
+        self.assert_no_secret("#secret", texts=(out, err))
+
+
 if __name__ == "__main__":
     unittest.main()

@@ -2,7 +2,7 @@
 
 文档先行，实现分级。每一级都写**可执行的验收命令**，验收不过就不算完成——避免"看起来做完了"。
 
-当前版本 **v0.9.0**：21 个命令全部已实现，618 项 unittest 全绿（26 个测试文件），唯一实现是 `aatpy/`（Python 3.10+）。
+当前版本 **v0.9.0**：21 个命令全部已实现，649 项 unittest 全绿（26 个测试文件），唯一实现是 `aatpy/`（Python 3.10+）。
 本文件只写**现在真实的状态**；历史演进（含旧栈时期）看 [`CHANGELOG.md`](../CHANGELOG.md)。
 
 ## 分级与状态
@@ -14,7 +14,7 @@
 | **M1 事实层** | `recon`（锚点事实卡，跨命令会话/登录态）、`login`（验证码续跑/密码安全/--save-only）、`decide`（唯一写入口） | 已实现 | `python3 -m aatpy recon --url <url>`（需要浏览器；默认 CLI 驱动） |
 | **M2 生成与执行** | `plan draft/fill/lint/lock`、`gen`（pytest / Node 双渲染器）、`verify`、`run`（pytest / Node 执行器） | 已实现 | `python3 -m aatpy plan lint` → `gen` → `verify` → `run --smoke` |
 | **M3 归因与交付** | `triage`、`report`（`--html` / `--check` / 准备步骤 setup） | 已实现 | `python3 -m aatpy report --html --check` |
-| **M4 运维** | `session`、`pipeline`、`replay`、`install`、`do`、`smoke`、`status`、`log`、漂移检查、618 项测试 | 已实现（见"不做"） | `python3 tools/check.py` / `python3 -m aatpy pipeline --check` / `python3 tools/check_drift.py` |
+| **M4 运维** | `session`、`pipeline`、`replay`、`install`、`do`、`smoke`、`status`、`log`、漂移检查、649 项测试 | 已实现（见"不做"） | `python3 tools/check.py` / `python3 -m aatpy pipeline --check` / `python3 tools/check_drift.py` |
 
 ## M0 · 骨架
 
@@ -121,12 +121,12 @@ python3 -m aatpy report --html --check --json   # problems 为空才 exit 0
 - `aatpy/cli/commands/replay.py`：`python -m playwright show-trace`
 - `aatpy/cli/commands/install.py`：装到 `~/.dsh/skills` / `~/.codebuddy/skills` / `--to <目录>`，复制 requirements / requirements-pytest / USAGE / DATA-MODEL / CLI-CONTRACT 与内嵌技能说明
 - `aatpy/cli/commands/status.py`：当前进度 + 下一步 + 跑偏警告
-- `tests-py/`：26 个测试文件，618 项 unittest（离线可跑，不需要浏览器/Node）
+- `tests-py/`：26 个测试文件，649 项 unittest（离线可跑，不需要浏览器/Node）
 
 验收：
 
 ```bash
-python3 tools/check.py                    # Ran 618 tests … OK
+python3 tools/check.py                    # Ran 649 tests … OK
 python3 tools/check_docs.py               # 文档 + 漂移检查 0 问题
 python3 -m aatpy session new --name 冒烟  # sessions/<时间戳>-冒烟/
 python3 -m aatpy pipeline --check         # 有失败或闸门问题 → exit 1
@@ -151,8 +151,8 @@ python3 -m aatpy pipeline --check         # 有失败或闸门问题 → exit 1
 | ID | 项 | 现状 | Owner | Trigger |
 |---|---|---|---|---|
 | R3b | 离线 Python 栈 wheels | `requirements-pytest.txt` 已随 install/离线包复制、`check_install`/`check_dist` 已要求，但离线包只带默认 Node 栈的 `node/node_modules`，不含 Python 栈 wheels | DEV-01 + ORCH-01 | 首次出现「必须离线用 Python 执行器」的机器/需求时（构建机下载 win_amd64 wheels 并扩展 `check_dist.REQUIRED_WHEELS`） |
-| N7 | 证据边界（页面文本 / path 段 / raw 报告 / test-results / trace / shots index / plan·smoke 输入） | **Owner-Agent 明确接受为 documented evidence-boundary residual（不构成 R10 豁免）**。保留业务/证据原文：页面正文（snapshot 节点、facts 锚点 `name`/`locator`、explore 文本非 URL 部分）、`recon --url` 的 path 段、用户显式 plan/smoke pages/非 URL `--name`/`--save`（及其派生标签）；**`.aat/runs/<id>/raw/`**（pytest `raw/report.json`、Node `raw/playwright-report.json`）、**`test-results/` 原始附件**、`trace.zip`、**`results.json` 的 `cases[].shotIndex[].label`**、**`.aat/runs/<id>/shots/index.jsonl`**、**`test-report/evidence/shots/index.jsonl`**（`report` 原样复制 shots）、`.aat/runs/<id>/events` 的 Node 原始事件与截图。**不自动脱敏**：raw 报告、test-results、trace.zip、shots 与 shots index、Node 原始 events；`report` 只对复制到 `test-report/evidence/events/*.jsonl` 的 events、`summary.md`、`report.html` 再脱敏（`results.json` 的 `collectError.stderr`/`cases[].error` 在 `run` 写盘前清洗）。`.aat/` 与 `test-report/` 外发前必须自审（raw/trace/shots 可能含 URL path、会话 token、业务数据与 plan 派生标签） | DEV-01 + DISC-01 | 首次需要外发含敏感路径/页面文本/raw/trace/shot 标签的证据时，或 v1.0 前评估路径/raw/trace/shot index 脱敏策略 |
-| N8 | 安全扫尾残差（CODE-REVIEW-004 非阻断观察；未扩代码范围） | ① R9 只收绝对 URL：`do click '/path?token=...'` 等相对 URL 文本仍保留；② `url_secrets` 不收集 `<3` 短值（`?token=ab`、空用户名+短密码），完整 URL 仍脱敏；③ 非敏感参数内嵌 URL 凭据（`?next=https://u:p@...`、`redirect=`）不递归脱敏（非凭据参数保留口径）；④ 修复前写入的旧 `.aat/logs`/旧 run 原样保留（`log show`/report 复制 events 已脱敏）；⑤ `baseUrl` 的 userinfo/query 仍透传给 pytest `--base-url` 与生成的 `playwright.config.ts`（运行必需；本机进程/配置暴露，非日志/输出）；⑥ raw/trace/shot 标签见 N7 | DEV-01 + DISC-01 | 下一轮安全加固或 v1.0 前；若业务要求相对 URL/嵌套 redirect/短值/baseUrl 隐藏则另立需求 |
+| N7 | 证据边界（页面文本 / path 段 / raw 报告 / test-results / trace / shots index / plan·smoke 输入） | **Owner-Agent 明确接受为 documented evidence-boundary residual（不构成 R10 豁免）；2026-12-15 ATO-2026-006 final fallback 后：N7-A 已修，N7-B 保留（不整项关闭）**。**N7-A 已修**：新增 `redact_label`（结构策略；`fill`/`upload`/`select` 非锚点→`***`；`press` 白名单/锚点/单字符；`goto`/`waitForResponse`/`click`/`check`/`hover`/断言/业务标签保留；多行 `完成：` 标签同样结构遮罩；幂等不剥 JS），URL/已知凭据清洗遵循 **old-main 语义**（完整/绝对 URL 与 fill/已知值整段 `***`；相对/嵌套 URL 片段按 N8 ①/③ residual）；新 run `results.json` `cases[].shotIndex[].label` 写前清洗（pytest/Node）；`report` `summary.md`/`report.html` 渲染清洗（旧 dirty results）；`test-report/evidence/shots/index.jsonl` 复制时逐行清洗（旧 run 再洗；**JSON 语法坏行/空行/非对象行/`label` 非字符串或缺失行跳过（B2）**；合法行保留其余字段）；PNG/trace 字节不变；源 `.aat/runs/<id>/shots/index.jsonl` 保持 raw；旧 results/旧 `.aat` 不迁移；当前 run 无源 index 时旧归档 index 不自动清理（O3，既有行为）。**N7-B 保留原文**：源 shots index、旧 `results.json`、旧 `.aat`、`raw/`、`test-results/`、`trace.zip`、PNG、Node 原始 events、页面正文/snapshot 节点/facts 锚点 `name`/`locator`、`recon --url` path 段、非 URL `--name`/`--save`、plan/smoke 输入及派生标签、生成 `tests/` 标签；`report` 只再洗复制 events（old-main URL 规则）、summary/HTML、labels/evidence index；`.aat/` 与 `test-report/` 外发前自审；不宣称 raw/trace/PNG 自动脱敏 | DEV-01 + DISC-01 | 首次需要外发含敏感路径/页面文本/raw/trace/PNG/旧 `.aat`/generated tests 标签的证据时，或 v1.0 前评估 raw/trace/源 index/旧 run 清理策略 |
+| N8 | 安全扫尾（①/③ 降级 accepted residual；②/④/⑤ residual；⑥ 归并；N9 不重开） | 2026-12-15 ATO-2026-006：**Owner 授权 final fallback（OWNER-ACK-CODE-REVIEW-002/003）**——停止进一步 known-value 扩展；**N8 ①（相对 URL）与 ③（嵌套 redirect）代码修复降级为 accepted residual**（恢复 old-main 行为；不再宣称已修、不宣称“任意 URL 形态”）。**① residual（old-main）**：`redact_text`/`redact_record` 只处理绝对 `https?://`；`do` click/fill/press 仅 `"://"` 时提取 `url_secrets`；自由文本/相对 URL（`/p?token=...`、`?token=...`、`#/route?...`、`//u:p@host/...`、裸 `path?token=...`）中的 token/userinfo 不自动结构遮罩；**③ residual（old-main）**：`redact_url` 不递归非敏感参数内 URL——**外层绝对 URL span 内嵌** `next=`/`redirect=`（如 `https://site/?next=https://u:p@h/x?token=...`）时内层 userinfo/token 保留；**若内层本身是独立绝对 URL span**（如 `do press '/p?next=https://u:p@h/x?token=...'` 或 N7-A `goto /p?next=https://...`），old-main 仍按绝对 URL 规则清洗内层 userinfo/token（`/p?next=` 前缀保留）；嵌套 scheme-less/裸 userinfo、混合编码内层 path、顶层 percent-encoded userinfo 保留；`do goto alice:secret@host/...` username 部分保留（O7）。**② 保留**：`<3` 短值不用于已知值/裸片段替换（完整 URL 敏感参数仍结构遮罩，与长度无关）；**④ 保留**：旧 `.aat/logs`/旧 run 不迁移/不重写（`report`/`log show` 读取/复制再脱敏）；**⑤ 保留**：`baseUrl` 运行期透传（输出/audit/report/doctor 脱敏保持）；**⑥ 归并**：shot 标签/shots index → N7-A，raw/test-results/trace/PNG/Node raw events → N7-B，不重复计项；**N9 不重开**。**final fallback 恢复 old-main R1–R10 语义**：结构/前缀/fill known 值（`#secret`、`//secret`、`?secret`、`https://`、`x?secret`、`/p?token=SECRET99`、`?token=SECRET99`、`#token=SECRET99`、`p?token=SECRET99`、`?`、`/`、`#`、`//`、`x?` 等）在独立/fill 上下文整段 `***`；完整/绝对 URL known 值整段 `***`（含句末/中文标点/`:`/`/more`/`.&phone`）；R7 host/`phone=`、R1–R9 保持；不宣称 ①/③ 已修/“任意 URL 形态”/“应洗面 0”；不宣称 raw/trace 自动脱敏。不改阈值/运行期/CLI/配置/生成物/旧 `.aat` | DEV-01 + DISC-01 | ①/③：v1.0/后续安全加固需求或业务明确要求相对/嵌套 URL 脱敏时另立；②：v1.0/安全加固需求或业务接受短值全局替换误伤；④：v1.0/首次需要清理旧 run/迁移工具；⑤：首次出现“运行期也不得暴露 baseUrl 凭据”需求或 v1.0 前评估凭据注入/隐藏 |
 | N9 | auth-state 非注入步骤错误的静态 JS / 裸片段边界（CODE-REVIEW-001 O1；非凭据泄漏） | 非注入步骤（`launch`/`new_page`/`goto`/`collect`/`shot`/`close`）的通用异常走 `scrub_text(auth_state_secrets + url_secrets)`：已知 auth-state 值与完整 URL 凭据会被清洗，但不剥离脚本结构，可能保留静态 JS 关键字（`const stores`/`location.origin`/`sessionStorage.setItem`/`origin.startsWith`）或 URL 形态值的裸路径片段（如 `COOKIEURLSECRET`/`SSVALUE88`，非完整 URL 时 R4/R10 值替换不覆盖）；注入步骤（`new_context(storage_state)`/`add_init_script`）失败与校验路径只给固定安全摘要 / `target`+固定 reason（不含 state/JS）；真实 Playwright 不会把注入脚本/state 传入非注入步骤（T14）；测试在整份 state+script+脏 URL 回显下断言已知值/完整 URL 凭据 0 次、`phone=` 保留 | DEV-01 + DISC-01 | 下一轮安全加固或 v1.0 前；若要求非注入错误也不保留静态 JS/裸片段，则改为固定安全摘要或脚本清理（会降低排障细节，另立需求） |
 | N11 | package-lock 根 `devDependencies` 与 `package.json` 漂移 | lock 根 `devDependencies`（`@playwright/cli ^0.1.26`、`@playwright/test ^1.66.0`、`playwright-core ^1.63.0`）与当前 `package.json` 无依赖字段的既有漂移；本 Mission 只对齐 `package-lock.json` 两处根版本（0.2.0→0.9.0），不修依赖树/不运行 npm，不声称依赖树与 `package.json` 一致 | DEV-01 + ORCH-01 | 首次依赖清理/锁文件维护 Mission，或首次 npm/发布打包变更时 |
 
@@ -160,7 +160,7 @@ python3 -m aatpy pipeline --check         # 有失败或闸门问题 → exit 1
 
 | ID | 项 | 完成记录 |
 |---|---|---|
-| G5 | `docs/assets/**` 架构图与 `tools/render_arch.py` 过期 | 2026-12-15 ATO-2026-004（#98/#99）完成：重写 `render_arch.py` 并重生成 4 个 assets（v0.9.0 / 21 命令 / 618 测试 / 26 个测试文件）；五层/真实边界、命令数据流、阶段 0 + 八阶段（doctor → ingest → [login 2.5] → recon → plan → gen → run → triage → report，顺序与 `docs/01` 一致）/4 类硬停与 `docs/00/01/02/08` 同源；当前 G5 说明已同步；历史记录（`docs/11`、旧 CHANGELOG）不改；详见 CHANGELOG ATO-2026-004。 |
+| G5 | `docs/assets/**` 架构图与 `tools/render_arch.py` 过期 | 2026-12-15 ATO-2026-004（#98/#99）完成：重写 `render_arch.py` 并重生成 4 个 assets（v0.9.0 / 21 命令 / 649 测试 / 26 个测试文件）；五层/真实边界、命令数据流、阶段 0 + 八阶段（doctor → ingest → [login 2.5] → recon → plan → gen → run → triage → report，顺序与 `docs/01` 一致）/4 类硬停与 `docs/00/01/02/08` 同源；当前 G5 说明已同步；历史记录（`docs/11`、旧 CHANGELOG）不改；详见 CHANGELOG ATO-2026-004；当前计数随 ATO-2026-006 同步为 649 测试 / 26 文件（G5 记录保留历史完成事实）。 |
 | #1 | 指纹键名 | 2026-12-15 ATO-2026-005（#101/#102）完成：`runner.fingerprint()` 新写 `python`（值等于 `sys.version.split()[0]`），新结果不含 `node`；`report` / `report_html` 共用 `python_version(run)` 按 `python → 旧 node → -` 回退读取，旧 run 原样可读；`results.json` / `plan` 的 `schemaVersion` 保持 1；不双写、不迁移；docs/03/05、tests、CHANGELOG 同步。 |
 | N6 | 漂移检查的语义覆盖 | 2026-12-15 ATO-2026-005（#101/#102）完成：`tools/check_drift.py` 新增唯一 `INSTALL_ASSET_MAP`（install 7 / SKILL 声称 7 / zip=dist=bundle 9；`check_dist.REQUIRED` 补齐 DATA-MODEL.md / CLI-CONTRACT.md / IT-WHITELIST.md 至 9）；`run --driver` 完整静态契约（`node|pytest`/默认 `runner.kind`/显式覆盖/只选执行器不重新生成/非法或无值 `usage.bad-value`）与 `recon --driver` 合法值/默认/usage 静态绑定（**recon 非法值行为未改、错误码表不承诺**）；N10 旧文案否定；变异测试覆盖。**边界**：不含参数表重构（旧 #5 = 现欠账 #4 保留）、生成图过期检查（004 DECISION-002 仍走 renderer 重跑 + 视觉证据）、重型行为框架。 |
 | N2 | `results.json.setup.login` 语义 | 2026-12-15 ATO-2026-005（#101/#102）完成：固化“`setup.login` 取项目最近一次成功 `login`（含 `--save-only`）写入的 `.aat/login/state.json`，不校验本轮 `browser.authState` 或登录态是否仍有效；`setup.recon` 只收被 plan 引用到锚点且有 `runId` 的 facts；是最近准备步骤引用，不代表本轮实际使用”；report/report_html 有 setup 时附说明（无 setup 输出不变）；docs/01/02/03/04/09/README 与测试同步。**行为未改**（仅报告说明）。 |
@@ -181,4 +181,4 @@ python3 -m aatpy pipeline --check         # 有失败或闸门问题 → exit 1
 
 `python3 -m aatpy version` 输出的 `implemented` 列表是"当前真正可用的命令"的唯一来源——文档里写了、这里没有，就是文档错了。
 
-> 最后核对：v0.9.0 · 2026-12-15 · 对应 aatpy 21 命令 / 618 测试
+> 最后核对：v0.9.0 · 2026-12-15 · 对应 aatpy 21 命令 / 649 测试

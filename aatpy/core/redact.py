@@ -12,6 +12,7 @@
 import json
 import re
 from pathlib import Path
+from string import ascii_letters, ascii_uppercase, digits
 from urllib.parse import quote, quote_plus, unquote_plus, urlsplit, urlunsplit
 
 SENSITIVE_PARAMS = frozenset({
@@ -84,6 +85,62 @@ def redact_record(value, key: str = ""):
     if isinstance(value, dict):
         return {k: redact_record(v, k) for k, v in value.items()}
     return value
+
+
+_LABEL_RE = re.compile(r"^完成：(?P<action>[A-Za-z][A-Za-z0-9]*)(?:\s+(?P<arg>.*))?$", re.S)
+_ANCHOR_ID_RE = re.compile(r"^anchor-\S+$")
+_LABEL_MODIFIERS = frozenset({"Shift", "Control", "Alt", "Meta"})
+_STANDARD_KEYS = frozenset(
+    {"Enter", "Tab", "Escape", "Backspace", "Delete", "Insert", "Home", "End",
+     "PageUp", "PageDown", "ArrowUp", "ArrowDown", "ArrowLeft", "ArrowRight",
+     "Space", "CapsLock", "ContextMenu", "PrintScreen", "ScrollLock", "Pause"}
+    | {f"F{i}" for i in range(1, 13)}
+    | {f"Digit{i}" for i in range(10)}
+    | {f"Key{c}" for c in ascii_uppercase}
+    | {f"Numpad{i}" for i in range(10)}
+    | set(ascii_letters + digits)
+)
+_LABEL_VALUE_ACTIONS = frozenset({"fill", "upload", "select"})
+
+
+def _is_standard_key(arg: str) -> bool:
+    """press 标准键白名单：标准键/单字符；允许 Shift/Control/Alt/Meta 组合前缀。"""
+    parts = arg.split("+")
+    if not parts or any(not p for p in parts):
+        return False
+    return all(p in _LABEL_MODIFIERS for p in parts[:-1]) and parts[-1] in _STANDARD_KEYS
+
+
+def redact_label(label, secrets=()) -> str:
+    """N7-A：清洗 plan 派生 shot 标签（`完成：<action> <arg>` / `断言前：…` / 自由文本）。
+
+    - `fill`/`upload`/`select`：锚点 ID 保留，其余 arg 整段 `***`（保留值/路径不泄漏）；
+    - `press`：锚点 ID / 标准键（含修饰组合）/ 单字符保留，其余 `***`；
+    - `goto`/`waitForResponse`/`click`/`check`/`hover`：保留诊断，URL/已知凭据清洗按 old-main 语义
+      （完整/绝对 URL 与已知值整段 `***`；相对/嵌套 URL 片段为 N8 ①/③ accepted residual，
+      不做结构遮罩/不递归）；
+    - `断言前：…` 与自由文本：仅 old-main URL/已知凭据清洗，不结构遮罩业务文本；
+    - 幂等、不剥 JS、不删除标签、不改其他字段语义。
+    """
+    if not isinstance(label, str):
+        return label
+    secret_list = list(secrets or ()) + url_secrets(label)
+    m = _LABEL_RE.match(label)
+    if not m:
+        return scrub_text(label, secret_list)
+    action = m.group("action")
+    arg = m.group("arg")
+    if not arg:
+        return f"完成：{action}"
+    if action in _LABEL_VALUE_ACTIONS:
+        if not _ANCHOR_ID_RE.match(arg):
+            arg = "***"
+    elif action == "press":
+        if not (_ANCHOR_ID_RE.match(arg) or _is_standard_key(arg)):
+            arg = "***"
+    if arg != "***":
+        arg = scrub_text(arg, list(secrets or ()) + url_secrets(arg))
+    return f"完成：{action} {arg}"
 
 
 _AUTH_KEY_HINTS = ("token", "secret", "password", "passwd", "cookie", "session", "auth", "key")

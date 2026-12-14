@@ -302,3 +302,103 @@ class FingerprintWriteTest(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+# ================================================================ ATO-2026-006：N7-A 新 run 标签写前清洗
+
+
+class PytestShotLabelScrubTest(unittest.TestCase):
+    """pytest 新 run：results.shotIndex[].label 写前清洗；源 shots/index.jsonl 保持 raw。"""
+
+    RUN_ID = "20261214-020000-lab1"
+
+    def test_pytest_results_labels_clean_source_index_raw(self):
+        with tempfile.TemporaryDirectory() as d:
+            root = Path(d)
+            (root / "tests").mkdir()
+            rd = root / ".aat" / "runs" / self.RUN_ID
+            (rd / "shots").mkdir(parents=True)
+            dirty = [
+                {"schemaVersion": 1, "caseId": "CASE-01", "step": 1,
+                 "label": "完成：fill 010400", "file": "CASE-01-01-001.png"},
+                {"schemaVersion": 1, "caseId": "CASE-01", "step": 2,
+                 "label": "完成：goto https://alice:secret@h/p?token=TOK&phone=13800138000",
+                 "file": "CASE-01-02-001.png"},
+                {"schemaVersion": 1, "caseId": "CASE-01", "step": 3,
+                 "label": "完成：waitForResponse **/api/order?token=RELTOK77",
+                 "file": "CASE-01-03-001.png"},
+            ]
+            src_idx = rd / "shots" / "index.jsonl"
+            src_text = "\n".join(json.dumps(x, ensure_ascii=False) for x in dirty) + "\n"
+            src_idx.write_text(src_text, encoding="utf-8")
+            png = rd / "shots" / "CASE-01-01-001.png"
+            png.write_bytes(b"\x89PNG\r\n\x1a\nRAW-PNG")
+            tests = [{"nodeid": "tests/test_x.py::test_case_01_ok", "outcome": "passed", "duration": 0.1}]
+            with patch.object(run_cmd, "_run_id", return_value=self.RUN_ID), \
+                    patch.object(run_cmd.subprocess, "run", side_effect=_fake_pytest(tests, 0)):
+                result = run_cmd.run(_ctx(root))
+            self.assertEqual(result["exitCode"], 0)
+            doc = json.loads((rd / "results.json").read_text(encoding="utf-8"))
+            labels = [s["label"] for s in doc["cases"][0]["shotIndex"]]
+            self.assertEqual(labels, [
+                "完成：fill ***",
+                "完成：goto https://h/p?token=***&phone=13800138000",
+                "完成：waitForResponse **/api/order?token=***",
+            ])
+            for bad in ("010400", "alice", "secret@h", "TOK", "RELTOK77"):
+                self.assertNotIn(bad, json.dumps(doc, ensure_ascii=False))
+            self.assertIn("phone=13800138000", json.dumps(doc, ensure_ascii=False))
+            self.assertEqual(src_idx.read_text(encoding="utf-8"), src_text, "源 index 保持 raw")
+            self.assertEqual(png.read_bytes(), b"\x89PNG\r\n\x1a\nRAW-PNG")
+            self.assertNotIn("完成：", json.dumps(result, ensure_ascii=False))
+
+
+class NodeShotLabelScrubTest(unittest.TestCase):
+    """Node 新 run：走同一 `_scrub_run_doc`；source index/raw 不改。"""
+
+    RUN_ID = "20261214-020000-lab2"
+
+    def test_node_results_labels_clean_source_index_raw(self):
+        with tempfile.TemporaryDirectory() as d:
+            root = Path(d)
+            (root / "tests").mkdir()
+            aat = root / ".aat"
+            aat.mkdir(parents=True, exist_ok=True)
+            (aat / "config.json").write_text(json.dumps({
+                "runner": {"kind": "playwright-node"}, "browser": {"driver": "cli"}}), encoding="utf-8")
+            rd = aat / "runs" / self.RUN_ID
+            (rd / "shots").mkdir(parents=True)
+            src_idx = rd / "shots" / "index.jsonl"
+            src_text = (json.dumps({"schemaVersion": 1, "caseId": "CASE-01", "step": 1,
+                                    "label": "完成：fill 010400", "file": "CASE-01-01-001.png"},
+                                   ensure_ascii=False) + "\n")
+            src_idx.write_text(src_text, encoding="utf-8")
+            fake = {
+                "schemaVersion": 1, "runId": self.RUN_ID, "startedAt": "2026-12-14T10:00:00+08:00",
+                "durationMs": 1, "command": {"kind": "playwright-node", "argv": []},
+                "fingerprint": {"runner": "playwright-node", "python": "3.12.14"},
+                "evidence": {"enabled": True, "source": "runner"},
+                "summary": {"total": 1, "passed": 1, "failed": 0, "skipped": 0, "flaky": 0},
+                "cases": [{"id": "CASE-01", "title": "t", "status": "passed", "durationMs": 1,
+                           "artifacts": {"shots": [f".aat/runs/{self.RUN_ID}/shots/CASE-01-01-001.png"]},
+                           "shotIndex": [
+                               {"step": 1, "label": "完成：fill 010400", "file": "CASE-01-01-001.png"},
+                               {"step": 2, "label": "完成：goto https://alice:secret@h/p?token=TOK&phone=13800138000",
+                                "file": "CASE-01-02-001.png"},
+                               {"step": 3, "label": "完成：press S3cr3tKey", "file": "CASE-01-03-001.png"},
+                           ]}],
+            }
+            with patch.object(run_cmd, "_run_id", return_value=self.RUN_ID), \
+                    patch("aatpy.core.node_runner.run_node", return_value=(dict(fake), 0)):
+                result = run_cmd.run(_ctx(root, driver="node"))
+            self.assertEqual(result["exitCode"], 0)
+            self.assertEqual(result["data"]["runner"], "playwright-node")
+            doc = json.loads((rd / "results.json").read_text(encoding="utf-8"))
+            labels = [s["label"] for s in doc["cases"][0]["shotIndex"]]
+            self.assertEqual(labels, ["完成：fill ***",
+                                      "完成：goto https://h/p?token=***&phone=13800138000",
+                                      "完成：press ***"])
+            for bad in ("010400", "alice", "secret@h", "TOK", "S3cr3tKey"):
+                self.assertNotIn(bad, json.dumps(doc, ensure_ascii=False))
+            self.assertEqual(src_idx.read_text(encoding="utf-8"), src_text, "Node 源 index 保持 raw")
+            self.assertNotIn("完成：", json.dumps(result, ensure_ascii=False))
