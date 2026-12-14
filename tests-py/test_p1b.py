@@ -2,6 +2,7 @@
 
 每条都断言错误码与退出码，宁可测到"用户看到什么"，不只测内部函数返回值。
 """
+import hashlib
 import io
 import json
 import tempfile
@@ -365,3 +366,51 @@ class AnnotateWarningTest(unittest.TestCase):
             self.assertNotIn("warning", stderr)
             with_cand = [q for q in json.loads(out)["questions"] if q.get("candidates")]
             self.assertTrue(with_cand and with_cand[0].get("screenshot"))
+
+
+class DecideRedactTest(unittest.TestCase):
+    """P1-12：decide 的 payload/rationale 落盘与 --json 回显复用 core/redact。"""
+
+    DIRTY = "https://alice:S3cretPwd@h.example.com/api/order?token=TOK987&phone=13800138000"
+
+    def test_payload_and_rationale_are_redacted(self):
+        with tempfile.TemporaryDirectory() as d:
+            root = Path(d)
+            payload = {
+                "caseId": "CASE-01",
+                "account": "test01",
+                "password": "Passw0rd!",
+                "token": "TOK987",
+                "secret": "S3cretPwd",
+                "url": self.DIRTY,
+                "note": f"回调失败：{self.DIRTY}",
+                "rationale": f"登录后 {self.DIRTY} 返回 500，手工复现同样失败，属于产品缺陷。",
+            }
+            write_json(root / "decision.json", payload)
+
+            code, out, err = run_main(["decide", "--kind", "case", "--file", "decision.json",
+                                       "--cwd", d, "--no-log", "--json"])
+            self.assertEqual(code, 0, err)
+            data = json.loads(out)
+            p = data["payload"]
+            self.assertEqual((p["password"], p["token"], p["secret"]), ("***", "***", "***"))
+            self.assertIn("token=***", p["url"])
+            self.assertNotIn("alice", p["url"])
+            self.assertNotIn("S3cretPwd", p["url"])
+            self.assertIn("phone=13800138000", p["url"], "非凭据参数不误伤（DECISION-003）")
+            self.assertEqual(p["account"], "test01", "业务字段保持原样")
+            self.assertIn("token=***", data["rationale"])
+            for secret in ("S3cretPwd", "TOK987", "Passw0rd!"):
+                self.assertNotIn(secret, out, f"--json 回显里不该有 {secret}")
+                self.assertNotIn(secret, err)
+
+            stored_path = root / data["path"]
+            stored_text = stored_path.read_text(encoding="utf-8")
+            for secret in ("S3cretPwd", "TOK987", "Passw0rd!"):
+                self.assertNotIn(secret, stored_text, f"落盘文件里不该有 {secret}")
+            stored = json.loads(stored_text)
+            self.assertIn("token=***", stored["rationale"])
+            expected_hash = "sha256:" + hashlib.sha256(
+                json.dumps(stored["payload"], sort_keys=True, ensure_ascii=False).encode()).hexdigest()
+            self.assertEqual(stored["inputsHash"], expected_hash,
+                             "inputsHash 必须是脱敏后内容的 hash（否则与落盘内容对不上）")
