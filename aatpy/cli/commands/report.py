@@ -6,6 +6,7 @@ from pathlib import Path
 from aatpy.core.config import load_config
 from aatpy.core.errors import EXIT, content
 from aatpy.core.plan import PlanError, load_plan
+from aatpy.core.redact import redact_jsonl
 from aatpy.core.report import check, render_markdown
 from aatpy.core.report_html import render as render_html
 
@@ -45,12 +46,24 @@ def run(ctx):
     out_dir = root / (config.get("report") or {}).get("outDir", "test-report")
     out_dir.mkdir(parents=True, exist_ok=True)
 
-    # 证据跟着报告走
+    # 证据跟着报告走：事件流复制前再脱敏一次（老 run 里可能已有脏数据，
+    # 不能只指望采集端；截图属于页面内容，外发前仍需人工审查）
     ev_dst = out_dir / "evidence"
     shutil.rmtree(ev_dst, ignore_errors=True)
     src = root / ".aat" / "runs" / run_id
     for sub in ("shots", "events"):
-        if (src / sub).is_dir():
+        if not (src / sub).is_dir():
+            continue
+        if sub == "events":
+            (ev_dst / sub).mkdir(parents=True, exist_ok=True)
+            for f in sorted((src / sub).iterdir()):
+                if not f.is_file():
+                    continue
+                if f.suffix == ".jsonl":
+                    redact_jsonl(f, ev_dst / sub / f.name)
+                else:
+                    shutil.copy2(f, ev_dst / sub / f.name)
+        else:
             shutil.copytree(src / sub, ev_dst / sub)
 
     text = render_markdown(run_doc, triage, plan)

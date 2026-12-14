@@ -72,9 +72,10 @@
 | `triage` | `rule.hit`（哪条规则命中哪条用例）、与模型定性的分歧 |
 | `report` | 输入 run-id + triage 版本、输出文件、`--check` 结果 |
 
-## 日志内容（默认原样，`--redact` 可选）
+## 日志内容（凭据始终脱敏，其余默认原样，`--redact` 可选）
 
 > DECISION-003：本工具的验收只在**公司测试环境**跑，日志的价值（复现、对账、审计）高于泄漏风险，所以默认写原样。
+> 唯一例外是**凭据**：URL 的 userinfo 与 password/token 等字段不看开关，始终脱敏（见下）。
 
 默认写入：
 
@@ -84,16 +85,21 @@
 
 无论是否开 `--redact`，以下**永远不进日志**（与脱敏无关，是体积与凭据卫生）：
 
+- URL 的 userinfo：`https://u:p@h/x` 落盘为 `https://h/x`
+- query 参数名命中 `token|access_token|password|pwd|secret|key|sessionid|cookie|authorization` 的值 → `***`（参数名与 path 保留，便于定位）
+- 字段名命中 `password|passwd|pwd|secret|token|access_token|authorization|cookie|sessionid` 的值 → `***`
 - 页面正文全文
 - 截图 / 视频二进制
 - `storageState` 文件内容（只记路径）
 - `.env` 里读到的值
 
-`--redact` 打开时（或配置 `guards.redactLogs: true`）：
+`--redact` 打开时（或配置 `guards.redactLogs: true`），在凭据规则之外再加严：
 
-- URL 只留 `scheme://host[:port]` + path（**丢弃 userinfo**，`https://u:p@h/x` → `https://h/x`），query 只留 key；解析不了的 URL（如 `http://[::1/x`）整体记 `***`
+- URL 只留 `scheme://host[:port]` + path，query 只留 key；解析不了的 URL（如 `http://[::1/x`）整体记 `***`
 - 请求/响应体只留 sha256 + 长度
 - key 命中 `token|password|passwd|secret|authorization` 的值整体替换为 `***`
+
+> **风险（已知，未修）**：默认模式下手机号、身份证号、订单号等**业务 PII 仍会原样进 `.aat/logs/`**（DECISION-003 明确测试环境接受这一取舍）。`.aat/` 已进 `.gitignore`，但日志一旦被外发、贴进工单或上传共享盘，就会带出这些数据；分发前必须人工审查，或开 `guards.redactLogs: true`。
 
 `aat log show` 默认按原样读（`--raw`）；`--redact` 只在**写入时**生效——历史日志不可改。
 
