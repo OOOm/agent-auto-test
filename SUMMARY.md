@@ -25,7 +25,7 @@ idea/agent-auto-test/
 
 **1. 决策与执行分离。** 模型的输出是"决策记录"（`aat decide`，带 `rationale` + 证据引用 + `inputsHash`），不是代码。凡是两步之间不该有自由度的地方，都做成命令。
 
-**2. 命令化 + 退出码语义。** 12 个子命令，每个都有 `--json` 契约。退出码 `0` 成功 / `1` 内容不达标 / `2` 用法错 / `3` 环境缺件 / `4` 需人工介入。**3 和 4 是硬停**——弱模型最危险的行为就是在环境缺件时自己发明绕过方案。
+**2. 命令化 + 退出码语义。** 17 个子命令，每个都有 `--json` 契约。退出码 `0` 成功 / `1` 内容不达标 / `2` 用法错 / `3` 环境缺件 / `4` 需人工介入。**3 和 4 是硬停**——弱模型最危险的行为就是在环境缺件时自己发明绕过方案。
 
 **3. 可审计。** JSONL 只追加，`runId + seq` 缺号即损坏；`plan.json` 冻结 sha256；日志默认原样记录（测试环境，`--redact` 可选）。要能回答"这条用例谁决定加的、当时看的哪份证据"。
 
@@ -96,7 +96,7 @@ node tools/verify-skill.mjs
 |---|---|
 | `docs/00-ARCHITECTURE.md` | 分层、单向依赖、四条换栈缝隙、自由度地图 |
 | `docs/01-WORKFLOW.md` | 八阶段（ingest → report），每阶段"谁决策/跑什么/产出/日志/从哪退回" |
-| `docs/02-CLI-CONTRACT.md` | 12 个子命令的参数、JSON 输出、退出码、状态 |
+| `docs/02-CLI-CONTRACT.md` | 17 个子命令的参数、JSON 输出、退出码、状态 |
 | `docs/03-DATA-MODEL.md` | sources/facts/plan/run/triage/decision/log 七组结构 + 断言词表 |
 | `docs/04-AUDIT-LOG.md` | 事件词表、必记项、日志内容与留存、审计查询 |
 | `docs/05-ADAPTERS.md` | adapter 接口、契约测试、换栈手册 |

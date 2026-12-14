@@ -3,6 +3,7 @@ import shutil
 import sys
 from pathlib import Path
 
+from aatpy.cli.commands.session import session_hint
 from aatpy.core.errors import EXIT
 
 meta = {"name": "doctor", "summary": "环境自检", "usage": "aatpy doctor [--json]"}
@@ -100,7 +101,9 @@ def probe_target(ctx):
 def run(ctx):
     probes = [probe_python(), probe_playwright(), probe_browser(), probe_pytest(), probe_target(ctx)]
     blocking = [p["name"] for p in probes if p["blocking"] and not p["ok"]]
-    return {"data": {"ok": not blocking, "blocking": blocking, "probes": probes},
+    hint = session_hint(ctx["root"])
+    return {"data": {"ok": not blocking, "blocking": blocking, "probes": probes,
+                     "session": {"ok": hint is None, "hint": hint}},
             "exitCode": EXIT["OK"] if not blocking else EXIT["ENV"]}
 
 
@@ -111,4 +114,6 @@ def render(d):
         lines.append(f"  [{mark}] {p['name']:<12} {p['detail']}")
         if not p["ok"] and p["fix"]:
             lines.append(f"         修复：{p['fix']}")
+    if (d.get("session") or {}).get("hint"):
+        lines += ["", d["session"]["hint"]]
     return "\n".join(lines)

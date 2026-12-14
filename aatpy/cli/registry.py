@@ -16,6 +16,8 @@ COMMANDS = {
 
     "init": "aatpy.cli.commands.init",
 
+    "session": "aatpy.cli.commands.session",
+
     "replay": "aatpy.cli.commands.replay",
 
     "log": "aatpy.cli.commands.log",

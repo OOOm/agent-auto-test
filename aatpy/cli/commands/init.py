@@ -75,17 +75,10 @@ PLAN = """{
 """
 
 
-def run(ctx):
-    root = Path(ctx["root"])
-    target = Path(ctx["flags"].get("dir") or root).resolve()
-    force = bool(ctx["flags"].get("force"))
-
-    if (target / "pytest.ini").exists() and not force:
-        raise content(f"目标目录已有测试工程（pytest.ini）：{target}", code="content.already-initialized",
-                      fix="换一个空目录，或加 --force 覆盖")
-
+def scaffold_files() -> dict:
+    """模板文件（相对路径 → 内容）。init 与 session 共用同一份，避免两处漂移。"""
     from aatpy.core.gen import _evidence_source
-    files = {
+    return {
         "scope.example.json": SCOPE,
         "pytest.ini": PYTEST_INI,
         "conftest.py": CONFTEST,
@@ -96,13 +89,30 @@ def run(ctx):
         "plan.example.json": PLAN,
         ".gitignore": ".aat/\ntest-report/\ntest-results/\n__pycache__/\n",
     }
+
+
+def write_scaffold(target: Path) -> list:
+    """把模板写进 target（已存在文件会被覆盖；是否允许覆盖由调用方判断）。"""
+    target = Path(target)
     written = []
-    for rel, text in files.items():
+    for rel, text in scaffold_files().items():
         p = target / rel
         p.parent.mkdir(parents=True, exist_ok=True)
         p.write_text(text, encoding="utf-8")
         written.append(rel)
+    return written
 
+
+def run(ctx):
+    root = Path(ctx["root"])
+    target = Path(ctx["flags"].get("dir") or root).resolve()
+    force = bool(ctx["flags"].get("force"))
+
+    if (target / "pytest.ini").exists() and not force:
+        raise content(f"目标目录已有测试工程（pytest.ini）：{target}", code="content.already-initialized",
+                      fix="换一个空目录，或加 --force 覆盖")
+
+    written = write_scaffold(target)
     return {"data": {"path": str(target), "written": written}, "exitCode": EXIT["OK"]}
 
 

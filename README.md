@@ -20,7 +20,7 @@
 
 | 目录 | 是什么 | 谁用 |
 |---|---|---|
-| `aatpy/` | Python 版实现（主实现），8 个命令 | 你、CI、离线包 |
+| `aatpy/` | Python 版实现（主实现），**17 个命令** | 你、CI、离线包 |
 | `docs/` | 设计文档 00–09（架构/工作流/CLI 契约/数据模型/审计日志/适配器/路线图/输入源/实现架构/**使用说明**） | 你和后来接手的人 |
 | `scaffold/` | 可跑的测试工程样例（demo 站点 + 用例），用来验证工具本身 | 验收与演示 |
 
@@ -48,8 +48,8 @@ python tools/build-offline-bundle.py --python 3.12
 
 ### 已实现 vs 待迁移
 
-**15 个命令全部可用**：`version` `doctor` `ingest` `plan` `gen` `verify` `run` `triage` `decide`
-`recon` `replay` `log` `init` `install` `report`。
+**17 个命令全部可用**：`version` `doctor` `ingest` `plan` `gen` `verify` `run` `triage` `decide` `pipeline`
+`recon` `replay` `log` `init` `session` `install` `report`。
 
 ### 自检
 
@@ -70,7 +70,7 @@ npm run py:test        # 只跑 Python 单测
 
 | 部分 | 状态 |
 |---|---|
-| Python 版 `aatpy/` | **唯一实现**：15 个命令，106 项 unittest |
+| Python 版 `aatpy/` | **唯一实现**：17 个命令，146 项 unittest |
 | `scaffold/` 测试工程 | **已跑通**：7/7 绿（登录态复用、搜索、分页、空态、必填校验、新建回显），作为被测样例 |
 | `docs/00–09` | 完成（输入源见 `07`，实现架构见 `08`，使用说明见 `09`） |
 | `test/fixtures/` | 真实样例：SVN 风格的 Excel 用例表 + Word 手册 |
