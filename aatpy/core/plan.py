@@ -1,7 +1,8 @@
 """plan 的读取、校验与哈希。
 
-规则与哈希都必须与 Node 版（agent-auto-test/src/core/plan.mjs）**逐条一致**，
-否则同一份清单在两个实现下会得出不同结论（lock 互相不认）。
+lint 规则以本文件为准；`plan_hash` 必须与 Node 版
+（agent-auto-test/src/core/plan.mjs）逐字一致，否则同一份清单在两个实现下
+lock 互相不认。
 """
 import json
 import hashlib
@@ -9,10 +10,14 @@ import re
 from pathlib import Path
 
 SCHEMA_VERSION = 1
-ASSERT_TYPES = ["text", "visible", "count", "rowCount", "url", "value", "api", "poll", "custom"]
+ASSERT_TYPES = ["text", "visible", "count", "rowCount", "url", "value", "custom"]
+# 这些断言必须落在具体元素上：没有 anchorId 时 gen 会渲染出 expect(None)
+ANCHOR_REQUIRED = {"text", "count", "rowCount", "value", "visible", "hidden", "custom"}
+# 还没实现、但结构上被写进过 plan 的断言：lint 放行只会让 gen 必红，所以直接拒绝
+UNSUPPORTED_TYPES = {"api": "api 断言", "poll": "poll 断言"}
 CATEGORIES = ["render", "search", "paging", "boundary", "validation", "permission", "flow"]
 ACTIONS = ["goto", "fill", "click", "select", "check", "press", "upload", "waitForResponse", "hover"]
-NEEDS_EXPECTED = {"text", "count", "rowCount", "value", "api", "poll"}
+NEEDS_EXPECTED = {"text", "count", "rowCount", "value"}
 PRIORITIES = ["P0", "P1", "P2", "P3"]
 CASE_ID = re.compile(r"^CASE-\d+$")
 PLAN_REQUIRED = ["schemaVersion", "feature", "cases"]
@@ -129,16 +134,29 @@ def lint(plan, facts=None, config=None) -> list[dict]:
                  '锚点先 recon 再引用')
 
         a = c.get("assert")
-        if not a or not a.get("type"):
+        kind = a.get("type") if isinstance(a, dict) else None
+        if not a or not kind:
             push("assert.missing", cid, "没有断言（没有断言的用例不算用例）",
                  '加 assert: { type: "text", anchorId: "anchor-3", expected: "…" }')
-        elif a["type"] not in ASSERT_TYPES:
-            push("assert.type", cid, f"断言类型 {a['type']} 不在词表：{'|'.join(ASSERT_TYPES)}",
+        elif kind in UNSUPPORTED_TYPES:
+            push("assert.unsupported", cid,
+                 f"断言类型 {kind} 还没实现：lint 放行的话 gen 只会生成必红的占位代码",
+                 "改用 text/count/url 断言，或等 Python 版实现 api/poll（见 docs/03）")
+        elif kind not in ASSERT_TYPES:
+            push("assert.type", cid, f"断言类型 {kind} 不在词表：{'|'.join(ASSERT_TYPES)}",
                  "换一个词表内的类型，或走 custom + needsHumanReview")
-        elif a["type"] in NEEDS_EXPECTED and a.get("expected") in (None, ""):
-            push("assert.expected", cid, f"{a['type']} 断言必须有 expected", "写预期值；不确定就说明还没想清楚")
-        elif a["type"] == "url" and not (a.get("pattern") or a.get("expected")):
-            push("assert.expected", cid, "url 断言必须有 pattern", '写 pattern，如 "**/list.html" 或 "re:^/order/.*$"')
+        else:
+            if kind in ANCHOR_REQUIRED and not a.get("anchorId"):
+                push("assert.anchor", cid,
+                     f"{kind} 断言必须有 anchorId（没有锚点时 gen 会生成 expect(None)）",
+                     "先跑 aatpy recon 拿到锚点 id，再在 assert.anchorId 里引用它")
+            if kind in NEEDS_EXPECTED and a.get("expected") in (None, ""):
+                push("assert.expected", cid, f"{kind} 断言必须有 expected", "写预期值；不确定就说明还没想清楚")
+            if kind == "url" and not (a.get("pattern") or a.get("expected")):
+                push("assert.expected", cid, "url 断言必须有 pattern", '写 pattern，如 "**/list.html" 或 "re:^/order/.*$"')
+            if kind == "custom" and not (isinstance(a.get("snippet"), str) and a["snippet"].strip()):
+                push("assert.snippet", cid, "custom 断言必须有非空 snippet（人工写好的断言代码）",
+                     "把人工写好的断言代码放进 assert.snippet，gen 会原样插进 tests/；评审时由人确认")
 
         for anchor_id in _anchor_ids(c):
             if known and anchor_id not in known:

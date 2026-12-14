@@ -2,9 +2,9 @@
 import json
 from pathlib import Path
 
-from aatpy.core.errors import EXIT, env
+from aatpy.core.errors import EXIT, content, env
 from aatpy.core.facts import load_facts
-from aatpy.core.gen import assert_lock_matches, plan_files, write_files
+from aatpy.core.gen import UnsupportedAssert, assert_lock_matches, plan_files, write_files
 from aatpy.core.plan import PlanBadJson, PlanMissing, PlanSchemaTooNew, load_plan
 
 meta = {"name": "gen", "summary": "由 plan + facts 生成 pytest 用例", "usage": "aatpy gen [--force] [--json]"}
@@ -31,7 +31,12 @@ def run(ctx):
     except ValueError as e:
         raise env(str(e), code="content.plan-changed", fix="重新 aat plan lock，或在 plan 里改回去")
 
-    files = plan_files(plan, facts)
+    try:
+        files = plan_files(plan, facts)
+    except UnsupportedAssert as e:
+        raise content(str(e), code="content.assert-unsupported",
+                      fix=e.fix or "改 plan 里的断言类型，或先跑 aatpy recon 补锚点")
+
     manifest_path = root / ".aat" / "gen.json"
     previous = {}
     if manifest_path.exists():

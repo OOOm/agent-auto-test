@@ -114,6 +114,59 @@ class PlanCommandTest(unittest.TestCase):
         self.assertEqual(r.returncode, 1)
         self.assertEqual(json.loads(r.stdout)["error"]["code"], "content.scope-missing")
 
+    def test_unsupported_assert_exits_1(self):
+        plan = json.loads(json.dumps(GOOD))
+        plan["cases"][0]["assert"] = {"type": "api", "anchorId": "anchor-1", "expected": "200"}
+        self.write(plan)
+        r = run_cli(["plan", "lint", "--json"], self.dir)
+        self.assertEqual(r.returncode, 1, r.stderr)
+        self.assertIn("assert.unsupported", {v["rule"] for v in json.loads(r.stdout)["violations"]})
+
+
+class LintAssertTest(unittest.TestCase):
+    """P1-2：lint 放行、gen 必红的断言必须在 lint 就拒绝。"""
+
+    def plan(self, assertion, **case):
+        plan = {"schemaVersion": 1, "feature": "演示",
+                "notCovered": [{"what": OTHER, "reason": "本轮不测"}],
+                "cases": [{"id": "CASE-01", "title": "t", "priority": "P0", "category": "render",
+                           "steps": [{"action": "goto", "value": "/"}], "assert": assertion}]}
+        plan["cases"][0].update(case)
+        return plan
+
+    def rules(self, assertion, **case):
+        return {v["rule"]: v for v in lint(self.plan(assertion, **case), [])}
+
+    def test_api_and_poll_are_unsupported(self):
+        for kind in ("api", "poll"):
+            rules = self.rules({"type": kind, "anchorId": "anchor-1", "expected": "200"})
+            self.assertIn("assert.unsupported", rules, kind)
+            self.assertNotIn("assert.type", rules, "去掉词表后不要报成「词表外」")
+            self.assertIn("text/count/url", rules["assert.unsupported"]["fixHint"])
+
+    def test_anchorless_asserts_are_rejected(self):
+        for kind, extra in (("visible", {}), ("text", {"expected": "x"}), ("count", {"expected": 1}),
+                            ("rowCount", {"expected": 1}), ("value", {"expected": "x"})):
+            rules = self.rules({"type": kind, **extra})
+            self.assertIn("assert.anchor", rules, kind)
+            self.assertIn("recon", rules["assert.anchor"]["fixHint"])
+
+    def test_custom_needs_non_empty_snippet(self):
+        for snippet in (None, "", "   \n"):
+            assertion = {"type": "custom", "anchorId": "anchor-1"}
+            if snippet is not None:
+                assertion["snippet"] = snippet
+            rules = self.rules(assertion, needsHumanReview=True)
+            self.assertIn("assert.snippet", rules, repr(snippet))
+        rules = self.rules({"type": "custom", "anchorId": "anchor-1",
+                            "snippet": "expect(page.locator('#a')).to_be_visible()"}, needsHumanReview=True)
+        self.assertNotIn("assert.snippet", rules)
+        self.assertNotIn("assert.anchor", rules)
+
+    def test_custom_still_needs_human_review(self):
+        rules = self.rules({"type": "custom", "anchorId": "anchor-1", "snippet": "expect(page)"})
+        self.assertIn("assert.custom", rules)
+
 
 class DraftTest(unittest.TestCase):
     """Excel → 清单草稿（只做机械映射，不猜锚点）。"""

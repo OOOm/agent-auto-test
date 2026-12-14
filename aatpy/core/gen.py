@@ -11,10 +11,21 @@ import json
 import re
 from pathlib import Path
 
-from aatpy.core.plan import plan_hash
+from aatpy.core.plan import ANCHOR_REQUIRED, plan_hash
 
 FORBIDDEN_HINT = "不要手改"
 SLUG_STRIP = re.compile(r"[^\w\u4e00-\u9fff]+")
+
+
+class UnsupportedAssert(ValueError):
+    """lint 已拒绝、gen 也不该渲染的断言（api/poll/缺锚点/缺 snippet）。
+
+    带上 fix，命令层把它映射成 content.assert-unsupported（而不是 internal.unexpected）。
+    """
+
+    def __init__(self, message: str, fix: str = ""):
+        super().__init__(message)
+        self.fix = fix
 
 
 def slug(text: str) -> str:
@@ -87,6 +98,23 @@ def anchor_map(facts) -> dict:
 
 def assert_code(assertion: dict, anchors: dict, case_id: str) -> str:
     kind = assertion.get("type")
+    if kind in ("api", "poll"):
+        raise UnsupportedAssert(
+            f"断言类型 {kind} 还没实现，gen 不再生成必红的占位代码：{case_id}",
+            fix="改用 text/count/url 断言，或等 Python 版实现 api/poll")
+    if kind in ANCHOR_REQUIRED and not assertion.get("anchorId"):
+        raise UnsupportedAssert(
+            f"{kind} 断言没有 anchorId，gen 不生成 expect(None)：{case_id}",
+            fix="先跑 aatpy recon 拿到锚点，再在 plan 的 assert.anchorId 里引用它")
+    if kind == "custom":
+        snippet = str(assertion.get("snippet") or "").strip("\n")
+        if not snippet.strip():
+            raise UnsupportedAssert(
+                f"custom 断言没有 snippet：{case_id}",
+                fix="把人工写好的断言代码放进 plan 的 assert.snippet")
+        body = "\n".join(f"    {line}" if line.strip() else "" for line in snippet.splitlines())
+        return "    # custom 断言（needsHumanReview）：原样来自 plan.assert.snippet\n" + body
+
     loc = anchor_expr(anchors[assertion["anchorId"]]) if assertion.get("anchorId") else None
 
     if kind == "visible":
@@ -104,12 +132,6 @@ def assert_code(assertion: dict, anchors: dict, case_id: str) -> str:
     if kind == "url":
         pattern = assertion.get("pattern") or assertion.get("expected") or ""
         return f"    expect(page).to_have_url(re.compile({py_str(glob_to_regex(pattern))}))"
-    if kind == "api":
-        return f"    # api 断言需要额外数据源，见 docs/03\n    raise AssertionError('api 断言尚未在 Python 版实现：{case_id}')"
-    if kind == "poll":
-        return f"    # poll 断言见 docs/03\n    raise AssertionError('poll 断言尚未在 Python 版实现：{case_id}')"
-    if kind == "custom":
-        return f"    # custom 断言（needsHumanReview）：{assertion.get('snippet', '')}\n    raise AssertionError('custom 断言需要人工实现：{case_id}')"
     raise ValueError(f"未知断言类型：{kind}")
 
 

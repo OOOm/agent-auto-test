@@ -38,7 +38,27 @@ def run(ctx):
         if path.startswith("tests/") and not EXPECT_RE.search(content):
             violations.append({"rule": "spec.no-assert", "file": path, "message": "用例里没有 expect 断言", "fixHint": "没有断言的用例不算用例"})
 
+    violations += _custom_snippet_violations(root)
     return {"data": {"violations": violations, "checked": len(manifest)}, "exitCode": EXIT["CONTENT"] if violations else EXIT["OK"]}
+
+
+def _custom_snippet_violations(root: Path) -> list[dict]:
+    """custom 断言靠 snippet 落地：空 snippet 会让 gen 生成空函数，必须在 verify 拦住。"""
+    plan_path = root / "plan.json"
+    if not plan_path.exists():
+        return []
+    try:
+        plan = json.loads(plan_path.read_text(encoding="utf-8"))
+    except (json.JSONDecodeError, OSError):
+        return []  # plan 读不出来是 plan lint 的事，这里只管 snippet
+    out = []
+    for case in (plan or {}).get("cases") or []:
+        a = case.get("assert") or {}
+        if a.get("type") == "custom" and not str(a.get("snippet") or "").strip():
+            out.append({"rule": "spec.custom-snippet", "file": "plan.json",
+                        "message": f"custom 断言没有 snippet：{case.get('id')}",
+                        "fixHint": "把人工写好的断言代码放进 assert.snippet（gen 会原样插进 tests/）"})
+    return out
 
 
 def render(d):
