@@ -75,7 +75,7 @@ session → doctor → ingest → login → recon → plan           → gen+ver
 | 命令 | `aatpy recon --url <url> [--name <page>] [--session <名>] [--driver <cli\|pytest>] [--auth-state <文件>] [--headed]` |
 | 产物 | `.aat/facts/<page>.json`（锚点 + 截图 + `driver`/`runId`/`browserSessionId`/`browserSession`）、`.aat/facts/<page>.png` |
 | 日志 | `browser.session` + 按实际动作写 `browser.action`（`open`/`goto`/`state-apply`/`collect`/`shot`/`close`）；有 auth-state 时 CLI 为 `state-apply`→`collect`→`shot`、pytest 为 `state-apply`→`collect`→`shot`→`close`（无 `open`）；锚点明细不在日志里 |
-| 失败退回 | CLI 驱动失败 → `env.cli-failed`（exit 3）；`--auth-state` / `browser.authState` 缺失 → `env.auth-state-missing`、存在但坏/不可读/非法 → `env.auth-state-bad`（均 exit 3，写 `state-apply` `ok:false`、不写 facts）；`--auth-state` 无值/空 → `usage.bad-value`（exit 2）；`browser.authState` 非字符串 → `content.config-bad`（exit 1）；pytest 驱动缺依赖/打不开浏览器 → `env.playwright-missing`/`env.browser-launch`；**需要登录的页面**：CLI 驱动可用已登录 `--session` 或 `--auth-state`，pytest 驱动用 `--auth-state` / `browser.authState`（`--session` 仅 CLI） |
+| 失败退回 | CLI 驱动失败 → `env.cli-failed`（exit 3）；`--auth-state` / `browser.authState` 缺失 → `env.auth-state-missing`、存在但坏/不可读/非法 → `env.auth-state-bad`（均 exit 3，写 `state-apply` `ok:false`、不写任何 facts（JSON/PNG））；`--auth-state` 无值/空 → `usage.bad-value`（exit 2）；`browser.authState` 非字符串 → `content.config-bad`（exit 1）；pytest 驱动缺依赖/打不开浏览器 → `env.playwright-missing`/`env.browser-launch`；**需要登录的页面**：CLI 驱动可用已登录 `--session` 或 `--auth-state`，pytest 驱动用 `--auth-state` / `browser.authState`（`--session` 仅 CLI） |
 
 事实卡的锚点 id 是 `anchor-<page>-<n>`，`locator` 形如 `getByRole('button', { name: '查询' })`。
 **后续 `plan` 只能引用 `anchor.id`，不能自己写 locator**——这是杜绝"猜选择器"的结构性手段。
