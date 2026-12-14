@@ -127,7 +127,7 @@ PYTHONPATH=<本 skill 目录> python3 -m aatpy doctor
 
 | 卡在哪 | 换成 |
 |---|---|
-| 需要登录（验证码/扫码） | 让用户手工登录一次：`aatpy do goto <登录页> --session smoke` 会开可见窗口；登完后续命令都加 `--session smoke` 复用 |
+| 需要登录（验证码/扫码） | `aatpy login --url <登录页> --save auth-state.json`：开可见窗口让用户登一次，成功后自动存登录态；之后所有命令无头复用，**不需要再登** |
 | 探不到页面（没登录/SPA） | 同上，先复用会话；或 `aatpy do snapshot --session smoke` 看当前页面有什么 |
 | 只想点一下看看 | `aatpy do click "查询" --session smoke` / `do shot`，证据落 `.aat/explore/` |
 | 就是要跑一批页面 | `aatpy smoke --pages pages.json`（`[{"title":"派工人员","url":"/#/personManage"}]`） |

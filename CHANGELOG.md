@@ -2,6 +2,19 @@
 
 本项目按 [SemVer](https://semver.org/lang/zh-CN/) 打 tag：`0.x` 阶段 **次版本号**用于新能力，**修订号**用于修 bug。
 
+## v0.5.1（2026-12-14）· 登录只需一次，之后全自动
+
+v0.5.0 要人工 `do goto` 再手工 `state-save`，步骤碎。现在一条命令：
+
+```bash
+aatpy login --url <登录页> --save auth-state.json
+```
+
+开可见窗口 → 你登录 → 它检测到登录成功（URL 变 / localStorage 多键 / 密码框消失）
+→ 自动存 storageState。**之后 recon / run / smoke 全部无头自动跑，不再需要人。**
+
+登录态过期时表现为被踢回登录页，重跑一次 `login` 即可。
+
 ## v0.5.0（2026-12-14）· 探索模式：`do` + `smoke` + 会话复用
 
 真实使用日志显示：AI 为了完成"8 个页面冒烟"，被逼着自己写了 3 个 JS + 2 个 Python 脚本，

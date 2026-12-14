@@ -20,6 +20,7 @@ SUMMARY = {
     "verify": "检查生成物与规范",
     "run": "执行用例并归一结果",
     "do": "探索动作：不写 plan，直接操作并留证据",
+    "login": "人工登录一次，保存登录态（之后无头自动跑）",
     "smoke": "页面清单冒烟（清单 → 生成 → 跑 → 报告）",
     "report": "渲染报告 + 交付闸门（--html / --check）",
     "pipeline": "一条命令跑完 gen → verify → run → report",

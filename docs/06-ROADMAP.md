@@ -2,7 +2,7 @@
 
 文档先行，实现分级。每一级都写**可执行的验收命令**，验收不过就不算完成——避免"看起来做完了"。
 
-当前版本 **v0.5.0**：19 个命令全部已实现，251 项 unittest 全绿，唯一实现是 `aatpy/`（Python 3.10+）。
+当前版本 **v0.5.1**：20 个命令全部已实现，251 项 unittest 全绿，唯一实现是 `aatpy/`（Python 3.10+）。
 本文件只写**现在真实的状态**；历史演进（含旧栈时期）看 [`CHANGELOG.md`](../CHANGELOG.md)。
 
 ## 分级与状态
@@ -21,7 +21,7 @@
 - `aatpy/__main__.py`：Python 版本闸（< 3.10 → `env.python-too-old`，exit 3）
 - `aatpy/cli/main.py`：解析 → 建日志 → 调命令 → 渲染 → 收口退出码（全仓唯一出口）
 - `aatpy/cli/args.py`：极简 `--flag value` 解析
-- `aatpy/cli/registry.py`：19 个命令的懒加载表
+- `aatpy/cli/registry.py`：20 个命令的懒加载表
 - `aatpy/core/errors.py`：`AatError` + `EXIT` + code 前缀映射
 - `aatpy/core/audit.py`：run-id、JSONL 追加、凭据脱敏、2KB 截断
 - `aatpy/core/config.py` / `paths.py`：配置默认值、项目根（不向上搜索）
@@ -29,7 +29,7 @@
 验收：
 
 ```bash
-python3 -m aatpy version             # 19 个命令
+python3 -m aatpy version             # 20 个命令
 python3 -m aatpy log list            # 有日志才说明入口通了
 python3 -m aatpy nope                # exit 2 + usage.unknown-command（不许返回 0）
 ```
@@ -158,4 +158,4 @@ python3 -m aatpy pipeline --check         # 有失败或闸门问题 → exit 1
 
 `python3 -m aatpy version` 输出的 `implemented` 列表是"当前真正可用的命令"的唯一来源——文档里写了、这里没有，就是文档错了。
 
-> 最后核对：v0.5.0 · 2026-12-14 · 对应 aatpy 19 命令 / 251 测试
+> 最后核对：v0.5.1 · 2026-12-14 · 对应 aatpy 20 命令 / 251 测试

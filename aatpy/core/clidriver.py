@@ -119,6 +119,11 @@ class CliDriver:
                 self.run_code(js)
         self._run("goto", url)                       # 带上登录态重新进入
 
+    def save_state(self, path: Path) -> None:
+        """把当前会话的 cookies + localStorage 存成 Playwright storageState。"""
+        path.parent.mkdir(parents=True, exist_ok=True)
+        self._run("state-save", str(path), timeout=120)
+
     def screenshot(self, path: Path) -> None:
         path.parent.mkdir(parents=True, exist_ok=True)
         self._run("screenshot", f"--filename={path}")

@@ -28,7 +28,7 @@
 把安装包丢给它就行——比如在 CodeBuddy 里说：
 
 ```
-这个包你装一下：D:\share\agent-auto-test-v0.5.0-python-3.12-win_amd64.zip
+这个包你装一下：D:\share\agent-auto-test-v0.5.1-python-3.12-win_amd64.zip
 装完把环境自检结果给我
 ```
 
@@ -197,16 +197,22 @@ cd sessions\20261214-101530-订单冒烟
 
 ## 需要登录的页面怎么测
 
-`recon` 和 `run` 都支持 Playwright 的登录态文件（`storageState`）：
-
-1. 用 CLI 存一份（浏览器里登录一次）：
+**只需人工登录一次**（验证码/扫码只能人做），之后全自动：
 
 ```bash
-npx -y @playwright/cli -s=auth open https://你的站点
-# 在打开的浏览器里手工登录
-npx -y @playwright/cli -s=auth state-save auth-state.json
-npx -y @playwright/cli -s=auth close
+aatpy.cmd login --url http://你的站点/#/login --save auth-state.json
 ```
+
+它会开一个**可见窗口**；你在里面登录，它检测到登录成功就自动把登录态存成
+`auth-state.json`（cookies + localStorage）。**不用自己找 CLI、不用手动 state-save。**
+
+之后每轮都无头跑，不再需要人：
+
+```bash
+aatpy.cmd smoke --pages pages.json      # 或 recon / run
+```
+
+登录态过期时会表现为"页面被踢回登录页"——重跑一次 `login` 即可。
 
 2. 让工具用它：
 
@@ -288,4 +294,4 @@ aatpy.cmd pipeline --check                :: 一条命令：gen → verify → r
 
 退出码：`0` 通过 · `1` 内容不达标 · `2` 用法错 · `3` 环境问题 · `4` 需要人工（已定义，当前没有命令会返回）。
 
-> 最后核对：v0.5.0 · 2026-12-14 · 对应 aatpy 19 命令 / 251 测试
+> 最后核对：v0.5.1 · 2026-12-14 · 对应 aatpy 20 命令 / 251 测试
