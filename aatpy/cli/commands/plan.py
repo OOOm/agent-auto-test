@@ -12,6 +12,19 @@ from aatpy.core.plan import (PlanBadJson, PlanError, PlanMissing, PlanSchemaTooN
 meta = {"name": "plan", "summary": "plan lint / plan lock", "usage": "aatpy plan lint|lock [--json]"}
 
 
+def _has_scope_decision(root: Path) -> bool:
+    d = Path(root) / ".aat" / "decisions"
+    if not d.is_dir():
+        return False
+    for f in d.glob("*.json"):
+        try:
+            if json.loads(f.read_text(encoding="utf-8")).get("kind") == "scope":
+                return True
+        except Exception:
+            continue
+    return False
+
+
 def run(ctx):
     sub = ctx.get("sub") or "lint"
     root = ctx["root"]
@@ -39,6 +52,15 @@ def run(ctx):
                 "exitCode": EXIT["CONTENT"] if violations else EXIT["OK"]}
 
     if sub == "lock":
+        # 固化的入口：没记录任务边界（6 个问题）就不许冻结清单
+        if not _has_scope_decision(root):
+            raise content(
+                "还没有记录这次任务的边界：先回答开工 6 问，再 decide --kind scope --file scope.json",
+                code="content.scope-missing",
+                fix=("6 个问题：①测哪个流程/页面（URL）②哪个环境 ③怎么登录 "
+                     "④哪些必须测、哪些不测 ⑤什么算通过 ⑥能不能造数据。"
+                     "模板见 init 生成的 scope.example.json"),
+            )
         if violations:
             return {"data": {"locked": False, "violations": violations}, "exitCode": EXIT["CONTENT"]}
         digest = plan_hash(plan)
