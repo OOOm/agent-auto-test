@@ -157,9 +157,9 @@ def _recon_pytest(root: Path, url: str, page_name: str, browser_cfg: dict, *, ch
     except Exception as e:
         audit.action("open", ok=False, target=url, error=f"{type(e).__name__}: {e}")
         raise env(f"导入 playwright 失败：{type(e).__name__}", code="env.playwright-missing",
-                  fix=("先 pip install -r requirements-pytest.txt（或离线包 install.cmd）；"
-                       "若公司机被应用控制拦 greenlet，把 .aat/config.json 的 browser.driver 设成 cli"
-                       "（用 npx -y @playwright/cli，不依赖原生扩展）"))
+                  fix=("先 pip install -r requirements-pytest.txt（需联网或自备 wheels；"
+                       "离线包默认 Node 栈，不装 Python 栈）；若公司机被应用控制拦 greenlet，"
+                       "把 .aat/config.json 的 browser.driver 设成 cli（用 npx -y @playwright/cli，不依赖原生扩展）"))
 
     step = "open"
     try:

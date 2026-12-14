@@ -110,6 +110,12 @@ def run(ctx):
     if requested is not None and (not isinstance(requested, str) or not requested.strip()):
         raise usage("--run 需要一个运行 id 字符串", code="usage.bad-value",
                     fix="省略 --run 让工具自动生成；确要指定就写 aatpy run --run 20261214-101010-abcd")
+    # `--driver` 显式覆盖 runner.kind：pytest 走 Python 执行器、node 强制 Node、省略按 runner.kind
+    driver_flag = flags.get("driver")
+    if driver_flag is not None and driver_flag not in ("node", "pytest"):
+        raise usage(f"--driver 只支持 node 或 pytest，实际 {driver_flag!r}", code="usage.bad-value",
+                    fix="aatpy run --driver node（Node 执行器）或 --driver pytest（Python 执行器）；"
+                        "省略则按 .aat/config.json 的 runner.kind")
     run_id = (requested or "").strip() or _run_id()
     run_dir = root / ".aat" / "runs" / run_id
     raw = run_dir / "raw"
@@ -128,9 +134,16 @@ def run(ctx):
         raise env(f"没有测试目录 {tests_dir}", code="env.tests-missing", fix="先跑 aat gen")
 
     headed = _ask_headed(flags, config)
-    # Node 执行器：不依赖 greenlet（公司机被应用控制拦时用）
+    # 执行器选择：--driver 显式覆盖 runner.kind（docs/02 的承诺）；省略时按 runner.kind。
+    # Node 执行器不依赖 greenlet（公司机被应用控制拦时用）。
     runner_kind = (config.get("runner") or {}).get("kind", "playwright-node")
-    if runner_kind == "playwright-node" or flags.get("driver") == "node":
+    if driver_flag == "pytest":
+        use_node = False
+    elif driver_flag == "node":
+        use_node = True
+    else:
+        use_node = runner_kind == "playwright-node"
+    if use_node:
         from aatpy.core.node_runner import run_node
         results, code = run_node(root, run_dir, config, headed=headed)
         setup = collect_setup(root, plan)
@@ -167,7 +180,9 @@ def run(ctx):
         if collect_error is None:
             raise env("pytest 没有产出 JSON 报告（没装 pytest-json-report？）",
                       code="env.run-report-missing",
-                      fix="离线包应含 pytest-json-report；确认 pytest 参数没被 conftest 改掉",
+                      fix="Python 执行器需要 pytest-json-report：pip install -r requirements-pytest.txt"
+                          "（需联网或自备 wheels）；离线包默认 Node 栈（runner.kind=playwright-node），"
+                          "确认 pytest 参数没被 conftest 改掉",
                       detail={"exitCode": proc.returncode, "stderr": proc.stderr[-800:]})
         parts = {"cases": [], "summary": {"total": 0, "passed": 0, "failed": 0, "skipped": 0, "flaky": 0}}
     else:

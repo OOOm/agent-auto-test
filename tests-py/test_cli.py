@@ -854,6 +854,7 @@ class ReconExtraCliTest(unittest.TestCase):
             self.assertEqual(json.loads(out)["error"]["code"], "env.playwright-missing")
             self.assertIn("导入 playwright 失败", err)
             self.assertIn("requirements-pytest.txt", err)
+            self.assertIn("离线包默认 Node 栈", err, "R3：引导改走 Node 栈，而不是声称离线包装了 Python 栈")
 
 
 class DoctorExtraCliTest(unittest.TestCase):

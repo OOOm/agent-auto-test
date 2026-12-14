@@ -93,12 +93,20 @@ def _run_code(state: dict, js: str) -> None:
         _emit(True)
         return
     if ".fill(" in js:
+        # 失败注入：回显 run-code 的 JS（模拟真实 CLI 把整段代码抄进 stderr，R1/R2 回归用）
+        fail_fill = state.get("fail_fill")
+        fail_contains = state.get("fail_fill_contains")
+        if fail_fill or (fail_contains and fail_contains in js):
+            _fail("Error: fill failed while evaluating code: " + js)
         state.setdefault("fills", []).append(js)
         if state.get("login_on_fill"):
             _go_home(state)
         _emit(1)
         return
     if ".click(" in js:
+        fail_click = state.get("fail_click_contains")
+        if fail_click and fail_click in js:
+            _fail("Error: click failed while evaluating code: " + js)
         state.setdefault("clicks", []).append(js)
         if state.get("login_on_submit") or state.get("login_on_fill"):
             _go_home(state)

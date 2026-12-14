@@ -3,7 +3,7 @@
 为什么要有它：v0.3.2–v0.3.5 的四个补丁版全是"装机时才暴露"的问题，
 每次都是用户先踩到。这里把能自动化的部分固化下来：
 
-1. 包内必备文件（SKILL.md / USAGE.md / requirements.txt / 启动器 / wheels / IT 申请单）
+1. 包内必备文件（SKILL.md / USAGE.md / requirements.txt / requirements-pytest.txt / 启动器 / wheels / IT 申请单）
 2. SKILL.md 的 frontmatter 能被客户端识别
 3. 解包后 `python -m aatpy version` 真能跑（包布局与 import 路径）
 4. 启动器逻辑：venv 模式、.deps 模式、都缺时的兜底
@@ -24,7 +24,7 @@ ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT))
 
 REQUIRED = ("SKILL.md", "USAGE.md", "DATA-MODEL.md", "CLI-CONTRACT.md",
-            "requirements.txt", "install.cmd", "aatpy.cmd", "IT-WHITELIST.md")
+            "requirements.txt", "requirements-pytest.txt", "install.cmd", "aatpy.cmd", "IT-WHITELIST.md")
 INSTALL_CMD_MUST = ("AATPY_DEPS", "AATPY_NODE", "--codebuddy", "--with-venv")
 NODE_REQUIRED = ("node/node_modules/@playwright/test/cli.js",
                  "node/node_modules/@playwright/cli/playwright-cli.js")
@@ -91,7 +91,8 @@ def check_skill_install(workdir: Path) -> list[str]:
     if proc.returncode != 0:
         return [f"install 自检失败：{(proc.stderr or proc.stdout).strip()[:150]}"]
     dest = skills / "aat"
-    for rel in ("SKILL.md", "aatpy.cmd", "aatpy.sh", "aatpy-mode.cmd"):
+    for rel in ("SKILL.md", "aatpy.cmd", "aatpy.sh", "aatpy-mode.cmd",
+                "requirements.txt", "requirements-pytest.txt", "USAGE.md"):
         if not (dest / rel).exists():
             problems.append(f"技能目录缺 {rel}")
     mode = dest / "aatpy-mode.cmd"

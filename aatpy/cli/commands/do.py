@@ -18,6 +18,7 @@ from aatpy.core.browser_session import resolve_session
 from aatpy.core.clidriver import CliDriver
 from aatpy.core.config import load_config
 from aatpy.core.errors import EXIT, AatError, env, usage
+from aatpy.core.redact import scrub_exception, scrub_text
 
 ACTIONS = ("goto", "attach", "click", "fill", "press", "shot", "snapshot", "dialog", "close")
 ACTION_FIX = ("aatpy do goto <url> | attach [--url <url>] | click <文字> | fill <标签> <值> | "
@@ -69,6 +70,12 @@ def run(ctx):
     def session_fields() -> dict:
         return {"session": session_name, "browserSessionId": session_id, "runId": run_id}
 
+    # R2：fill 的值可能进 CLI 错误文本（回显 run-code JS）；包装前先按它清洗。
+    secret_values: list[str] = []
+
+    def scrub(text) -> str:
+        return scrub_text(text, secret_values)
+
     def ensure_open(fn):
         """会话没开时先 open 一次再重试——用户不必记住顺序；隐式 open 也进审计。"""
         try:
@@ -80,7 +87,7 @@ def run(ctx):
                 cli.open("about:blank", headed=False)
             except Exception as oe:
                 audit.action("open", ok=False, target="about:blank",
-                             reason="ensure-open", error=str(oe))
+                             reason="ensure-open", error=scrub(str(oe)))
                 raise
             audit.action("open", target="about:blank", opened=True, reason="ensure-open")
             record("open", url="about:blank", reason="ensure-open")
@@ -169,13 +176,16 @@ def run(ctx):
                 raise usage("fill 需要 标签 和 值", code="usage.missing-arg",
                             fix='aatpy do fill "请输入用户名" 010400')
             label, value = parts[1], parts[2]
+            secret_values = [value] if isinstance(value, str) and value else []
             try:
                 ensure_open(lambda: cli.run_code(
                     "async page => { await page.getByPlaceholder(%s).fill(%s); return 1; }"
                     % (json.dumps(label, ensure_ascii=False), json.dumps(value, ensure_ascii=False))))
             except Exception as e:
-                audit.action("fill", ok=False, target=str(label)[:200], error=str(e))
-                raise
+                # CLI 报错可能把 run-code 的 JS 原样回显：先清洗值，再进 audit / explore / stderr / --json
+                safe = scrub_exception(e, secret_values)
+                audit.action("fill", ok=False, target=str(label)[:200], error=scrub(str(safe)))
+                raise safe from None
             audit.action("fill", target=str(label)[:200])
             record("fill", label=label, value="***")
             return {"data": {"action": "fill", "label": label, "dir": dir_rel,
@@ -265,8 +275,9 @@ def run(ctx):
     except AatError:
         raise                       # usage/content 原样冒上去，别裹成 env
     except Exception as e:
-        record("error", action=action, error=str(e)[:300])
-        raise env(f"动作失败：{e}", code="env.do-failed",
+        msg = scrub(str(e))
+        record("error", action=action, error=msg[:300])
+        raise env(f"动作失败：{msg}", code="env.do-failed",
                   fix=f"先 aatpy do attach --session {session_name} 或 aatpy do snapshot 看页面；"
                       "弹窗先 aatpy do dialog dismiss；再看 .aat/explore/ 下的 actions.jsonl")
 

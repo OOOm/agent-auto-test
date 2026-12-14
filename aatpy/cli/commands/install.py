@@ -119,13 +119,14 @@ PYTHONPATH=<本 skill 目录> python3 -m aatpy <command>
 - 人工节点写 `human.intervention`（`captcha requested|resolved|timeout`、`manual-login completed|timeout`）
 - `browserSessionId` = `bs-` + sha256(会话名)[:12]，同名跨命令一致；`aatpy log list --session <名|id>` 可按会话过滤；`log show <runId>` 可还原动作与介入
 - `browser.action` **不记**填充值/密码/验证码答案/页面全文；`--no-log` 完全不碰 `.aat/logs/`（`.aat/explore/` 证据照写，`runId:null`）
+- 错误文本回显 CLI 输出前先清洗：`login` 清洗密码/验证码答案/账号（含 JSON/JS 转义）与 URL 凭据；`do fill` 的值在 `command.start.argv`、audit、explore、stderr、`--json` 里一律 `***`；`login` 的 `question.json` 里 `url` 也脱敏
 - `run` / `smoke` 执行期证据在 `.aat/runs/<runId>/`；准备步骤通过 `results.json.setup` 与报告「准备步骤」引用 setup runId
 
 ## 第一次：装与自检（你可以自己做）
 
 如果发现 `aatpy` 跑不起来（`No module named aatpy` / doctor 有阻塞项），按环境走：
 
-**Windows 离线包**（`agent-auto-test-v<版本>-python-3.12-win_amd64.zip`）
+**Windows 离线包**（`agent-auto-test-v<版本>-python-3.12-win_amd64.zip`；默认 Node 栈，随包 `node/` 与 `@playwright/test`、`@playwright/cli`）
 
 1. 解压到任意目录，记住路径（记作 `<包>`）
 2. 跑 `<包>\\install.cmd`（建 `.venv` + 离线装依赖 + 自检）
@@ -134,10 +135,12 @@ PYTHONPATH=<本 skill 目录> python3 -m aatpy <command>
 **有网环境**
 
 ```bash
-PYTHONPATH=<本 skill 目录> python3 -m aatpy doctor   # 核心零依赖；Python 执行器另装 requirements-pytest.txt
+PYTHONPATH=<本 skill 目录> python3 -m aatpy doctor   # 核心零依赖，默认 Node 栈；Python 执行器可选
 ```
 
-本目录随包文件：`requirements.txt`（核心零依赖说明）、`requirements-pytest.txt`（Python 执行器可选依赖）、`USAGE.md`（使用说明）、`DATA-MODEL.md`、`CLI-CONTRACT.md`。
+本目录随包文件：`requirements.txt`（核心零依赖说明）、`requirements-pytest.txt`（Python 执行器可选依赖清单；需联网或自备 wheels；离线包默认 Node 栈，不装 Python 栈）、`USAGE.md`（使用说明）、`DATA-MODEL.md`、`CLI-CONTRACT.md`。
+
+**默认 Node 栈前提**：Node.js ≥ 18 + `@playwright/test`（有网在项目里 `npm i -D @playwright/test`；离线包随包 `node/node_modules`，含 `@playwright/test` 与 `@playwright/cli`）+ 系统 Chrome/Edge。Python 执行器（`runner.kind=pytest`）可选：`pip install -r requirements-pytest.txt`（需联网或自备 wheels；离线包默认不装、不含 Python 栈 wheels）。
 
 **自检通过的标准**：`doctor` 没有阻塞项（`ok:true`，exit 0）。探针按 `runner.kind` × `browser.driver` 组装：
 
@@ -203,7 +206,7 @@ aatpy session adopt --name 查询冒烟    # 把当前目录改名并挪进 sess
 5. `plan lint` → `plan lock`（冻结前必须已记录开工 6 问的 scope 决策）
 6. `pipeline` —— 一条命令跑完 `gen → verify → run → [triage] → report --html`（`--smoke` 只跑 P0）
    - 跑之前会探活 `baseUrl`：站点连不上直接 exit 3，**不会白跑一轮**
-7. `run` —— 执行（按 `runner.kind`：默认 Node 执行器；pytest 执行器需要 requirements-pytest.txt）
+7. `run` —— 执行（默认按 `runner.kind`：Node 执行器需要 Node + `@playwright/test`（离线包随包 node/）；`--driver pytest` 强制 Python 执行器、`--driver node` 强制 Node 执行器——只覆盖本次执行器，不重新生成用例，配对使用 `runner.kind` 生成物；pytest 栈需要 `pip install -r requirements-pytest.txt`（需联网或自备 wheels））
 8. 有失败：`triage` 给候选，你 `decide --kind triage` 定性
 9. `report --html --check` —— 报告 + 交付闸门
 
@@ -226,10 +229,12 @@ aatpy session adopt --name 查询冒烟    # 把当前目录改名并挪进 sess
 
 ## 公司机被应用控制拦 `greenlet` 时
 
-`doctor` 里 `browser-driver` 报"原生扩展被应用控制策略拦截" → Playwright Python 这条路走不通。
-新建工程默认就是 Node 栈：`browser.driver=cli` + `runner.kind=playwright-node`（都不需要 greenlet）。
+`doctor` 里 `browser-driver` 报"原生扩展被应用控制策略拦截" → 那是 Playwright Python 栈需要的 greenlet 被拦。
+新建工程默认就是 Node 栈：`browser.driver=cli` + `runner.kind=playwright-node`（都不需要 greenlet；离线包随包 node/）。
 老工程检查 `.aat/config.json`：`browser.driver` 要是 `cli`、`runner.kind` 要是 `playwright-node`；
 `browser.cli` 默认 `npx -y @playwright/cli`，离线时改成随包/本机路径。
+只有坚持 Python 栈（`runner.kind=pytest`）时才需要 `requirements-pytest.txt` 的依赖（需联网或自备 wheels），
+公司机被拦时把包根 `IT-WHITELIST.md` 给 IT 按哈希放行 —— 但改走 Node 栈不需要 IT 动作。
 
 ## 卡住时的替代路径（别自己写脚本）
 
@@ -270,16 +275,25 @@ aatpy session adopt --name 查询冒烟    # 把当前目录改名并挪进 sess
 
 
 def _asset_sources(root: Path) -> list[tuple[Path, str]]:
-    """要随包复制的清单/文档：源路径 → 目标文件名。"""
+    """要随包复制的清单/文档：源路径 → 目标文件名。
+
+    包括 `requirements-pytest.txt`：SKILL/doctor/gen/recon 的 fix 会引用它，
+    安装后的技能目录必须真有这个文件（R3）。
+    """
     requirements = root / "requirements.txt"
     if not requirements.is_file():
         raise content("找不到依赖清单 requirements.txt", code="content.source-missing",
                       fix="在仓库根目录跑 install；或确认 skill 目录里有 requirements.txt")
+    req_pytest = root / "requirements-pytest.txt"
+    if not req_pytest.is_file():
+        raise content("找不到 Python 执行器依赖清单 requirements-pytest.txt", code="content.source-missing",
+                      fix="在仓库根目录跑 install；或确认 skill 目录/离线包根目录里有 requirements-pytest.txt")
     usage = next((p for p in (root / "docs" / "09-USAGE.md", root / "USAGE.md") if p.is_file()), None)
     if usage is None:
         raise content("找不到使用说明（docs/09-USAGE.md 或 USAGE.md）", code="content.source-missing",
                       fix="在仓库根目录跑 install；或确认 skill 目录里有 USAGE.md")
-    out = [(requirements, "requirements.txt"), (usage, "USAGE.md")]
+    out = [(requirements, "requirements.txt"), (req_pytest, "requirements-pytest.txt"),
+           (usage, "USAGE.md")]
     # 数据契约：AI 要自己拼 results.json / plan.json 时得看得到结构，否则只能翻源码
     for src_name, dst_name in (("03-DATA-MODEL.md", "DATA-MODEL.md"),
                                ("02-CLI-CONTRACT.md", "CLI-CONTRACT.md")):
@@ -411,7 +425,7 @@ def run(ctx):
         src_venv = source_root / ".venv"
         if not src_venv.is_dir():
             raise content("找不到 .venv，无法随包复制", code="content.venv-missing",
-                          fix="先跑 install.cmd（或 python -m venv .venv && pip install -r requirements.txt）")
+                          fix="先跑 install.cmd 建好 .venv（或 python -m venv .venv；Python 执行器依赖见 requirements-pytest.txt，需联网或自备 wheels）")
         dst_venv = dest / ".venv"
         if dst_venv.exists():
             shutil.rmtree(dst_venv)
@@ -450,6 +464,7 @@ def render(d):
               f"  Windows      {d['dest']}\\aatpy.cmd <command>",
               f"  macOS/Linux  {d['dest']}/aatpy.sh <command>"]
     if not d.get("venv"):
-        lines.append("  （没有 .venv 时会退回系统 python3，需先 pip install -r requirements.txt；"
-                     "加 --with-venv 可把当前 .venv 一起复制）")
+        lines.append("  （默认 Node 栈：随技能目录/离线包的 node/ 跑用例，核心零依赖；"
+                     "没有 .venv 时退回系统 python3；Python 执行器可选：pip install -r requirements-pytest.txt"
+                     "（需联网或自备 wheels）；加 --with-venv 可把当前 .venv 一起复制）")
     return "\n".join(lines)

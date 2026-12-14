@@ -119,6 +119,37 @@ class RedactArgvTest(unittest.TestCase):
         argv = ["login", "--save-only", "--save", "auth.json", "--session", "login"]
         self.assertEqual(redact_argv(argv), argv)
 
+    def test_do_fill_positional_value_is_masked(self):
+        self.assertEqual(redact_argv(["do", "fill", "密码框", "Sec!ret9", "--json"]),
+                         ["do", "fill", "密码框", "***", "--json"])
+        self.assertEqual(redact_argv(["do", "fill", "密码框", "Sec!ret9", "--session", "login"]),
+                         ["do", "fill", "密码框", "***", "--session", "login"])
+        self.assertEqual(redact_argv(["do", "--session", "login", "fill", "密码框", "Sec!ret9"]),
+                         ["do", "--session", "login", "fill", "密码框", "***"])
+        self.assertEqual(redact_argv(["do", "fill", "--url", "http://x", "密码框", "Sec!ret9"]),
+                         ["do", "fill", "--url", "http://x", "密码框", "***"])
+        self.assertEqual(redact_argv(["do", "fill", "密码框", "Sec!ret9"], command="do"),
+                         ["do", "fill", "密码框", "***"])
+        # 额外位置参数也一并打码，避免多写的值漏进日志
+        self.assertEqual(redact_argv(["do", "fill", "标签", "v1", "v2"]),
+                         ["do", "fill", "标签", "***", "***"])
+
+    def test_other_do_actions_and_commands_keep_positional_values(self):
+        self.assertEqual(redact_argv(["do", "click", "查询"]), ["do", "click", "查询"])
+        self.assertEqual(redact_argv(["do", "goto", "http://x/a"]), ["do", "goto", "http://x/a"])
+        # 不是 do 命令时，同样的 fill 位置参数不动（避免误伤普通参数）
+        self.assertEqual(redact_argv(["plan", "fill", "标签", "值"]), ["plan", "fill", "标签", "值"])
+        self.assertEqual(redact_argv(["other", "fill", "标签", "值"], command="other"),
+                         ["other", "fill", "标签", "值"])
+
+    def test_create_logger_masks_do_fill_value_in_command_start(self):
+        with tempfile.TemporaryDirectory() as d:
+            logger = create_logger(d, "do", ["do", "fill", "密码框", "Sec!ret9", "--json"])
+            logger.end(0)
+            events = _events(next((Path(d) / ".aat" / "logs").glob("*.jsonl")))
+            self.assertEqual(events[0]["argv"], ["do", "fill", "密码框", "***", "--json"])
+            self.assertNotIn("Sec!ret9", json.dumps(events, ensure_ascii=False))
+
 
 class EventTableTest(unittest.TestCase):
     def test_events_contract(self):

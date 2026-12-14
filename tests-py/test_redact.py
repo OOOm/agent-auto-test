@@ -122,3 +122,51 @@ class DefaultLogTest(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class ScrubTest(unittest.TestCase):
+    """R1/R2：外部 CLI 错误文本回显 run-code JS 时，已知敏感值先清洗再落盘/输出。"""
+
+    def test_scrub_text_raw_escaped_and_url(self):
+        value = 'Leak"Me\\42'
+        escaped = json.dumps(value, ensure_ascii=False)[1:-1]
+        ascii_escaped = json.dumps(value, ensure_ascii=True)[1:-1]
+        raw = f'Error: fill failed: page.locator("#p").fill("{escaped}") at https://u:p@h/x?token=TOK'
+        out = core_redact.scrub_text(raw, [value])
+        self.assertNotIn("Leak", out)
+        self.assertNotIn(escaped, out)
+        self.assertNotIn(ascii_escaped, out)
+        self.assertIn("***", out)
+        self.assertIn("at https://h/x?token=***", out, "URL 里的凭据也一并洗掉")
+        self.assertIn("fill failed", out, "非敏感上下文保留")
+        self.assertEqual(core_redact.scrub_text("plain text", []), "plain text")
+        self.assertEqual(core_redact.scrub_text("plain text", [None, "", 123]), "plain text")
+
+    def test_scrub_text_short_and_cjk_values(self):
+        out = core_redact.scrub_text('fill("密码是：中文答案")', ["中文答案"])
+        self.assertNotIn("中文答案", out)
+        self.assertIn("***", out)
+        out = core_redact.scrub_text('fill("abcdef")', ["abc", "abcdef"])
+        self.assertEqual(out, 'fill("***")', "长值先替换，避免短值把长值切碎")
+
+    def test_scrub_exception_keeps_contract_and_cleans_message(self):
+        from aatpy.core.clidriver import CliError
+        from aatpy.core.errors import AatError
+
+        aat_err = AatError("env.cli-timeout", 'CLI 超时：run-code async page => fill("Secret!9")',
+                           fix="调大 timeout", detail={"stderr": "echo Secret!9"})
+        safe = core_redact.scrub_exception(aat_err, ["Secret!9"])
+        self.assertIsInstance(safe, AatError)
+        self.assertEqual((safe.code, safe.exit_code, safe.fix), ("env.cli-timeout", 3, "调大 timeout"))
+        self.assertNotIn("Secret!9", safe.message)
+        self.assertNotIn("Secret!9", json.dumps(safe.detail, ensure_ascii=False))
+        self.assertIn("timeout", safe.fix)
+
+        cli_err = CliError('Error: fill failed: fill("Secret!9")')
+        safe_cli = core_redact.scrub_exception(cli_err, ["Secret!9"])
+        self.assertIsInstance(safe_cli, CliError)
+        self.assertNotIn("Secret!9", str(safe_cli))
+        self.assertIn("fill failed", str(safe_cli))
+
+        plain = ValueError("boom Secret!9")
+        self.assertIs(core_redact.scrub_exception(plain, ["Secret!9"]), plain)

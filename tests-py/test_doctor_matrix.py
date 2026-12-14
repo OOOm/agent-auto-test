@@ -256,6 +256,7 @@ class RealProbeTest(unittest.TestCase):
                 self.assertTrue(p["blocking"])
                 self.assertIn("@playwright/test", p["fix"])
                 self.assertIn("npm i -D @playwright/test", p["fix"])
+                self.assertIn("离线包随包 node", p["fix"])
 
                 cli = root / "node_modules" / "@playwright" / "test" / "cli.js"
                 cli.parent.mkdir(parents=True)
@@ -290,6 +291,8 @@ class RealProbeTest(unittest.TestCase):
                     p = fn()
                     self.assertEqual((p["name"], p["ok"], p["blocking"]), (name, False, True))
                     self.assertIn("requirements-pytest.txt", p["fix"])
+                    self.assertIn("离线包默认 Node 栈", p["fix"],
+                                  "R3：fix 不能暗示离线包装了 Python 栈依赖")
 
     def test_probe_playwright_py_missing_is_blocking(self):
         with patch.dict("sys.modules", {"playwright": None, "playwright.sync_api": None}):
@@ -297,6 +300,7 @@ class RealProbeTest(unittest.TestCase):
         self.assertEqual((p["name"], p["ok"], p["blocking"]), ("playwright-python", False, True))
         self.assertIn("导入失败", p["detail"])
         self.assertIn("requirements-pytest.txt", p["fix"])
+        self.assertIn("离线包默认 Node 栈", p["fix"])
         self.assertIn("browser.driver=cli", p["fix"])
 
     def test_probe_playwright_py_greenlet_device_guard_hint(self):

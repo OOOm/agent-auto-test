@@ -23,7 +23,7 @@ from aatpy.core.browser_session import resolve_session
 from aatpy.core.clidriver import CliDriver, CliError
 from aatpy.core.config import load_config
 from aatpy.core.errors import EXIT, AatError, env, usage
-from aatpy.core.redact import redact_url
+from aatpy.core.redact import redact_url, scrub_exception, scrub_text
 
 meta = {"name": "login", "summary": "登录一次：验证码问人一次，之后无头自动跑",
         "usage": "aatpy login --url <登录页> [--session <名>] [--save <文件>] [--timeout <秒>] "
@@ -36,7 +36,8 @@ POLL_SECONDS = 2
 PLAIN_PASSWORD_WARNING = (
     "warning: --password 明文会进 shell 历史与子进程参数；改用 --password-env 或 --password-stdin")
 SAVE_ONLY_FORBIDDEN = ("captcha-selector", "captcha-input", "submit", "captcha",
-                       "user", "user-selector", "password", "password-env", "password-stdin")
+                       "user", "user-selector", "password", "password-env", "password-stdin",
+                       "password-selector")
 CAPTCHA_TRIO = ("captcha-selector", "captcha-input", "submit")
 
 
@@ -160,57 +161,69 @@ def _resolve_password(flags: dict) -> tuple[str | None, str | None]:
     return value, "argv"
 
 
-def _fill(cli, selector: str, value: str, audit: BrowserAudit, field: str) -> None:
-    """填一个字段：值只进 JS 字符串，不进审计。"""
+def _sanitized(exc, values):
+    """清洗外部 CLI 错误里可能回显的已知敏感值（密码/验证码答案/账号）。"""
+    safe = scrub_exception(exc, values)
+    return safe, scrub_text(str(safe), values)
+
+
+def _fill(cli, selector: str, value: str, audit: BrowserAudit, field: str, values=()) -> None:
+    """填一个字段：值只进 JS 字符串，不进审计（CLI 错误文本回显 JS 时先清洗）。"""
     js = ("async page => { await page.locator(%s).first().fill(%s); return 1; }"
           % (json.dumps(selector), json.dumps(value)))
     try:
         cli.run_code(js)
     except (CliError, AatError) as e:
-        audit.action("login-fill", ok=False, target=selector, field=field, error=str(e))
-        raise
+        safe, text = _sanitized(e, values)
+        audit.action("login-fill", ok=False, target=selector, field=field, error=text)
+        raise safe from None
     audit.action("login-fill", target=selector, field=field)
 
 
-def _submit(cli, selector: str, audit: BrowserAudit) -> None:
+def _submit(cli, selector: str, audit: BrowserAudit, values=()) -> None:
     js = "async page => { await page.locator(%s).first().click(); return 1; }" % json.dumps(selector)
     try:
         cli.run_code(js)
     except (CliError, AatError) as e:
-        audit.action("login-submit", ok=False, target=selector, error=str(e))
-        raise
+        safe, text = _sanitized(e, values)
+        audit.action("login-submit", ok=False, target=selector, error=text)
+        raise safe from None
     audit.action("login-submit", target=selector)
 
 
-def _save_state(cli, save: Path, audit: BrowserAudit, root: Path) -> None:
+def _save_state(cli, save: Path, audit: BrowserAudit, root: Path, values=()) -> None:
     target = _rel_or_abs(root, save)
     try:
         cli.save_state(save)
     except (CliError, AatError) as e:
-        audit.action("state-save", ok=False, target=target, error=str(e))
-        raise
+        safe, text = _sanitized(e, values)
+        audit.action("state-save", ok=False, target=target, error=text)
+        raise safe from None
     audit.action("state-save", target=target)
 
 
-def _probe_session(cli, audit: BrowserAudit, session_name: str) -> dict:
+def _probe_session(cli, audit: BrowserAudit, session_name: str, values=()) -> dict:
     """续跑/--save-only 先确认会话里有页面；未开与其它失败映射成不同错误码。"""
     try:
         return _snapshot(cli)
     except CliError as e:
-        audit.action("attach", ok=False, error=str(e))
-        if "is not open" in str(e).lower():
+        safe, text = _sanitized(e, values)
+        audit.action("attach", ok=False, error=text)
+        if "is not open" in text.lower():
             raise env(f"会话 {session_name} 没有打开的页面，无法续跑或保存登录态",
                       code="env.browser-not-open",
                       fix=f"先 aatpy login --url <登录页> --session {session_name} 重新开始，"
                           f"或 aatpy do attach --url <url> --session {session_name}")
-        raise env(f"会话探测失败：{e}", code="env.session-unavailable",
+        raise env(f"会话探测失败：{text}", code="env.session-unavailable",
                   fix=f"若有弹窗先 aatpy do dialog dismiss --session {session_name}；再确认 CLI/浏览器可用")
     except AatError as e:
-        audit.action("attach", ok=False, error=str(e))
-        raise
+        safe, text = _sanitized(e, values)
+        audit.action("attach", ok=False, error=text)
+        raise safe from None
     except Exception as e:
-        audit.action("attach", ok=False, error=str(e))
-        raise env(f"会话探测失败：{e}", code="env.session-unavailable",
+        text = scrub_text(str(e), values)
+        audit.action("attach", ok=False, error=text)
+        raise env(f"会话探测失败：{text}", code="env.session-unavailable",
                   fix=f"若有弹窗先 aatpy do dialog dismiss --session {session_name}；再确认 CLI/浏览器可用")
 
 
@@ -227,9 +240,9 @@ def _poll_login(cli, before: dict, timeout: int):
 
 
 def _finish_success(cli, root: Path, save: Path, audit: BrowserAudit, *, url: str, mode: str,
-                    run_id, session_id, session_name) -> dict:
+                    run_id, session_id, session_name, values=()) -> dict:
     """登录/保存成功：存登录态 → 写 state.json → 删 question.json → 返回 data。"""
-    _save_state(cli, save, audit, root)
+    _save_state(cli, save, audit, root, values)
     _write_state(root, run_id=run_id, session_id=session_id, session_name=session_name,
                  save_rel=_rel_or_abs(root, save), mode=mode, url=url)
     _remove_question(root)
@@ -342,6 +355,10 @@ def run(ctx):
                         fix=f"补上 {want}；先跑一次带全参数的 login 让 question.json 记住它们，"
                             "续跑时只需 --captcha <答案>")
 
+    # R1：本次运行可能进入 CLI 错误文本（回显 run-code JS）的已知敏感值。
+    # 密码/验证码答案必须零出现；账号按 docs/04 不进 browser.action.error / --json / stderr。
+    secret_values = [v for v in (password, answer, user_val) if isinstance(v, str) and v]
+
     # ---- 审计与浏览器（以上全部校验在启动浏览器之前完成）
     log = ctx.get("log")
     audit = BrowserAudit(log, browser_session=session_name,
@@ -370,30 +387,32 @@ def run(ctx):
     cli = CliDriver(browser.get("cli") or None, timeout=120, session=session_name)
     try:
         if save_only:
-            before = _probe_session(cli, audit, session_name)
+            before = _probe_session(cli, audit, session_name, secret_values)
             result = _finish_success(cli, root, save, audit, url=before.get("url", ""),
                                      mode="save-only", run_id=run_id,
-                                     session_id=session_id, session_name=session_name)
+                                     session_id=session_id, session_name=session_name,
+                                     values=secret_values)
             return result
 
         if resume:
             # 续跑：从 question 取默认参数；**不重新 open**（否则验证码会换）
-            before = _probe_session(cli, audit, session_name)
+            before = _probe_session(cli, audit, session_name, secret_values)
             audit.human("captcha", "resolved",
                         image=captcha_rel if captcha_png.is_file() else None)
             if user_fill is not None:
-                _fill(cli, user_sel, user_fill, audit, "user")
+                _fill(cli, user_sel, user_fill, audit, "user", secret_values)
             if password_fill is not None:
-                _fill(cli, pw_sel, password_fill, audit, "password")
+                _fill(cli, pw_sel, password_fill, audit, "password", secret_values)
             captcha_shot()
-            _fill(cli, captcha_input, answer, audit, "captcha")
-            _submit(cli, submit, audit)
+            _fill(cli, captcha_input, answer, audit, "captcha", secret_values)
+            _submit(cli, submit, audit, secret_values)
             logged_in, now = _poll_login(cli, before, timeout)
             if not logged_in:
                 raise timeout_error("captcha")
             result = _finish_success(cli, root, save, audit, url=now.get("url", ""),
                                      mode="login", run_id=run_id,
-                                     session_id=session_id, session_name=session_name)
+                                     session_id=session_id, session_name=session_name,
+                                     values=secret_values)
             result["data"]["captchaImage"] = captcha_rel
             return result
 
@@ -401,14 +420,15 @@ def run(ctx):
         try:
             cli.open(url, headed=True)
         except (CliError, AatError) as e:
-            audit.action("open", ok=False, target=url, error=str(e))
-            raise
+            safe, text = _sanitized(e, secret_values)
+            audit.action("open", ok=False, target=url, error=text)
+            raise safe from None
         audit.action("open", target=url, opened=True)
         before = _snapshot(cli)
         if user_fill is not None:
-            _fill(cli, user_sel, user_fill, audit, "user")
+            _fill(cli, user_sel, user_fill, audit, "user", secret_values)
         if password_fill is not None:
-            _fill(cli, pw_sel, password_fill, audit, "password")
+            _fill(cli, pw_sel, password_fill, audit, "password", secret_values)
 
         if captcha_sel:
             captcha_shot()
@@ -418,7 +438,7 @@ def run(ctx):
             question_doc = {
                 "kind": "captcha",
                 "image": captcha_rel,
-                "url": url,
+                "url": redact_url(url),
                 "session": session_name,
                 "browserSessionId": session_id,
                 "runId": run_id,
@@ -442,11 +462,18 @@ def run(ctx):
         audit.human("manual-login", "completed")
         return _finish_success(cli, root, save, audit, url=now.get("url", ""),
                                mode="login", run_id=run_id,
-                               session_id=session_id, session_name=session_name)
+                               session_id=session_id, session_name=session_name,
+                               values=secret_values)
     except CliError as e:
-        raise env(f"登录流程失败：{e}", code="env.login-failed",
+        safe, text = _sanitized(e, secret_values)
+        raise env(f"登录流程失败：{text}", code="env.login-failed",
                   fix=f"先确认 browser.cli 配置可用（aatpy doctor）；若页面有弹窗先 "
                       f"aatpy do dialog dismiss --session {session_name}")
+    except AatError as e:
+        safe = scrub_exception(e, secret_values)
+        if str(safe) != str(e) or getattr(safe, "detail", None) != getattr(e, "detail", None):
+            raise safe from None
+        raise
 
 
 def render(d):

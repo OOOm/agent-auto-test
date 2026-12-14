@@ -157,14 +157,18 @@ class FakeCliBase(unittest.TestCase):
                 out.append(extra)
         return out
 
-    def assert_no_secret(self, *secrets):
+    def assert_no_secret(self, *secrets, texts=()):
         hits = []
         for path in self.all_text_artifacts():
             text = path.read_text(encoding="utf-8", errors="ignore")
             for secret in secrets:
                 if secret and secret in text:
                     hits.append(f"{path.relative_to(self.root)} 含明文 {secret!r}")
-        self.assertEqual(hits, [], "凭据不得落盘：" + "；".join(hits))
+        for label, text in zip(("stdout", "stderr", "text"), texts):
+            for secret in secrets:
+                if secret and secret in (text or ""):
+                    hits.append(f"{label} 含明文 {secret!r}")
+        self.assertEqual(hits, [], "凭据不得落盘/回显：" + "；".join(hits))
 
     def explore_rows(self):
         rows = []
@@ -365,6 +369,51 @@ class DoCommandTest(FakeCliBase):
         for f in (self.root / ".aat" / "explore").glob("*/actions.jsonl"):
             self.assertNotIn("示例填值", f.read_text(encoding="utf-8"), "explore 不落填充值")
         self.assertNotIn("示例填值", out)
+
+    def test_fill_value_masked_in_argv_and_never_logged_on_success(self):
+        """R2：do fill 的值在 argv、audit、explore、--json 里全部打码（成功路径）。"""
+        self.patch_state(open=True, url="http://fake/#/list")
+        value = "MyDoSecret!99"
+        rc, out, err = self.invoke("do", "fill", "密码框", value, "--json")
+        self.assertEqual(rc, 0, err)
+        data = json.loads(out)
+        self.assertEqual((data["action"], data["label"]), ("fill", "密码框"))
+        self.assertNotIn(value, out + err)
+        self.assert_no_secret(value, texts=(out, err))
+        argv = self.events(self.last_run_id)[0]["argv"]
+        self.assertEqual(argv[:4], ["do", "fill", "密码框", "***"],
+                         "do fill 的位置参数值必须在 command.start.argv 里打码（标签保留）")
+        rows = self.explore_rows()
+        fill_row = next(r for r in rows if r["kind"] == "fill")
+        self.assertEqual((fill_row["label"], fill_row["value"]), ("密码框", "***"))
+        fill_action = self.actions(self.last_run_id)[0]
+        self.assertEqual((fill_action["action"], fill_action["ok"], fill_action["target"]),
+                         ("fill", True, "密码框"))
+        self.assertNotIn(value, json.dumps(fill_action, ensure_ascii=False))
+
+    def test_fill_failure_echoing_js_never_leaks_value(self):
+        """R2：CLI 报错回显 run-code JS（含引号/反斜杠转义）时，值不进 audit/explore/stderr/--json。"""
+        value = 'MyDo"Secret\\99'
+        escaped = json.dumps(value, ensure_ascii=False)[1:-1]
+        self.patch_state(open=True, url="http://fake/#/list", fail_fill_contains="MyDo")
+        rc, out, err = self.invoke("do", "fill", "密码框", value, "--json")
+        self.assertEqual(rc, 3, err)
+        self.assertEqual(json.loads(out)["error"]["code"], "env.do-failed")
+        self.assertIn("fill failed", err, "确认测试真的走到了 fake CLI 回显 JS 的失败路径")
+        self.assertIn("***", json.loads(out)["error"]["message"])
+        self.assert_no_secret(value, escaped, "MyDo", texts=(out, err))
+        events = self.events(self.last_run_id)
+        fill_action = next(e for e in events
+                           if e.get("event") == "browser.action" and e.get("action") == "fill")
+        self.assertEqual((fill_action["ok"], fill_action["target"]), (False, "密码框"))
+        self.assertIn("***", fill_action["error"])
+        self.assertNotIn("MyDo", json.dumps(events, ensure_ascii=False))
+        self.assertEqual(events[0]["argv"][3], "***")
+        err_row = next(r for r in self.explore_rows() if r["kind"] == "error")
+        self.assertNotIn("MyDo", json.dumps(err_row, ensure_ascii=False))
+        for path in self.all_text_artifacts():
+            text = path.read_text(encoding="utf-8", errors="ignore")
+            self.assertNotIn("MyDo", text, f"{path.relative_to(self.root)} 泄露了 fill 值")
 
     def test_ensure_open_implicit_open_is_audited(self):
         self.patch_state(open=False)
@@ -874,7 +923,8 @@ class LoginCommandTest(FakeCliBase):
         self.assertEqual((actions[0]["action"], actions[0]["ok"]), ("attach", False))
 
         for extra in (["--user", "010400"], ["--captcha", CAPTCHA_ANSWER],
-                      ["--password-env", "X"], ["--captcha-selector", "#c"]):
+                      ["--password-env", "X"], ["--captcha-selector", "#c"],
+                      ["--password-selector", "#p"]):
             with self.subTest(extra=extra):
                 rc, out, err = self.invoke("login", "--save-only", *extra, "--json")
                 self.assertEqual(rc, 2, err)
@@ -889,6 +939,115 @@ class LoginCommandTest(FakeCliBase):
         self.assertEqual(self.state()["url"], HOME_URL, "save-only 的 --url 允许但不导航")
         self.assertNotIn("open", self.subcommands())
         self.assertNotIn("goto", self.subcommands())
+
+    def _assert_account_not_in_error_payloads(self, out, err):
+        """账号按 docs/04 不进 error payload / --json / stderr；command.start.argv 按 DECISION-003 保留。"""
+        self.assertNotIn("010400", out + err)
+        self.assertNotIn("010400", json.dumps(self.browser_events(self.last_run_id), ensure_ascii=False))
+        for path in self.all_text_artifacts():
+            if path.parent.name == "logs":
+                continue
+            self.assertNotIn("010400", path.read_text(encoding="utf-8", errors="ignore"))
+
+    def test_password_fill_failure_echoing_js_never_leaks(self):
+        """R1：密码 fill 失败且 CLI 回显 run-code JS → 密码/账号不进 audit/stderr/--json。"""
+        secret = 'Leak"Me!42'
+        escaped = json.dumps(secret, ensure_ascii=False)[1:-1]
+        self.patch_state(open=False, pwd=1, keys=0, fail_fill_contains="#pwd")
+        rc, out, err = self.invoke(
+            "login", "--url", LOGIN_URL, "--session", "login",
+            "--user-selector", "#user", "--user", "010400",
+            "--password-selector", "#pwd", "--password-env", "AAT_LEAK_PW",
+            "--save", "auth-state.json", "--json", env={"AAT_LEAK_PW": secret})
+        self.assertEqual(rc, 3, err)
+        self.assertEqual(json.loads(out)["error"]["code"], "env.login-failed")
+        self.assertIn("fill failed", err, "确认测试真的走到了 fake CLI 回显 JS 的失败路径")
+        self.assert_no_secret(secret, escaped, "Leak", texts=(out, err))
+        events = self.events(self.last_run_id)
+        fills = [e for e in events if e.get("event") == "browser.action" and e.get("action") == "login-fill"]
+        self.assertEqual([(f["ok"], f["field"]) for f in fills], [(True, "user"), (False, "password")])
+        fill_action = fills[-1]
+        self.assertEqual(fill_action["target"], "#pwd")
+        self.assertIn("***", fill_action["error"])
+        self.assertNotIn("Leak", json.dumps(events, ensure_ascii=False))
+        argv_text = " ".join(events[0]["argv"])
+        self.assertNotIn("AAT_LEAK_PW", argv_text, "--password-env 变量名打码")
+        self.assertNotIn(secret, argv_text)
+        self._assert_account_not_in_error_payloads(out, err)
+        self.assertFalse((self.root / ".aat" / "login" / "state.json").exists())
+
+    def test_user_fill_failure_echoing_js_scrubs_account(self):
+        """R1：账号 fill 失败且 CLI 回显 JS → 账号不进 browser.action.error / --json / stderr。"""
+        self.patch_state(open=False, pwd=1, keys=0, fail_fill_contains="#user")
+        rc, out, err = self.invoke(
+            "login", "--url", LOGIN_URL, "--session", "login",
+            "--user-selector", "#user", "--user", "010400",
+            "--password-selector", "#pwd", "--password-env", "AAT_LEAK_PW",
+            "--save", "auth-state.json", "--json", env={"AAT_LEAK_PW": "FakeSecret!23"})
+        self.assertEqual(rc, 3, err)
+        self.assertEqual(json.loads(out)["error"]["code"], "env.login-failed")
+        self.assertIn("fill failed", err)
+        self.assert_no_secret("FakeSecret!23", texts=(out, err))
+        events = self.events(self.last_run_id)
+        fill_action = next(e for e in events
+                           if e.get("event") == "browser.action" and e.get("action") == "login-fill")
+        self.assertEqual((fill_action["ok"], fill_action["field"], fill_action["target"]),
+                         (False, "user", "#user"))
+        self.assertIn("***", fill_action["error"])
+        self._assert_account_not_in_error_payloads(out, err)
+        # argv 仍保留 --user 业务数据（DECISION-003 / docs/04），但账号不出现在错误载荷里
+        self.assertIn("010400", events[0]["argv"])
+        self.assertIn("--user", events[0]["argv"])
+
+    def test_captcha_resume_fill_failure_echoing_js_never_leaks_answer(self):
+        """R1：验证码续跑 fill 失败且 CLI 回显 JS → 答案不进 audit/stderr/--json，question 保留。"""
+        answer = "9876"
+        self.write_question()
+        self.patch_state(open=True, url=LOGIN_URL, pwd=1, keys=0, fail_fill_contains="#captcha")
+        rc, out, err = self.invoke("login", "--session", "login", "--captcha", answer, "--json")
+        self.assertEqual(rc, 3, err)
+        self.assertEqual(json.loads(out)["error"]["code"], "env.login-failed")
+        self.assertIn("fill failed", err)
+        self.assert_no_secret(answer, texts=(out, err))
+        events = self.events(self.last_run_id)
+        fill_action = next(e for e in events
+                           if e.get("event") == "browser.action" and e.get("action") == "login-fill"
+                           and not e.get("ok"))
+        self.assertEqual((fill_action["field"], fill_action["target"]), ("captcha", "#captcha"))
+        self.assertIn("***", fill_action["error"])
+        self.assertNotIn(answer, json.dumps(events, ensure_ascii=False))
+        argv = events[0]["argv"]
+        self.assertIn("--captcha", argv)
+        self.assertNotIn(answer, argv)
+        self.assertTrue((self.root / ".aat" / "login" / "question.json").exists(), "失败不删除 question")
+        self.assertFalse((self.root / ".aat" / "login" / "state.json").exists())
+
+    def test_submit_failure_echoing_js_is_audited(self):
+        """R1：submit 失败路径同样进审计、退出码不变、答案不进日志/输出。"""
+        self.write_question()
+        self.patch_state(open=True, url=LOGIN_URL, pwd=1, keys=0, fail_click_contains="#loginBtn")
+        rc, out, err = self.invoke("login", "--session", "login", "--captcha", "1870", "--json")
+        self.assertEqual(rc, 3, err)
+        self.assertEqual(json.loads(out)["error"]["code"], "env.login-failed")
+        self.assertIn("click failed", err)
+        submit = next(e for e in self.events(self.last_run_id)
+                      if e.get("event") == "browser.action" and e.get("action") == "login-submit")
+        self.assertFalse(submit["ok"])
+        self.assertEqual(submit["target"], "#loginBtn")
+        self.assert_no_secret("1870", texts=(out, err))
+
+    def test_question_url_is_redacted(self):
+        """N3：登录 URL 里的 userinfo / 凭据 query 不原样落进 question.json。"""
+        dirty = "http://alice:S3cret@fake/?token=TOK123#/login"
+        self.patch_state(open=False, pwd=1, keys=0)
+        rc, out, err = self.invoke(
+            "login", "--url", dirty, "--session", "login",
+            "--captcha-selector", "#captchaImg", "--captcha-input", "#captcha",
+            "--submit", "#loginBtn", "--save", "auth-state.json")
+        self.assertEqual(rc, 4, err)
+        q = self.read_json(self.root / ".aat" / "login" / "question.json")
+        self.assertEqual(q["url"], "http://fake/?token=***#/login")
+        self.assert_no_secret("alice", "S3cret", "TOK123", texts=(out, err))
 
     def test_no_log_writes_no_logs_and_null_run_id(self):
         self.patch_state(open=False, pwd=1, keys=0, login_on_fill=True)

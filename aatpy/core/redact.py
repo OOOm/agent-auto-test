@@ -69,6 +69,56 @@ def redact_record(value, key: str = ""):
     return value
 
 
+def _secret_variants(values) -> list[str]:
+    """已知敏感值的原样与 JSON/JS 转义形式（CLI 错误文本可能回显 run-code 的 JS）。"""
+    variants: set[str] = set()
+    for value in values or ():
+        if not isinstance(value, str) or value == "":
+            continue
+        variants.add(value)
+        for ensure_ascii in (False, True):
+            escaped = json.dumps(value, ensure_ascii=ensure_ascii)[1:-1]
+            if escaped:
+                variants.add(escaped)
+    return sorted(variants, key=len, reverse=True)
+
+
+def scrub_text(text, values=()) -> str:
+    """清洗错误文本：已知敏感值（密码/验证码答案/账号等）及其转义形式 → `***`，再洗 URL 凭据。
+
+    用于外部 CLI 的错误文本（CLI 可能在 stderr 里回显 `run-code` 的 JS 源码，里面带填充值）。
+    值按长度倒序替换，避免短值先把长值切碎；空值/非字符串忽略。
+    """
+    if not isinstance(text, str) or not text:
+        return text
+    out = text
+    for variant in _secret_variants(values):
+        out = out.replace(variant, "***")
+    return redact_text(out)
+
+
+def scrub_exception(exc, values=()):
+    """返回 message/detail 已清洗的同类异常（保留 code / fix / exit_code）。
+
+    - `AatError`：保留 code、fix，清洗 message 与字符串/字典 detail；
+    - `CliError`（cli 驱动）：重建一个 message 已清洗的 CliError；
+    - 其它异常：原样返回（调用方负责在输出前清洗）。
+    """
+    from aatpy.core.clidriver import CliError
+    from aatpy.core.errors import AatError
+
+    if isinstance(exc, AatError):
+        detail = exc.detail
+        if isinstance(detail, str):
+            detail = scrub_text(detail, values)
+        elif isinstance(detail, dict):
+            detail = {k: (scrub_text(v, values) if isinstance(v, str) else v) for k, v in detail.items()}
+        return AatError(exc.code, scrub_text(exc.message, values), exc.fix, detail)
+    if isinstance(exc, CliError):
+        return CliError(scrub_text(str(exc), values))
+    return exc
+
+
 def redact_jsonl(src, dst) -> None:
     """把 events JSONL 脱敏后写到 dst：老 run 里的脏数据也在这里洗一遍。"""
     src, dst = Path(src), Path(dst)

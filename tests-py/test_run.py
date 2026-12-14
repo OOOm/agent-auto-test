@@ -124,5 +124,69 @@ class EvidenceAttachTest(unittest.TestCase):
             self.assertTrue(doc["evidence"]["enabled"])
 
 
+class RunDriverOverrideTest(unittest.TestCase):
+    """G2：--driver 显式覆盖 runner.kind（两个方向），非法值在副作用前 usage.bad-value。"""
+
+    def _cfg(self, root, kind):
+        aat = Path(root) / ".aat"
+        aat.mkdir(parents=True, exist_ok=True)
+        (aat / "config.json").write_text(json.dumps({"runner": {"kind": kind}}), encoding="utf-8")
+
+    def test_driver_pytest_overrides_playwright_node_config(self):
+        with tempfile.TemporaryDirectory() as d:
+            root = Path(d)
+            (root / "tests").mkdir()
+            self._cfg(root, "playwright-node")
+            tests = [{"nodeid": "tests/test_x.py::test_case_01_ok", "outcome": "passed", "duration": 0.1}]
+            with patch.object(run_cmd.subprocess, "run", side_effect=_fake_pytest(tests, 0)) as sub, \
+                    patch("aatpy.core.node_runner.run_node", side_effect=AssertionError("不该走 Node 执行器")):
+                result = run_cmd.run(_ctx(root, driver="pytest"))
+            self.assertEqual(result["exitCode"], 0)
+            sub.assert_called_once()
+            self.assertIn("pytest", " ".join(sub.call_args[0][0]))
+            run_id = result["data"]["runId"]
+            self.assertTrue((root / ".aat" / "runs" / run_id / "raw" / "report.json").is_file(),
+                            "--driver pytest 应走 pytest 路径并解析 json-report")
+            doc = _results(root)
+            self.assertEqual(doc["summary"]["total"], 1)
+
+    def test_driver_node_overrides_pytest_config(self):
+        with tempfile.TemporaryDirectory() as d:
+            root = Path(d)
+            (root / "tests").mkdir()
+            self._cfg(root, "pytest")
+            fake = {
+                "schemaVersion": 1, "runId": "R-NODE", "startedAt": "2026-12-14T10:00:00+08:00",
+                "durationMs": 1, "command": {"kind": "playwright-node", "argv": []},
+                "fingerprint": {"runner": "playwright-node"},
+                "evidence": {"enabled": True, "source": "runner"},
+                "summary": {"total": 1, "passed": 1, "failed": 0, "skipped": 0, "flaky": 0},
+                "cases": [],
+            }
+            with patch("aatpy.core.node_runner.run_node", return_value=(dict(fake), 0)) as node, \
+                    patch.object(run_cmd.subprocess, "run", side_effect=AssertionError("不该走 pytest 执行器")):
+                result = run_cmd.run(_ctx(root, driver="node"))
+            self.assertEqual(result["exitCode"], 0)
+            self.assertEqual(result["data"]["runner"], "playwright-node")
+            node.assert_called_once()
+            self.assertEqual(_results(root)["summary"]["total"], 1)
+
+    def test_invalid_driver_is_usage_error_before_side_effects(self):
+        with tempfile.TemporaryDirectory() as d:
+            root = Path(d)
+            (root / "tests").mkdir()
+            self._cfg(root, "playwright-node")
+            for bad in ("edge", True, ""):
+                with self.subTest(bad=bad):
+                    with self.assertRaises(AatError) as caught:
+                        run_cmd.run(_ctx(root, driver=bad))
+                    self.assertEqual((caught.exception.code, caught.exception.exit_code),
+                                     ("usage.bad-value", 2))
+                    self.assertIn("--driver", caught.exception.message)
+                    self.assertIn("node", caught.exception.fix)
+                    self.assertIn("pytest", caught.exception.fix)
+            self.assertFalse((root / ".aat" / "runs").exists(), "用法错误不应先建 run 目录")
+
+
 if __name__ == "__main__":
     unittest.main()

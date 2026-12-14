@@ -59,24 +59,28 @@ if not defined RUNPY (
   echo set "AATPY_PY=%%~dp0.venv\Scripts\python.exe" > aatpy-mode.cmd
 )
 
-echo == Node 运行时 ==
+echo == Node 运行时（默认 Node 栈：browser.driver=cli + runner.kind=playwright-node） ==
+echo 默认栈不需要 greenlet：浏览器用 @playwright/cli，用例用 @playwright/test，随包 node/ 离线可用。
+echo Python 执行器（runner.kind=pytest）是可选路径，依赖清单见 requirements-pytest.txt（本包不含其 wheels，需联网或自备）。
 if exist "%~dp0node\node_modules\@playwright\test\cli.js" (
   echo 随包 Node 依赖：已就绪（node\node_modules）
   echo set "AATPY_NODE=%%~dp0node\node_modules" >> aatpy-mode.cmd
 ) else (
-  echo [!] 包内没有 node\ 目录：跑用例前需要在项目里 npm i -D @playwright/test
+  echo [!] 包内没有 node\ 目录：跑用例前需要在项目里 npm i -D @playwright/test（或重打带 node 的包）
 )
 
 echo == 自检 ==
 call aatpy.cmd doctor
 if errorlevel 3 (
   echo.
-  echo [X] 环境自检未通过。如果上面提到 "Device Guard" 或 "应用控制"，那是公司策略拦了
-  echo     greenlet 的原生扩展（playwright 必需，无法绕开）。
-  echo     请把包根的 IT-WHITELIST.md 发给 IT，按里面的哈希放行；或让 IT 信任整个 Python 目录。
-  echo     重装依赖不会有帮助。
+  echo [X] 环境自检未通过：按上面的 fix 处理（缺什么补什么）。
+  echo     如果上面提到 "Device Guard" / "应用控制" 拦了 greenlet：那是 Playwright Python 栈（runner.kind=pytest）
+  echo     需要的原生扩展；新建工程默认走 Node 栈，不需要 greenlet，也无需 IT 放行。
+  echo     本离线包已随包 node/（@playwright/test 与 @playwright/cli）：把 .aat/config.json 设成
+  echo     browser.driver=cli + runner.kind=playwright-node 即可。
+  echo     只有坚持 Python 栈时，才需要把包根 IT-WHITELIST.md 发给 IT 按哈希放行 greenlet（重装依赖没用）。
   echo.
-  echo     技能仍会注册，plan / ingest / gen / verify / report 这些不驱动浏览器的命令可用。
+  echo     技能仍会注册；Node 栈下 plan / ingest / gen / verify / run / report / recon / do / login 都可用。
 )
 
 echo == 注册为 AI 客户端技能 ==
@@ -154,8 +158,11 @@ def whitelist_text(stage: Path) -> str:
                                     f"`{hashlib.sha256(data).hexdigest()}` |")
     lines.append("# 交给 IT：放行申请")
     lines.append("")
-    lines.append("这个包只是 Python 脚本 + 纯 Python 依赖（wheels），**不含任何 .exe**。")
+    lines.append("这个包是 Python 脚本 + 随包 Node 依赖（`node\\node_modules`）+ 可选 Python 栈依赖清单（`requirements-pytest.txt`；本包不含其 wheels），**不含任何 .exe**。")
     lines.append("如果杀软拦截 `python.exe`，通常是「用户目录下运行解释器」的启发式规则，不是包本身有问题。")
+    lines.append("")
+    lines.append("> 默认 Node 栈（`browser.driver=cli` + `runner.kind=playwright-node`）**不需要** `greenlet`，")
+    lines.append("> 也不需要 IT 放行任何原生扩展；只有坚持 Python 栈（`runner.kind=pytest`）时才需要处理下面的 greenlet 条目。")
     lines.append("")
     lines.append("## 需要放行的文件")
     lines.append("")
@@ -170,8 +177,9 @@ def whitelist_text(stage: Path) -> str:
         lines.append("|---|---|---|")
         lines.extend(pyd_rows)
         lines.append("")
-        lines.append("这是 `greenlet` 的 C 扩展——playwright 的同步/异步 API 都依赖它，**无法绕开**。")
-        lines.append("把它按哈希放行（或信任整个 Python 目录）即可；单纯重装依赖没用。")
+        lines.append("这是 `greenlet` 的 C 扩展——只有 Playwright Python 栈（`runner.kind=pytest` + `browser.driver=pytest`）需要它。")
+        lines.append("**默认 Node 栈不需要 greenlet**：改 `.aat/config.json` 为 `browser.driver=cli` + `runner.kind=playwright-node` 即可（离线包随包 `node/`）。")
+        lines.append("若坚持 Python 栈：把该文件按哈希放行（或信任整个 Python 目录）；单纯重装依赖没用。")
         lines.append("")
     lines.append("## 两种运行模式（安装器自动选）")
     lines.append("")
@@ -214,9 +222,20 @@ def readme_text() -> str:
     commands = " ".join(f"`{name}`" for name in expected_commands())
     return f"""# agent-auto-test（Python 版 · 离线）
 
+## 运行前提（默认 Node 栈）
+
+- **Python ≥ 3.10**：核心零依赖，不需要 pip 装第三方包（`requirements.txt` 为空说明）
+- **Node.js（≥ 18）**：默认栈需要 `@playwright/test`（跑用例）与 `@playwright/cli`（探查/登录/do）；
+  本包已随包 `node\\node_modules`（离线可用）；若用 `--no-node` 构建或没有 `node/`，需在项目里 `npm i -D @playwright/test`
+- **系统 Chrome**（或 Edge，把 `.aat/config.json` 的 `browser.channel` 改成 `msedge`）
+- **可选的 Python 栈**（`runner.kind=pytest`）：`pip install -r requirements-pytest.txt`，**需联网或自备 wheels**
+  （本包不含 Python 栈 wheels；`requirements-pytest.txt` 已随包提供）
+
+新建工程默认就是 Node 栈（`browser.driver=cli` + `runner.kind=playwright-node`），不需要 `greenlet`。
+
 ## 装（一次）
 
-解压后**双击 `install.cmd`**。它会建 `.venv` 并用本目录的 `wheels\\` 离线装依赖，最后跑一次自检。
+解压后**双击 `install.cmd`**。它会建 `.venv` 并离线装 `requirements.txt`（核心零依赖，所以通常很快），最后跑一次自检。
 
 ## 给 AI 客户端用（CodeBuddy / DSH）
 
@@ -283,6 +302,10 @@ def build(py_version: str, platform_tag: str, out: Path, skip_node: bool = False
     shutil.copytree(ROOT / "aatpy", stage / "aatpy",
                     ignore=shutil.ignore_patterns("__pycache__", "*.pyc"))
     shutil.copy(ROOT / "requirements.txt", stage / "requirements.txt")
+    req_pytest = ROOT / "requirements-pytest.txt"
+    if not req_pytest.is_file():
+        raise SystemExit("找不到 requirements-pytest.txt：离线包里要带它（SKILL/doctor 的 fix 会引用）")
+    shutil.copy(req_pytest, stage / "requirements-pytest.txt")
     usage = ROOT / "docs" / "09-USAGE.md"
     if not usage.is_file():
         raise SystemExit("找不到 docs/09-USAGE.md：离线包里要带 USAGE.md")

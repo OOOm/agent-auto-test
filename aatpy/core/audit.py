@@ -151,8 +151,12 @@ ACTION_FIELDS = ("target", "evidence", "field", "mode", "opened", "count",
                  "url", "durationMs", "error", "reason")
 
 
-def redact_argv(argv) -> list:
-    """把 `--password x` 这类参数的值打码；日志不能留明文凭据。"""
+def redact_argv(argv, command: str | None = None) -> list:
+    """把 `--password x` 这类参数的值打码；日志不能留明文凭据。
+
+    另外 `do fill <标签> <值>` 的**值**位置也打码为 `***`（标签保留用于审计）：
+    填进页面的内容可能是密码/令牌，与 explore 记录的 `value:"***"` 保持一致。
+    """
     out, mask_next = [], False
     for item in argv or []:
         s = str(item)
@@ -172,8 +176,39 @@ def redact_argv(argv) -> list:
                     out.append(s)
                     mask_next = True
                 continue
-        out.append(item)
+        out.append(s)
+    _mask_do_fill(out, command)
     return out
+
+
+# `do` 的布尔 flag（其余 `--x` 视为需要值的参数；与 args.BOOL/do 白名单保持同步）
+_DO_BOOL_FLAGS = frozenset({"headed", "json", "no-log", "help"})
+
+
+def _mask_do_fill(items: list[str], command: str | None = None) -> None:
+    """原地把 `do fill <标签> <值>` 的值位置打码为 `***`（支持 flag 出现在任意位置）。"""
+    is_do = command == "do" or (command is None and bool(items) and items[0] == "do")
+    if not is_do:
+        return
+    positional: list[int] = []
+    skip_next = False
+    for idx, token in enumerate(items):
+        if skip_next:
+            skip_next = False
+            continue
+        if token.startswith("--"):
+            name = token[2:].split("=", 1)[0]
+            if "=" not in token and name not in _DO_BOOL_FLAGS \
+                    and idx + 1 < len(items) and not items[idx + 1].startswith("--"):
+                skip_next = True
+            continue
+        if token.startswith("-") and token != "-":
+            continue
+        positional.append(idx)
+    # positional: [do, fill, 标签, 值...] —— 标签之后的位置全部打码
+    if len(positional) >= 4 and items[positional[1]] == "fill":
+        for idx in positional[3:]:
+            items[idx] = "***"
 
 
 class BrowserAudit:
@@ -246,7 +281,7 @@ def create_logger(root, command: str, argv=None, redact: bool = False) -> Logger
     logger = Logger(root, command, argv, redact_payload=redact)
     logger.event("command.start", {
         "cmd": command,
-        "argv": redact_argv(argv),
+        "argv": redact_argv(argv, command=command),
         "cwd": str(Path(root).resolve()),
         "actor": os.environ.get("AAT_ACTOR", "agent"),
         "redacted": bool(redact),
