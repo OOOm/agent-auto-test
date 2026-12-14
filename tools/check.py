@@ -12,8 +12,9 @@ sys.path.insert(0, str(ROOT))
 def main() -> int:
     print(f"python {sys.version.split()[0]}")
     if sys.version_info < (3, 10):
-        print(f"跳过：需要 Python 3.10+，本机是 {sys.version.split()[0]}")
-        return 0
+        print(f"✖ 需要 Python 3.10+，本机是 {sys.version.split()[0]}；测试没有运行，不能报绿")
+        print("修复：用 Python 3.10+ 重新跑 `python3 tools/check.py`")
+        return 1
 
     if not compileall.compile_dir(ROOT / "aatpy", quiet=1):
         print("✖ 语法编译失败")

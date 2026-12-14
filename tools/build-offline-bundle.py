@@ -16,6 +16,9 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
 DIST = ROOT / "dist"
+TOOLS = Path(__file__).resolve().parent
+sys.path.insert(0, str(TOOLS))
+from check_dist import expected_commands, verify as verify_bundle  # noqa: E402
 
 INSTALL_CMD = r"""@echo off
 chcp 65001 >nul
@@ -52,7 +55,10 @@ set "PYTHONPATH=%~dp0;%PYTHONPATH%"
 "%~dp0.venv\Scripts\python.exe" -m aatpy %*
 """
 
-README = """# agent-auto-test（Python 版 · 离线）
+def readme_text() -> str:
+    """离线包说明；命令清单从注册表动态读取，避免再次写死成旧版。"""
+    commands = " ".join(f"`{name}`" for name in expected_commands())
+    return f"""# agent-auto-test（Python 版 · 离线）
 
 ## 装（一次）
 
@@ -74,7 +80,12 @@ README = """# agent-auto-test（Python 版 · 离线）
 
 ## 已实现的命令
 
-`version` `doctor` `plan`（lint/lock）`gen` `verify` `run` `report`（--html/--check）
+{commands}
+
+这份清单在打包时从 `aatpy/cli/registry.py` 读取，不手写；`python3 tools/check_dist.py`
+会比对 zip 里的命令模块与当前 `aatpy version` 是否一致。
+
+详细用法见 `USAGE.md`。
 
 ## 出问题
 
@@ -105,9 +116,13 @@ def build(py_version: str, platform_tag: str, out: Path) -> Path:
     shutil.copytree(ROOT / "aatpy", stage / "aatpy",
                     ignore=shutil.ignore_patterns("__pycache__", "*.pyc"))
     shutil.copy(ROOT / "requirements.txt", stage / "requirements.txt")
+    usage = ROOT / "docs" / "09-USAGE.md"
+    if not usage.is_file():
+        raise SystemExit("找不到 docs/09-USAGE.md：离线包里要带 USAGE.md")
+    shutil.copy(usage, stage / "USAGE.md")
     (stage / "install.cmd").write_text(INSTALL_CMD, encoding="utf-8", newline="\r\n")
     (stage / "aatpy.cmd").write_text(AATPY_CMD, encoding="utf-8", newline="\r\n")
-    (stage / "README-offline.md").write_text(README, encoding="utf-8", newline="\r\n")
+    (stage / "README-offline.md").write_text(readme_text(), encoding="utf-8", newline="\r\n")
 
     out.parent.mkdir(parents=True, exist_ok=True)
     with zipfile.ZipFile(out, "w", zipfile.ZIP_DEFLATED, compresslevel=6) as z:
@@ -116,6 +131,10 @@ def build(py_version: str, platform_tag: str, out: Path) -> Path:
                 continue
             z.write(p, p.relative_to(stage).as_posix())
     shutil.rmtree(stage)
+    problems = verify_bundle(out)
+    if problems:
+        raise SystemExit("✖ 离线包自检失败：\n  - " + "\n  - ".join(problems))
+    print(f"✔ 离线包自检：{len(expected_commands())} 个命令与 aatpy version 一致")
     return out
 
 

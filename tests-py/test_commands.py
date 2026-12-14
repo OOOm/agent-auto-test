@@ -130,6 +130,24 @@ class InitInstallTest(unittest.TestCase):
         self.assertIn("name: agent-auto-test", (dest / "SKILL.md").read_text(encoding="utf-8"))
         self.assertGreater(r["data"]["files"], 10)
 
+    def test_install_copies_requirements_and_usage(self):
+        """P1-9-1：SKILL.md 让人装 requirements.txt / 看 USAGE.md，这两个必须真在目标目录。"""
+        skills = self.root / "skills"
+        r = install_cmd.run(ctx(self.root, flags={"to": str(skills)}))
+        dest = skills / "aatpy"
+        for target, source in (("requirements.txt", ROOT / "requirements.txt"),
+                               ("USAGE.md", ROOT / "docs/09-USAGE.md")):
+            got = dest / target
+            self.assertTrue(got.is_file(), f"install 没复制 {target}")
+            self.assertEqual(got.read_text(encoding="utf-8"), source.read_text(encoding="utf-8"))
+        self.assertEqual(sorted(r["data"]["assets"]), ["USAGE.md", "requirements.txt"])
+
+        skill = (dest / "SKILL.md").read_text(encoding="utf-8")
+        self.assertIn("requirements.txt", skill, "SKILL.md 要告诉用户怎么装依赖")
+        self.assertIn("USAGE.md", skill, "SKILL.md 要指向实际复制进来的说明")
+        self.assertNotIn("docs/09-USAGE.md", skill, "目标目录没有 docs/，不能写仓库内的相对路径")
+        self.assertNotIn("docs/02-CLI-CONTRACT.md", skill, "docs/ 没有随包复制")
+
     def test_install_keeps_existing_venv(self):
         dest = self.root / "skills" / "aatpy"
         venv = dest / ".venv" / "bin"
