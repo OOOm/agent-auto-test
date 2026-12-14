@@ -59,7 +59,8 @@ def assert_code(assertion: dict, anchors: dict, case_id: str) -> str:
             raise GenError(
                 f"用例 {case_id} 的 custom 断言是 Python 代码，Node 执行器不支持",
                 fix='给 custom 断言加 language: "js" 并改写为 JS 片段；或把 runner.kind 改成 pytest '
-                    "并安装 requirements-pytest.txt（需联网或自备 wheels）")
+                    "并安装 requirements-pytest.txt（pip install -r requirements-pytest.txt；离线包默认 Node 栈；"
+                    "离线包随带 wheels，可运行 install-python.cmd）")
         snippet = str(assertion.get("snippet") or "").strip("\n")
         if not snippet.strip():
             raise GenError(f"用例 {case_id} 的 custom 断言没有 snippet",

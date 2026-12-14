@@ -112,7 +112,7 @@
 
 整个报告目录可以打包走：截图、事件流、trace 都归档在 `test-report/evidence/` 下，链接不会断。
 
-> 外发前注意：事件流（`evidence/events/*.jsonl`）与 `summary.md`/`report.html` 里的**绝对 URL** 已做凭据脱敏（userinfo、token/password 等 query 与 fragment 参数值换成 `***`；相对/嵌套 URL 按 N8 ①/③ residual，可能保留 token/userinfo）；`summary.md`/`report.html` 的 shot 标签与 `evidence/shots/index.jsonl` 按 N7-A 清洗（旧 run 重新生成报告也洗；归档 index 只保留 object+字符串 label 行，语法坏行/非对象/label 非字符串或缺失行跳过；当前 run 无源 index 时旧归档 index 不自动清理，外发前重新生成或清理旧 `test-report/`）。**path 与其它参数（如手机号）保留**；**截图 PNG、`trace.zip`、`.aat/runs/<id>/raw/` 原始报告、`test-results/` 附件、源 `shots/index.jsonl`、Node 原始 events、旧 `results.json`/旧 `.aat`、生成 `tests/` 标签/plan·smoke 输入均为原文**；`.aat/` 与 `test-report/` 发出去之前自己过一眼（N7-B；Owner-Agent 已接受，不构成 R10 豁免；N8 ①/③ 为 accepted residual）。
+> 外发前注意：事件流（`evidence/events/*.jsonl`）与 `summary.md`/`report.html` 里的**绝对 URL** 已做凭据脱敏（userinfo、token/password 等 query 与 fragment 参数值换成 `***`；相对/嵌套 URL 按 N8 ①/③ residual，可能保留 token/userinfo）；`summary.md`/`report.html` 的 shot 标签与 `evidence/shots/index.jsonl` 按 N7-A 清洗（旧 run 重新生成报告也洗；归档 index 只保留 object+字符串 label 行，语法坏行/非对象/label 非字符串或缺失行跳过；当前 run 无源 index 时旧归档 index 不自动清理，外发前重新生成或清理旧 `test-report/`）。**path 与其它参数（如手机号）保留**；**截图 PNG、`trace.zip`、`.aat/runs/<id>/raw/` 原始报告、`test-results/` 附件、源 `shots/index.jsonl`、Node 原始 events、旧 `results.json`/旧 `.aat`、生成 `tests/` 标签/plan·smoke 输入均为原文**；`.aat/` 与 `test-report/` 发出去之前自己过一眼（N7-B；Owner-Agent 已接受，不构成 R10 豁免；N8 ①/③ 为 accepted residual）。**T14 边界（R3b）**：离线包 13 wheels/install-python 的 Windows 真机安装、Chrome/greenlet/Device Guard/IT 白名单/包体积尚未在本机验证，外发前按 [`docs/06-ROADMAP.md`](06-ROADMAP.md) R3b T14 清单自审；不写“Windows 已验证”。
 
 ## 你必须做的两个判断
 
@@ -339,12 +339,12 @@ Node 栈下 `plan` / `ingest` / `gen` / `verify` / `run` / `report` / `recon` / 
 
 ## 已知限制（试用期间）
 
-- **还没在 Windows 上实测过**——离线包是按 Windows 打的，第一次跑可能遇到环境问题，遇到就把窗口截图发回来
+- **还没在 Windows 上实测过**——离线包是按 Windows 打的（默认 Node 栈 + 可选 `install-python.cmd`/13 wheels）；第一次跑可能遇到环境问题，遇到就把窗口截图发回来；T14 手工项见 [`docs/06-ROADMAP.md`](06-ROADMAP.md) R3b
 - **浏览器会话默认保持打开、不自动清理**：`do`/`login`/`recon` 成功与失败都不隐式关闭；用完显式 `aatpy.cmd do close --session <名>`
 - **密码填表时的本机残余**：`--password-env`/`--password-stdin` 不进 shell 历史与审计，但填表时密码仍会经 CLI 子进程参数传递，本机进程列表可见；`--password` 已弃用并打码
 - **`--session` 仅 CLI 驱动**：`browser.driver=pytest` 的 `recon` 自开自闭、不复用 CLI 会话；pytest 下请用 `--auth-state` 或 `browser.authState`（两驱动都注入 cookies/localStorage/sessionStorage，见上）
 - **`recon` 的 auth-state 校验/错误码（两驱动共享）**：`--auth-state` 无值/空/纯空白 → `usage.bad-value`（exit 2）；`browser.authState` 非字符串 → `content.config-bad`（exit 1）；文件不存在 → `env.auth-state-missing`（exit 3）；存在但非普通文件/不可读/空或非 UTF-8/非法 JSON/顶层非对象/schema 非法/无可注入条目 → `env.auth-state-bad`（exit 3）；校验失败不写任何 facts（JSON/PNG）、不启动浏览器/CLI；`env.auth-state-missing` 保持既有消息/fix（无固定 reason），`env.auth-state-bad` 的固定安全 reason 不含文件内容。CLI 驱动下坏文件/坏 flag/坏 config 是显式行为变化：坏文件此前未定义——可能落 `internal.unexpected`、裸崩、目录被误判为 `env.auth-state-missing`，或走到 CLI 注入失败；现统一为 `env.auth-state-bad`（缺失仍保持 `env.auth-state-missing`）；`--auth-state` 无值/空 → `usage.bad-value`；`browser.authState` 非字符串 → `content.config-bad`；有效/缺失/注入失败摘要/keep-open/动作顺序保持不变
-- **离线 Python 栈需自备 wheels**：`requirements-pytest.txt` 已随包装备，但离线包只带默认 Node 栈的 `node/node_modules`；要离线跑 Python 执行器需另备 wheels（已登记延后，见 [`docs/06-ROADMAP.md`](06-ROADMAP.md) 欠账表）
+- **离线 Python 栈（可选；T14 未真机）**：离线包随带 13 个 win_amd64 wheels（`wheels/`）与可选 `install-python.cmd`；默认 Node 栈不需要。推荐先 `install.cmd` 再 `install-python.cmd`（反向也支持）；`install-python.cmd` 离线安装 13 包 → 临时 pytest 项目 `doctor --json` → 整文件重写 `aatpy-mode.cmd`（保留 `AATPY_NODE`）→ 客户端目录存在时刷新 skill 注册；`.venv` 优先、不可用时回退 `.deps`；pip 失败 exit 1 / doctor 失败 exit 3 均不改 mode/注册；`install-python.cmd`/`wheels/` **永不进 skill**。**Windows 真机两序、Python doctor 7 探针、pytest/Chrome/greenlet/Device Guard/IT 白名单/包体积/版本匹配尚未在本机验证（T14 手工项，不宣称 Windows 已验证）**；详见 [`docs/06-ROADMAP.md`](06-ROADMAP.md) R3b。
 - **错误文本清洗**：CLI 错误回显 `run-code` JS 或只回显无 scheme 片段（`secret@host`、`token=...`）时，密码/验证码答案/账号、`auth-state` 的 cookie/localStorage/sessionStorage 值、URL 凭据片段在进日志、`--json`、stderr 前都会清洗/隐去；`recon --auth-state` 的 `state-apply`（CLI + pytest）：CLI 的 `addCookies`/`addInitScript` 只给步骤摘要、`open`/`goto` 只留清洗后的 URL/错误、超时只报子命令名；pytest 的 `new_context`/`add_init_script` 只给固定安全摘要（`原文已隐去`），`launch`/`new_page`/`goto`/`collect`/`shot`/`close` 用 auth-state 值 + 完整 URL 凭据清洗（非注入步骤可能保留静态 JS 关键字/URL 形态值裸片段；无已知值/完整 URL 凭据，见 N9）；缺失保持既有消息/fix（无固定 reason）；坏文件只报 `target` + 固定 reason；`do fill` 的值在 argv 日志、explore、错误文本里都打码；`doctor`/`run` 的 `InvalidURL` 片段与 `run` 的 `collectError.stderr`/`cases[].error` 同样清洗
 - **URL 凭据在输出里打码（N7-B 原始证据除外；N8 ①/③ residual）**：`--json`、stderr、explore `actions.jsonl`（含 `click.text`/`fill.label`/`press.key` 里的绝对 URL）、facts、`question.json`/`state.json`、`report` 的 summary/HTML、`run` 的 results 错误按 old-main 规则去掉 userinfo、把 `token=` 等凭据 query 参数换成 `***`（fragment/hash 路由 query 同样处理）；path/host/`phone=`/JS 保留；**相对 URL 与嵌套 `next=`/`redirect=` 为 N8 ①/③ accepted residual**（old-main 不自动结构遮罩/不递归）；`--no-log` 下 explore/facts 也按同规则脱敏。**N7-A 已洗**：新 run `shotIndex[].label`、report summary/HTML 标签、归档 `evidence/shots/index.jsonl`（旧 run 再洗；B2 坏行跳过；O3 stale）；**N7-B 例外**：源 `shots/index.jsonl`、旧 `results.json`/旧 `.aat`、`raw/`、`test-results/`、`trace.zip`、PNG、Node 原始 events、页面正文/path/`--name`/`--save`/plan·smoke 输入/生成 `tests/` 标签不自动脱敏
 - **默认 page 名 / 文件名不含凭据**：`recon` 不传 `--name` 时 `page` 只取 URL 的 hash 路由 / path 末段（userinfo、query、fragment 内 query 不参与；都没有时取 host[:port]），`do shot` 的 URL 形式名称同理；文件名/路径/audit 不出现凭据
@@ -390,4 +390,4 @@ aatpy.cmd pipeline --check                :: 一条命令：gen → verify → r
 
 退出码：`0` 通过 · `1` 内容不达标 · `2` 用法错 · `3` 环境问题 · `4` 需要人工（`login` 的待验证码 `human.captcha-required` / 登录超时 `human.login-timeout`）。
 
-> 最后核对：v0.9.0 · 2026-12-15 · 对应 aatpy 21 命令 / 649 测试
+> 最后核对：v0.9.0 · 2026-12-15 · 对应 aatpy 21 命令 / 660 测试

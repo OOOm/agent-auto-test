@@ -24,10 +24,12 @@ from aatpy.core.errors import EXIT
 
 meta = {"name": "doctor", "summary": "环境自检", "usage": "aatpy doctor [--json]"}
 
-PYTEST_FIX = ("pip install -r requirements-pytest.txt（Python 栈依赖，需联网或自备 wheels；"
-              "离线包默认 Node 栈、不装 Python 栈）；或把 runner.kind 改成 playwright-node（默认）")
+PYTEST_FIX = ("pip install -r requirements-pytest.txt（Python 栈依赖；离线包默认 Node 栈；"
+              "离线包随带 13 个 win_amd64 wheels，需离线 Python 栈时运行包根 install-python.cmd）；"
+              "或把 runner.kind 改成 playwright-node（默认）")
 NODE_FIX = ("装 Node.js（有网装 Node.js，或用离线包随包 node/）；也可以把 runner.kind 改成 pytest "
-            "并安装 requirements-pytest.txt（需联网或自备 wheels）")
+            "并安装 requirements-pytest.txt（pip install -r requirements-pytest.txt；离线包默认 Node 栈；"
+            "离线包随带 wheels，可运行 install-python.cmd）")
 
 # 优先用系统 Chrome（公司机标配），Edge 作为兜底；两个都没有才报阻塞
 CHROME_PATHS_WIN = [
@@ -99,8 +101,8 @@ def probe_playwright_py(cfg=None, name: str = "browser-driver"):
                             "（browser.driver=cli、runner.kind=playwright-node，新建工程默认）")}
         return {"name": name, "ok": False, "blocking": True,
                 "detail": f"导入失败：{first[:100]}",
-                "fix": ("pip install -r requirements-pytest.txt（需联网或自备 wheels；"
-                        "离线包默认 Node 栈，不装 Python 栈）；"
+                "fix": ("pip install -r requirements-pytest.txt（离线包默认 Node 栈；"
+                        "离线包随带 13 个 win_amd64 wheels，需离线 Python 栈时运行包根 install-python.cmd）；"
                         "只想探查/登录/出报告时可改走 CLI 驱动（browser.driver=cli）")}
 
 
@@ -183,7 +185,8 @@ def probe_playwright_test(root):
     return {"name": "playwright-test", "ok": False, "blocking": True,
             "detail": "没找到 @playwright/test（项目 node_modules 与随包 AATPY_NODE 都没有）",
             "fix": "有网时在项目里 npm i -D @playwright/test；或用离线包随包 node/node_modules；"
-                   "也可把 runner.kind 改成 pytest 并安装 requirements-pytest.txt（需联网或自备 wheels）"}
+                   "也可把 runner.kind 改成 pytest 并安装 requirements-pytest.txt"
+                   "（pip install -r requirements-pytest.txt；离线包随带 wheels，可运行 install-python.cmd）"}
 
 
 def probe_pytest():
@@ -191,7 +194,8 @@ def probe_pytest():
     return {"name": "pytest", "ok": v is not None, "blocking": True,
             "detail": v or "未安装",
             "fix": "" if v else ("pip install -r requirements-pytest.txt（Python 执行器需要 pytest；"
-                                 "需联网或自备 wheels；离线包默认 Node 栈，不装 Python 栈）")}
+                                 "离线包默认 Node 栈；离线包随带 13 个 win_amd64 wheels，"
+                                 "需离线 Python 栈时运行包根 install-python.cmd）")}
 
 
 def probe_pytest_json_report():
@@ -199,8 +203,8 @@ def probe_pytest_json_report():
     return {"name": "pytest-json-report", "ok": v is not None, "blocking": True,
             "detail": v or "未安装",
             "fix": "" if v else ("pip install -r requirements-pytest.txt（run 需要 pytest-json-report "
-                                 "才能把 pytest 结果归一成 results.json；需联网或自备 wheels；"
-                                 "离线包默认 Node 栈，不装 Python 栈）")}
+                                 "才能把 pytest 结果归一成 results.json；离线包默认 Node 栈；"
+                                 "离线包随带 13 个 win_amd64 wheels，需离线 Python 栈时运行包根 install-python.cmd）")}
 
 
 def probe_pytest_playwright():
@@ -208,7 +212,8 @@ def probe_pytest_playwright():
     return {"name": "pytest-playwright", "ok": v is not None, "blocking": True,
             "detail": v or "未安装",
             "fix": "" if v else ("pip install -r requirements-pytest.txt（用例的 page fixture 来自 "
-                                 "pytest-playwright；需联网或自备 wheels；离线包默认 Node 栈，不装 Python 栈）")}
+                                 "pytest-playwright；离线包默认 Node 栈；离线包随带 13 个 win_amd64 wheels，"
+                                 "需离线 Python 栈时运行包根 install-python.cmd）")}
 
 
 def probe_target(ctx):

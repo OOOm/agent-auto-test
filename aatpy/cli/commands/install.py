@@ -142,9 +142,9 @@ PYTHONPATH=<本 skill 目录> python3 -m aatpy <command>
 PYTHONPATH=<本 skill 目录> python3 -m aatpy doctor   # 核心零依赖，默认 Node 栈；Python 执行器可选
 ```
 
-本目录随包文件：`requirements.txt`（核心零依赖说明）、`requirements-pytest.txt`（Python 执行器可选依赖清单；需联网或自备 wheels；离线包默认 Node 栈，不装 Python 栈）、`USAGE.md`（使用说明）、`DATA-MODEL.md`、`CLI-CONTRACT.md`。
+本目录随包文件：`requirements.txt`（核心零依赖说明）、`requirements-pytest.txt`（Python 执行器可选依赖清单；离线包随带 13 个 win_amd64 wheels）、`USAGE.md`（使用说明）、`DATA-MODEL.md`、`CLI-CONTRACT.md`。`install-python.cmd` 与 `wheels/` 只留在离线包根，**不进 skill 目录**。
 
-**默认 Node 栈前提**：Node.js ≥ 18 + `@playwright/test`（有网在项目里 `npm i -D @playwright/test`；离线包随包 `node/node_modules`，含 `@playwright/test` 与 `@playwright/cli`）+ 系统 Chrome/Edge。Python 执行器（`runner.kind=pytest`）可选：`pip install -r requirements-pytest.txt`（需联网或自备 wheels；离线包默认不装、不含 Python 栈 wheels）。
+**默认 Node 栈前提**：Node.js ≥ 18 + `@playwright/test`（有网在项目里 `npm i -D @playwright/test`；离线包随包 `node/node_modules`，含 `@playwright/test` 与 `@playwright/cli`）+ 系统 Chrome/Edge。Python 执行器（`runner.kind=pytest`）可选：联网环境 `pip install -r requirements-pytest.txt`；离线包随带 13 个 win_amd64 wheels，需离线 Python 栈时运行包根 `install-python.cmd`（推荐先 `install.cmd` 再 `install-python.cmd`；反向也支持；默认 Node 栈不变）。
 
 **自检通过的标准**：`doctor` 没有阻塞项（`ok:true`，exit 0）。探针按 `runner.kind` × `browser.driver` 组装：
 
@@ -210,7 +210,7 @@ aatpy session adopt --name 查询冒烟    # 把当前目录改名并挪进 sess
 5. `plan lint` → `plan lock`（冻结前必须已记录开工 6 问的 scope 决策）
 6. `pipeline` —— 一条命令跑完 `gen → verify → run → [triage] → report --html`（`--smoke` 只跑 P0）
    - 跑之前会探活 `baseUrl`：站点连不上直接 exit 3，**不会白跑一轮**
-7. `run` —— 执行（默认按 `runner.kind`：Node 执行器需要 Node + `@playwright/test`（离线包随包 node/）；`--driver pytest` 强制 Python 执行器、`--driver node` 强制 Node 执行器——只覆盖本次执行器，不重新生成用例，配对使用 `runner.kind` 生成物；pytest 栈需要 `pip install -r requirements-pytest.txt`（需联网或自备 wheels））
+7. `run` —— 执行（默认按 `runner.kind`：Node 执行器需要 Node + `@playwright/test`（离线包随包 node/）；`--driver pytest` 强制 Python 执行器、`--driver node` 强制 Node 执行器——只覆盖本次执行器，不重新生成用例，配对使用 `runner.kind` 生成物；pytest 栈需要 `pip install -r requirements-pytest.txt`（离线包随带 wheels/install-python.cmd；默认 Node 栈不需要））
 8. 有失败：`triage` 给候选，你 `decide --kind triage` 定性
 9. `report --html --check` —— 报告 + 交付闸门
 
@@ -237,7 +237,7 @@ aatpy session adopt --name 查询冒烟    # 把当前目录改名并挪进 sess
 新建工程默认就是 Node 栈：`browser.driver=cli` + `runner.kind=playwright-node`（都不需要 greenlet；离线包随包 node/）。
 老工程检查 `.aat/config.json`：`browser.driver` 要是 `cli`、`runner.kind` 要是 `playwright-node`；
 `browser.cli` 默认 `npx -y @playwright/cli`；随包/离线环境由 `AATPY_NODE` 指向 `node_modules`（离线包/启动器写入，`vendored_cli()` 优先用 `<AATPY_NODE>/@playwright/cli/playwright-cli.js`），**不会自动改 `browser.cli`**；非随包环境才需 Node/npx 或显式把 `browser.cli` 配成本机已装路径。
-只有坚持 Python 栈（`runner.kind=pytest`）时才需要 `requirements-pytest.txt` 的依赖（需联网或自备 wheels），
+只有坚持 Python 栈（`runner.kind=pytest`）时才需要 `requirements-pytest.txt` 的依赖：离线包随带 13 个 win_amd64 wheels，需离线 Python 栈时运行包根 `install-python.cmd`（默认 Node 栈不需要；联网环境也可 `pip install -r requirements-pytest.txt`），
 公司机被拦时把包根 `IT-WHITELIST.md` 给 IT 按哈希放行 —— 但改走 Node 栈不需要 IT 动作。
 
 ## 卡住时的替代路径（别自己写脚本）
@@ -429,7 +429,7 @@ def run(ctx):
         src_venv = source_root / ".venv"
         if not src_venv.is_dir():
             raise content("找不到 .venv，无法随包复制", code="content.venv-missing",
-                          fix="先跑 install.cmd 建好 .venv（或 python -m venv .venv；Python 执行器依赖见 requirements-pytest.txt，需联网或自备 wheels）")
+                          fix="先跑 install.cmd 建好 .venv（或 python -m venv .venv；Python 执行器依赖见 requirements-pytest.txt；离线包可运行包根 install-python.cmd，联网环境可 pip install -r requirements-pytest.txt）")
         dst_venv = dest / ".venv"
         if dst_venv.exists():
             shutil.rmtree(dst_venv)
@@ -470,7 +470,7 @@ def render(d):
     if not d.get("venv"):
         lines.append("  （默认 Node 栈：随技能目录/离线包的 node/ 跑用例，核心零依赖；"
                      "没有 .venv 时退回系统 python3；Python 执行器可选：pip install -r requirements-pytest.txt"
-                     "（需联网或自备 wheels）；加 --with-venv 可把当前 .venv 一起复制）")
+                     "（离线包随带 13 个 win_amd64 wheels，可运行包根 install-python.cmd；默认 Node 栈不需要；联网环境可 pip install -r requirements-pytest.txt）；加 --with-venv 可把当前 .venv 一起复制）")
     return "\n".join(lines)
 
 

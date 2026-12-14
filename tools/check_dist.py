@@ -17,12 +17,17 @@ sys.path.insert(0, str(ROOT))
 
 PREFIX = "aatpy/cli/commands/"
 REQUIRED = ("SKILL.md", "USAGE.md", "DATA-MODEL.md", "CLI-CONTRACT.md",
-            "requirements.txt", "requirements-pytest.txt", "install.cmd", "aatpy.cmd", "IT-WHITELIST.md")
+            "requirements.txt", "requirements-pytest.txt", "install.cmd", "install-python.cmd",
+            "aatpy.cmd", "IT-WHITELIST.md")
 
-# 目标机（win32）离线安装必须能在 wheels/ 里找到的包；
-# colorama 是 pytest 的 win32 条件依赖——v0.3.2 就是漏了它，Windows 上装不上。
-# 核心零依赖后离线包不再带 Python wheels；只有烧了 requirements-pytest.txt 时才有
-REQUIRED_WHEELS: tuple[str, ...] = ()
+# 目标机（win32）离线安装必须能在 wheels/ 里找到的包（13 包闭包；与 requirements-pytest.txt 对齐）。
+# colorama 是 pytest 的 win32 条件依赖——v0.3.2 就是漏了它，Windows 上装不上；build 显式下载。
+REQUIRED_WHEELS: tuple[str, ...] = (
+    "playwright", "greenlet", "pytest", "pytest-playwright",
+    "python-slugify", "text-unidecode", "pytest-json-report",
+    "pytest-metadata", "iniconfig", "packaging", "pluggy",
+    "pygments", "colorama",
+)
 
 
 def expected_commands() -> list[str]:
@@ -73,8 +78,8 @@ def verify(path: Path) -> list[str]:
     wheel_names = [n.rsplit("/", 1)[-1].lower() for n in names if n.startswith("wheels/")]
 
     def has_wheel(pkg: str) -> bool:
-        return any(w.startswith(pkg.lower() + "-") or w.startswith(pkg.lower().replace("_", "-") + "-")
-                   for w in wheel_names)
+        norm = pkg.lower().replace("_", "-")
+        return any(w.replace("_", "-").startswith(norm + "-") for w in wheel_names)
 
     for pkg in REQUIRED_WHEELS:
         if not has_wheel(pkg):

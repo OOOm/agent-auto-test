@@ -217,7 +217,8 @@ def run(ctx):
             raise env("pytest 没有产出 JSON 报告（没装 pytest-json-report？）",
                       code="env.run-report-missing",
                       fix="Python 执行器需要 pytest-json-report：pip install -r requirements-pytest.txt"
-                          "（需联网或自备 wheels）；离线包默认 Node 栈（runner.kind=playwright-node），"
+                          "（离线包默认 Node 栈（runner.kind=playwright-node）；离线包随带 13 个 win_amd64 wheels，"
+                          "需离线 Python 栈时运行包根 install-python.cmd；联网环境也可 pip install），"
                           "确认 pytest 参数没被 conftest 改掉",
                       detail={"exitCode": proc.returncode, "stderr": safe_stderr[-800:]})
         parts = {"cases": [], "summary": {"total": 0, "passed": 0, "failed": 0, "skipped": 0, "flaky": 0}}
