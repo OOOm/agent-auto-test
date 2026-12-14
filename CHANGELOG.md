@@ -2,6 +2,18 @@
 
 本项目按 [SemVer](https://semver.org/lang/zh-CN/) 打 tag：`0.x` 阶段 **次版本号**用于新能力，**修订号**用于修 bug。
 
+## v0.6.2（2026-12-14）· 启动器：先试跑解释器，别选被拦的
+
+公司机第三次补丁：技能目录的 `aatpy-mode.cmd` 只写了 `AATPY_NODE`（没有 AATPY_DEPS），
+于是启动器跳过 deps 去试 `.venv` —— 那个 exe 被 Device Guard 拦（4551）。
+
+靠"补字段"治不了根：机器上到底哪个解释器能用，只有运行时知道。改成**先试后选**：
+
+- 每个候选（AATPY_DEPS → AATPY_PY → `.venv` → 系统 python）先跑一次 `-c "import sys"`，
+  失败就跳过（被拦的 exe 直接返回 4551，静默跳过）
+- `--with-venv` 复制后把 `AATPY_PY` 写进 `aatpy-mode.cmd`（之前没写）
+- `check_install.py` 断言启动器里有这段"试跑"守卫
+
 ## v0.6.1（2026-12-14）· 启动器顺序：.venv 排最后
 
 公司机又是 AI 手工改 `aatpy.cmd` 才跑起来：安装出来的技能目录里有 `.venv`，
