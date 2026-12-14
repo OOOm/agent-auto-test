@@ -49,7 +49,7 @@ Windows 离线包用 `aatpy.cmd <命令>`，等价于 `python -m aatpy`。
 | `log` | `--run` `--kind` |
 | `replay` | `--run` `--case` `--list` `--print` |
 | `init` | `--dir` `--force` |
-| `session` | `--name` `--dir` |
+| `session` | `new` / `adopt`；`--name` `--dir` |
 | `install` | `--to` `--name` `--force` `--dsh` `--codebuddy` |
 
 ```bash
@@ -135,7 +135,7 @@ $ echo $?
 | `log` | `list` / `show` / `decisions` | 1 = run-id 不存在 |
 | `replay` | 回放 trace | 1 = 没有 run / 没有 trace |
 | `init` | 初始化测试工程 | 1 = 目标已有工程；2 = 传了位置参数 |
-| `session` | `new` 建会话目录 | 1 = 目录已存在 |
+| `session` | `new` 建会话目录 / `adopt` 规整已有目录 | 1 = 目录已存在 |
 | `install` | 装到 skills 目录 | 1 = 已存在且没 `--force` |
 
 ---
@@ -154,7 +154,7 @@ aatpy version [--json]
 人读：
 
 ```
-aatpy 0.6.2
+aatpy 0.6.3
 已实现：decide, doctor, gen, ingest, init, install, log, pipeline, plan, recon, replay, report, run, session, triage, verify, version
 ```
 
@@ -522,4 +522,4 @@ aatpy install (--dsh | --codebuddy | --to <skills 目录>) [--name <目录名>] 
 5. **`install` 只复制 `aatpy/` 与技能说明**：不含 `requirements.txt` 与 `docs/`，目标机要自己备依赖
 6. **`<command> --help` 不打印子命令帮助**：只在没有命令时打印
 
-> 最后核对：v0.6.2 · 2026-12-14 · 对应 aatpy 20 命令 / 251 测试
+> 最后核对：v0.6.3 · 2026-12-14 · 对应 aatpy 20 命令 / 251 测试

@@ -58,13 +58,62 @@ def _rel(root_path, target) -> str:
         return str(target).replace(os.sep, "/")
 
 
+def _adopt(root: Path, flags: dict) -> dict:
+    """把已经建好的工程目录改成规范名（<时间戳>-<任务名>）并写 session.json。
+
+    为什么要它：AI 常常自己 mkdir 一个 `vclmop-smoke-20261214` 就开始干活，
+    名字不符合约定、也不在 sessions/ 下。这个命令把已有的目录规整过来，
+    而不是让人重新挪一遍。
+    """
+    import time
+
+    if is_session_dir(root) and root.name.count("-") >= 1:
+        return {"data": {"path": str(root), "sessionId": root.name, "adopted": False,
+                         "note": "已经是会话目录"}, "exitCode": EXIT["OK"]}
+    raw_name = flags.get("name")
+    if not isinstance(raw_name, str) or not raw_name.strip():
+        raise usage("缺 --name <任务>", code="usage.name-required",
+                    fix="aatpy session adopt --name 查询冒烟")
+    name = sanitize(raw_name)
+    if not name:
+        raise usage(f"任务名不能为空：{raw_name!r}", code="usage.name-invalid")
+    parent = root.parent
+    sessions_root = parent / "sessions"
+    sessions_root.mkdir(parents=True, exist_ok=True)
+    session_id = f"{time.strftime('%Y%m%d-%H%M%S')}-{name}"
+    target = sessions_root / session_id
+    if target.exists():
+        raise content(f"目标已存在：{target}", code="content.session-exists",
+                      fix="换一个 --name，或先删掉目标目录")
+    target.mkdir(parents=True)
+    # 移动工程内容（跳过目标目录自身）
+    import shutil
+    for item in root.iterdir():
+        if item.name == "sessions":
+            continue
+        dest = target / item.name
+        shutil.move(str(item), str(dest))
+    (target / ".aat").mkdir(exist_ok=True)
+    (target / ".aat" / "session.json").write_text(json.dumps({
+        "schemaVersion": 1, "sessionId": session_id,
+        "createdAt": time.strftime("%Y-%m-%dT%H:%M:%S%z"),
+    }, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
+    # 审计日志在命令结束时还会写一次到旧 root——留个空目录，别让它崩
+    (root / ".aat" / "logs").mkdir(parents=True, exist_ok=True)
+    return {"data": {"path": str(target), "sessionId": session_id, "adopted": True,
+                     "note": f"已规整到 {target}；请 cd 过去"}, "exitCode": EXIT["OK"]}
+
+
 def run(ctx):
     root = Path(ctx["root"])
     flags = ctx["flags"]
 
+    if ctx.get("sub") == "adopt":
+        return _adopt(root, flags)
+
     if ctx.get("sub") != "new":
         raise usage(f"未知 session 子命令：{ctx.get('sub') or '(缺)'}", code="usage.session-subcommand",
-                    fix="只有 new：aatpy session new --name <任务>")
+                    fix="只有 new / adopt：aatpy session new --name <任务>（或 session adopt 规整已有目录）")
 
     raw_name = flags.get("name")
     if not isinstance(raw_name, str):
@@ -117,6 +166,12 @@ def run(ctx):
 
 
 def render(d):
+    if d.get("adopted") is not None:
+        if not d.get("adopted"):
+            return f"已经是会话目录：{d['path']}"
+        return (f"已规整为会话目录：{d['path']}\n"
+                f"  会话标记：.aat/session.json（sessionId={d['sessionId']}）\n"
+                f"接下来：cd \"{d['path']}\" && aatpy doctor")
     lines = []
     if d.get("renamedFrom"):
         lines.append(f"任务名已规范化：{d['renamedFrom']} → {d['name']}")

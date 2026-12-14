@@ -126,12 +126,20 @@ def run(ctx):
                       fix="换一个空目录，或加 --force 覆盖")
 
     written = write_scaffold(target)
-    return {"data": {"path": str(target), "written": written}, "exitCode": EXIT["OK"]}
+    import re as _re
+    name_ok = bool(_re.match(r"^\d{8}-\d{6}-", target.name))
+    hint = ("" if name_ok else
+            "建议用 aatpy session new --name <任务> 建目录（名字形如 20261214-161530-订单冒烟）；"
+            "已有目录可用 aatpy session adopt --name <任务> 规整")
+    return {"data": {"path": str(target), "written": written, "nameHint": hint},
+            "exitCode": EXIT["OK"]}
 
 
 def render(d):
     lines = [f"工程已初始化：{d['path']}", ""]
     lines += [f"  + {w}" for w in d["written"]]
+    if d.get("nameHint"):
+        lines += ["", f"提示：{d['nameHint']}"]
     lines += ["", "下一步：", "  1) 把 plan.example.json 改成 plan.json 并写清 notCovered",
               "  2) aatpy plan lint && aatpy plan lock", "  3) aatpy gen && aatpy run"]
     return "\n".join(lines)

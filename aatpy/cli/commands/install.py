@@ -93,6 +93,26 @@ PYTHONPATH=<本 skill 目录> python3 -m aatpy doctor
 - 问完用一条 scope 决策把它们记下来：`decide --kind scope`，payload 带 `url/env/account/scope/acceptance/canWriteData/headed`
 - 中途换环境、换范围、换账号，**重新问一遍**并补一条 scope 决策
 
+## 目录命名：一开始就用 session new，不要自己 mkdir
+
+**每个任务一个会话目录**，名字必须是 `<YYYYMMDD-HHMMSS>-<任务名>`，放在 `sessions/` 下：
+
+```bash
+aatpy session new --name 查询冒烟     # → sessions/20261214-161530-查询冒烟
+cd sessions/20261214-161530-查询冒烟
+```
+
+**不要**自己 `mkdir vclmop-smoke-20261214` 然后在里面 `init`——名字不符合约定、也不在
+`sessions/` 下，之后分不清是哪次会话。
+
+已经建好了（名字不规范）？一条命令规整：
+
+```bash
+aatpy session adopt --name 查询冒烟    # 把当前目录改名并挪进 sessions/
+```
+
+`init` 只在**已有工程**里用；新任务从 `session new` 开始。
+
 ## 标准流程
 
 1. `doctor` —— 环境体检，exit 3 = 硬停

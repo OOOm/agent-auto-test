@@ -28,7 +28,7 @@
 把安装包丢给它就行——比如在 CodeBuddy 里说：
 
 ```
-这个包你装一下：D:\share\agent-auto-test-v0.6.2-python-3.12-win_amd64.zip
+这个包你装一下：D:\share\agent-auto-test-v0.6.3-python-3.12-win_amd64.zip
 装完把环境自检结果给我
 ```
 
@@ -178,6 +178,20 @@ aatpy.cmd recon --url <url> --headed
 ```
 
 > `--headed` 在有桌面会话的机器上才有效；远程会话/无桌面环境会起不来。
+
+## 目录命名：一律会话目录
+
+每个任务一个目录，名字 `<YYYYMMDD-HHMMSS>-<任务名>`，放在 `sessions/` 下：
+
+```bash
+aatpy.cmd session new --name 查询冒烟     # → sessions/20261214-161530-查询冒烟
+```
+
+已经自己建过（比如 `vclmop-smoke-20261214`）？规整它：
+
+```bash
+aatpy.cmd session adopt --name 查询冒烟   # 改名并挪进 sessions/
+```
 
 ## 多会话并行（同时跑多个任务时）
 
@@ -332,4 +346,4 @@ aatpy.cmd pipeline --check                :: 一条命令：gen → verify → r
 
 退出码：`0` 通过 · `1` 内容不达标 · `2` 用法错 · `3` 环境问题 · `4` 需要人工（已定义，当前没有命令会返回）。
 
-> 最后核对：v0.6.2 · 2026-12-14 · 对应 aatpy 20 命令 / 251 测试
+> 最后核对：v0.6.3 · 2026-12-14 · 对应 aatpy 20 命令 / 251 测试
