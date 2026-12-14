@@ -88,7 +88,7 @@ printf '\n// hack\n' >> tests/order.spec.ts && aat verify --json; echo $?   # 1
 验收：
 
 ```bash
-# 造三条失败（改断言值 / 断网 mock / 改坏接口响应），triage 初判 A/B/C 各对一条
+# 造三条失败（改坏定位器 / 改断言值 / 断网 mock），triage 初判 A/B/C 各对一条
 aat run --json; aat triage --json | jq '.items[] | {caseId, class, ruleHits}'
 ```
 

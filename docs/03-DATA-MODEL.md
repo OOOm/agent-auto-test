@@ -284,6 +284,17 @@ pytest 没跑成（退出码不是 0/1，或收集到 0 条用例）时，额外
 
 `class` ∈ `A|B|C|未定性`。规则初判与模型定性的**分歧**要保留（`ruleHits` + `decisionId`），这是日后调规则的数据来源。
 
+### 定性词表（A / B / C）
+
+**以此表为准**——实现见 `aatpy/core/triage.py` 的 `RULES`，`docs/09` 只是面向用户的解释。
+
+| class | 含义 | 典型触发（规则） | 处理 |
+|---|---|---|---|
+| `A` | 用例/锚点问题（定位器失效） | `strict mode violation`、`locator not found`、`resolved to 0 elements` | 改用例或锚点，别急着提缺陷 |
+| `B` | 断言不通过 / 接口业务错误（可能是产品缺陷） | `expect(...)` 不通过、接口业务错误码、`data=null` | 手工复现；同样失败就提缺陷单，测试保留红 |
+| `C` | 网络/限流/超时（环境问题） | `net::ERR_*`、`429/502/503`、超时且没有请求记录 | 排查环境后重跑 |
+| `未定性` | 人还没点头 | 无决策或决策不合法 | 补 `aat decide`，闸门会拦 |
+
 ## decision（`.aat/decisions/<kind>-<id>.json`）
 
 ```json

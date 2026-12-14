@@ -96,7 +96,7 @@ Excel/Word 环境    事实卡   用例清单  用例    结果    归因       
 
 | 项 | 内容 |
 |---|---|
-| 模型决策 | 对每条失败定性：`A 用例错` / `B 产品坏` / `C 环境抖` / `未定性` |
+| 模型决策 | 对每条失败定性：`A 用例/锚点问题` / `B 产品缺陷` / `C 环境问题` / `未定性`（词表以 `core/triage.py` 为准） |
 | 命令 | `aat triage --json` → 模型逐条 `aat decide --kind triage` → `aat triage --apply --json` |
 | 产物 | `.aat/triage.json`：每条失败带 `class`/`evidence[]`/`rationale`/`action` |
 | 日志 | 规则初判（`core/triage` 的规则命中情况）+ 模型最终定性 + 两者是否一致 |
