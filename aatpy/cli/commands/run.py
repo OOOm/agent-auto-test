@@ -59,6 +59,14 @@ def run(ctx):
     raw = run_dir / "raw"
     raw.mkdir(parents=True, exist_ok=True)
 
+    base_url = config.get("baseUrl")
+    if base_url:
+        from aatpy.core.net import reachable
+        ok, why = reachable(base_url)
+        if not ok:
+            raise env(f"目标站点连不上：{base_url}（{why}）", code="env.site-unreachable",
+                      fix="确认地址/端口、是否要走 VPN、服务是否已启动；改好后重跑（本轮没有执行任何用例）")
+
     tests_dir = (config.get("runner") or {}).get("testDir", "tests")
     if not (root / tests_dir).exists():
         raise env(f"没有测试目录 {tests_dir}", code="env.tests-missing", fix="先跑 aat gen")

@@ -84,7 +84,8 @@ python -m aatpy doctor
    再 `recon --url <url>` 取锚点、删掉 `draft` 标记
    （草稿不补完 `plan lint` 会报 `case.draft`，冻结不了清单——故意的）
 5. `plan lint` → `plan lock`（冻结前必须已记录开工 6 问的 scope 决策）
-6. `gen` → `verify` —— 生成 pytest 用例并自查
+6. `pipeline` —— 一条命令跑完 `gen → verify → run → [triage] → report --html`（`--smoke` 只跑 P0）
+   - 跑之前会探活 `baseUrl`：站点连不上直接 exit 3，**不会白跑一轮**
 6. `run` —— 执行（pytest + 系统 Chrome）
 7. 有失败：`triage` 给候选，你 `decide --kind triage` 定性
 8. `report --html --check` —— 报告 + 交付闸门
@@ -110,6 +111,7 @@ python -m aatpy doctor
 - 失败必须给证据（截图 / 事件流 / trace），`report --check` 会拒没有证据的失败
 - exit 3（环境）与 exit 4（需人工）**停下来问人**，不许自己想办法绕过
 - 不许手改 `tests/` 下的生成物（`verify` 会抓到）
+- 站点连不上（`env.site-unreachable`）先确认地址/VPN/服务，别改测试去"适配"一个打不开的页面
 
 详见 `docs/09-USAGE.md` 与 `docs/02-CLI-CONTRACT.md`。
 """
