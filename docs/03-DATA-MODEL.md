@@ -417,7 +417,7 @@ test-report/
 - 改字段语义：升 `schemaVersion`；**当前只有 `plan` 会检查版本**（过新 → exit 3）
 - **没有 `migrate` 命令**，也没有证据格式迁移逻辑：升级工具后重跑 `aatpy gen` 刷新 `support/evidence.py` 即可
 
-> 最后核对：v0.3.1 · 2026-12-14 · 对应 aatpy 17 命令 / 251 测试
+> 最后核对：v0.3.2 · 2026-12-14 · 对应 aatpy 17 命令 / 251 测试
 
 ## 覆盖类别（`category`）与 `notCovered`
 
@@ -427,4 +427,4 @@ test-report/
 `notCovered[].what` **写中文也认**（`搜索` / `查询` 匹配 `search`，`分页` 匹配 `paging`，以此类推），
 不要求先查英文词表；`plan lint` 的错误提示会列出可选类别。
 
-> 最后核对：v0.3.1 · 2026-12-14 · 对应 aatpy 17 命令 / 251 测试
+> 最后核对：v0.3.2 · 2026-12-14 · 对应 aatpy 17 命令 / 251 测试

@@ -64,6 +64,11 @@ def readme_text() -> str:
 
 解压后**双击 `install.cmd`**。它会建 `.venv` 并用本目录的 `wheels\\` 离线装依赖，最后跑一次自检。
 
+## 给 AI 客户端用（CodeBuddy / DSH）
+
+本目录带 `SKILL.md`（含 `name` / `description` frontmatter）。把**整个目录**作为技能加入客户端即可，
+AI 会按 `SKILL.md` 的流程调 `aatpy.cmd`——不需要你记命令。
+
 ## 用
 
 在**你的测试项目目录**里，用这个包的 `aatpy.cmd`：
@@ -123,6 +128,9 @@ def build(py_version: str, platform_tag: str, out: Path) -> Path:
     (stage / "install.cmd").write_text(INSTALL_CMD, encoding="utf-8", newline="\r\n")
     (stage / "aatpy.cmd").write_text(AATPY_CMD, encoding="utf-8", newline="\r\n")
     (stage / "README-offline.md").write_text(readme_text(), encoding="utf-8", newline="\r\n")
+    # SKILL.md：客户端（CodeBuddy / DSH）靠 frontmatter 识别技能，包里必须有
+    from aatpy.cli.commands.install import SKILL_MD
+    (stage / "SKILL.md").write_text(SKILL_MD, encoding="utf-8", newline="\r\n")
 
     out.parent.mkdir(parents=True, exist_ok=True)
     with zipfile.ZipFile(out, "w", zipfile.ZIP_DEFLATED, compresslevel=6) as z:

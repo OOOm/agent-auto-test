@@ -11,7 +11,7 @@ sys.path.insert(0, str(ROOT / "tools"))
 from check_dist import expected_commands, find_zip, verify  # noqa: E402
 
 
-def build_zip(path: Path, commands, extra=("requirements.txt", "install.cmd", "aatpy.cmd", "USAGE.md")) -> Path:
+def build_zip(path: Path, commands, extra=("requirements.txt", "install.cmd", "aatpy.cmd", "USAGE.md", "SKILL.md")) -> Path:
     with zipfile.ZipFile(path, "w") as z:
         z.writestr("aatpy/cli/commands/__init__.py", "")
         for name in commands:
@@ -26,6 +26,13 @@ class CheckDistTest(unittest.TestCase):
         with tempfile.TemporaryDirectory() as d:
             path = build_zip(Path(d) / "ok.zip", expected_commands())
             self.assertEqual(verify(path), [])
+
+    def test_missing_skill_md_is_reported(self):
+        """v0.3.1 的教训：包缺 SKILL.md，客户端就认不出这是技能。"""
+        with tempfile.TemporaryDirectory() as d:
+            path = build_zip(Path(d) / "noskill.zip", expected_commands(),
+                             extra=("requirements.txt", "install.cmd", "aatpy.cmd", "USAGE.md"))
+            self.assertIn("zip 缺文件：SKILL.md", "\n".join(verify(path)))
 
     def test_missing_command_is_reported(self):
         missing = next(c for c in expected_commands() if c == "pipeline")
