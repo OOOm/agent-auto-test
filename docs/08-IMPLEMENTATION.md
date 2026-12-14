@@ -58,7 +58,7 @@ agent-auto-test/
 │   └── templates/
 │       ├── evidence.py        拷进项目的证据层（shot / _Collector / install）
 │       └── evidence.ts        Node 执行器的证据层（shot 等）
-├── tests-py/                  26 个测试文件，567 项 unittest（离线可跑）
+├── tests-py/                  26 个测试文件，592 项 unittest（离线可跑）
 ├── docs/                      00–11 + assets/
 ├── scaffold/                  可跑的示例工程（本地 demo 站点 + 用例）
 ├── tools/                     check.py · check_docs.py · check_drift.py · check_labels.py
@@ -212,7 +212,7 @@ def render(data) -> str:       # 可选；没有就退回 indent=2 的 JSON
 | `test_session.py` | 建目录、命名归一、已存在、提示 | 否 |
 | `test_commands.py` | init/install/log/replay 等命令级行为；R3 install 复制 `requirements-pytest.txt`、资产清单、`render` 文案 | 否 |
 | `test_browser_session.py` | resolve_session / browserSessionId / BrowserAudit / redact_argv（含 `do fill` 位置值打码）/ --no-log | 否 |
-| `test_browser_commands.py` | 假 CLI 端到端：会话/弹窗/登录续跑/审计链/setup/报告；R1/R2/N3；R4 auth-state 超时/回显 JS（含 `--no-log`）；R5 原始文本分类；G8 URL 凭据脱敏；**R6** 默认 page 名矩阵（path/hash 路由/无 `--name`/失败/`--no-log`/显式 URL 名）；**R7** 4 命令 × 2 种无 scheme 片段 × 日志/`--no-log` 矩阵；**R8** fragment/hash query（do/login/recon）；**R9** explore `click`/`fill`/`press` 文本与 `do shot` URL 名；**R10** URL 形态 fill/密码/验证码/auth-state/token 回显零泄漏（含 `--no-log` 与成功路径） | 否 |
+| `test_browser_commands.py` | 假 CLI/假 Playwright 端到端：会话/弹窗/登录续跑/审计链/setup/报告；R1/R2/N3；R4 auth-state 超时/回显 JS（含 `--no-log`）；R5 原始文本分类；G8 URL 凭据脱敏；**R6** 默认 page 名矩阵；**R7** 4 命令 × 2 种无 scheme 片段 × 日志/`--no-log` 矩阵；**R8** fragment/hash query；**R9** explore 文本与 `do shot` URL 名；**R10** URL 形态敏感值回显零泄漏；**ATO-2026-003** recon pytest auth-state 成功/失败矩阵（FakePwEnv 捕获 `new_context(storage_state)`/`add_init_script` 顺序、cookies/localStorage/sessionStorage parity、优先级/路径、审计顺序、坏文件/缺失/不可读/目录/断链、flag/config 校验、`--no-log`、零泄漏） | 否 |
 | `test_asserts_multi.py` | 断言数组、contains/notContains、custom language、双渲染器、闸门、旧 plan hash | 否 |
 | `test_doctor_matrix.py` | runner.kind × browser.driver 矩阵、缺件、未知值、真实探针行为；R3 fix 文案；G8 `probe_target` URL 脱敏；**R7** 真实 `InvalidURL`（`secret@host`）在 `probe_target` 与 `doctor --json` 中零泄漏 | 否 |
 | `test_drift.py` | 漂移检查 0 错误 + 9 类文档变异拦截 + check_docs 集成 | 否 |
@@ -222,7 +222,7 @@ def render(data) -> str:       # 可选；没有就退回 indent=2 的 JSON
 | `test_p1b.py` | 错误路径专项：错误码/退出码/参数白名单/坏配置与坏事实卡/decide 脱敏 | 否 |
 | `test_dist.py` | 离线包结构检查（无 zip 时跳过）；R3 `requirements-pytest.txt` 必备；G4 打包文案对齐 Node 栈 | 否 |
 
-**泄漏回归矩阵**：R10 的 URL 形态敏感值直测在 `test_redact.R10ScrubOrderingTest`、端到端在 `test_browser_commands.R10UrlShapedSecretsTest`；R6/R7/R8/R9 的阻断用例分别在 `test_browser_commands`（默认 page 名、无 scheme 回显、fragment、explore 文本）、`test_redact`（`url_secrets`/fragment/evidence/report/main）、`test_net`/`test_doctor_matrix`（真实 `InvalidURL`）、`test_run`（results 错误字段）覆盖；`assert_no_secret` 同时扫描 `.aat/facts`，文件名用 `assert_no_secret_paths` 单独扫描。
+**泄漏回归矩阵（DECISION-002，ATO-2026-003 执行）**：`recon` auth-state 的坏文件矩阵（32 类 × cli/pytest，内容含 secret/JS/URL 片段）、缺文件、flag/config 校验、目录/不可读/断链 symlink、成功三值/URL-shaped state、以及 fake Playwright 在 launch/`new_context`/`add_init_script`/`new_page`/`goto`/`collect`/`shot`/`close` 各步回显 state/JS/脏 URL 的**已知值/完整 URL 凭据零泄漏**与 `--no-log` 变体（注入步骤无 state/JS；非注入步骤静态 JS 关键字/裸片段边界见 [`docs/06-ROADMAP.md`](06-ROADMAP.md) N9）均在 `test_browser_commands` 的 `ReconPytestAuthSuccessTest`/`ReconAuthStateValidationTest`/`ReconPytestAuthFailureTest`；R1–R10 既有回归保持在 `test_redact`/`test_browser_commands`/`test_net`/`test_doctor_matrix`/`test_run`；R10 的 URL 形态敏感值直测在 `test_redact.R10ScrubOrderingTest`、端到端在 `test_browser_commands.R10UrlShapedSecretsTest`；R6/R7/R8/R9 的阻断用例分别在 `test_browser_commands`（默认 page 名、无 scheme 回显、fragment、explore 文本）、`test_redact`（`url_secrets`/fragment/evidence/report/main）、`test_net`/`test_doctor_matrix`（真实 `InvalidURL`）、`test_run`（results 错误字段）覆盖；`assert_no_secret` 同时扫描 `.aat/facts`，文件名用 `assert_no_secret_paths` 单独扫描。
 
 **离线可跑是硬约束**：`python3 tools/check.py` 不许依赖网络、浏览器、Node 或第三方依赖；浏览器命令用 `tests-py/fake_cli.py`（独立进程、状态落 JSON）模拟 `@playwright/cli`，doctor 探针全部可注入。真实 `@playwright/cli` + Chrome、真实 `run`/`smoke` 与 Windows 真机没有自动化覆盖——见 [`docs/06-ROADMAP.md`](06-ROADMAP.md) 的欠账表与 [`docs/11-FIELD-FEEDBACK.md`](11-FIELD-FEEDBACK.md)。
 
@@ -234,8 +234,8 @@ def render(data) -> str:       # 可选；没有就退回 indent=2 的 JSON
 4. `aatpy/cli/args.py`：`COMMAND_FLAGS` 加一行白名单（否则任何 `--x` 都会被当成未知参数）
 5. `tests-py/test_commands.py`（或新文件）：至少一条命令级行为测试
 6. [`docs/02-CLI-CONTRACT.md`](02-CLI-CONTRACT.md) 与 [`README.md`](../README.md) 的命令表
-7. `README.md` 与本文里的"21 个命令 / 567 测试 / 26 个测试文件"数字（`tools/check_docs.py` 会报错对账）
+7. `README.md` 与本文里的"21 个命令 / 592 测试 / 26 个测试文件"数字（`tools/check_docs.py` 会报错对账）
 8. 跑 `python3 tools/check_docs.py` 与 `python3 tools/check_drift.py`：命令表/参数白名单/词表/事件/关键章节词/版本页脚必须与代码一致
 9. 加断言/动作/事件/参数时，同步 `docs/02`（参数白名单与章节）、`docs/03`（断言/动作表）、`docs/04`（事件表）与内嵌 `SKILL_MD`
 
-> 最后核对：v0.9.0 · 2026-12-14 · 对应 aatpy 21 命令 / 567 测试
+> 最后核对：v0.9.0 · 2026-12-15 · 对应 aatpy 21 命令 / 592 测试

@@ -9,7 +9,7 @@
 | 浏览器驱动 | `browser.driver=cli`：`@playwright/cli`（命名会话，`do`/`login`/`recon` 共用）；`browser.driver=pytest`：Playwright Python 同步 API | Node + `@playwright/cli` / `playwright` |
 | 测试执行 | `runner.kind=playwright-node`（默认）：`@playwright/test`（Node 执行器）；`runner.kind=pytest`：pytest + `pytest-playwright` + `pytest-json-report` | Node + `@playwright/test` / `requirements-pytest.txt` |
 | 证据采集 | `support/evidence.py`（pytest）或 `support/evidence.ts`（Node）；`gen` 从 `aatpy/templates/` 拷贝 | 无（用 Playwright 的 `page`） |
-| 登录态交接 | `auth-state.json`（cookies + localStorage + sessionStorage）；Node 用 `support/auth.ts` 的 `addInitScript` 恢复；CLI 用 `apply_storage_state` | 无 |
+| 登录态交接 | `auth-state.json`（cookies + localStorage + sessionStorage）；Node 用 `support/auth.ts` 的 `addInitScript` 恢复；CLI 用 `apply_storage_state`（`addCookies` + `addInitScript`）；`recon` 的 pytest 驱动用 `new_context(storage_state=cookies+localStorage)` + `context.add_init_script` 恢复 sessionStorage（两驱动共享校验，缺失/坏文件不写 facts） | 无 |
 | 报告渲染 | markdown（`summary.md`）+ 自包含 HTML（`report.html`），含「准备步骤」 | 无（标准库 + 手写字符串） |
 | 输入解析 | 零依赖 zip + XML 解 `.xlsx` / `.docx` | 无（`zipfile` + `xml.etree`） |
 
@@ -81,7 +81,7 @@
 没有 adapter 契约测试。改完按这个顺序验：
 
 ```bash
-python3 tools/check.py          # 567 项 unittest（改到哪个模块就同步改它的测试）
+python3 tools/check.py          # 592 项 unittest（改到哪个模块就同步改它的测试）
 python3 tools/check_docs.py     # 文档 + 漂移检查（命令/参数/词表/事件/SKILL/版本）
 python3 -m aatpy version        # 21 个命令仍然齐全
 cd <一个临时工程>
@@ -101,4 +101,4 @@ python3 -m aatpy report --check # 闸门仍然拦得住
 
 静默降级是审计的天敌：日志与产物里看不出差别，结论就没法信。
 
-> 最后核对：v0.9.0 · 2026-12-14 · 对应 aatpy 21 命令 / 567 测试
+> 最后核对：v0.9.0 · 2026-12-15 · 对应 aatpy 21 命令 / 592 测试
