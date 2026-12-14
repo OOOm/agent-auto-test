@@ -1,7 +1,15 @@
 """准备步骤引用：把 login / recon 的 runId 关联进 `run` 结果与报告。
 
 `run` 的 `results.json` 可选带 `setup` 字段（additive，旧 results 无此键仍可读）；
-报告据此渲染「准备步骤」一节，回溯「这轮用例用的登录态/页面事实卡是哪次命令产出的」。
+报告据此渲染「准备步骤」一节与“最近准备步骤引用”说明（N2）。
+
+不变量（N2，行为不改）：
+- `setup.login` 只读当前 `.aat/login/state.json`（有非空 `runId` 即收录，含 `mode=save-only`）；
+  它代表项目最近一次成功 `login` 的产物；**不读/不校验本轮 `browser.authState`**，
+  不校验登录态是否仍有效或与当前会话匹配，不查 `.aat/logs` 历史、不做 mtime 排序。
+- `setup.recon` 只收录被 plan 引用到锚点（steps / 断言 anchorId）且有 `runId` 的 facts。
+- 两类都无 → 返回 None，`results.json` 不写 `setup`；它是“最近准备步骤引用”，
+  不是本轮实际使用了这些登录态/事实卡的证明。
 """
 import json
 from pathlib import Path
@@ -36,6 +44,8 @@ def collect_setup(root: Path, plan: dict | None) -> dict | None:
 
     只收录有非空 `runId` 的条目；两类都为空时返回 None（`results.json` 不写 setup 键）。
     facts 只收录被 plan 引用到锚点的那些（按 page 排序）。
+    login 只取当前 `state.json`（最近一次成功 login，含 save-only），不校验本轮
+    `browser.authState`/登录态有效性，也不查 logs 历史；详见模块 docstring。
     """
     root = Path(root)
     out: dict = {}

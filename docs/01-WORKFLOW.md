@@ -134,7 +134,7 @@ CLI 驱动默认**保持会话打开**（成功与失败都不 close）：已开
 |---|---|
 | 模型决策 | 跑全量还是冒烟（`--smoke`）；红了以后要不要重跑（重跑必须记理由） |
 | 命令 | `aatpy run` / `aatpy run --smoke`（或整条 `aatpy pipeline`）；`--run` 只接受字符串 run-id；`--driver` 显式覆盖 `runner.kind`（`pytest`→Python、`node`→Node，省略按 `runner.kind`；只选执行器、不重新生成用例，语义以 [`docs/02-CLI-CONTRACT.md`](02-CLI-CONTRACT.md) 为准）；`--headed`、`--no-ask` |
-| 产物 | `.aat/runs/<run-id>/results.json`（可选 `setup`：准备步骤引用）、`raw/`、`shots/`、`events/`、`test-results/`（trace）；Node 栈另有 `raw/playwright-report.json` |
+| 产物 | `.aat/runs/<run-id>/results.json`（可选 `setup`：最近准备步骤引用；不校验本轮 `browser.authState`）、`raw/`、`shots/`、`events/`、`test-results/`（trace）；Node 栈另有 `raw/playwright-report.json` |
 | 日志 | 只记命令本身（run-id 在产物路径里，`log list` 也能看到）；执行期证据在 `.aat/runs/<run-id>/`，不逐动作写 `browser.action` |
 | 失败退回 | exit 3 → 硬停（`env.site-unreachable` / `env.tests-missing` / `env.run-report-missing`）；exit 1 → 进阶段 7 |
 
@@ -144,7 +144,7 @@ CLI 驱动默认**保持会话打开**（成功与失败都不 close）：已开
 2. pytest 退出码不是 0/1（2 中断 / 3 内部错 / 4 用法 / 5 没收集到用例）→ `content.run-failed`（exit 1）；Node 执行器失败/超时 → `env.node-missing` / `env.node-timeout`
 3. 退出码 0/1 但收集到 0 条用例 → 同样 `content.run-failed`，**空跑不算成功**
 
-跑完后，若存在 `.aat/login/state.json` 或被 plan 引用到锚点的 `.aat/facts/*.json`（带 `runId`），`results.json` 会写可选 `setup` 字段；`report` 据此在「结果」之后、「失败归因」之前输出「准备步骤（setup）」一节（列出 login/recon 的 runId 与 browserSessionId）。
+跑完后，若存在 `.aat/login/state.json` 或被 plan 引用到锚点的 `.aat/facts/*.json`（带 `runId`），`results.json` 会写可选 `setup` 字段；它是**最近准备步骤引用**：`setup.login` 取项目最近一次成功 `login`（含 `--save-only`）的 `state.json`，不校验本轮 `browser.authState`，也不代表本轮实际使用了这些登录态/事实卡。`report` 据此在「结果」之后、「失败归因」之前输出「准备步骤（setup）」一节（列出 login/recon 的 runId 与 browserSessionId），有 setup 时附说明。
 
 ## 阶段 7 · 归因（第二次人可介入的机会）
 
@@ -222,4 +222,4 @@ CLI 驱动默认**保持会话打开**（成功与失败都不 close）：已开
 我不想动的东西：[例如"不装依赖""不改 .aat/config.json 的账号"]
 ```
 
-> 最后核对：v0.9.0 · 2026-12-15 · 对应 aatpy 21 命令 / 592 测试
+> 最后核对：v0.9.0 · 2026-12-15 · 对应 aatpy 21 命令 / 618 测试

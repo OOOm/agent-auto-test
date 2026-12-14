@@ -115,9 +115,9 @@
 
 ## 运行期证据边界（`run` / `smoke`）
 
-`run` / `smoke` 的用例执行由 Playwright 直接驱动（pytest 或 Node），**不逐动作写 `browser.action`**：执行期证据在 `.aat/runs/<runId>/`（`raw/`、`shots/`、`events/`、`test-results/`、`results.json`），由 `report` 归档进 `test-report/evidence/`。`results.json` 的 `collectError.stderr`/`cases[].error` 在 `run` 写盘前清洗；`report` 只对复制到 `test-report/evidence/events` 的 JSONL 与 `summary.md`/`report.html` 再脱敏。**N7 原始证据边界（不自动脱敏）**：`.aat/runs/<id>/raw/`（pytest `raw/report.json`、Node `raw/playwright-report.json`）、`test-results/` 原始附件、`trace.zip`、截图、`shots/index.jsonl`（含 shot 标签）与 `results.json` 的 `cases[].shotIndex[].label`、`test-report/evidence/shots/index.jsonl`（`report` 原样 copy）、Node 写入的 `.aat/runs/<id>/events/*.jsonl`，以及用户 plan/smoke pages 输入与非 URL `--name`/`--save` 均保留原文；`.aat/` 与 `test-report/` 外发前自审。准备步骤（`login` / `recon`）通过 `results.json.setup` + 报告「准备步骤」一节引用它的 `runId` / `browserSessionId`，把「这轮用例关联的登录态/事实卡是哪次命令产出的」串起来（见 [`docs/03-DATA-MODEL.md`](03-DATA-MODEL.md)）。
+`run` / `smoke` 的用例执行由 Playwright 直接驱动（pytest 或 Node），**不逐动作写 `browser.action`**：执行期证据在 `.aat/runs/<runId>/`（`raw/`、`shots/`、`events/`、`test-results/`、`results.json`），由 `report` 归档进 `test-report/evidence/`。`results.json` 的 `collectError.stderr`/`cases[].error` 在 `run` 写盘前清洗；`report` 只对复制到 `test-report/evidence/events` 的 JSONL 与 `summary.md`/`report.html` 再脱敏。**N7 原始证据边界（不自动脱敏）**：`.aat/runs/<id>/raw/`（pytest `raw/report.json`、Node `raw/playwright-report.json`）、`test-results/` 原始附件、`trace.zip`、截图、`shots/index.jsonl`（含 shot 标签）与 `results.json` 的 `cases[].shotIndex[].label`、`test-report/evidence/shots/index.jsonl`（`report` 原样 copy）、Node 写入的 `.aat/runs/<id>/events/*.jsonl`，以及用户 plan/smoke pages 输入与非 URL `--name`/`--save` 均保留原文；`.aat/` 与 `test-report/` 外发前自审。准备步骤（`login` / `recon`）通过 `results.json.setup` + 报告「准备步骤」一节引用它的 `runId` / `browserSessionId`，把「这轮用例关联的登录态/事实卡是哪次命令产出的」串起来（最近准备步骤引用；边界见下；见 [`docs/03-DATA-MODEL.md`](03-DATA-MODEL.md)）。
 
-> 口径说明（setup 的边界）：`setup.login` 取**项目最近一次**成功 `login` / `login --save-only` 的 `state.json`（不校验本轮是否配置了 `browser.authState`）；`setup.recon` 只收录被 plan 引用到锚点且有 `runId` 的事实卡。它是「最近准备步骤引用」，不是「本轮实际用到的登录态证明」。
+> 口径说明（setup 的边界）：准备步骤（`setup`）是“最近准备步骤引用”：`setup.login` 取项目最近一次成功 `login`（含 `login --save-only`）写入的 `.aat/login/state.json`，不校验本轮 `browser.authState` 或登录态是否仍有效；`setup.recon` 只收录被 plan 引用到锚点且有 `runId` 的事实卡。它不代表本轮实际使用了这些登录态/事实卡。
 
 ## 必需字段
 
@@ -208,4 +208,4 @@ AI 辅助测试最难的验收不是"跑通了"，而是"跑通了这件事可�
 
 三种说法的可证伪程度，决定这套东西能不能进生产流程。
 
-> 最后核对：v0.9.0 · 2026-12-15 · 对应 aatpy 21 命令 / 592 测试
+> 最后核对：v0.9.0 · 2026-12-15 · 对应 aatpy 21 命令 / 618 测试

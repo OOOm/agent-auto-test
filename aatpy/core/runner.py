@@ -59,7 +59,7 @@ def fingerprint(config: dict) -> dict:
     except Exception:
         pw = "unknown"
     return {
-        "node": sys.version.split()[0],
+        "python": sys.version.split()[0],
         "runner": f"pytest-playwright/{pw}",
         "browser": (config.get("browser") or {}).get("channel", "chrome"),
         "os": f"{platform.system().lower()}-{platform.machine()}",

@@ -236,7 +236,7 @@ aatpy session adopt --name 查询冒烟    # 把当前目录改名并挪进 sess
 `doctor` 里 `browser-driver` 报"原生扩展被应用控制策略拦截" → 那是 Playwright Python 栈需要的 greenlet 被拦。
 新建工程默认就是 Node 栈：`browser.driver=cli` + `runner.kind=playwright-node`（都不需要 greenlet；离线包随包 node/）。
 老工程检查 `.aat/config.json`：`browser.driver` 要是 `cli`、`runner.kind` 要是 `playwright-node`；
-`browser.cli` 默认 `npx -y @playwright/cli`，离线时改成随包/本机路径。
+`browser.cli` 默认 `npx -y @playwright/cli`；随包/离线环境由 `AATPY_NODE` 指向 `node_modules`（离线包/启动器写入，`vendored_cli()` 优先用 `<AATPY_NODE>/@playwright/cli/playwright-cli.js`），**不会自动改 `browser.cli`**；非随包环境才需 Node/npx 或显式把 `browser.cli` 配成本机已装路径。
 只有坚持 Python 栈（`runner.kind=pytest`）时才需要 `requirements-pytest.txt` 的依赖（需联网或自备 wheels），
 公司机被拦时把包根 `IT-WHITELIST.md` 给 IT 按哈希放行 —— 但改走 Node 栈不需要 IT 动作。
 
@@ -354,10 +354,10 @@ python -m aatpy %*
 
 
 def write_launchers(dest: Path) -> list[str]:
-    (dest / "aatpy.sh").write_text(LAUNCHER_SH, encoding="utf-8")
-    (dest / "aatpy.sh").chmod(0o755)
-    (dest / "aatpy.cmd").write_text(LAUNCHER_CMD, encoding="utf-8", newline="\r\n")
-    return ["aatpy.sh", "aatpy.cmd"]
+    for name in LAUNCHER_NAMES:
+        (dest / name).write_text(LAUNCHER_SH if name.endswith(".sh") else LAUNCHER_CMD, encoding="utf-8", newline="\r\n" if name.endswith(".cmd") else None)
+        if name.endswith(".sh"): (dest / name).chmod(0o755)
+    return list(LAUNCHER_NAMES)
 
 
 def run(ctx):
@@ -472,3 +472,8 @@ def render(d):
                      "没有 .venv 时退回系统 python3；Python 执行器可选：pip install -r requirements-pytest.txt"
                      "（需联网或自备 wheels）；加 --with-venv 可把当前 .venv 一起复制）")
     return "\n".join(lines)
+
+
+# 启动器名称的唯一代码常量（N6：check_drift 的 INSTALL_ASSET_MAP 从这里取 install 实际；
+# 放在文件末尾以保持既有行号引用（如 install.py:448）不漂移）
+LAUNCHER_NAMES = ("aatpy.sh", "aatpy.cmd")

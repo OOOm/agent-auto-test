@@ -6,7 +6,8 @@ import tempfile
 import unittest
 from pathlib import Path
 
-from aatpy.core.report import check, render_markdown
+from aatpy.core import runner as core_runner
+from aatpy.core.report import check, python_version, render_markdown
 from aatpy.core.report_html import render as render_html
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -14,7 +15,7 @@ RUN_ID = "20261211-100000-abcd"
 
 RUN = {
     "schemaVersion": 1, "runId": RUN_ID, "startedAt": "2026-12-11T10:00:00+08:00", "durationMs": 1200,
-    "fingerprint": {"os": "windows-amd64", "browser": "chrome", "runner": "pytest-playwright/1.66", "node": "3.12.14"},
+    "fingerprint": {"os": "windows-amd64", "browser": "chrome", "runner": "pytest-playwright/1.66", "python": "3.12.14"},
     "evidence": {"enabled": True, "source": "runner"},
     "summary": {"total": 2, "passed": 1, "failed": 1, "skipped": 0, "flaky": 0},
     "cases": [
@@ -38,7 +39,7 @@ def triage(rid=RUN_ID, klass="A"):
 
 EMPTY_RUN = {
     "schemaVersion": 1, "runId": "20261211-110000-abcd", "startedAt": "2026-12-11T11:00:00+08:00", "durationMs": 0,
-    "fingerprint": {"os": "windows-amd64", "browser": "chrome", "runner": "pytest-playwright/1.66", "node": "3.12.14"},
+    "fingerprint": {"os": "windows-amd64", "browser": "chrome", "runner": "pytest-playwright/1.66", "python": "3.12.14"},
     "evidence": {"enabled": False, "source": "runner"},
     "summary": {"total": 0, "passed": 0, "failed": 0, "skipped": 0, "flaky": 0},
     "cases": [],
@@ -214,6 +215,114 @@ class EvidenceArchiveTest(unittest.TestCase):
             self.assertTrue((root / "test-report/evidence/events/CASE-01.jsonl").exists())
             summary = (root / "test-report/summary.md").read_text(encoding="utf-8")
             self.assertIn("(evidence/events/CASE-01.jsonl)", summary)
+
+
+class FingerprintTest(unittest.TestCase):
+    """D1–D3：新结果写 python；读取 python→旧 node→-；HTML/Markdown 共用。"""
+
+    def test_python_version_priority_and_fallback(self):
+        self.assertEqual(python_version({"fingerprint": {"python": "3.12.14"}}), "3.12.14")
+        self.assertEqual(python_version({"fingerprint": {"node": "3.11.9"}}), "3.11.9", "旧结果回退 node")
+        self.assertEqual(python_version({"fingerprint": {"python": "3.12.14", "node": "3.11.9"}}),
+                         "3.12.14", "两者都有时 python 优先")
+        self.assertEqual(python_version({"fingerprint": {}}), "-")
+        self.assertEqual(python_version({}), "-")
+        self.assertEqual(python_version({"fingerprint": {"python": None, "node": "3.11.9"}}), "3.11.9")
+
+    def test_runner_fingerprint_writes_python_only(self):
+        fp = core_runner.fingerprint({})
+        self.assertIn("python", fp)
+        self.assertNotIn("node", fp, "新结果不写 node（不双写）")
+        self.assertEqual(fp["python"], sys.version.split()[0])
+
+    def test_markdown_shows_python_and_legacy_node(self):
+        self.assertIn("Python 3.12.14", render_markdown(RUN, triage(), PLAN))
+        legacy = json.loads(json.dumps(RUN))
+        legacy["fingerprint"] = {"os": "x", "browser": "chrome", "runner": "r", "node": "3.11.9"}
+        self.assertIn("Python 3.11.9", render_markdown(legacy, triage(), PLAN))
+        both = json.loads(json.dumps(legacy))
+        both["fingerprint"]["python"] = "3.13.0"
+        self.assertIn("Python 3.13.0", render_markdown(both, triage(), PLAN))
+        none = json.loads(json.dumps(RUN))
+        none["fingerprint"] = {"os": "x", "browser": "chrome", "runner": "r"}
+        self.assertIn("Python -", render_markdown(none, triage(), PLAN))
+
+    def test_html_shows_python_and_legacy_node(self):
+        self.assertIn("Python 3.12.14", render_html(RUN, triage(), PLAN, [], True))
+        legacy = json.loads(json.dumps(RUN))
+        legacy["fingerprint"] = {"os": "x", "browser": "chrome", "runner": "r", "node": "3.11.9"}
+        self.assertIn("Python 3.11.9", render_html(legacy, triage(), PLAN, [], True))
+        both = json.loads(json.dumps(legacy))
+        both["fingerprint"]["python"] = "3.13.0"
+        html = render_html(both, triage(), PLAN, [], True)
+        self.assertIn("Python 3.13.0", html)
+        none = json.loads(json.dumps(RUN))
+        none["fingerprint"] = {"os": "x", "browser": "chrome", "runner": "r"}
+        self.assertIn("Python -", render_html(none, triage(), PLAN, [], True))
+
+
+class SetupNoticeTest(unittest.TestCase):
+    """N2：有 setup 时 Markdown/HTML 说明；无 setup 输出不变（无说明/无空节）。"""
+
+    def _run_with_setup(self):
+        run = json.loads(json.dumps(RUN))
+        run["setup"] = {
+            "login": {"runId": "R-LOGIN", "browserSessionId": "bs-0123456789ab",
+                      "browserSession": "login", "save": "auth-state.json", "mode": "save-only"},
+            "recon": [{"page": "order-list", "runId": "R-FACTS", "browserSessionId": "bs-0123456789ab",
+                       "path": ".aat/facts/order-list.json"}],
+        }
+        return run
+
+    def test_markdown_setup_notice_and_position(self):
+        md = render_markdown(self._run_with_setup(), triage(), PLAN)
+        for tok in ("最近准备步骤引用", "不校验本轮 `browser.authState`", "不代表本轮实际使用了它们",
+                    "login --save-only", ".aat/login/state.json", "有 `runId`"):
+            self.assertIn(tok, md)
+        self.assertLess(md.index("## 结果"), md.index("## 准备步骤（setup）"))
+        self.assertLess(md.index("## 准备步骤（setup）"), md.index("最近准备步骤引用"))
+        self.assertLess(md.index("最近准备步骤引用"), md.index("## 失败归因"))
+
+    def test_html_setup_notice_and_position(self):
+        html = render_html(self._run_with_setup(), triage(), PLAN, [], True)
+        self.assertIn('<p class="hint">准备步骤是<strong>最近准备步骤引用</strong>', html)
+        for tok in ("不校验本轮 <code>browser.authState</code>", "不代表本轮实际使用了它们",
+                    "login --save-only", ".aat/login/state.json"):
+            self.assertIn(tok, html)
+        self.assertLess(html.index("</ul>"), html.index("最近准备步骤引用"))
+        self.assertLess(html.index("最近准备步骤引用"), html.index("<h2>失败归因</h2>"))
+
+    def test_without_setup_output_has_no_notice(self):
+        md = render_markdown(RUN, triage(), PLAN)
+        html = render_html(RUN, triage(), PLAN, [], True)
+        self.assertNotIn("准备步骤", md)
+        self.assertNotIn("最近准备步骤引用", md)
+        self.assertNotIn("准备步骤", html)
+        self.assertNotIn("最近准备步骤引用", html)
+
+
+class LegacyCliTest(unittest.TestCase):
+    """旧结果只有 fingerprint.node 时，report 命令端到端仍可渲染。"""
+
+    def test_report_reads_legacy_node_result(self):
+        legacy = json.loads(json.dumps(RUN))
+        legacy["fingerprint"] = {"os": "x", "browser": "chrome", "runner": "r", "node": "3.11.9"}
+        with tempfile.TemporaryDirectory() as d:
+            root = Path(d)
+            run_dir = root / ".aat" / "runs" / RUN_ID
+            (run_dir / "shots").mkdir(parents=True)
+            (run_dir / "shots" / "CASE-01-01-001.png").write_bytes(b"\x89PNG\r\n\x1a\n")
+            (run_dir / "results.json").write_text(json.dumps(legacy), encoding="utf-8")
+            (root / ".aat/triage.json").write_text(json.dumps(triage()), encoding="utf-8")
+            (root / "plan.json").write_text(json.dumps(PLAN), encoding="utf-8")
+            r = subprocess.run([sys.executable, "-m", "aatpy", "report", "--html", "--json"],
+                               cwd=root, capture_output=True, text=True, env={"PYTHONPATH": str(ROOT)})
+            self.assertEqual(r.returncode, 0, r.stderr)
+            summary = (root / "test-report/summary.md").read_text(encoding="utf-8")
+            html = (root / "test-report/report.html").read_text(encoding="utf-8")
+        self.assertIn("Python 3.11.9", summary)
+        self.assertIn("Python 3.11.9", html)
+        self.assertNotIn("fingerprint.node", summary)
 
 
 if __name__ == "__main__":

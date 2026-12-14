@@ -99,7 +99,7 @@ $ echo $?
 | `baseUrl` | `run` / `doctor`（target 探针） | 无 | 探活（连不上 exit 3）+ 透传 `--base-url` 给 pytest / 生成 `playwright.config.ts` |
 | `browser.driver` | `recon` / `doctor` / `do` / `login` 用哪个驱动 | `cli` | `cli` = `@playwright/cli`（不依赖 greenlet）；`pytest` = Playwright Python；其它值 doctor 阻塞 |
 | `runner.kind` | `gen` / `run` / `doctor` 用哪个执行器 | `playwright-node` | `playwright-node` 生成 TS 用例并用 `@playwright/test` 跑；`pytest` 生成 pytest 用例；其它值 doctor 阻塞 |
-| `browser.cli` | `driver=cli` 时用的命令 | `npx -y @playwright/cli` | 默认 `npx -y @playwright/cli`；`AATPY_NODE` 指向随包 `node_modules` 时 `vendored_cli` 优先用 `<AATPY_NODE>/@playwright/cli/playwright-cli.js`，否则按本项/本机路径；会话名以 `-s=<名>` 插在子命令前 |
+| `browser.cli` | `driver=cli` 时用的命令 | `npx -y @playwright/cli` | 默认 `npx -y @playwright/cli`；`AATPY_NODE` 指向随包 `node_modules` 时 `vendored_cli` 优先用 `<AATPY_NODE>/@playwright/cli/playwright-cli.js`，否则按本项/本机路径；离线包/启动器写 `AATPY_NODE`，**不会自动改 `browser.cli`**；会话名以 `-s=<名>` 插在子命令前 |
 | `browser.cliSession` | `do` / `login` / `recon` / `doctor` | `default` | 浏览器会话默认名；必须是非空字符串，否则 `content.config-bad` |
 | `browser.timeout` | CLI 单步超时（秒） | 120 | 传给 `CliDriver` |
 | `browser.channel` | `recon` / `run` / `plan fill`（标注图） | `chrome` | 没有 Chrome 时改 `msedge` |
@@ -301,7 +301,7 @@ aatpy run [--smoke] [--run <run-id>] [--driver <node|pytest>] [--headed] [--no-a
 - `--run`：指定 run-id（默认 `<YYYYMMDD-HHMMSS>-<4hex>`）；只写 `--run` 不给值 → `usage.bad-value`（exit 2），不会被当成布尔
 - `--driver`：**显式覆盖** `runner.kind`——`pytest` 走 Python 执行器、`node` 强制 Node 执行器；省略按 `runner.kind`；其它值（含只写 `--driver` 不给值）→ `usage.bad-value`。它只覆盖本次执行器选择，不重新生成用例：`--driver pytest` 需要 `runner.kind=pytest` 生成的 `tests/test_*.py`，`--driver node` 需要 Node 生成物（`.spec.ts` + `playwright.config.ts`）
 - `--headed`：显示浏览器窗口；`--no-ask`：交互终端里不再询问"要不要看过程"
-- **准备步骤引用**：当存在 `.aat/login/state.json` 或 plan 引用到锚点的 `.aat/facts/*.json`（且带 `runId`）时，`results.json` 额外写 `setup`（`login` / `recon`），没有则**不写该键**（旧形状不变）
+- **准备步骤引用**（最近准备步骤引用）：当存在 `.aat/login/state.json` 或 plan 引用到锚点的 `.aat/facts/*.json`（且带 `runId`）时，`results.json` 额外写 `setup`（`login` / `recon`），没有则**不写该键**（旧形状不变）；`setup.login` 取最近一次成功 login 的 `state.json`（含 `--save-only`），不校验本轮 `browser.authState`；它是最近准备步骤引用，不是本轮实际使用证明（见 [docs/04-AUDIT-LOG.md](04-AUDIT-LOG.md)）
 - pytest 拼出的命令：`python -m pytest <testDir> -q --json-report --json-report-file=<raw/report.json> -p no:cacheprovider [--output=<run>/test-results] [--tracing=…] [--browser-channel=chrome] [--base-url=…] [-m smoke]`
 - Node 拼出的命令：`node node_modules/@playwright/test/cli.js test [--headed] --output=<run>/test-results --reporter=json`（项目/随包没有 `cli.js` 时回退 `npx playwright test`）
 - 追踪参数优先读 `runner.options.tracing`；只写了旧键 `runner.options.trace` 仍生效，但 stderr 会提示迁移
@@ -366,7 +366,7 @@ aatpy report [--run <run-id>] [--html] [--check] [--json]
 ```
 
 - 写 `<report.outDir>/summary.md`（默认 `test-report/summary.md`）；`--html` 额外写 `report.html`（自包含、零外链）
-- **准备步骤**：`results.json` 带 `setup` 时，报告在「结果」之后、「失败归因」之前渲染 `## 准备步骤（setup）`（HTML 为 `<h2>准备步骤</h2>`），列出 login / recon 的 run-id 与 browserSessionId；无 `setup` 时输出与旧版一致
+- **准备步骤**：`results.json` 带 `setup` 时，报告在「结果」之后、「失败归因」之前渲染 `## 准备步骤（setup）`（HTML 为 `<h2>准备步骤</h2>`），列出 login / recon 的 run-id 与 browserSessionId，并在列表后附说明：准备步骤是最近准备步骤引用，`setup.login` 取最近一次成功 login 的 `.aat/login/state.json`，不校验本轮 `browser.authState`；页面事实卡只列被 plan 引用到锚点且有 `runId` 的项；不代表本轮实际使用；无 `setup` 时输出与旧版一致（无说明/无空节）
 - 证据跟着报告走：`.aat/runs/<id>/shots/`、`events/`（复制前再脱敏一次）、`test-results/**/trace.zip` → `<outDir>/evidence/{shots,events,traces}/`
 - 不写 `--html` 时会删掉上一轮遗留的 `report.html`，并在 `htmlNotice` 里说明
 - `--check`：有 `problems` → exit 1；不加 `--check` 时只渲染，不拦
@@ -680,4 +680,4 @@ aatpy status [--json]
 9. **`requirements-pytest.txt` 只随包提供清单**：Python 栈依赖仍需联网或自备 wheels（离线包只带默认 Node 栈的 `node/node_modules`）
 10. **页面文本与执行期原始证据边界（N7；Owner-Agent 已接受，不豁免 R10）**：页面正文（`do snapshot` 节点文本、facts 锚点 `name`/`locator`、explore 文本的非 URL 部分）按业务数据保留；`recon --url` 的 path 段保留（定位需要）；`.aat/runs/<id>/raw/`（pytest `raw/report.json`、Node `raw/playwright-report.json`）、`test-results/` 原始附件、`trace.zip`、截图、`shots/index.jsonl` 与 `results.json` 的 `cases[].shotIndex[].label`、复制后的 `test-report/evidence/shots/index.jsonl`、Node 原始 `.aat/runs/<id>/events`、用户 plan/smoke 输入及其派生标签均保留原文（不自动脱敏）；`report` 只对复制到 `test-report/evidence/events` 的 JSONL 与 `summary.md`/`report.html` 再脱敏；`results.json` 的 `collectError.stderr`/`cases[].error` 在 `run` 写盘前清洗；`.aat/` 与 `test-report/` 外发前自审
 
-> 最后核对：v0.9.0 · 2026-12-15 · 对应 aatpy 21 命令 / 592 测试
+> 最后核对：v0.9.0 · 2026-12-15 · 对应 aatpy 21 命令 / 618 测试

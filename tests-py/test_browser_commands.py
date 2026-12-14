@@ -2120,8 +2120,106 @@ class SetupRefsTest(FakeCliBase):
         html = (self.root / data["htmlPath"]).read_text(encoding="utf-8")
         self.assertIn("<h2>准备步骤</h2>", html)
         self.assertIn("R-LOGIN", html)
+        self.assertIn("最近准备步骤引用", md)
+        self.assertIn("最近准备步骤引用", html)
+        self.assertIn("不校验本轮", md)
+        self.assertIn("不校验本轮", html)
 
+    def test_setup_login_ignores_current_auth_state_and_config(self):
+        from aatpy.core.report import render_markdown
+        self._write_login_state("R-LOGIN")
+        plan = self._plan("anchor-a-1")
+        write_json(self.root / ".aat" / "config.json", {"browser": {"authState": "missing-auth-state.json"}})
+        setup = collect_setup(self.root, plan)
+        self.assertEqual(setup["login"]["runId"], "R-LOGIN", "不校验浏览器 authState 路径是否存在")
+        # 配置指向另一份存在的 state：仍取项目最近一次 login 的 .aat/login/state.json
+        write_json(self.root / "other-auth-state.json", {"cookies": [], "origins": []})
+        write_json(self.root / ".aat" / "config.json", {"browser": {"authState": "other-auth-state.json"}})
+        self.assertEqual(collect_setup(self.root, plan)["login"]["runId"], "R-LOGIN")
+        # 完全不配置 browser.authState 也不影响
+        (self.root / ".aat" / "config.json").unlink()
+        setup = collect_setup(self.root, plan)
+        self.assertEqual(setup["login"]["runId"], "R-LOGIN")
+        md = render_markdown({
+            "schemaVersion": 1, "runId": "R1", "fingerprint": {}, "summary": {"total": 0},
+            "cases": [], "setup": setup,
+        }, None, plan)
+        self.assertIn("R-LOGIN", md)
+        self.assertNotIn("missing-auth-state.json", md)
+        self.assertNotIn("other-auth-state.json", md)
 
+    def test_setup_login_uses_latest_state_and_save_only(self):
+        self._write_login_state("R-OLD")
+        write_json(self.root / ".aat" / "login" / "state.json", {
+            "schemaVersion": 1, "savedAt": "2026-12-14T21:00:00+08:00", "runId": "R-NEW",
+            "browserSessionId": browser_session_id("login"), "browserSession": "login",
+            "save": "auth-state.json", "mode": "save-only", "url": LOGIN_URL,
+        })
+        logs = self.root / ".aat" / "logs"
+        logs.mkdir(parents=True, exist_ok=True)
+        (logs / "old.jsonl").write_text(json.dumps({"event": "command.start", "command": "login",
+                                                    "runId": "R-OLD"}) + "\n", encoding="utf-8")
+        setup = collect_setup(self.root, self._plan("anchor-a-1"))
+        self.assertEqual(setup["login"]["runId"], "R-NEW", "state.json 即最近一次成功 login 的产物")
+        self.assertEqual(setup["login"]["mode"], "save-only", "login --save-only 被收录")
+        self.assertNotIn("R-OLD", json.dumps(setup), "不在 .aat/logs 找旧 login")
+
+    def test_setup_login_without_run_id_has_no_setup_or_report_section(self):
+        from aatpy.core.report import render_markdown
+        from aatpy.core.report_html import render as render_html
+        write_json(self.root / ".aat" / "login" / "state.json", {"schemaVersion": 1, "runId": None})
+        plan = self._plan("anchor-a-1")
+        self.assertIsNone(collect_setup(self.root, plan))
+        bare = {
+            "schemaVersion": 1, "runId": "R1", "startedAt": "2026-12-14T10:00:00+08:00",
+            "fingerprint": {"python": "3.12.14"}, "evidence": {"enabled": True, "source": "runner"},
+            "summary": {"total": 1, "passed": 1, "failed": 0, "skipped": 0, "flaky": 0},
+            "cases": [{"id": "CASE-01", "title": "可用", "status": "passed", "durationMs": 1}],
+        }
+        md = render_markdown(bare, None, plan)
+        html = render_html(bare, None, plan, [], True)
+        self.assertNotIn("准备步骤", md)
+        self.assertNotIn("最近准备步骤引用", md)
+        self.assertNotIn("准备步骤", html)
+        self.assertNotIn("最近准备步骤引用", html)
+
+    def test_report_setup_explanation_markdown_and_html(self):
+        from aatpy.core.report import render_markdown
+        from aatpy.core.report_html import render as render_html
+        plan = self._plan("anchor-a-1")
+        run = {
+            "schemaVersion": 1, "runId": "R-RUN", "startedAt": "2026-12-14T10:00:00+08:00",
+            "durationMs": 10, "fingerprint": {"os": "darwin", "browser": "chrome", "runner": "x",
+                                              "python": "3.12.14"},
+            "evidence": {"enabled": True, "source": "runner"},
+            "summary": {"total": 1, "passed": 1, "failed": 0, "skipped": 0, "flaky": 0},
+            "cases": [{"id": "CASE-01", "title": "可用", "status": "passed", "durationMs": 1}],
+            "setup": {
+                "login": {"runId": "R-LOGIN", "browserSessionId": "bs-0123456789ab",
+                          "browserSession": "login", "save": "auth-state.json",
+                          "savedAt": "2026-12-14T20:30:00+08:00", "mode": "save-only"},
+                "recon": [{"page": "order-list", "runId": "R-FACTS",
+                           "browserSessionId": "bs-0123456789ab",
+                           "path": ".aat/facts/order-list.json"}],
+            },
+        }
+        md = render_markdown(run, None, plan)
+        for tok in ("最近准备步骤引用", "不校验本轮 `browser.authState`", "不代表本轮实际使用了它们",
+                    "页面事实卡只列被 plan 引用到锚点且有 `runId` 的项"):
+            self.assertIn(tok, md)
+        self.assertLess(md.index("## 结果"), md.index("## 准备步骤（setup）"))
+        self.assertLess(md.index("## 准备步骤（setup）"), md.index("最近准备步骤引用"))
+        self.assertLess(md.index("最近准备步骤引用"), md.index("## 失败归因"))
+        html = render_html(run, None, plan, [], True)
+        self.assertIn('<p class="hint">准备步骤是<strong>最近准备步骤引用</strong>', html)
+        self.assertIn("不校验本轮 <code>browser.authState</code>", html)
+        self.assertIn("不代表本轮实际使用了它们", html)
+        self.assertLess(html.index("</ul>"), html.index("最近准备步骤引用"))
+        self.assertLess(html.index("最近准备步骤引用"), html.index("<h2>失败归因</h2>"))
+        bare = dict(run)
+        bare.pop("setup")
+        self.assertNotIn("准备步骤", render_markdown(bare, None, plan))
+        self.assertNotIn("最近准备步骤引用", render_html(bare, None, plan, [], True))
 
 
 # ================================================================ recon pytest auth-state（ATO-2026-003）

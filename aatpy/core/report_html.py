@@ -1,6 +1,8 @@
 """HTML 报告：纯函数、零外部资源（照 Node 版 report-html 的骨架，精简版）。"""
 from html import escape
 
+from aatpy.core.report import python_version
+
 CSS = """
 :root{--fg:#1f2328;--muted:#57606a;--line:#d8dee4;--soft:#f6f8fa;--ok:#1a7f37;--bad:#cf222e}
 *{box-sizing:border-box}
@@ -41,7 +43,7 @@ def _pill(status: str) -> str:
 
 
 def _setup_html(run: dict) -> str:
-    """准备步骤（`results.json.setup`）；没有 setup 时返回空串，输出与旧版一致。"""
+    """准备步骤（`results.json.setup`）+“最近准备步骤引用”说明；无 setup 返回空串，输出旧版一致。"""
     setup = run.get("setup")
     if not isinstance(setup, dict) or not setup:
         return ""
@@ -63,7 +65,11 @@ def _setup_html(run: dict) -> str:
                      f"run-id <code>{_e(item['runId'])}</code>{_e(tail)}</li>")
     if not items:
         return ""
-    return "<h2>准备步骤</h2>\n<ul>" + "".join(items) + "</ul>"
+    hint = ('准备步骤是<strong>最近准备步骤引用</strong>；登录取项目最近一次成功 <code>login</code>'
+            '（含 <code>login --save-only</code>）的 <code>.aat/login/state.json</code>，不校验本轮 '
+            '<code>browser.authState</code> 或登录态是否仍有效；页面事实卡只列被 plan 引用到锚点且有 '
+            '<code>runId</code> 的项；不代表本轮实际使用了它们。')
+    return "<h2>准备步骤</h2>\n<ul>" + "".join(items) + "</ul>\n" + f'<p class="hint">{hint}</p>'
 
 
 def render(run: dict, triage: dict | None, plan: dict | None, problems: list[str], check_requested: bool) -> str:
@@ -76,7 +82,7 @@ def render(run: dict, triage: dict | None, plan: dict | None, problems: list[str
         for k, v in [
             ("run-id", run.get("runId")),
             ("功能", feature),
-            ("环境", f"{f.get('os', '-')} · {f.get('browser', '-')} · {f.get('runner', '-')} · Python {f.get('node', '-')}"),
+            ("环境", f"{f.get('os', '-')} · {f.get('browser', '-')} · {f.get('runner', '-')} · Python {python_version(run)}"),
             ("开始时间", run.get("startedAt")),
         ]
     )

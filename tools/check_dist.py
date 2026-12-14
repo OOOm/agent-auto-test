@@ -16,7 +16,8 @@ ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT))
 
 PREFIX = "aatpy/cli/commands/"
-REQUIRED = ("requirements.txt", "requirements-pytest.txt", "install.cmd", "aatpy.cmd", "USAGE.md", "SKILL.md")
+REQUIRED = ("SKILL.md", "USAGE.md", "DATA-MODEL.md", "CLI-CONTRACT.md",
+            "requirements.txt", "requirements-pytest.txt", "install.cmd", "aatpy.cmd", "IT-WHITELIST.md")
 
 # 目标机（win32）离线安装必须能在 wheels/ 里找到的包；
 # colorama 是 pytest 的 win32 条件依赖——v0.3.2 就是漏了它，Windows 上装不上。

@@ -150,6 +150,18 @@
 - **docs/06 / docs/02 / 残差**：`#8` 按 `AATPY_NODE` 优先 / 默认 `npx` / 不自动改 `browser.cli` 校正；`docs/02` 删除 G5 缺口并把原 #10→#9、#11→#10（已知缺口 1–10）；`docs/02` 的 `browser.cli` 行补 `AATPY_NODE` 优先；G5 移出“已登记延后”并新增“已关闭（保留记录）”；新增 **N10**（`SKILL_MD` 的 `browser.cli` / `AATPY_NODE` 文案残差，forbidden `aatpy/**`）与 **N11**（lock `devDependencies` 漂移，owner+trigger）；N9/N7/N8/R3b/N6 原文保留，N2 不纳入/原文不动。
 - 验证：`check.py` 592 tests OK；`check_docs.py` 0 问题；`check_drift.py` / `check_labels.py` OK；`check_install.py` 无 dist 跳过；`render_arch.py` 两次重跑零 diff；SVG XML / HTML 图链 / 旧词 grep / 人工视觉核对；范围 15 files（全部 allowed_paths）。
 
+### ATO-2026-005 质量与语义收口（2026-12-15）
+
+对应 Mission #101 / Task #102（bugfix / low / A1；单 PR）。版本保持 **0.9.0**；无 tag/Release、无 `dist/`、无新依赖/命令/参数/配置/事件/测试文件；测试 **592 → 618**（26 个测试文件 / 21 命令 / 0.9.0）；R1–R10 脱敏/报告边界不变。
+
+- **fingerprint 键名修正**：`runner.fingerprint()` 新写 **`python`**（值仍 `sys.version.split()[0]`），新结果不含 `node`；`report` / `report_html` 共用 `python_version(run)` 按 **`python` → 旧 `node` → `-`** 回退读取（两者都有时 `python` 优先；旧 run 原样可读）；`results.json` / `plan` 的 `schemaVersion` 保持 **1**；不双写、不迁移旧 run；Node 执行器不变（无 Python 字段 → `Python -`）；docs/03 示例与“版本与迁移”、docs/05、`test_report.py`/`test_run.py`、历史结果 e2e 同步；docs/06 欠账 #1 关闭。
+- **N2 `setup.login` 语义固化（零行为变更）**：明确 `setup.login` 取项目最近一次成功 `login`（含 `login --save-only`）写入的 `.aat/login/state.json`，**不校验本轮 `browser.authState`** 或登录态是否仍有效；`setup.recon` 只收被 plan 引用到锚点且有 `runId` 的事实卡；`collect_setup` 逻辑/`setup` 形状/`schemaVersion`/`triage`/`replay` 不变。有 `setup` 时报告 Markdown/HTML 增加“最近准备步骤引用”说明（无 `setup` 输出与旧版一致）；docs/01/02/03/04/09/README 统一口径；`SetupRefsTest` 增最近一次/save-only/不校验 authState/说明/无 setup 旧结果用例；docs/06 N2 关闭。
+- **N6 漂移语义覆盖 + `check_dist` 静态自检补齐**：`tools/check_drift.py` 新增唯一 `INSTALL_ASSET_MAP`（install 7 / SKILL 声称 7 / zip=dist=bundle 9）；install 实际取 `_asset_sources` + 新增 `LAUNCHER_NAMES`，SKILL 声称从 `SKILL_MD` 解析，zip/dist 取 `check_install.REQUIRED`/`check_dist.REQUIRED`，bundle 取 build 源码 AST 字面量；`check_dist.REQUIRED` 补齐 `DATA-MODEL.md`/`CLI-CONTRACT.md`/`IT-WHITELIST.md` 至 **9 项**（与 build/check_install/SKILL 对齐；仅静态自检，不改打包行为）；`test_dist.py` fixture/缺失/构建断言同步。
+  - `--driver` 静态契约：`run --driver` 完整语义（合法值 `node|pytest`、默认按 `runner.kind`、显式覆盖、只选执行器不重新生成、非法/无值 `usage.bad-value` 前置）绑定 docs/02/01/05/README/SKILL + `run.py` 代码值；`recon --driver` 仅静态绑定合法值 `cli|pytest`/默认 `cli`/docs/usage（**非法值行为未改、错误码表未承诺**）；`test_drift.py` 正向+变异测试覆盖；**不改 `run.py`/`recon.py` 行为**；不含参数表重构、生成图过期检查或重型框架。
+- **N10 SKILL_MD 文案校正**：`aatpy/cli/commands/install.py:239` 单行替换为“`browser.cli` 默认 `npx -y @playwright/cli`；随包/离线环境由 `AATPY_NODE` 指向 `node_modules`（`vendored_cli()` 优先），**不会自动改 `browser.cli`**；非随包环境才需 Node/npx 或显式配置”（`install.py:448` 等行号不漂移）；docs/02:102、docs/06 #7、`DELIVERY-PROFILE` Unverified 对齐；N6 加旧句否定检查；docs/06 N10 关闭。
+- **计数/文档/G5/档案**：测试 **592 → 618**（26 文件）；14 行页脚、README、docs/00/05/06/08/10/11:97、docs/06 G5 记录、G5 4 assets（`render_arch.py` 重跑，派生 618）、`DELIVERY-PROFILE` Fact 2（本地 27.322/27.547 s；004 实际 3+1：PR #100 47/47/40 s + main 33 s；PR #100 squash `11bf9ea`；005 目标 1+1）、Fact 4、Batching（004 3+1）、Unverified 同步；docs/06 欠账 #1 关闭、旧 #2–#8→#1–#7（#4 参数表仍保留），N6/N2/N10 移入“已关闭（保留记录）”，R3b/N7/N8/N9/N11 原文保留；历史 docs/11 仅当前计数/页脚改动，旧 CHANGELOG 条目零改写。
+- 验证：`check.py` **618 tests OK**；`check_docs.py` 0 问题；`check_drift.py`/`check_labels.py` OK；`check_install.py` 无 dist 跳过；`render_arch.py` 两次 sha256 全等；SVG/HTML/旧词边界/人工视觉；004 DECISION-002 清单全执行；R1–R10/report 回归全绿。
+
 ## v0.8.0（2026-12-14）· 公司机 9 条问题里的 6 个工具 bug
 
 公司机把重跑里遇到的问题按性质分了四类，其中 6 条是我们的 bug：
