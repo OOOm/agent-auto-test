@@ -62,6 +62,10 @@ def render_markdown(run: dict, triage: dict | None, plan: dict | None) -> str:
 
 def check(run: dict, triage: dict | None, plan: dict | None, report_text: str) -> list[str]:
     problems = []
+    total = int((run.get("summary") or {}).get("total") or 0)
+    if total == 0:
+        problems.append("这一轮没有用例（total=0，一条用例都没跑）：先确认 tests/ 下有用例、--smoke 的选择器能匹配到")
+
     failed = [c for c in run.get("cases") or [] if c.get("status") == "failed"]
 
     if triage and triage.get("runId") and triage.get("runId") != run.get("runId"):
@@ -88,8 +92,9 @@ def check(run: dict, triage: dict | None, plan: dict | None, report_text: str) -
     if custom_unreviewed:
         problems.append(f"custom 断言未人审：{', '.join(c['id'] for c in custom_unreviewed)}")
 
-    if run.get("evidence", {}).get("enabled"):
-        no_shots = [c for c in failed if not (c.get("artifacts") or {}).get("shots")]
-        if no_shots:
-            problems.append(f"有失败用例没有截图：{', '.join(c['id'] for c in no_shots)}（必须给证据）")
+    # 失败用例必须有证据：不看 evidence.enabled，关掉采集也不能让闸门放行
+    no_shots = [c for c in failed if not (c.get("artifacts") or {}).get("shots")]
+    if no_shots:
+        tail = "" if run.get("evidence", {}).get("enabled") else "（本轮 evidence.enabled=false，完全没采证据）"
+        problems.append(f"有失败用例没有截图：{', '.join(c['id'] for c in no_shots)}（必须给证据）{tail}")
     return problems

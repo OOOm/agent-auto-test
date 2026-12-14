@@ -149,11 +149,22 @@ def step_code(step: dict, anchors: dict, case_id: str) -> tuple[str, str]:
     raise ValueError(f"未知步骤动作：{action}")
 
 
+def is_smoke(case: dict) -> bool:
+    """plan 的 tags 里含 @smoke 就算冒烟；tag 重复也只算一次。"""
+    tags = case.get("tags") or []
+    if isinstance(tags, str):
+        tags = [tags]
+    return any(str(t).strip().lstrip("@").lower() == "smoke" for t in tags)
+
+
 def render_case(case: dict, anchors: dict) -> str:
     cid = case["id"]
     title = case.get("title") or cid
     fn = "test_" + re.sub(r"[^A-Za-z0-9]+", "_", f"{cid}_{title}").strip("_")[:80].lower()
-    lines = [f"def {fn}(page):", f'    """{title}"""']
+    lines = []
+    if is_smoke(case):
+        lines.append("@pytest.mark.smoke")  # 每个用例只打一次，run --smoke（-m smoke）才跑得到
+    lines += [f"def {fn}(page):", f'    """{title}"""']
     for i, step in enumerate(case.get("steps") or []):
         code, label = step_code(step, anchors, cid)
         lines.append(code)

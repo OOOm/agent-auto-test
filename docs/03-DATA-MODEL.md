@@ -207,6 +207,14 @@
 
 失败用例额外带 `error: { message, stackFirstLine, signature }`。`signature` 是去除数字/路径/耗时后的错误指纹，用于"同一处反复挂"的聚类。
 
+pytest 没跑成（退出码不是 0/1，或收集到 0 条用例）时，额外带 `collectError`：
+
+```json
+{ "collectError": { "exitCode": 5, "message": "pytest 退出码 5（没有收集到用例）", "stderr": "…" } }
+```
+
+`run` 此时以 `content.run-failed`（退出码 1）结束，**空跑不算成功**；`--smoke` 下 0 条会额外提示检查 `tags` 里的 `@smoke`。
+
 ### run 目录里的证据
 
 一次运行除 `results.json` 外，还可能带这些（**仅 adapter 声明 `capability.evidence` 时**）：
@@ -238,8 +246,8 @@
 }
 ```
 
-顶层 `evidence: { enabled, source }` 表示这一轮**是否采集了证据**——交付闸门读它，
-而不是读某个用例上有没有截图（否则换栈后闸门会静默失效）。
+顶层 `evidence: { enabled, source }` 表示这一轮**是否采集了证据**；交付闸门另有一条独立规则：
+失败用例必须带截图，`enabled=false` 不豁免（关掉采集不能把失败洗成通过）。
 
 证据格式版本在生成物里：`support/evidence.ts` 导出 `EVIDENCE_VERSION`，每条记录带 `schemaVersion`。
 
