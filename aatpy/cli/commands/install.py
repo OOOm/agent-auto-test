@@ -83,12 +83,14 @@ PYTHONPATH=<本 skill 目录> python3 -m aatpy doctor
 | 4 | **哪些必须测、哪些这轮不测？** | "不测"的会写进报告，这是交付闸门的一项 |
 | 5 | **什么算通过？** 具体到"看到什么就算对" | 不写期望就是没想清楚，`plan lint` 会拒 |
 | 6 | **能造数据吗？** 会不会产生脏数据 / 发通知 / 扣款 | 生产环境尤其要问，别测出事故 |
+| 7 | **要不要看测试过程？** 浏览器窗口显示出来，还是后台跑 | 默认后台（更快）；要看就加 `--headed`，问一次记一整个任务 |
 
 **规则**：
 
 - 1 / 3 / 4 / 5 拿不到就先问，**不许自己猜**，猜出来的期望值会把测试变成摆设
 - 2 / 6 拿不到按最保守处理：只读、只跑冒烟，并在报告里写明"因为没确认环境，本轮只做了只读验证"
-- 问完用一条 scope 决策把它们记下来：`decide --kind scope`，payload 带 `url/env/account/scope/acceptance/canWriteData`
+- 第 7 问的答案直接决定 `run` 带不带 `--headed`；用户没说就默认后台（headless），别自己开窗口
+- 问完用一条 scope 决策把它们记下来：`decide --kind scope`，payload 带 `url/env/account/scope/acceptance/canWriteData/headed`
 - 中途换环境、换范围、换账号，**重新问一遍**并补一条 scope 决策
 
 ## 标准流程
