@@ -2,6 +2,38 @@
 
 本项目按 [SemVer](https://semver.org/lang/zh-CN/) 打 tag：`0.x` 阶段 **次版本号**用于新能力，**修订号**用于修 bug。
 
+## v0.3.6（2026-12-14）· Node 执行器 + 两笔技术债
+
+### 新能力：Node 执行器（`runner.kind: playwright-node`）
+
+Python 的 Playwright 依赖 `greenlet`，公司机的应用控制会拦。现在多一条路：
+
+- `gen` 在 node 模式下生成 **TS 用例**（`tests/*.spec.ts` + `support/evidence.ts` + `playwright.config.ts`）
+- `run` 调 `npx playwright test --reporter=json`，把报告归一成同一份 `results.json`
+- 证据（逐步截图 / 事件流）与 Python 版一致，`triage` / `report` / `pipeline` 不用改
+- 实测：demo 页 gen → run → report 全通，截图与报告正常
+
+### 还债 1：词表单源
+
+动作与断言的词表收敛到 `aatpy/core/vocab.py`。以前 `plan lint` / `gen` / `gen_node` 各写一份，
+改一个类型要改三遍。现在三处都从词表派生，新增 `tests-py/test_parity.py`：
+同一批 plan 跑两个渲染器，**接受的接受、拒绝的拒绝**。
+
+它还当场抓到一个真实分歧：`custom` 断言的 snippet 是 Python 代码，TS 端不支持 →
+在词表里显式标 `"node": False`，而不是假装一致。
+
+### 还债 2：安装自检 `tools/check_install.py`
+
+v0.3.2–0.3.5 的四个补丁全是"装机时才暴露"。现在 `npm run check` 会解包离线包并验证：
+
+- 必备文件（SKILL.md / USAGE.md / requirements.txt / 启动器 / IT 申请单 / wheels）
+- SKILL.md frontmatter 可被客户端识别
+- 解包后 `python -m aatpy version` 真能跑
+- 启动器读 `aatpy-mode.cmd`（venv 被拦时能切 `.deps`）
+- `install.cmd` 含 `.deps` 回退与自动注册步骤
+
+它**当场又抓到两个问题**：注册时漏了 `--with-venv`（技能目录不自包含）、以及缺少关键步骤检查。
+
 ## v0.3.5（2026-12-14）· 公司机 Device Guard 拦截的应对
 
 公司机实测（WinError 4551）：应用控制策略拦了两种东西——**复制的 `python.exe`** 和

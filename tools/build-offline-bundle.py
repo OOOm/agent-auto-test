@@ -40,7 +40,7 @@ echo == 创建虚拟环境 ==
 set "RUNPY="
 if not exist ".venv" %PY% -m venv .venv 2>nul
 if exist ".venv\Scripts\python.exe" (
-  ".venv\Scripts\python.exe" -c "print(1)" >nul 2>nul && set "RUNPY=.venv\Scripts\python.exe"
+  ".venv\Scripts\python.exe" -c "print(1)" >nul 2>nul && set "RUNPY=.venv\Scripts\python.exe" && set "VENV_ARG=--with-venv"
 )
 if not defined RUNPY (
   echo [!] 无法运行 .venv 里的 python.exe（杀软拦截时很常见）
@@ -71,11 +71,11 @@ if errorlevel 3 (
 echo == 注册为 AI 客户端技能 ==
 set "PYTHONPATH=%~dp0;%PYTHONPATH%"
 if exist "%USERPROFILE%\.codebuddy" (
-  call aatpy.cmd install --codebuddy --name agent-auto-test --force
+  call aatpy.cmd install --codebuddy --name agent-auto-test %VENV_ARG% --force
   if errorlevel 1 ( echo [!] 注册到 CodeBuddy 失败，可稍后手动跑 aatpy.cmd install --codebuddy )
 )
 if exist "%USERPROFILE%\.dsh" (
-  call aatpy.cmd install --dsh --name agent-auto-test --force
+  call aatpy.cmd install --dsh --name agent-auto-test %VENV_ARG% --force
   if errorlevel 1 ( echo [!] 注册到 DSH 失败，可稍后手动跑 aatpy.cmd install --dsh )
 )
 

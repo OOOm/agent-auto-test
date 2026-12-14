@@ -1,0 +1,146 @@
+"""Node 执行器：由 plan + facts 生成 Playwright TS 用例。
+
+为什么有它：Python 的 Playwright 依赖 greenlet（C 扩展），公司机的应用控制会拦。
+TS 版走 @playwright/test（Node），没有原生扩展依赖，是受限环境下的可行路径。
+渲染规则与 Python 版一一对应，改断言词表时两边要一起改。
+"""
+import json
+from pathlib import Path
+
+from aatpy.core.gen import UnsupportedAssert, is_smoke, slug
+
+GenError = UnsupportedAssert
+
+
+def js_str(value) -> str:
+    return json.dumps(str(value), ensure_ascii=False)
+
+
+def anchor_expr(anchor: dict) -> str:
+    """锚点 → `page.getByRole(...)` 形式。"""
+    loc = (anchor.get("locator") or "").strip()
+    if not loc:
+        raise GenError(f"锚点 {anchor.get('id')} 没有 locator")
+    return loc if loc.startswith("page.") else f"page.{loc}"
+
+
+def assert_code(assertion: dict, anchors: dict, case_id: str) -> str:
+    from aatpy.core.vocab import assert_needs
+    kind = assertion.get("type")
+    needs = assert_needs(kind)
+    anchor = anchors.get(assertion.get("anchorId") or "")
+    if needs.get("anchor") and not anchor:
+        raise GenError(f"用例 {case_id} 的断言锚点不存在：{assertion.get('anchorId')}")
+    if kind == "visible":
+        return f"  await expect({anchor_expr(anchor)}).toBeVisible();"
+    if kind == "hidden":
+        return f"  await expect({anchor_expr(anchor)}).toBeHidden();"
+    if kind == "text":
+        return f"  await expect({anchor_expr(anchor)}).toHaveText({js_str(assertion.get('expected'))});"
+    if kind == "count":
+        return f"  await expect({anchor_expr(anchor)}).toHaveCount({int(assertion.get('expected') or 0)});"
+    if kind == "rowCount":
+        return f"  await expect(page.getByRole('row')).toHaveCount({int(assertion.get('expected') or 0)});"
+    if kind == "value":
+        return f"  await expect({anchor_expr(anchor)}).toHaveValue({js_str(assertion.get('expected'))});"
+    if kind == "url":
+        pattern = assertion.get("pattern") or assertion.get("expected")
+        if not pattern:
+            raise GenError(f"用例 {case_id} 的 url 断言缺 pattern")
+        return f"  await expect(page).toHaveURL(new RegExp({js_str(_glob_to_regex(str(pattern)))}));"
+    if kind == "custom":
+        raise GenError(f"用例 {case_id} 的 custom 断言是 Python 代码，Node 执行器不支持",
+                       )
+    raise GenError(f"用例 {case_id} 的断言类型 {kind} 在 Node 执行器里还不支持")
+
+
+def _glob_to_regex(pattern: str) -> str:
+    import re
+    if pattern.startswith("re:"):
+        return pattern[3:]
+    if re.search(r"[*?]", pattern) and not pattern.startswith("^"):
+        escaped = re.escape(pattern).replace(r"\*\*", ".*").replace(r"\*", "[^/]*").replace(r"\?", ".")
+        return f"^{escaped}$"
+    return re.escape(pattern)
+
+
+def step_lines(step: dict, anchors: dict, case_id: str, index: int) -> list[str]:
+    from aatpy.core.vocab import action_needs
+    action = step.get("action")
+    needs = action_needs(action)
+    anchor = anchors.get(step.get("anchorId") or "")
+    if needs.get("anchor") and not anchor:
+        raise GenError(f"用例 {case_id} 第 {index + 1} 步的锚点不存在：{step.get('anchorId')}")
+    value = step.get("value", "")
+    if action == "goto":
+        return [f"  await page.goto({js_str(value)});"]
+    if action == "fill":
+        return [f"  await {anchor_expr(anchor)}.fill({js_str(value)});"]
+    if action == "click":
+        return [f"  await {anchor_expr(anchor)}.click();"]
+    if action == "select":
+        return [f"  await {anchor_expr(anchor)}.selectOption({js_str(value)});"]
+    if action == "check":
+        return [f"  await {anchor_expr(anchor)}.check();"]
+    if action == "upload":
+        return [f"  await {anchor_expr(anchor)}.setInputFiles({js_str(value)});"]
+    if action == "hover":
+        return [f"  await {anchor_expr(anchor)}.hover();"]
+    if action == "press":
+        return [f"  await page.keyboard.press({js_str(value)});"]
+    if action == "waitForResponse":
+        return [f"  await page.waitForResponse({js_str(value)});"]
+    raise GenError(f"用例 {case_id} 第 {index + 1} 步的动作 {action} 在 Node 执行器里还不支持")
+
+
+def render_case(case: dict, anchors: dict) -> str:
+    case_id = case["id"]
+    lines = [
+        f"test({js_str(case_id + ' ' + case['title'] + (' @smoke' if is_smoke(case) else ''))}, async ({{ page }}) => {{",
+    ]
+    for i, step in enumerate(case.get("steps") or []):
+        lines += step_lines(step, anchors, case_id, i)
+        label = f"完成：{step.get('action')} {step.get('anchorId') or step.get('value') or ''}".strip()
+        lines.append(f"  await shot(page, {js_str(case_id)}, {i + 1}, {js_str(label)});")
+    lines.append(f"  await shot(page, {js_str(case_id)}, 99, {js_str('断言前：' + str((case.get('assert') or {}).get('type', 'assert')))});")
+    lines.append(assert_code(case.get("assert") or {}, anchors, case_id))
+    lines.append("});")
+    return "\n".join(lines)
+
+
+def plan_files(plan: dict, facts: list[dict], evidence_source: str) -> list[dict]:
+    anchors = {}
+    for f in facts:
+        for a in f.get("anchors") or []:
+            anchors[a["id"]] = a
+    header = "\n".join([
+        "// 由 aatpy gen 生成（Node 执行器）—— 不要手改。改了 verify 会报“与 plan 不一致”。",
+        "import { test, expect, shot } from '../support/evidence';",
+        "",
+    ])
+    body = "\n\n".join(render_case(c, anchors) for c in plan.get("cases") or [])
+    name = slug(plan.get("feature") or "feature")
+    return [
+        {"path": f"tests/{name}.spec.ts", "content": f"{header}\n{body}\n"},
+        {"path": "support/evidence.ts", "content": evidence_source, "generated": True},
+    ]
+
+
+def evidence_ts() -> str:
+    return (Path(__file__).resolve().parents[1] / "templates" / "evidence.ts").read_text(encoding="utf-8")
+
+
+def config_ts(base_url: str) -> str:
+    return f"""// 由 aatpy gen 生成（Node 执行器）—— 改了会被下次 gen 覆盖
+import {{ defineConfig }} from '@playwright/test';
+
+export default defineConfig({{
+  testDir: './tests',
+  use: {{
+    baseURL: {js_str(base_url)},
+    channel: process.env.AAT_BROWSER_CHANNEL || 'chrome',
+    trace: 'retain-on-failure',
+  }},
+  reporter: [['json', {{ outputFile: 'test-results/report.json' }}]],
+}});
+"""
