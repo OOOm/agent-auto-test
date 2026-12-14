@@ -961,3 +961,222 @@ class N7EvidenceCopyTest(unittest.TestCase):
         self.assertNotIn("INNERTOK88", copied)
         self.assertIn("next=https://h/x?token=***&phone=1", copied)
         self.assertIn("phone=1", copied)
+
+
+# ================================================================ ATO-2026-006 CODE-REVIEW-001 修复（B1/B2/O1/O2/O3）
+
+
+class KnownUrlBoundaryTest(unittest.TestCase):
+    """B1：结构/片段/前缀型 known 值不得破坏 URL 语法或截断/泄漏 token（R10 完整 URL 仍整段）。"""
+
+    def test_structural_and_prefix_known_values_do_not_leak_absolute_url(self):
+        text = "Error: https://alice:secret@h/x?token=TOK77&phone=13800138000 failed"
+        for known in ("/", "?", "#", "//", "://", "https://", "x?", "/p?", "/p?token=",
+                      "?token=", "#token=", "/p?token=S", "https://h/p?token=S"):
+            with self.subTest(known=known):
+                out = core_redact.scrub_text(text, [known])
+                for bad in ("TOK77", "ECRET99", "alice", "secret@h", "secret:"):
+                    self.assertNotIn(bad, out)
+                self.assertIn("https://h/x", out, "URL host/path 结构保持")
+                self.assertIn("token=***", out)
+                self.assertIn("phone=13800138000", out)
+
+    def test_fragment_known_values_do_not_leak_fragment_token(self):
+        text = "Error: https://alice:secret@h/x#token=FRAGTOK88 failed"
+        for known in ("#", "#token=", "/x#", "https://h/x#token=S"):
+            with self.subTest(known=known):
+                out = core_redact.scrub_text(text, [known])
+                for bad in ("FRAGTOK88", "alice", "secret@h", "FRAG"):
+                    self.assertNotIn(bad, out)
+                self.assertIn("https://h/x", out)
+                self.assertIn("#token=***", out)
+
+    def test_relative_url_prefix_known_values(self):
+        cases = [
+            ("Error: /p?token=SECRET99&phone=1 failed", "/p?token=S"),
+            ("Error: /p?token=SECRET99&phone=1 failed", "?"),
+            ("Error: #/r?token=FRAGTOK88&phone=1 failed", "#token="),
+            ("Error: //alice:secret@h/x?token=SECRET99&phone=1 failed", "//"),
+        ]
+        for text, known in cases:
+            with self.subTest(text=text, known=known):
+                out = core_redact.scrub_text(text, [known])
+                for bad in ("SECRET99", "ECRET99", "FRAGTOK88", "alice", "secret@h"):
+                    self.assertNotIn(bad, out)
+                self.assertIn("token=***", out)
+                self.assertIn("phone=1", out)
+                self.assertNotIn("***token=", out, "不得破坏 ?/# 后语法（如 /x***token=）")
+                self.assertNotIn("https:******", out)
+
+    def test_r10_full_absolute_known_value_still_whole(self):
+        inner = "https://u:p@example.com/SECRETPATH99"
+        out = core_redact.scrub_text("Error: https://site.example/?next=" + inner + "&phone=1", [inner])
+        self.assertEqual(out, "Error: https://site.example/?next=***&phone=1")
+        for bad in ("SECRETPATH99", "u:p@example.com", "example.com"):
+            self.assertNotIn(bad, out)
+
+    def test_r10_path_secret_known_whole_at_boundary(self):
+        text = 'Error: fill failed; js=fill("https://example.com/reset/SECRETPATH99")'
+        out = core_redact.scrub_text(text, ["https://example.com/reset/SECRETPATH99"])
+        self.assertEqual(out, 'Error: fill failed; js=fill("***")')
+        self.assertNotIn("SECRETPATH99", out)
+
+    def test_r7_host_and_phone_preserved_explicit(self):
+        url = "https://alice:secret@fake.example/login?token=TOK&x=1&phone=13800138000"
+        vals = core_redact.url_secrets(url) + ["https://example.com/MyPassw0rd!"]
+        text = ("Error: open failed for " + url +
+                '; js=fill("https://example.com/MyPassw0rd!")')
+        out = core_redact.scrub_text(text, vals)
+        self.assertIn("Error: open failed for https://fake.example/login?token=***&x=1", out)
+        self.assertIn('js=fill("***")', out)
+        self.assertIn("phone=13800138000", out)
+        for bad in ("alice", "secret", "TOK", "MyPassw0rd"):
+            self.assertNotIn(bad, out)
+
+
+class NestedResidualBoundaryTest(unittest.TestCase):
+    """O2/O7：N8 ③ 未覆盖的 scheme-less 裸 userinfo / 混合编码 / 顶层编码 userinfo 明列 residual。"""
+
+    def test_scheme_less_nested_userinfo_residual(self):
+        # 非敏感参数值以 `alice:secret@host/...` 开头：不是 `://`/`//`/`/`/`?`/`#`/`path?` 形态，
+        # `_is_url_form` 不识别 → ③ 不递归（residual；docs/06 N8 / matrix 明列，不宣称已洗）。
+        outer = "https://site/?next=alice:secret@site.example/path?token=INNERTOK88&phone=1"
+        self.assertEqual(core_redact.redact_url(outer), outer)
+        text = "Error: " + outer
+        out = core_redact.redact_text(text)
+        self.assertEqual(out, text)
+        for residual in ("alice:secret@site.example", "INNERTOK88"):
+            self.assertIn(residual, out)
+        self.assertIn("phone=1", out)
+
+    def test_mixed_encoding_and_top_level_encoded_userinfo_residual(self):
+        mixed = "https://site/?next=https://alice:secret@h/path%3Ftoken%3DINNERTOK88%26phone%3D1"
+        out = core_redact.redact_url(mixed)
+        self.assertNotIn("alice", out)
+        self.assertNotIn("secret@h", out)
+        self.assertIn("INNERTOK88", out, "混合编码内层 path 为 residual（docs/06 N8）")
+        self.assertIn("path%3Ftoken", out)
+        top = "https://alice%3Asecret%40h/path?token=TOK77"
+        out2 = core_redact.redact_url(top)
+        self.assertIn("token=***", out2)
+        self.assertIn("alice%3Asecret%40h", out2, "顶层 percent-encoded userinfo 为 residual")
+        self.assertNotIn("TOK77", out2)
+
+    def test_goto_naked_userinfo_username_residual(self):
+        # O7：`alice:secret@host/...` 无 scheme；password 组合/token 被已知值+URL 规则清洗，username 仍保留（residual）
+        out = core_redact.redact_label("完成：goto alice:secret@site.example/path?token=RELTOK77")
+        self.assertEqual(out, "完成：goto alice:***@site.example/path?token=***")
+        self.assertNotIn("RELTOK77", out)
+        self.assertNotIn("secret", out)
+        self.assertIn("alice", out, "username residual 已在 docs/06 O2/O7 明列")
+        nested = "完成：goto https://site/?next=alice:secret@site.example/path?token=INNERTOK88&phone=1"
+        self.assertEqual(core_redact.redact_label(nested), nested, "嵌套裸 userinfo residual（未识别）")
+
+
+class MultilineLabelBoundaryTest(unittest.TestCase):
+    """O1：多行 `完成：` 标签也走结构策略（旧/手工标签不能借换行漏出非 URL 值）。"""
+
+    def test_multiline_fill_upload_select_press(self):
+        cases = {
+            "完成：fill line1\nline2": "完成：fill ***",
+            "完成：upload C:\\secret\\a.pdf\nsecond": "完成：upload ***",
+            "完成：select 已审批\n备注": "完成：select ***",
+            "完成：press Enter\nS3cr3tKey": "完成：press ***",
+            "完成：fill anchor-1\nline2": "完成：fill ***",
+            "完成：fill anchor-1": "完成：fill anchor-1",
+        }
+        for raw, want in cases.items():
+            with self.subTest(raw=raw):
+                out = core_redact.redact_label(raw)
+                self.assertEqual(out, want)
+                self.assertEqual(core_redact.redact_label(out), out)
+
+    def test_multiline_goto_url_cleaned_and_business_text_kept(self):
+        out = core_redact.redact_label("完成：goto /p?token=TOK77\n&phone=13800138000")
+        self.assertEqual(out, "完成：goto /p?token=***\n&phone=13800138000")
+        free = core_redact.redact_label("多行业务标签\n第二行")
+        self.assertEqual(free, "多行业务标签\n第二行")
+
+
+class ShotsIndexBadRowTest(unittest.TestCase):
+    """B2/O3：归档 evidence/shots/index.jsonl 只保留 object+字符串 label；O3 stale index 既有行为。"""
+
+    def _run_report(self, root: Path, run_id: str):
+        return subprocess.run([sys.executable, "-m", "aatpy", "report", "--run", run_id, "--json"],
+                              cwd=root, capture_output=True, text=True, env={"PYTHONPATH": str(ROOT)})
+
+    def test_non_object_and_non_string_label_rows_skipped(self):
+        run_id = "R-B2-BADROWS"
+        with tempfile.TemporaryDirectory() as d:
+            root = Path(d)
+            rd = root / ".aat" / "runs" / run_id
+            (rd / "shots").mkdir(parents=True)
+            rows = [
+                '{"schemaVersion": 1, "caseId": "CASE-01", "step": 1, "label": "完成：fill CANARYFILL010400", "file": "CASE-01-01-001.png", "extra": "keep-me"}',
+                '"CANARY_STRING_ROW"',
+                '["CANARY_LIST_ROW"]',
+                '123',
+                '{"label": ["CANARY_ARRAY_LABEL"], "file": "b.png"}',
+                '{"label": 123, "file": "c.png"}',
+                '{"label": null, "file": "d.png"}',
+                '{"file": "e.png"}',
+                '{not-json CANARY_BAD',
+            ]
+            source_text = "\n".join(rows) + "\n"
+            src = rd / "shots" / "index.jsonl"
+            src.write_text(source_text, encoding="utf-8")
+            (rd / "results.json").write_text(json.dumps({
+                "schemaVersion": 1, "runId": run_id, "startedAt": "2026-12-14T10:00:00+08:00",
+                "durationMs": 1, "fingerprint": {"python": "3.12.14"},
+                "evidence": {"enabled": True, "source": "runner"},
+                "summary": {"total": 1, "passed": 1, "failed": 0, "skipped": 0, "flaky": 0},
+                "cases": [{"id": "CASE-01", "title": "t", "status": "passed", "durationMs": 1,
+                           "artifacts": {"shots": [f".aat/runs/{run_id}/shots/CASE-01-01-001.png"]},
+                           "shotIndex": []}],
+            }), encoding="utf-8")
+            (root / "plan.json").write_text(json.dumps({
+                "schemaVersion": 1, "feature": "f",
+                "notCovered": [{"what": "x", "reason": "y"}], "cases": [{"id": "CASE-01"}]}),
+                encoding="utf-8")
+            r = self._run_report(root, run_id)
+            self.assertEqual(r.returncode, 0, r.stderr)
+            idx_path = root / "test-report" / "evidence" / "shots" / "index.jsonl"
+            lines = idx_path.read_text(encoding="utf-8").splitlines()
+            self.assertEqual(len(lines), 1, "仅合法 object + 字符串 label 行保留")
+            obj = json.loads(lines[0])
+            self.assertEqual(obj["label"], "完成：fill ***")
+            self.assertEqual(obj["extra"], "keep-me")
+            self.assertEqual(obj["schemaVersion"], 1)
+            text = idx_path.read_text(encoding="utf-8") + r.stdout + r.stderr
+            for bad in ("CANARY_STRING_ROW", "CANARY_LIST_ROW", "CANARY_ARRAY_LABEL",
+                        "CANARYFILL010400", "CANARY_BAD", '"label": 123', '"file": "e.png"'):
+                self.assertNotIn(bad, text)
+            self.assertEqual(src.read_text(encoding="utf-8"), source_text, "源 index 保持 raw")
+
+    def test_report_without_source_index_keeps_stale_evidence_index(self):
+        # O3（既有行为，文档明示）：当前 run 没有 shots/index.jsonl 时，不清理上一轮遗留的
+        # test-report/evidence/shots/index.jsonl；外发前需重新生成报告或手动清理旧 test-report/。
+        run_id = "R-B2-NOINDEX"
+        with tempfile.TemporaryDirectory() as d:
+            root = Path(d)
+            rd = root / ".aat" / "runs" / run_id
+            rd.mkdir(parents=True)
+            (rd / "results.json").write_text(json.dumps({
+                "schemaVersion": 1, "runId": run_id, "startedAt": "2026-12-14T10:00:00+08:00",
+                "durationMs": 1, "fingerprint": {"python": "3.12.14"},
+                "evidence": {"enabled": False, "source": "runner"},
+                "summary": {"total": 1, "passed": 1, "failed": 0, "skipped": 0, "flaky": 0},
+                "cases": [{"id": "CASE-01", "title": "t", "status": "passed", "durationMs": 1}],
+            }), encoding="utf-8")
+            (root / "plan.json").write_text(json.dumps({
+                "schemaVersion": 1, "feature": "f",
+                "notCovered": [{"what": "x", "reason": "y"}], "cases": [{"id": "CASE-01"}]}),
+                encoding="utf-8")
+            stale = root / "test-report" / "evidence" / "shots" / "index.jsonl"
+            stale.parent.mkdir(parents=True)
+            stale_text = '{"label": "完成：fill OLDSTALECANARY99"}\n'
+            stale.write_text(stale_text, encoding="utf-8")
+            r = self._run_report(root, run_id)
+            self.assertEqual(r.returncode, 0, r.stderr)
+            self.assertTrue(stale.is_file(), "O3：当前 run 无源 index 时旧归档 index 不被清理（既有行为）")
+            self.assertEqual(stale.read_text(encoding="utf-8"), stale_text)

@@ -149,7 +149,7 @@ def redact_record(value, key: str = ""):
     return value
 
 
-_LABEL_RE = re.compile(r"^完成：(?P<action>[A-Za-z][A-Za-z0-9]*)(?:\s+(?P<arg>.*))?$")
+_LABEL_RE = re.compile(r"^完成：(?P<action>[A-Za-z][A-Za-z0-9]*)(?:\s+(?P<arg>.*))?$", re.S)
 _ANCHOR_ID_RE = re.compile(r"^anchor-\S+$")
 _LABEL_MODIFIERS = frozenset({"Shift", "Control", "Alt", "Meta"})
 _STANDARD_KEYS = frozenset(
@@ -346,6 +346,36 @@ def url_secrets(url, _depth: int = 0) -> list[str]:
     return sorted(found, key=len, reverse=True)
 
 
+# B1（CODE-REVIEW-001）：已知 URL 形态值整段替换只允许在“边界”处发生，避免 `/`、`?`、`#`、`//`、
+# `x?`、`?token=`、`/p?token=S` 这类结构/片段/前缀 known 值先于 URL 脱敏、截断 token 或破坏 URL 语法。
+# 边界 = 结束/空白/引号/尖括号/常见分隔与句末标点；后接 URL 续写字符（字母数字、`/`、`%`、`:`、`@`、`=` 等）时不整段替换，
+# 交给 URL span 脱敏（`redact_url`）+ 组件 known 变体处理。
+_KNOWN_URL_BOUNDARY = frozenset(" \t\r\n\"'<>)]},;&?#!")
+
+
+def _replace_url_known(text: str, variant: str) -> str:
+    """边界安全地把 URL 形态已知值整段替换为 `***`（仅后接边界/结尾的出现）。"""
+    if not variant:
+        return text
+    out: list[str] = []
+    i = 0
+    while True:
+        j = text.find(variant, i)
+        if j < 0:
+            out.append(text[i:])
+            break
+        end = j + len(variant)
+        nxt = text[end:end + 1]
+        if nxt == "" or nxt in _KNOWN_URL_BOUNDARY:
+            out.append(text[i:j])
+            out.append("***")
+            i = end
+        else:
+            out.append(text[i:end])
+            i = end
+    return "".join(out)
+
+
 def scrub_text(text, values=()) -> str:
     """清洗错误文本：已知敏感值（含 URL 形态/URL 内/URL 片段）及其转义形式 → `***`，再脱敏 URL 凭据。
 
@@ -366,18 +396,26 @@ def scrub_text(text, values=()) -> str:
     """
     if not isinstance(text, str) or not text:
         return text
+    # 已知值来源分两类（B1）：
+    # - URL 形态值（`_is_url_form`，含嵌套识别用的宽口径）→ 其变体只做**边界安全**整段替换；
+    #   在 URL 内部（后接续写字符）不先删结构，留给下一步 URL span 脱敏；
+    # - 非 URL 值（含 url_secrets 展开出的 userinfo/token 片段）→ 保持原全局变体替换（R1–R9/R7）。
     expanded: list[str] = list(values or ())
     for value in values or ():
         if _is_url_form(value):
             expanded.extend(url_secrets(value))
-    variants = _secret_variants(expanded)
-    url_variants = [v for v in variants if _is_url_form(v)]
-    rest_variants = [v for v in variants if not _is_url_form(v)]
+    url_variants: set[str] = set()
+    rest_variants_set: set[str] = set()
+    for value in expanded:
+        target = url_variants if _is_url_form(value) else rest_variants_set
+        target.update(_secret_variants([value]))
+    url_variants_list = sorted(url_variants, key=len, reverse=True)
+    rest_variants = sorted(rest_variants_set, key=len, reverse=True)
 
     out = text
-    # 1) URL 形态的已知敏感值：整段替换为 ***（不能先占位）
-    for variant in url_variants:
-        out = out.replace(variant, "***")
+    # 1) URL 形态的已知敏感值：只在边界处整段替换为 ***（R10 完整 URL 仍整段；结构/片段/前缀不截断 URL）
+    for variant in url_variants_list:
+        out = _replace_url_known(out, variant)
 
     # 2) 剩余 URL（绝对 + 受限相对，N8 ①）：按 URL 规则脱敏后，再套用非 URL 变体
     #    （path / 非敏感 query / host）；③ 嵌套内层 URL 已在 redact_url 内递归处理

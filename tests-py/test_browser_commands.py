@@ -3295,5 +3295,53 @@ class DoRelativeNestedUrlTest(FakeCliBase):
         self.assertNotIn("alice", json.dumps(err_row, ensure_ascii=False))
 
 
+# ================================================================ ATO-2026-006 CODE-REVIEW-001 B1：known 值不得截断 URL token
+
+
+class KnownValueUrlBoundaryTest(FakeCliBase):
+    """B1 e2e：fill 值为结构/片段/前缀型 known 值时，失败回显不得破坏 URL/泄漏 token。"""
+
+    LABEL = "https://alice:secret@h/p?token=SECRET99&phone=13800138000"
+
+    def _assert_clean_failure(self, value):
+        self.patch_state(open=True, url=HOME_URL, fail_fill=True)
+        self.last_run_id = None
+        rc, out, err = self.invoke("do", "fill", self.LABEL, value, "--json")
+        self.assertEqual(rc, 3, err)
+        self.assertEqual(json.loads(out)["error"]["code"], "env.do-failed")
+        self.assert_no_secret("ECRET99", "SECRET99", "alice", "secret@h", "alice:secret@h",
+                              texts=(out, err))
+        self.assert_no_secret_paths("ECRET99", "SECRET99", "alice", "secret@h")
+        self.assertNotIn("***ECRET99", out + err)
+        self.assertIn("token=***", out + err)
+        self.assertIn("https://h/p", out + err, "URL host/path 结构保持")
+        self.assertIn("phone=13800138000", out + err)
+        if self.last_run_id:
+            rows = [json.dumps(r, ensure_ascii=False) for r in self.explore_rows()]
+            for row in rows:
+                self.assertNotIn("ECRET99", row)
+                self.assertNotIn("SECRET99", row)
+                self.assertNotIn("alice", row)
+
+    def test_fill_prefix_known_value_never_leaks_url_token(self):
+        self._assert_clean_failure("/p?token=S")
+
+    def test_fill_structural_known_values_never_leak_url_token(self):
+        for value in ("/", "?", "#", "//", "x?", "?token=", "#token=", "https://h/p?token=S"):
+            with self.subTest(value=value):
+                self._assert_clean_failure(value)
+
+    def test_fill_prefix_known_value_success_still_works(self):
+        self.patch_state(open=True, url=HOME_URL)
+        rc, out, err = self.invoke("do", "fill", self.LABEL, "/p?token=S", "--json")
+        self.assertEqual(rc, 0, err)
+        data = json.loads(out)
+        self.assertEqual(data["label"], "https://h/p?token=***&phone=13800138000")
+        self.assert_no_secret("ECRET99", "SECRET99", "alice", "secret@h", texts=(out, err))
+        row = next(r for r in self.explore_rows() if r["kind"] == "fill")
+        self.assertEqual((row["label"], row["value"]),
+                         ("https://h/p?token=***&phone=13800138000", "***"))
+
+
 if __name__ == "__main__":
     unittest.main()

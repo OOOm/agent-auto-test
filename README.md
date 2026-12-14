@@ -8,7 +8,7 @@
 ```
 
 - 当前版本 **v0.9.0**（`python3 -m aatpy version`），变更见 [`CHANGELOG.md`](CHANGELOG.md)
-- 唯一实现是 **`aatpy/`**（Python 3.10+）；21 个命令全部已实现，653 项 unittest 全绿，26 个测试文件
+- 唯一实现是 **`aatpy/`**（Python 3.10+）；21 个命令全部已实现，669 项 unittest 全绿，26 个测试文件
 - 第一次用看 [`docs/09-USAGE.md`](docs/09-USAGE.md)；要改工具看 [`docs/08-IMPLEMENTATION.md`](docs/08-IMPLEMENTATION.md)
 
 ## 是什么
@@ -76,7 +76,7 @@ python3 -m aatpy pipeline --check    # gen → verify → run → [triage] → r
 自检：
 
 ```bash
-python3 tools/check.py           # 语法编译 + 全部 unittest（653 项）
+python3 tools/check.py           # 语法编译 + 全部 unittest（669 项）
 python3 tools/check_docs.py      # 文档编号/链接/过时说法 + 漂移检查（命令/参数/词表/事件/SKILL/版本）
 python3 tools/check_drift.py     # 只跑漂移检查（代码 vs 契约文档/README/SKILL）
 python3 tools/check_install.py   # 离线包自检（无 dist/ 时跳过）
@@ -142,7 +142,7 @@ agent-auto-test/
 │   │                         anchors/clidriver/browser_session/setup_refs/triage…
 │   ├── ingest/               xlsx/docx 零依赖解析（zip + XML）
 │   └── templates/            evidence.py / evidence.ts（拷进项目的证据层模板）
-├── tests-py/                 26 个测试文件、653 项 unittest（离线可跑，不需要浏览器）
+├── tests-py/                 26 个测试文件、669 项 unittest（离线可跑，不需要浏览器）
 ├── docs/                     00–11 文档（本文末有地图）
 ├── scaffold/                 可跑的测试工程样例（demo 站点）
 ├── tools/                    check.py · check_docs.py · check_drift.py · check_labels.py · build_doc.py …
@@ -169,15 +169,15 @@ agent-auto-test/
 ## 许可与安全
 
 - 许可：[`LICENSE`](LICENSE)（MIT）
-- **凭据不进日志、不进证据、不进决策**：URL 的 userinfo（`user:pass@`）一律去掉；query 参数名命中 `token/password/pwd/secret/key/sessionid/cookie/authorization` 时值换成 `***`；字段名命中同一词表整体打码。日志、`support/evidence.py`、`decide` 落盘、`report` 复制 **events**、summary/HTML 标签与 `evidence/shots/index.jsonl` 各洗一遍（N7-A）；`raw/` 原始报告、`test-results/` 附件、`trace.zip`、PNG、源 `shots/index.jsonl`、旧 `results.json`/旧 `.aat`、Node 原始 events 不自动脱敏（N7-B）。**URL 凭据在输出里也打码**：`--json`、stderr、explore `actions.jsonl`（含 `click.text`/`fill.label`/`press.key` 里的 URL）、facts、`question.json`/`state.json`、`report` 的 summary/HTML 以及 doctor/run 的 URL 消息都按同一规则脱敏（`main` 输出前统一兜底）；**fragment / hash 路由里的 query**（`#/home?token=...`、`#access_token=...`）同样打码，无 scheme 的回显片段（`InvalidURL` 的 `secret@host`、`token=...`）由 URL 提取值清洗；非凭据参数（如 `phone=`）保留。**N7-A 已洗**：新 run `results.json` 的 `shotIndex[].label`、`report` 的 summary/HTML 标签、复制后的 `evidence/shots/index.jsonl`（旧 run 再洗）；**N7-B 保留原文**：源 `shots/index.jsonl`、旧 `results.json`/旧 `.aat`、`raw/` 报告、`test-results/`、`trace.zip`、PNG、Node 原始 events、页面正文/path/`--name`/`--save`/plan·smoke 输入/生成 `tests/` 标签（Owner-Agent 已接受，不构成 R10 豁免）。
+- **凭据不进日志、不进证据、不进决策**：URL 的 userinfo（`user:pass@`）一律去掉；query 参数名命中 `token/password/pwd/secret/key/sessionid/cookie/authorization` 时值换成 `***`；字段名命中同一词表整体打码。日志、`support/evidence.py`、`decide` 落盘、`report` 复制 **events**、summary/HTML 标签与 `evidence/shots/index.jsonl` 各洗一遍（N7-A）；`raw/` 原始报告、`test-results/` 附件、`trace.zip`、PNG、源 `shots/index.jsonl`、旧 `results.json`/旧 `.aat`、Node 原始 events 不自动脱敏（N7-B）。**URL 凭据在输出里也打码**：`--json`、stderr、explore `actions.jsonl`（含 `click.text`/`fill.label`/`press.key` 里的 URL）、facts、`question.json`/`state.json`、`report` 的 summary/HTML 以及 doctor/run 的 URL 消息都按同一规则脱敏（`main` 输出前统一兜底）；**fragment / hash 路由里的 query**（`#/home?token=...`、`#access_token=...`）同样打码，无 scheme 的回显片段（`InvalidURL` 的 `secret@host`、`token=...`）由 URL 提取值清洗；非凭据参数（如 `phone=`）保留。**N7-A 已洗**：新 run `results.json` 的 `shotIndex[].label`、`report` 的 summary/HTML 标签、复制后的 `evidence/shots/index.jsonl`（旧 run 再洗；归档 index 只保留 object+字符串 label 行，语法坏行/非对象/label 非字符串或缺失行跳过；当前 run 无源 index 时旧归档 index 不自动清理，外发前重新生成或清理旧 `test-report/`）；**N7-B 保留原文**：源 `shots/index.jsonl`、旧 `results.json`/旧 `.aat`、`raw/` 报告、`test-results/`、`trace.zip`、PNG、Node 原始 events、页面正文/path/`--name`/`--save`/plan·smoke 输入/生成 `tests/` 标签（Owner-Agent 已接受，不构成 R10 豁免）。
 - **`auth-state.json` 内容不落日志/输出（已知值与注入步骤）**：`recon --auth-state` / `browser.authState`（CLI + pytest）的**已知** cookie/localStorage/sessionStorage 值、文件原文与注入步骤的 state/JS 不进日志、`--json`、stderr、facts；缺失保持既有消息/fix（`找不到登录态文件：{target}`，无固定 reason）；坏文件只报路径 + 固定安全原因（不含文件内容）；`state-apply` 失败/超时：CLI 的 `addCookies`/`addInitScript` 只返回**步骤摘要**、`open`/`goto` 只留清洗后的 URL/错误、超时只报子命令名；pytest 的 `new_context`/`add_init_script` 只返回固定安全摘要（`原文已隐去`），`launch`/`goto`/`collect`/`shot` 用 auth-state 值 + 完整 URL 凭据清洗；任何失败都不写/不覆盖 `.aat/facts/<page>.json`（facts JSON）；`shot` 已成功而随后 `close` 失败时 `<page>.png` 可能已写入/覆盖（无 `.json`），`shot` 自身失败也可能留下部分 PNG（未实测）；成功才写 `.json + .png`；`--no-log` 同样成立。**边界（O1 / N9）**：非注入步骤（`launch`/`new_page`/`goto`/`collect`/`shot`/`close`）的清洗后错误可能保留静态 JS 关键字或 URL 形态值的裸路径片段（R4/R10 值替换基线不剥离脚本结构；无已知值/完整 URL 凭据）；真实 Playwright 不会把注入脚本/state 传给这些步骤（T14 残差）。
 - **默认 page 名 / 文件名不含凭据**：`recon` 不传 `--name` 时 `page` 只取 URL 的 hash 路由 / path 末段（userinfo、query、fragment 内 query 不参与；都没有时取 host[:port]），`do shot` 的 URL 形式名称同理；`.aat/facts` 文件名、audit、`--json` 不出现凭据。
 - **登录凭据**：密码三种来源（`--password-env` / `--password-stdin` / `--password`）与验证码答案不写入 `.aat/logs/`、`.aat/explore/`、`.aat/login/question.json`、`.aat/login/state.json`、`.aat/runs/`、`test-report/`；`command.start.argv` 对 `--password*`/`--captcha*` 打码（`--password-stdin` 不误伤后续参数）；`--json` 不回显密码。`login` 的错误文本（CLI 可能回显 `run-code` JS）在写 `browser.action.error` / `--json` / stderr 前会清洗密码、验证码答案与账号（含 JSON/JS 转义形式）；`question.json` 的 `url` 经凭据脱敏。
 - **`do fill` 的值**：页面收到的才是真实值；`command.start.argv`、`browser.action.error`、explore `error`、stderr、`--json` 里一律打码为 `***`（标签保留）。
 - **凭据文本清洗**：CLI 错误回显 `run-code` JS 时，`login`/`recon`/`do` 的审计、explore、stderr、`--json` 统一清洗已知敏感值与 URL 凭据；`login` 的 `is not open` 判定使用原始 CLI 文本（账号 `open`、密码 `not open` 不会误分类）。
 - **仍然不要给密码**：`--user`（账号）、手机号、业务字段按 DECISION-003 默认保留；`ingest` 的 `unmappedValues` 也会把未识别列业务值落进 `.aat/sources/`。开工 6 问里的"怎么登录"只收账号，登录由人在浏览器/环境变量给一次。
-- **业务数据仍可能落盘（N7 已收窄 + N7-B 保留；Owner-Agent 已接受，不构成 R10 豁免）**：N7-A 已洗新 run `results.json` 的 `shotIndex[].label`、`report` 的 summary/HTML 标签与复制后的 `test-report/evidence/shots/index.jsonl`（旧 run 再洗）。仍保留原文：页面正文（snapshot 节点、facts 锚点、explore 非 URL 文本）、URL path（定位需要）、用户显式 plan/smoke/`--name`/`--save` 与生成 `tests/` 标签、源 `shots/index.jsonl`、旧 `results.json`/旧 `.aat`、`.aat/runs/<id>/raw/` 原始报告、`test-results/` 附件、`trace.zip`、PNG、Node 原始 events；`report` 只再洗复制的 events、summary/HTML、labels/evidence index；不迁移旧 `.aat`。`.aat/` 与 `test-report/` 已进 `.gitignore`，但外发（发群、提工单、共享盘）前必须自己审一遍，或开 `guards.redactLogs: true` 收紧日志。
-- **安全扫尾（`docs/06` N8；006 ①/③ 已修有界，②/④/⑤ 保留 accepted residual）**：相对 URL（`/path?token=...`、`#/route?token=...`、`//u:p@host/...` 等受限形式）与嵌套 URL（非敏感参数内 URL 形态值 `next=`/`redirect=` 等，raw/一次 decode，depth ≤2）现按同一凭据规则遮罩（path/host/`phone=`/非敏感项/JS 保留；R10 已知 URL-form 值仍整段 `***`）；`url_secrets` 不收集 `<3` 短值、裸短片段不全局替换（完整 URL 敏感参数仍结构遮罩）；存量旧日志/旧 run 不迁移；`baseUrl` 凭据仍透传 pytest `--base-url`/生成的 `playwright.config.ts`（运行必需）；更深层/多重编码/顶层非 http(s) scheme/裸 `user:pass@host` 等残差见 docs/06 N8。
+- **业务数据仍可能落盘（N7 已收窄 + N7-B 保留；Owner-Agent 已接受，不构成 R10 豁免）**：N7-A 已洗新 run `results.json` 的 `shotIndex[].label`、`report` 的 summary/HTML 标签与复制后的 `test-report/evidence/shots/index.jsonl`（旧 run 再洗；只保留 object+字符串 label 行，语法坏行/非对象/label 非字符串或缺失行跳过；当前 run 无源 index 时旧归档 index 不自动清理，外发前重新生成或清理旧 `test-report/`）。仍保留原文：页面正文（snapshot 节点、facts 锚点、explore 非 URL 文本）、URL path（定位需要）、用户显式 plan/smoke/`--name`/`--save` 与生成 `tests/` 标签、源 `shots/index.jsonl`、旧 `results.json`/旧 `.aat`、`.aat/runs/<id>/raw/` 原始报告、`test-results/` 附件、`trace.zip`、PNG、Node 原始 events；`report` 只再洗复制的 events、summary/HTML、labels/evidence index；不迁移旧 `.aat`。`.aat/` 与 `test-report/` 已进 `.gitignore`，但外发（发群、提工单、共享盘）前必须自己审一遍，或开 `guards.redactLogs: true` 收紧日志。
+- **安全扫尾（`docs/06` N8；006 ①/③ 已修有界，②/④/⑤ 保留 accepted residual；CODE-REVIEW-001 B1/O2 收口）**：相对 URL（`/path?token=...`、`#/route?token=...`、`//u:p@host/...` 等受限形式）与嵌套 URL（**可识别 URL 形态**的非敏感参数值：含 `://` 任意 scheme、`//`/`/`/`?`/`#` 开头或 `path?`/`path#`；`next=`/`redirect=` 等，raw/一次 decode，depth ≤2）现按同一凭据规则遮罩（path/host/`phone=`/非敏感项/JS 保留）；**B1**：known 值整段替换仅边界安全——完整/绝对 URL 仍整段 `***`（R10 完整 URL 语义保持），`/`、`?`、`#`、`//`、`x?`、`?token=`、`/p?token=S`、`https://h/p?token=S` 等结构/片段/前缀不破坏 URL、不截断 token（R7/R1–R9 保持）；`url_secrets` 不收集 `<3` 短值、裸短片段不全局替换（完整 URL 敏感参数仍结构遮罩）；存量旧日志/旧 run 不迁移；`baseUrl` 凭据仍透传 pytest `--base-url`/生成的 `playwright.config.ts`（运行必需）；**明确 residual（不宣称“任意 URL 形态”全部已洗）**：嵌套 scheme-less/裸 userinfo（`next=alice:secret@site.example/path?token=...` 整段保留）、混合编码内层 path、顶层 percent-encoded userinfo、`goto alice:secret@host/...` username 部分、更深层/多重编码、顶层非 http(s) scheme、裸 `user:pass@host`、内层 path 秘密、空白/引号截断/畸形超长、裸 `token=ab` 等见 docs/06 N8。
 - `.aat/` 里有登录态线索、验证码截图与页面快照：**不要提交、不要打包外发**；`auth-state.json` 含凭据。
 
 ## 文档地图
@@ -199,4 +199,4 @@ agent-auto-test/
 | [`CHANGELOG.md`](CHANGELOG.md) | 版本变更（历史与新栈相关的记录都在这里） |
 | [`DELIVERY-PROFILE.md`](DELIVERY-PROFILE.md) | 交付/CI 事实与规则 |
 
-> 最后核对：v0.9.0 · 2026-12-15 · 对应 aatpy 21 命令 / 653 测试
+> 最后核对：v0.9.0 · 2026-12-15 · 对应 aatpy 21 命令 / 669 测试

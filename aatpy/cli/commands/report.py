@@ -33,8 +33,10 @@ def _rel(root: Path, path: Path) -> str:
 def _copy_shots_index(src_path: Path, dst_path: Path, secrets) -> None:
     """N7-A：复制 evidence/shots/index.jsonl 时清洗 label（旧 run 再洗；坏行跳过）。
 
-    源 `.aat/runs/<id>/shots/index.jsonl` 保持 raw（不重写）；只改归档副本的
-    `label` 字段（`redact_label`，含 URL/已知凭据），其余字段（file/step/caseId/ts 等）原样。
+    源 `.aat/runs/<id>/shots/index.jsonl` 保持 raw（不重写）；归档副本只接受
+    **JSON 对象且 `label` 为字符串**的行（`redact_label`，含 URL/已知凭据），其余字段
+    （file/step/caseId/ts/extra 等）原样保留。以下均按坏行跳过（不把可疑原文带进交付物）：
+    JSON 语法坏行、空行、非对象行（字符串/数组/数字/null）、`label` 缺失/非字符串行。
     """
     lines = []
     for line in src_path.read_text(encoding="utf-8").splitlines():
@@ -43,9 +45,10 @@ def _copy_shots_index(src_path: Path, dst_path: Path, secrets) -> None:
         try:
             obj = json.loads(line)
         except (json.JSONDecodeError, TypeError):
-            continue  # 坏行跳过（不把可疑原文带进交付物）
-        if isinstance(obj, dict) and isinstance(obj.get("label"), str):
-            obj["label"] = redact_label(obj["label"], secrets)
+            continue  # B2：语法坏行跳过
+        if not isinstance(obj, dict) or not isinstance(obj.get("label"), str):
+            continue  # B2：非对象行 / label 缺失或非字符串 → 坏行跳过
+        obj["label"] = redact_label(obj["label"], secrets)
         lines.append(json.dumps(obj, ensure_ascii=False))
     dst_path.write_text("\n".join(lines) + ("\n" if lines else ""), encoding="utf-8")
 
