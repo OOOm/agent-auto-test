@@ -8,7 +8,7 @@
 ```
 
 - 当前版本 **v0.9.0**（`python3 -m aatpy version`），变更见 [`CHANGELOG.md`](CHANGELOG.md)
-- 唯一实现是 **`aatpy/`**（Python 3.10+）；21 个命令全部已实现，669 项 unittest 全绿，26 个测试文件
+- 唯一实现是 **`aatpy/`**（Python 3.10+）；21 个命令全部已实现，677 项 unittest 全绿，26 个测试文件
 - 第一次用看 [`docs/09-USAGE.md`](docs/09-USAGE.md)；要改工具看 [`docs/08-IMPLEMENTATION.md`](docs/08-IMPLEMENTATION.md)
 
 ## 是什么
@@ -76,7 +76,7 @@ python3 -m aatpy pipeline --check    # gen → verify → run → [triage] → r
 自检：
 
 ```bash
-python3 tools/check.py           # 语法编译 + 全部 unittest（669 项）
+python3 tools/check.py           # 语法编译 + 全部 unittest（677 项）
 python3 tools/check_docs.py      # 文档编号/链接/过时说法 + 漂移检查（命令/参数/词表/事件/SKILL/版本）
 python3 tools/check_drift.py     # 只跑漂移检查（代码 vs 契约文档/README/SKILL）
 python3 tools/check_install.py   # 离线包自检（无 dist/ 时跳过）
@@ -142,7 +142,7 @@ agent-auto-test/
 │   │                         anchors/clidriver/browser_session/setup_refs/triage…
 │   ├── ingest/               xlsx/docx 零依赖解析（zip + XML）
 │   └── templates/            evidence.py / evidence.ts（拷进项目的证据层模板）
-├── tests-py/                 26 个测试文件、669 项 unittest（离线可跑，不需要浏览器）
+├── tests-py/                 26 个测试文件、677 项 unittest（离线可跑，不需要浏览器）
 ├── docs/                     00–11 文档（本文末有地图）
 ├── scaffold/                 可跑的测试工程样例（demo 站点）
 ├── tools/                    check.py · check_docs.py · check_drift.py · check_labels.py · build_doc.py …
@@ -177,7 +177,7 @@ agent-auto-test/
 - **凭据文本清洗**：CLI 错误回显 `run-code` JS 时，`login`/`recon`/`do` 的审计、explore、stderr、`--json` 统一清洗已知敏感值与 URL 凭据；`login` 的 `is not open` 判定使用原始 CLI 文本（账号 `open`、密码 `not open` 不会误分类）。
 - **仍然不要给密码**：`--user`（账号）、手机号、业务字段按 DECISION-003 默认保留；`ingest` 的 `unmappedValues` 也会把未识别列业务值落进 `.aat/sources/`。开工 6 问里的"怎么登录"只收账号，登录由人在浏览器/环境变量给一次。
 - **业务数据仍可能落盘（N7 已收窄 + N7-B 保留；Owner-Agent 已接受，不构成 R10 豁免）**：N7-A 已洗新 run `results.json` 的 `shotIndex[].label`、`report` 的 summary/HTML 标签与复制后的 `test-report/evidence/shots/index.jsonl`（旧 run 再洗；只保留 object+字符串 label 行，语法坏行/非对象/label 非字符串或缺失行跳过；当前 run 无源 index 时旧归档 index 不自动清理，外发前重新生成或清理旧 `test-report/`）。仍保留原文：页面正文（snapshot 节点、facts 锚点、explore 非 URL 文本）、URL path（定位需要）、用户显式 plan/smoke/`--name`/`--save` 与生成 `tests/` 标签、源 `shots/index.jsonl`、旧 `results.json`/旧 `.aat`、`.aat/runs/<id>/raw/` 原始报告、`test-results/` 附件、`trace.zip`、PNG、Node 原始 events；`report` 只再洗复制的 events、summary/HTML、labels/evidence index；不迁移旧 `.aat`。`.aat/` 与 `test-report/` 已进 `.gitignore`，但外发（发群、提工单、共享盘）前必须自己审一遍，或开 `guards.redactLogs: true` 收紧日志。
-- **安全扫尾（`docs/06` N8；006 ①/③ 已修有界，②/④/⑤ 保留 accepted residual；CODE-REVIEW-001 B1/O2 收口）**：相对 URL（`/path?token=...`、`#/route?token=...`、`//u:p@host/...` 等受限形式）与嵌套 URL（**可识别 URL 形态**的非敏感参数值：含 `://` 任意 scheme、`//`/`/`/`?`/`#` 开头或 `path?`/`path#`；`next=`/`redirect=` 等，raw/一次 decode，depth ≤2）现按同一凭据规则遮罩（path/host/`phone=`/非敏感项/JS 保留）；**B1**：known 值整段替换仅边界安全——完整/绝对 URL 仍整段 `***`（R10 完整 URL 语义保持），`/`、`?`、`#`、`//`、`x?`、`?token=`、`/p?token=S`、`https://h/p?token=S` 等结构/片段/前缀不破坏 URL、不截断 token（R7/R1–R9 保持）；`url_secrets` 不收集 `<3` 短值、裸短片段不全局替换（完整 URL 敏感参数仍结构遮罩）；存量旧日志/旧 run 不迁移；`baseUrl` 凭据仍透传 pytest `--base-url`/生成的 `playwright.config.ts`（运行必需）；**明确 residual（不宣称“任意 URL 形态”全部已洗）**：嵌套 scheme-less/裸 userinfo（`next=alice:secret@site.example/path?token=...` 整段保留）、混合编码内层 path、顶层 percent-encoded userinfo、`goto alice:secret@host/...` username 部分、更深层/多重编码、顶层非 http(s) scheme、裸 `user:pass@host`、内层 path 秘密、空白/引号截断/畸形超长、裸 `token=ab` 等见 docs/06 N8。
+- **安全扫尾（`docs/06` N8；006 ①/③ 已修有界，②/④/⑤ 保留 accepted residual；CODE-REVIEW-001 B2/O1/O2/O3 + CODE-REVIEW-002 B1-A/B1-B 收口）**：相对 URL（`/path?token=...`、`#/route?token=...`、`//u:p@host/...` 等受限形式）与嵌套 URL（**可识别 URL 形态**的非敏感参数值：含 `://` 任意 scheme、`//`/`/`/`?`/`#` 开头或 `path?`/`path#`；`next=`/`redirect=` 等，raw/一次 decode，depth ≤2）现按同一凭据规则遮罩（path/host/`phone=`/非敏感项/JS 保留）；**B1-A/B1-B**：known 值整段替换回退 old-main——完整/绝对 URL 整段 `***`（含句末/中文标点/`:`/`/more`/`.&phone`；敏感参数值后接 token 续写字符时由 URL span 兜底）；结构/片段/前缀相对 known 值不整段替换、不删 `?`/`#`/`//`，交由 URL span（多参数/短 token/嵌套 next/逗号）；R10 完整 URL、R7/R1–R9 保持；`url_secrets` 不收集 `<3` 短值、裸短片段不全局替换（完整 URL 敏感参数仍结构遮罩）；存量旧日志/旧 run 不迁移；`baseUrl` 凭据仍透传 pytest `--base-url`/生成的 `playwright.config.ts`（运行必需）；**明确 residual（不宣称“任意 URL 形态”全部已洗）**：嵌套 scheme-less/裸 userinfo（`next=alice:secret@site.example/path?token=...` 整段保留）、混合编码内层 path、顶层 percent-encoded userinfo、`goto alice:secret@host/...` username 部分、更深层/多重编码、顶层非 http(s) scheme、裸 `user:pass@host`、内层 path 秘密、空白/引号截断/畸形超长、裸 `token=ab` 等见 docs/06 N8。
 - `.aat/` 里有登录态线索、验证码截图与页面快照：**不要提交、不要打包外发**；`auth-state.json` 含凭据。
 
 ## 文档地图
@@ -199,4 +199,4 @@ agent-auto-test/
 | [`CHANGELOG.md`](CHANGELOG.md) | 版本变更（历史与新栈相关的记录都在这里） |
 | [`DELIVERY-PROFILE.md`](DELIVERY-PROFILE.md) | 交付/CI 事实与规则 |
 
-> 最后核对：v0.9.0 · 2026-12-15 · 对应 aatpy 21 命令 / 669 测试
+> 最后核对：v0.9.0 · 2026-12-15 · 对应 aatpy 21 命令 / 677 测试

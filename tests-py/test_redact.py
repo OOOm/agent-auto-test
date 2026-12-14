@@ -1180,3 +1180,77 @@ class ShotsIndexBadRowTest(unittest.TestCase):
             self.assertEqual(r.returncode, 0, r.stderr)
             self.assertTrue(stale.is_file(), "O3：当前 run 无源 index 时旧归档 index 不被清理（既有行为）")
             self.assertEqual(stale.read_text(encoding="utf-8"), stale_text)
+
+
+class R10KnownUrlRegressionTest(unittest.TestCase):
+    """B1-A/B1-B（CODE-REVIEW-002）：完整 URL old-main R10 + 结构/片段/前缀 known 值不得删 ?/#。"""
+
+    SECRET = "https://example.com/MYSECRET99"
+
+    def test_b1a_full_url_known_followed_by_punctuation_chinese_continuation(self):
+        cases = {
+            f"Error: at {self.SECRET}. failed": "Error: at ***. failed",
+            f"Error: at {self.SECRET}: timeout": "Error: at ***: timeout",
+            f"失败：{self.SECRET}。": "失败：***。",
+            f"失败：{self.SECRET}，请重试": "失败：***，请重试",
+            f"失败：{self.SECRET}：超时": "失败：***：超时",
+            f"失败：{self.SECRET}）": "失败：***）",
+            f"Error: at {self.SECRET}... failed": "Error: at ***... failed",
+            f"Error: at {self.SECRET}/more failed": "Error: at ***/more failed",
+            f"Error: https://site.example/?next={self.SECRET}.&phone=1":
+                "Error: https://site.example/?next=***.&phone=1",
+            f"Error: https://site.example/?next={self.SECRET}，请重试":
+                "Error: https://site.example/?next=***，请重试",
+        }
+        for raw, want in cases.items():
+            with self.subTest(raw=raw):
+                out = core_redact.scrub_text(raw, [self.SECRET])
+                self.assertEqual(out, want)
+                self.assertNotIn("MYSECRET99", out)
+
+    def test_b1a_full_url_known_followed_by_colon_port_like_still_masked(self):
+        # `:8080` 是 URL 续写，不是句末；old main R10 仍整段 ***（不泄漏 path secret）
+        raw = f"Error: at {self.SECRET}:8080 failed"
+        out = core_redact.scrub_text(raw, [self.SECRET])
+        self.assertNotIn("MYSECRET99", out)
+        self.assertIn("***", out)
+
+    def test_b1b_structural_known_multi_param_short_token(self):
+        cases = [
+            ("Error: https://alice:secret@h/p?token=S&token=SECRET99 failed", ["?token=S"]),
+            ("Error: https://alice:secret@h/p?token=S&token=SECRET99 failed", ["/p?token=S"]),
+            ("Error: https://alice:secret@h/p?token=S&token=SECRET99 failed", ["p?token=S"]),
+            ("Error: https://alice:secret@h/p#token=S&token=FRAGTOK88 failed", ["#token=S"]),
+            ("Error: https://alice:secret@h/p?&token=SECRET99 failed", ["?"]),
+            ("Error: https://alice:secret@h/p?token=&token=SECRET99 failed", ["?token="]),
+            ("Error: https://alice:secret@h/p?token=S&phone=13800138000&token=AB failed", ["?token=S"]),
+        ]
+        for raw, known in cases:
+            with self.subTest(raw=raw, known=known):
+                out = core_redact.scrub_text(raw, [known])
+                for bad in ("SECRET99", "FRAGTOK88", "token=AB", "alice", "secret@h", "https://h/p***"):
+                    self.assertNotIn(bad, out)
+                self.assertIn("token=***", out)
+                self.assertRegex(out, r"https://h/(?:p[?#]|p\?token=)")
+        self.assertIn("phone=13800138000",
+                      core_redact.scrub_text("Error: https://alice:secret@h/p?token=S&phone=13800138000&token=AB failed", ["?token=S"]))
+
+    def test_b1b_nested_next_and_comma_separated(self):
+        for sep in ("&", ","):
+            with self.subTest(sep=sep):
+                raw = (f"Error: https://alice:secret@h/p?token=S{sep}"
+                       "next=https://u:pass@t/x?token=INNER88 failed")
+                out = core_redact.scrub_text(raw, ["?token=S"])
+                for bad in ("INNER88", "u:pass", "alice", "secret@h"):
+                    self.assertNotIn(bad, out)
+                self.assertIn("token=***", out)
+        # 非逗号敏感首参：token 段整体遮罩，不泄漏后续 next userinfo
+        raw = "Error: https://alice:secret@h/p?token=S,next=https://u:pass@t/x?token=INNER88 failed"
+        self.assertNotIn("u:pass", core_redact.scrub_text(raw, ["?token=S"]))
+
+    def test_b1b_full_url_sensitive_prefix_followed_alnum_no_leak(self):
+        raw = "Error: https://h/p?token=SECRET99 failed"
+        out = core_redact.scrub_text(raw, ["https://h/p?token=S"])
+        self.assertNotIn("SECRET99", out)
+        self.assertNotIn("ECRET99", out)
+        self.assertIn("token=***", out)

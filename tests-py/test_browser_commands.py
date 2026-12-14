@@ -3343,5 +3343,94 @@ class KnownValueUrlBoundaryTest(FakeCliBase):
                          ("https://h/p?token=***&phone=13800138000", "***"))
 
 
+# ================================================================ ATO-2026-006 CODE-REVIEW-002 B1-A/B1-B e2e
+
+
+class KnownValueMultiParamTest(FakeCliBase):
+    """B1-A/B：fill 值为结构/片段/前缀 known 值时，多参数/短 token/嵌套 next 不脱出 URL 解析。"""
+
+    def _run_fill(self, label, value):
+        self.patch_state(open=True, url=HOME_URL, fail_fill=True)
+        self.last_run_id = None
+        rc, out, err = self.invoke("do", "fill", label, value, "--json")
+        self.assertEqual(rc, 3, err)
+        self.assertEqual(json.loads(out)["error"]["code"], "env.do-failed")
+        blob = out + err
+        for bad in ("token=AB", "&token=AB", "u:pass", "INNER88", "MYSECRET99",
+                    "alice", "secret@h"):
+            self.assertNotIn(bad, blob)
+        self.assertIn("***", blob)
+        if "token=" in label or "token=" in value:
+            self.assertIn("token=***", blob)
+        self.assertNotIn("https://h/p***", blob)
+        self.assert_no_secret("token=AB", "u:pass", "INNER88", "MYSECRET99",
+                              "alice", "secret@h", texts=(out, err))
+        self.assert_no_secret_paths("token=AB", "u:pass", "INNER88", "MYSECRET99",
+                                    "alice", "secret@h")
+        if self.last_run_id:
+            for row in self.explore_rows():
+                text = json.dumps(row, ensure_ascii=False)
+                for bad in ("token=AB", "u:pass", "INNER88", "MYSECRET99", "alice", "secret@h"):
+                    self.assertNotIn(bad, text)
+            for action in self.actions(self.last_run_id):
+                text = json.dumps(action, ensure_ascii=False)
+                for bad in ("token=AB", "u:pass", "INNER88", "MYSECRET99", "alice", "secret@h"):
+                    self.assertNotIn(bad, text)
+
+    def test_fill_structural_known_multi_param_short_token(self):
+        cases = [
+            ("https://alice:secret@h/p?token=S&token=AB", "?token=S"),
+            ("https://alice:secret@h/p?token=S&token=AB", "/p?token=S"),
+            ("https://alice:secret@h/p#token=S&token=AB", "#token=S"),
+            ("https://alice:secret@h/p?&token=AB", "?"),
+            ("https://alice:secret@h/p?token=&token=AB", "?token="),
+            ("https://alice:secret@h/p?token=S&phone=13800138000&token=AB", "?token=S"),
+        ]
+        for label, value in cases:
+            with self.subTest(label=label, value=value):
+                self._run_fill(label, value)
+        # phone 保留
+        self.patch_state(open=True, url=HOME_URL, fail_fill=True)
+        rc, out, err = self.invoke(
+            "do", "fill", "https://alice:secret@h/p?token=S&phone=13800138000&token=AB",
+            "?token=S", "--json")
+        self.assertEqual(rc, 3, err)
+        self.assertIn("phone=13800138000", out + err)
+
+    def test_fill_structural_known_nested_next_and_comma(self):
+        for label in (
+            "https://alice:secret@h/p?token=S&next=https://u:pass@t/x?token=INNER88",
+            "https://alice:secret@h/p?token=S,next=https://u:pass@t/x?token=INNER88",
+        ):
+            with self.subTest(label=label):
+                self._run_fill(label, "?token=S")
+
+    def test_fill_full_url_known_with_punctuation_b1a(self):
+        # B1-A：完整 URL known 值后接 `.`/中文标点/`/more` 仍整段 ***
+        # 1) label 中带完整 URL known 值 + 标点/续写；用 --no-log 排除 argv 用户输入日志，
+        #    断言错误输出/explore 均整段 ***（old main R10）
+        for label in (
+            "https://example.com/MYSECRET99.",
+            "https://example.com/MYSECRET99/",
+            "输入：https://example.com/MYSECRET99。",
+            "https://example.com/MYSECRET99: timeout",
+            "https://example.com/MYSECRET99/more",
+        ):
+            with self.subTest(label=label):
+                self.patch_state(open=True, url=HOME_URL, fail_fill=True)
+                rc, out, err = self.invoke("do", "fill", label, "https://example.com/MYSECRET99",
+                                           "--json", "--no-log")
+                self.assertEqual(rc, 3, err)
+                self.assertNotIn("MYSECRET99", out + err)
+                self.assertIn("***", out + err)
+                self.assert_no_secret("MYSECRET99", texts=(out, err))
+                self.assert_no_secret_paths("MYSECRET99")
+                self.assertFalse((self.root / ".aat" / "logs").exists(), "--no-log 不建日志目录")
+                for row in self.explore_rows():
+                    self.assertNotIn("MYSECRET99", json.dumps(row, ensure_ascii=False))
+        # 2) fill 值本身带句末 `.`（label 不含 secret；普通日志路径也干净）
+        self._run_fill("输入网址", "https://example.com/MYSECRET99.")
+
+
 if __name__ == "__main__":
     unittest.main()

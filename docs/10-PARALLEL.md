@@ -139,7 +139,7 @@ aatpy session new --name 订单冒烟
 | A1 | `session new` 两次（不同任务名）→ 两个目录，各含 `session.json` |
 | A2 | 两会话同时 `pipeline` → 都成功，各自 `test-report/` 与 `.aat/runs/` 互不可见（**未自动化验证**：`tests-py` 里只有隔离的单会话用例，没有真实并发集成测试） |
 | A3 | 在无 `session.json` 的目录跑 `doctor` → 有一行提示；提示不改变退出码 |
-| A4 | `python tools/check.py` 全绿（669 项）；浏览器会话与工作目录会话互不混淆（`--session` 只影响浏览器，`session new/adopt` 语义不变；pytest 驱动 `recon` 不使用 `--session`） |
+| A4 | `python tools/check.py` 全绿（677 项）；浏览器会话与工作目录会话互不混淆（`--session` 只影响浏览器，`session new/adopt` 语义不变；pytest 驱动 `recon` 不使用 `--session`） |
 
 ## 8. Phase 2（不做）
 
@@ -178,4 +178,4 @@ aatpy session new --name 订单冒烟
 | 测试 | `tests-py/test_session.py`（建目录、命名归一、已存在、`--dir` 非目录、提示、schema、adopt） |
 | 浏览器会话 | 见 [`docs/02-CLI-CONTRACT.md`](02-CLI-CONTRACT.md) 的 `do` / `login` / `recon`；`browserSessionId = bs- + sha256(会话名)[:12]` 写入 `.aat/logs/<runId>.jsonl` |
 
-> 最后核对：v0.9.0 · 2026-12-15 · 对应 aatpy 21 命令 / 669 测试
+> 最后核对：v0.9.0 · 2026-12-15 · 对应 aatpy 21 命令 / 677 测试

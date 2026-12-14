@@ -420,7 +420,7 @@ test-report/
 
 - `fill` 的 `value` 恒为 `"***"`；`snapshot` 只记 `url` / `count`（节点文本在 `snapshot.json` 里，不进日志）
 - `fill` 的值在 `command.start.argv`、`browser.action.error`、explore `error`、stderr、`--json` 里也都打码为 `***`（R2；CLI 报错回显 `run-code` JS 时先清洗）
-- explore 所有字符串字段写盘前过 `redact_record`：`click.text`/`fill.label`/`press.key` 里的 URL 凭据（绝对/受限相对 URL 与可识别嵌套 URL 的 userinfo / 凭据 query / fragment，006 ①/③）也打码，普通业务文本/path/`phone=`/JS 保留（R9 + 006）；known 值整段替换仅边界安全（B1）；嵌套 scheme-less/裸 userinfo 等 residual 见 docs/06 N8；`goto`/`attach`/`snapshot` 的 URL 字段经 `redact_url`（含 fragment/hash query 与 ③ 嵌套）；`do shot` 的 URL 形式名称取路由末段
+- explore 所有字符串字段写盘前过 `redact_record`：`click.text`/`fill.label`/`press.key` 里的 URL 凭据（绝对/受限相对 URL 与可识别嵌套 URL 的 userinfo / 凭据 query / fragment，006 ①/③）也打码，普通业务文本/path/`phone=`/JS 保留（R9 + 006）；B1-A/B1-B：完整/绝对 URL known 值按 old-main 整段 `***`；结构/片段/前缀相对 known 值不整段替换、不删 `?`/`#`/`//`，交由 URL span；嵌套 scheme-less/裸 userinfo 等 residual 见 docs/06 N8；`goto`/`attach`/`snapshot` 的 URL 字段经 `redact_url`（含 fragment/hash query 与 ③ 嵌套）；`do shot` 的 URL 形式名称取路由末段
 - 隐式 `_ensure_open` 会额外记一条 `{"kind":"open","url":"about:blank","reason":"ensure-open"}`
 - 审计事件流的 canonical 载体是 `.aat/logs/<runId>.jsonl`；explore 是证据目录，两者通过 `runId` + `browserSessionId` 关联
 
@@ -510,7 +510,7 @@ test-report/
 - **键名修正（`fingerprint.node` → `fingerprint.python`）**：值语义不变（都是 Python 版本），读取端兼容旧 `node`；**不升 `schemaVersion`**（`results.json` / `plan` 仍为 1）、不双写、不迁移旧 run；外部消费者优先 `python`、缺省回退旧 `node`（仅当未来改值语义/结构时才评估升版）
 - **没有 `migrate` 命令**，也没有证据格式迁移逻辑：升级工具后重跑 `aatpy gen` 刷新 `support/evidence.py` 即可
 
-> 最后核对：v0.9.0 · 2026-12-15 · 对应 aatpy 21 命令 / 669 测试
+> 最后核对：v0.9.0 · 2026-12-15 · 对应 aatpy 21 命令 / 677 测试
 
 ## 覆盖类别（`category`）与 `notCovered`
 
@@ -520,4 +520,4 @@ test-report/
 `notCovered[].what` **写中文也认**（`搜索` / `查询` 匹配 `search`，`分页` 匹配 `paging`，以此类推），
 不要求先查英文词表；`plan lint` 的错误提示会列出可选类别。
 
-> 最后核对：v0.9.0 · 2026-12-15 · 对应 aatpy 21 命令 / 669 测试
+> 最后核对：v0.9.0 · 2026-12-15 · 对应 aatpy 21 命令 / 677 测试

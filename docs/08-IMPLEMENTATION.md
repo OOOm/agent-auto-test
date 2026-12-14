@@ -58,7 +58,7 @@ agent-auto-test/
 │   └── templates/
 │       ├── evidence.py        拷进项目的证据层（shot / _Collector / install）
 │       └── evidence.ts        Node 执行器的证据层（shot 等）
-├── tests-py/                  26 个测试文件，669 项 unittest（离线可跑）
+├── tests-py/                  26 个测试文件，677 项 unittest（离线可跑）
 ├── docs/                      00–11 + assets/
 ├── scaffold/                  可跑的示例工程（本地 demo 站点 + 用例）
 ├── tools/                     check.py · check_docs.py · check_drift.py · check_labels.py
@@ -72,7 +72,7 @@ agent-auto-test/
 
 `docs/`、`scaffold/`、`tests-py/` 属于本仓库，不进安装产物；`install` 复制 `aatpy/`、技能说明（内嵌 `SKILL_MD`）与 `requirements.txt` / `requirements-pytest.txt` / 使用说明（USAGE）——这三项是**必需资产**（缺失即 `content.source-missing`）；数据模型（DATA-MODEL）/ 命令行契约（CLI-CONTRACT）存在时复制。
 
-> 2026-12-15 已重生成：三张图与 `architecture.html` 由 `tools/render_arch.py` 生成（v0.9.0 / 21 命令 / 669 测试 / 26 个测试文件），与 [`docs/00-ARCHITECTURE.md`](00-ARCHITECTURE.md) 同源（G5 关闭，见 [`docs/06-ROADMAP.md`](06-ROADMAP.md) 与 [`CHANGELOG.md`](../CHANGELOG.md)）；阶段顺序与 [`docs/01-WORKFLOW.md`](01-WORKFLOW.md) 一致（阶段 0 建目录 → 八阶段 + 可选 login 2.5 位于 ingest 与 recon 之间）。
+> 2026-12-15 已重生成：三张图与 `architecture.html` 由 `tools/render_arch.py` 生成（v0.9.0 / 21 命令 / 677 测试 / 26 个测试文件），与 [`docs/00-ARCHITECTURE.md`](00-ARCHITECTURE.md) 同源（G5 关闭，见 [`docs/06-ROADMAP.md`](06-ROADMAP.md) 与 [`CHANGELOG.md`](../CHANGELOG.md)）；阶段顺序与 [`docs/01-WORKFLOW.md`](01-WORKFLOW.md) 一致（阶段 0 建目录 → 八阶段 + 可选 login 2.5 位于 ingest 与 recon 之间）。
 
 ## 依赖规则
 
@@ -199,7 +199,7 @@ def render(data) -> str:       # 可选；没有就退回 indent=2 的 JSON
 | 文件 | 测什么 | 需要浏览器 |
 |---|---|---|
 | `test_audit.py` | 日志字段、run-id、脱敏、`--json` 与 `--no-log` | 否 |
-| `test_redact.py` | URL userinfo / 凭据参数 / 文本内 URL；R1 错误文本清洗；R4 `auth_state_secrets`；R7 `url_secrets`；**R10 URL 形态/URL 内已知敏感值替换顺序与 R7 host 诊断保留**；R8 fragment/hash query + evidence 模板；G8 `main` 输出统一脱敏；report 写盘前兜底；**ATO-2026-006**：`LabelPolicyTest`（N7-A 标签策略/幂等/模板 parity）、`RelativeUrlTest`（N8 ① 受限相对 URL + 边界）、`NestedUrlTest`（N8 ③ 可识别 URL 形态/编码/depth≤2/递归 `url_secrets`）、`ShortValueBoundaryTest`（②）、`ResidualBoundaryTest`（④旧文件/⑤baseUrl 运行期）、`N7EvidenceCopyTest`（旧 run 再洗/源 raw/PNG+trace 字节/坏行）；**CODE-REVIEW-001 修复**：`KnownUrlBoundaryTest`（B1 结构/片段/前缀 known 值 + R10/R7 保持）、`NestedResidualBoundaryTest`（O2/O7 明列 residual）、`MultilineLabelBoundaryTest`（O1 多行标签）、`ShotsIndexBadRowTest`（B2 非对象/坏 label 行跳过 + O3 stale evidence index）；`test_browser_commands.KnownValueUrlBoundaryTest`（B1 `do fill` e2e 成功/失败/`--no-log` 结构/前缀 known 值） | 否 |
+| `test_redact.py` | URL userinfo / 凭据参数 / 文本内 URL；R1 错误文本清洗；R4 `auth_state_secrets`；R7 `url_secrets`；**R10 URL 形态/URL 内已知敏感值替换顺序与 R7 host 诊断保留**；R8 fragment/hash query + evidence 模板；G8 `main` 输出统一脱敏；report 写盘前兜底；**ATO-2026-006**：`LabelPolicyTest`（N7-A 标签策略/幂等/模板 parity）、`RelativeUrlTest`（N8 ① 受限相对 URL + 边界）、`NestedUrlTest`（N8 ③ 可识别 URL 形态/编码/depth≤2/递归 `url_secrets`）、`ShortValueBoundaryTest`（②）、`ResidualBoundaryTest`（④旧文件/⑤baseUrl 运行期）、`N7EvidenceCopyTest`（旧 run 再洗/源 raw/PNG+trace 字节/坏行）；**CODE-REVIEW-001 修复**：`KnownUrlBoundaryTest`（B1 结构/片段/前缀 known 值 + R10/R7 保持）、`NestedResidualBoundaryTest`（O2/O7 明列 residual）、`MultilineLabelBoundaryTest`（O1 多行标签）、`ShotsIndexBadRowTest`（B2 非对象/坏 label 行跳过 + O3 stale evidence index）；`test_browser_commands.KnownValueUrlBoundaryTest`（B1 `do fill` e2e 成功/失败/`--no-log` 结构/前缀 known 值）；**CODE-REVIEW-002 修复**：`R10KnownUrlRegressionTest`（B1-A 完整 URL 后接句末/中文标点/`:`/`/more`/`.&phone` old-main R10；B1-B 多参数/短 token/嵌套 next/逗号/结构 known 值 + URL span）5、`KnownValueMultiParamTest`（B1-A/B `do fill` e2e 多参数/短 token/嵌套 next/标点）3 | 否 |
 | `test_plan.py` | lint 规则、lock、坏 JSON、schema 过新、草稿映射与分类推断 | 否 |
 | `test_gen.py` | 代码生成、幂等、dry-run、manifest | 否 |
 | `test_verify.py` | 五类违规、无清单报错、`forbidPatterns` | 否 |
@@ -234,8 +234,8 @@ def render(data) -> str:       # 可选；没有就退回 indent=2 的 JSON
 4. `aatpy/cli/args.py`：`COMMAND_FLAGS` 加一行白名单（否则任何 `--x` 都会被当成未知参数）
 5. `tests-py/test_commands.py`（或新文件）：至少一条命令级行为测试
 6. [`docs/02-CLI-CONTRACT.md`](02-CLI-CONTRACT.md) 与 [`README.md`](../README.md) 的命令表
-7. `README.md` 与本文里的"21 个命令 / 669 测试 / 26 个测试文件"数字（`tools/check_docs.py` 会报错对账）
+7. `README.md` 与本文里的"21 个命令 / 677 测试 / 26 个测试文件"数字（`tools/check_docs.py` 会报错对账）
 8. 跑 `python3 tools/check_docs.py` 与 `python3 tools/check_drift.py`：命令表/参数白名单/词表/事件/关键章节词/版本页脚必须与代码一致
 9. 加断言/动作/事件/参数时，同步 `docs/02`（参数白名单与章节）、`docs/03`（断言/动作表）、`docs/04`（事件表）与内嵌 `SKILL_MD`
 
-> 最后核对：v0.9.0 · 2026-12-15 · 对应 aatpy 21 命令 / 669 测试
+> 最后核对：v0.9.0 · 2026-12-15 · 对应 aatpy 21 命令 / 677 测试

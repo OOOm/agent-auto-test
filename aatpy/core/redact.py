@@ -346,15 +346,58 @@ def url_secrets(url, _depth: int = 0) -> list[str]:
     return sorted(found, key=len, reverse=True)
 
 
-# B1（CODE-REVIEW-001）：已知 URL 形态值整段替换只允许在“边界”处发生，避免 `/`、`?`、`#`、`//`、
-# `x?`、`?token=`、`/p?token=S` 这类结构/片段/前缀 known 值先于 URL 脱敏、截断 token 或破坏 URL 语法。
-# 边界 = 结束/空白/引号/尖括号/常见分隔与句末标点；后接 URL 续写字符（字母数字、`/`、`%`、`:`、`@`、`=` 等）时不整段替换，
-# 交给 URL span 脱敏（`redact_url`）+ 组件 known 变体处理。
-_KNOWN_URL_BOUNDARY = frozenset(" \t\r\n\"'<>)]},;&?#!")
+# B1-A/B1-B（CODE-REVIEW-001/002，R10 零回归）：
+# - 完整/绝对 URL 已知值：按 old main R10 语义整段 `***`；只有“完整 URL 且末尾是敏感参数值”的
+#   已知值在后接 token 续写字符（字母数字/`_`/`%`/`+`）时暂不整段（避免截断更长 token，交给 URL span）；
+#   后接句末标点/中文标点/`:`/`/more`/`.&phone` 等仍整段 `***`（old main 行为）。
+# - 结构/片段/前缀型相对 known 值（`/`、`?`、`#`、`//`、`://`、`https://`、`x?`、`?token=`、
+#   `#token=`、`/p?token=S`、`?token=S`、`p?token=S`、`#token=S` 等）**不做整段替换**：交给
+#   URL span 脱敏（含多参数/短 token/嵌套 next），避免删掉 `?`/`#`/`//` 让后续参数脱出解析。
+_URL_TOKEN_EXTEND = frozenset(ascii_letters + digits + "_%+")
 
 
-def _replace_url_known(text: str, variant: str) -> str:
-    """边界安全地把 URL 形态已知值整段替换为 `***`（仅后接边界/结尾的出现）。"""
+def _is_full_absolute_url(value) -> bool:
+    """完整/绝对 URL（scheme://host...；`https://` 这类只有 scheme 的不算）。"""
+    if not isinstance(value, str) or not value:
+        return False
+    return bool(re.match(r"^[A-Za-z][A-Za-z0-9+.-]*://[^/\s?#]+(?:[/?#].*)?$", value, re.S))
+
+
+def _url_has_sensitive_param(value: str) -> bool:
+    """已知完整 URL 的 query/fragment 是否含敏感参数（用于 token 续写边界保护）。"""
+    try:
+        parts = urlsplit(value)
+    except ValueError:
+        return False
+    queries = []
+    if parts.query:
+        queries.append(parts.query)
+    frag = parts.fragment
+    if "?" in frag:
+        queries.append(frag.split("?", 1)[1])
+    elif "=" in frag:
+        queries.append(frag)
+    for query in queries:
+        for seg in query.split("&"):
+            key = unquote_plus(seg.partition("=")[0]).strip().lower()
+            if key in SENSITIVE_PARAMS:
+                return True
+    return False
+
+
+def _is_structural_url_known(value: str) -> bool:
+    """结构/片段/前缀型 URL-like known 值：不做整段替换，交给 URL span。"""
+    if not _is_url_form(value):
+        return False
+    if _is_full_absolute_url(value):
+        return False
+    if value in ("/", "//") or "://" in value or value.startswith("//"):
+        return True
+    return "?" in value or "#" in value
+
+
+def _replace_token_boundary(text: str, variant: str) -> str:
+    """完整 URL + 敏感参数值：后接 token 续写字符时暂不整段替换（交给 URL span），否则整段 `***`。"""
     if not variant:
         return text
     out: list[str] = []
@@ -366,7 +409,7 @@ def _replace_url_known(text: str, variant: str) -> str:
             break
         end = j + len(variant)
         nxt = text[end:end + 1]
-        if nxt == "" or nxt in _KNOWN_URL_BOUNDARY:
+        if nxt == "" or nxt not in _URL_TOKEN_EXTEND:
             out.append(text[i:j])
             out.append("***")
             i = end
@@ -396,26 +439,41 @@ def scrub_text(text, values=()) -> str:
     """
     if not isinstance(text, str) or not text:
         return text
-    # 已知值来源分两类（B1）：
-    # - URL 形态值（`_is_url_form`，含嵌套识别用的宽口径）→ 其变体只做**边界安全**整段替换；
-    #   在 URL 内部（后接续写字符）不先删结构，留给下一步 URL span 脱敏；
-    # - 非 URL 值（含 url_secrets 展开出的 userinfo/token 片段）→ 保持原全局变体替换（R1–R9/R7）。
+    # 已知值分类（B1-A/B1-B，R10 零回归 + ①/③ 结构值安全）：
+    # - 完整/绝对 URL known 值：old main R10 整段 `***`；若其 query/fragment 含敏感参数，后接 token
+    #   续写字符时暂缓（由 URL span 遮罩），避免截断更长 token；标点/中文/`:`/`/more`/`.&phone` 仍整段；
+    # - 结构/片段/前缀型相对 URL known 值：不整段替换（避免删 `?`/`#`/`//`）；交给 URL span + 组件变体；
+    # - 非 URL 值（含 url_secrets 展开的 userinfo/token 片段）与纯相对路径 known 值：保持原全局变体替换。
     expanded: list[str] = list(values or ())
     for value in values or ():
         if _is_url_form(value):
             expanded.extend(url_secrets(value))
-    url_variants: set[str] = set()
+    url_variant_modes: dict[str, str] = {}
     rest_variants_set: set[str] = set()
     for value in expanded:
-        target = url_variants if _is_url_form(value) else rest_variants_set
-        target.update(_secret_variants([value]))
-    url_variants_list = sorted(url_variants, key=len, reverse=True)
+        if not isinstance(value, str) or not value:
+            continue
+        if _is_full_absolute_url(value):
+            mode = "token_boundary" if _url_has_sensitive_param(value) else "whole"
+            for variant in _secret_variants([value]):
+                prev = url_variant_modes.get(variant)
+                url_variant_modes[variant] = "token_boundary" if "token_boundary" in (prev, mode) else "whole"
+        elif _is_structural_url_known(value):
+            continue  # 结构/片段/前缀：交给 URL span（含多参数/短 token/嵌套），不整段替换
+        elif _is_url_form(value):
+            rest_variants_set.update(_secret_variants([value]))  # 纯相对路径 known（无 ?/#）：保持旧行为
+        else:
+            rest_variants_set.update(_secret_variants([value]))
+    url_variants_list = sorted(url_variant_modes.items(), key=lambda kv: len(kv[0]), reverse=True)
     rest_variants = sorted(rest_variants_set, key=len, reverse=True)
 
     out = text
-    # 1) URL 形态的已知敏感值：只在边界处整段替换为 ***（R10 完整 URL 仍整段；结构/片段/前缀不截断 URL）
-    for variant in url_variants_list:
-        out = _replace_url_known(out, variant)
+    # 1) 完整/绝对 URL known 值：整段 `***`（敏感参数值后接 token 续写字符时由 URL span 兜底）
+    for variant, mode in url_variants_list:
+        if mode == "whole":
+            out = out.replace(variant, "***")
+        else:
+            out = _replace_token_boundary(out, variant)
 
     # 2) 剩余 URL（绝对 + 受限相对，N8 ①）：按 URL 规则脱敏后，再套用非 URL 变体
     #    （path / 非敏感 query / host）；③ 嵌套内层 URL 已在 redact_url 内递归处理
