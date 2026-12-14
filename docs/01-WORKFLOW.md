@@ -131,7 +131,7 @@ CLI 驱动默认**保持会话打开**（成功与失败都不 close）：已开
 | 项 | 内容 |
 |---|---|
 | 模型决策 | 跑全量还是冒烟（`--smoke`）；红了以后要不要重跑（重跑必须记理由） |
-| 命令 | `aatpy run` / `aatpy run --smoke`（或整条 `aatpy pipeline`）；`--run` 只接受字符串 run-id；`--driver`、`--headed`、`--no-ask` |
+| 命令 | `aatpy run` / `aatpy run --smoke`（或整条 `aatpy pipeline`）；`--run` 只接受字符串 run-id；`--driver` 显式覆盖 `runner.kind`（`pytest`→Python、`node`→Node，省略按 `runner.kind`；只选执行器、不重新生成用例，语义以 [`docs/02-CLI-CONTRACT.md`](02-CLI-CONTRACT.md) 为准）；`--headed`、`--no-ask` |
 | 产物 | `.aat/runs/<run-id>/results.json`（可选 `setup`：准备步骤引用）、`raw/`、`shots/`、`events/`、`test-results/`（trace）；Node 栈另有 `raw/playwright-report.json` |
 | 日志 | 只记命令本身（run-id 在产物路径里，`log list` 也能看到）；执行期证据在 `.aat/runs/<run-id>/`，不逐动作写 `browser.action` |
 | 失败退回 | exit 3 → 硬停（`env.site-unreachable` / `env.tests-missing` / `env.run-report-missing`）；exit 1 → 进阶段 7 |
@@ -218,4 +218,4 @@ CLI 驱动默认**保持会话打开**（成功与失败都不 close）：已开
 我不想动的东西：[例如"不装依赖""不改 .aat/config.json 的账号"]
 ```
 
-> 最后核对：v0.9.0 · 2026-12-14 · 对应 aatpy 21 命令 / 497 测试
+> 最后核对：v0.9.0 · 2026-12-14 · 对应 aatpy 21 命令 / 520 测试

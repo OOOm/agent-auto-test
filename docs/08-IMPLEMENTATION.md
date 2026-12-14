@@ -58,7 +58,7 @@ agent-auto-test/
 │   └── templates/
 │       ├── evidence.py        拷进项目的证据层（shot / _Collector / install）
 │       └── evidence.ts        Node 执行器的证据层（shot 等）
-├── tests-py/                  26 个测试文件，497 项 unittest（离线可跑）
+├── tests-py/                  26 个测试文件，520 项 unittest（离线可跑）
 ├── docs/                      00–11 + assets/
 ├── scaffold/                  可跑的示例工程（本地 demo 站点 + 用例）
 ├── tools/                     check.py · check_docs.py · check_drift.py · check_labels.py
@@ -70,7 +70,9 @@ agent-auto-test/
 └── LICENSE                    MIT
 ```
 
-`docs/`、`scaffold/`、`tests-py/` 属于本仓库，不进安装产物；`install` 复制 `aatpy/`、技能说明（内嵌 `SKILL_MD`）与 `requirements.txt` / `requirements-pytest.txt` / 使用说明（USAGE）/ 数据模型（DATA-MODEL）/ 命令行契约（CLI-CONTRACT）（存在时）。
+`docs/`、`scaffold/`、`tests-py/` 属于本仓库，不进安装产物；`install` 复制 `aatpy/`、技能说明（内嵌 `SKILL_MD`）与 `requirements.txt` / `requirements-pytest.txt` / 使用说明（USAGE）——这三项是**必需资产**（缺失即 `content.source-missing`）；数据模型（DATA-MODEL）/ 命令行契约（CLI-CONTRACT）存在时复制。
+
+> ⚠️ 已知延后：`docs/assets/**` 三张架构图仍是旧版生成物（v0.3.0 / 17 命令 / 旧测试数 209 / 旧分层），`tools/render_arch.py` 也未更新；已登记在 [`docs/06-ROADMAP.md`](06-ROADMAP.md) 欠账表（owner + trigger）。以 [`docs/00-ARCHITECTURE.md`](00-ARCHITECTURE.md) 与本文文字为准。
 
 ## 依赖规则
 
@@ -197,7 +199,7 @@ def render(data) -> str:       # 可选；没有就退回 indent=2 的 JSON
 | 文件 | 测什么 | 需要浏览器 |
 |---|---|---|
 | `test_audit.py` | 日志字段、run-id、脱敏、`--json` 与 `--no-log` | 否 |
-| `test_redact.py` | URL userinfo / 凭据参数 / 文本内 URL；R1 错误文本清洗（原样+JSON/JS 转义+URL）与 `scrub_exception` | 否 |
+| `test_redact.py` | URL userinfo / 凭据参数 / 文本内 URL；R1 错误文本清洗（原样+JSON/JS 转义+URL）与 `scrub_exception`；R4 `auth_state_secrets`；G8 `main` 输出统一脱敏（成功/失败/`--json`/internal） | 否 |
 | `test_plan.py` | lint 规则、lock、坏 JSON、schema 过新、草稿映射与分类推断 | 否 |
 | `test_gen.py` | 代码生成、幂等、dry-run、manifest | 否 |
 | `test_verify.py` | 五类违规、无清单报错、`forbidPatterns` | 否 |
@@ -210,11 +212,11 @@ def render(data) -> str:       # 可选；没有就退回 indent=2 的 JSON
 | `test_session.py` | 建目录、命名归一、已存在、提示 | 否 |
 | `test_commands.py` | init/install/log/replay 等命令级行为；R3 install 复制 `requirements-pytest.txt`、资产清单、`render` 文案 | 否 |
 | `test_browser_session.py` | resolve_session / browserSessionId / BrowserAudit / redact_argv（含 `do fill` 位置值打码）/ --no-log | 否 |
-| `test_browser_commands.py` | 假 CLI 端到端：会话/弹窗/登录续跑/审计链/setup/报告；R1/R2 错误回显清洗、`do fill` argv 打码、N3 question URL 脱敏（`fake_cli.py`） | 否 |
+| `test_browser_commands.py` | 假 CLI 端到端：会话/弹窗/登录续跑/审计链/setup/报告；R1/R2 错误回显清洗、`do fill` argv 打码、N3 question URL 脱敏；**R4** `--auth-state` 超时/回显 JS（addCookies/addInitScript，含 `--no-log`）、**R5** 原始文本分类、**G8** recon/do/login URL 凭据脱敏（`fake_cli.py`） | 否 |
 | `test_asserts_multi.py` | 断言数组、contains/notContains、custom language、双渲染器、闸门、旧 plan hash | 否 |
-| `test_doctor_matrix.py` | runner.kind × browser.driver 矩阵、缺件、未知值、真实探针行为；R3 fix 文案（Node 栈 vs 离线 Python 栈） | 否 |
+| `test_doctor_matrix.py` | runner.kind × browser.driver 矩阵、缺件、未知值、真实探针行为；R3 fix 文案（Node 栈 vs 离线 Python 栈）；G8 `probe_target` URL 脱敏 | 否 |
 | `test_drift.py` | 漂移检查 0 错误 + 9 类文档变异拦截 + check_docs 集成 | 否 |
-| `test_clidriver.py` | CLI 驱动原语（current_url/is_open/navigate/dialog/storageState） | 否（mock 子进程） |
+| `test_clidriver.py` | CLI 驱动原语（current_url/is_open/navigate/dialog/storageState）；R4 超时安全摘要（不拼 JS/URL） | 否（mock 子进程） |
 | `test_node_mode.py` | Node 渲染器、custom js、报告归一 | 否 |
 | `test_match.py` / `test_net.py` | 步骤匹配、探活 | 否（net 用本地假服务器） |
 | `test_p1b.py` | 错误路径专项：错误码/退出码/参数白名单/坏配置与坏事实卡/decide 脱敏 | 否 |
@@ -230,8 +232,8 @@ def render(data) -> str:       # 可选；没有就退回 indent=2 的 JSON
 4. `aatpy/cli/args.py`：`COMMAND_FLAGS` 加一行白名单（否则任何 `--x` 都会被当成未知参数）
 5. `tests-py/test_commands.py`（或新文件）：至少一条命令级行为测试
 6. [`docs/02-CLI-CONTRACT.md`](02-CLI-CONTRACT.md) 与 [`README.md`](../README.md) 的命令表
-7. `README.md` 与本文里的"21 个命令 / 497 测试 / 26 个测试文件"数字（`tools/check_docs.py` 会报错对账）
+7. `README.md` 与本文里的"21 个命令 / 520 测试 / 26 个测试文件"数字（`tools/check_docs.py` 会报错对账）
 8. 跑 `python3 tools/check_docs.py` 与 `python3 tools/check_drift.py`：命令表/参数白名单/词表/事件/关键章节词/版本页脚必须与代码一致
 9. 加断言/动作/事件/参数时，同步 `docs/02`（参数白名单与章节）、`docs/03`（断言/动作表）、`docs/04`（事件表）与内嵌 `SKILL_MD`
 
-> 最后核对：v0.9.0 · 2026-12-14 · 对应 aatpy 21 命令 / 497 测试
+> 最后核对：v0.9.0 · 2026-12-14 · 对应 aatpy 21 命令 / 520 测试

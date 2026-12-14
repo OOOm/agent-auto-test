@@ -2,7 +2,7 @@
 
 文档先行，实现分级。每一级都写**可执行的验收命令**，验收不过就不算完成——避免"看起来做完了"。
 
-当前版本 **v0.9.0**：21 个命令全部已实现，497 项 unittest 全绿（26 个测试文件），唯一实现是 `aatpy/`（Python 3.10+）。
+当前版本 **v0.9.0**：21 个命令全部已实现，520 项 unittest 全绿（26 个测试文件），唯一实现是 `aatpy/`（Python 3.10+）。
 本文件只写**现在真实的状态**；历史演进（含旧栈时期）看 [`CHANGELOG.md`](../CHANGELOG.md)。
 
 ## 分级与状态
@@ -14,7 +14,7 @@
 | **M1 事实层** | `recon`（锚点事实卡，跨命令会话/登录态）、`login`（验证码续跑/密码安全/--save-only）、`decide`（唯一写入口） | 已实现 | `python3 -m aatpy recon --url <url>`（需要浏览器；默认 CLI 驱动） |
 | **M2 生成与执行** | `plan draft/fill/lint/lock`、`gen`（pytest / Node 双渲染器）、`verify`、`run`（pytest / Node 执行器） | 已实现 | `python3 -m aatpy plan lint` → `gen` → `verify` → `run --smoke` |
 | **M3 归因与交付** | `triage`、`report`（`--html` / `--check` / 准备步骤 setup） | 已实现 | `python3 -m aatpy report --html --check` |
-| **M4 运维** | `session`、`pipeline`、`replay`、`install`、`do`、`smoke`、`status`、`log`、漂移检查、497 项测试 | 已实现（见"不做"） | `python3 tools/check.py` / `python3 -m aatpy pipeline --check` / `python3 tools/check_drift.py` |
+| **M4 运维** | `session`、`pipeline`、`replay`、`install`、`do`、`smoke`、`status`、`log`、漂移检查、520 项测试 | 已实现（见"不做"） | `python3 tools/check.py` / `python3 -m aatpy pipeline --check` / `python3 tools/check_drift.py` |
 
 ## M0 · 骨架
 
@@ -119,14 +119,14 @@ python3 -m aatpy report --html --check --json   # problems 为空才 exit 0
 - `aatpy/cli/commands/session.py`：`session new`（一个会话一个目录，见 [`docs/10-PARALLEL.md`](10-PARALLEL.md)）
 - `aatpy/cli/commands/pipeline.py`：gen → verify → run → [triage] → report 一条命令
 - `aatpy/cli/commands/replay.py`：`python -m playwright show-trace`
-- `aatpy/cli/commands/install.py`：装到 `~/.dsh/skills` / `~/.codebuddy/skills` / `--to <目录>`，复制 requirements / USAGE / DATA-MODEL / CLI-CONTRACT 与内嵌技能说明
+- `aatpy/cli/commands/install.py`：装到 `~/.dsh/skills` / `~/.codebuddy/skills` / `--to <目录>`，复制 requirements / requirements-pytest / USAGE / DATA-MODEL / CLI-CONTRACT 与内嵌技能说明
 - `aatpy/cli/commands/status.py`：当前进度 + 下一步 + 跑偏警告
-- `tests-py/`：26 个测试文件，497 项 unittest（离线可跑，不需要浏览器/Node）
+- `tests-py/`：26 个测试文件，520 项 unittest（离线可跑，不需要浏览器/Node）
 
 验收：
 
 ```bash
-python3 tools/check.py                    # Ran 497 tests … OK
+python3 tools/check.py                    # Ran 520 tests … OK
 python3 tools/check_docs.py               # 文档 + 漂移检查 0 问题
 python3 -m aatpy session new --name 冒烟  # sessions/<时间戳>-冒烟/
 python3 -m aatpy pipeline --check         # 有失败或闸门问题 → exit 1
@@ -172,4 +172,4 @@ python3 -m aatpy pipeline --check         # 有失败或闸门问题 → exit 1
 
 `python3 -m aatpy version` 输出的 `implemented` 列表是"当前真正可用的命令"的唯一来源——文档里写了、这里没有，就是文档错了。
 
-> 最后核对：v0.9.0 · 2026-12-14 · 对应 aatpy 21 命令 / 497 测试
+> 最后核对：v0.9.0 · 2026-12-14 · 对应 aatpy 21 命令 / 520 测试

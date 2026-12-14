@@ -61,7 +61,7 @@
 - 内嵌 `SKILL_MD`：21 命令、断言/动作块、GBK/`PYTHONUTF8=1`、doctor 矩阵、登录续跑与密码来源、会话/弹窗、审计、ingest 单文件与 `unmappedValues`
 - 修正既有漂移：17 vs 21 命令、`docs/02` 缺 `do`/`login`/`smoke`/`status` 章节、退出码 4「无产出」、`run 尚在迁移`、`recon` 探不了登录页、`@playwright/test` 被误判 DANGER 等
 - 版本号：`aatpy` / `package.json` / `pyproject.toml` → `0.9.0`；`package.json` 增 `drift:check` 脚本；`package-lock.json` 保持不动（不在本 PR 范围）
-- 测试：从 310 项增到 497 项（26 个测试文件），新增 `fake_cli.py`（离线假 `@playwright/cli`）、`test_browser_session.py`、`test_browser_commands.py`、`test_asserts_multi.py`、`test_doctor_matrix.py`、`test_drift.py`；doctor 测试全部改为可注入/离线
+- 测试：从 310 项增到 497 项（26 个测试文件；复审修补后共 520 项），新增 `fake_cli.py`（离线假 `@playwright/cli`）、`test_browser_session.py`、`test_browser_commands.py`、`test_asserts_multi.py`、`test_doctor_matrix.py`、`test_drift.py`；doctor 测试全部改为可注入/离线
 
 ### 行为变化与升级提示
 
@@ -89,6 +89,17 @@
 - **G6 顺手修复**：`--save-only` 互斥补 `--password-selector`；`docs/02` 错误码总表补 `env.do-failed` / `env.login-failed`、修正 `env.node-timeout`、Node 命令示例补 `npx playwright test` 回退、install 技能说明措辞；N1（`do attach`/`login` 错误码映射）与 N2（`setup.login` 口径）文档写明。
 - **G5 登记延后（未修，不冒充已修）**：`docs/assets/**` 旧图与 `tools/render_arch.py` 过期、离线 Python 栈 wheels、`check_drift` 语义覆盖、`setup.login` 口径登记在 [`docs/06-ROADMAP.md`](docs/06-ROADMAP.md)「已登记延后（owner + trigger）」；`docs/00`/`docs/02`/README 明示以文字为准。
 - 测试：475 → 497 项（26 个测试文件），全绿；新增 `test_redact.ScrubTest`、`test_browser_session` argv 打码、`test_browser_commands` R1/R2/N3、`test_run.RunDriverOverrideTest`、`test_commands`/`test_dist` R3/G4、`test_doctor_matrix`/`test_cli` R3 文案断言。
+
+### PR #94 复审修补（REVISE → 修复，2026-12-14）
+
+第二轮 Code Review（CODE-REVIEW-002）提出 R4（阻断）与 R5，DOC-SYNC rev.2 提出 G8/G9；修复如下：
+
+- **R4 `recon --auth-state` 错误/超时不再泄露登录态（安全，阻断）**：`CliDriver._run` 超时消息改为安全摘要（只报子命令名 + 参数已省略），不再拼 `run-code` 的 JS 或带凭据 URL；`apply_storage_state` 逐步记录 `open`/`addCookies`/`addInitScript`/`goto`，含 auth-state 的 `addCookies`/`addInitScript` 失败只回显步骤摘要（CLI 原文隐去，超时保留 `env.cli-timeout` 与步骤名），其它步骤按 `auth_state_secrets()` 清洗值 + URL；`recon` 的全部 CLI 错误路径统一经 `scrub_exception`/`scrub_text` 处理后再写 audit/`--json`/stderr，`state-apply` 审计只记安全摘要；`--no-log` 同样零泄漏。新增 fake CLI `addCookies`/`addInitScript` 超时与回显 JS 4 类回归（含 `--no-log`）、未开会话 auth-state 成功路径与成功路径保留。
+- **R5 会话探测分类**：`login._probe_session` 用**清洗前**的原始 CLI 错误文本判定 `is not open`（清洗后的文本只用于展示/落盘）；账号 `open`、密码 `not open` 等子串不再被误分类为 `env.session-unavailable`，仍得 `env.browser-not-open` 且错误载荷不含账号/密码。新增两条回归。
+- **G8 URL 凭据全面脱敏（安全）**：新增 `main._safe_output`——成功输出（`--json`/文本）、错误 message/fix、`internal.unexpected` 在打印前统一过 `redact_text`；`recon`/`do`/`login`/`doctor`/`run` 的 URL 错误文本（`open`/`goto`/`collect`/`attach` 探测/`open` 失败/`site-unreachable`/`doctor target`）在构造错误与写 audit 前清洗；`do` 所有动作的 audit error 统一走 `scrub_exception`/`scrub_text`；**explore `actions.jsonl`、facts `<page>.json`、`login` 的 `--json`/`state.json` URL 字段**也经 `redact_url`（userinfo 去掉、凭据 query → `***`，非凭据参数保留）。新增 recon/do/login URL 凭据失败与成功回归、`main` 输出兜底测试、`doctor.probe_target` 脱敏测试、`CliDriver` 超时安全摘要测试。
+- **G9 文档对齐**：`docs/02` 的 `do attach` 错误码映射（`CliError` 非未开→`env.session-unavailable`；CLI 缺失/超时→`env.cli-*`）、`login` 错误码补 `env.cli-*`、recon `state-apply` 安全摘要与 URL 脱敏；`docs/04` 错误文本清洗扩为 R1/R2/R4/G8 并写清 `state-apply`/URL/explore/facts 规则；`docs/08` 补 G5 旧图延后提示（与 `docs/06` 一致）、install 必需资产表述去「存在时」、测试表更新；`docs/06` install 复制清单补 `requirements-pytest.txt`；`docs/01` 增 `run --driver` 语义行（G2）；`install.py` 旧注释更新。
+- **G5 仍登记延后（未修）**：按 Owner-Agent 明确接受，`docs/assets/**` 与 `tools/render_arch.py` 不在本轮范围；`docs/06` 延后登记保持。
+- 测试：497 → 520 项（26 个测试文件），全绿；`check.py` 仍离线可跑。
 
 ## v0.8.0（2026-12-14）· 公司机 9 条问题里的 6 个工具 bug
 

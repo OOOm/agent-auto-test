@@ -18,7 +18,7 @@
 
 - `run-id` = `YYYYMMDD-HHMMSS-<4hex>`，由 `aatpy/core/audit.py` 的 `create_run_id` 生成
 - 日志在**参数校验与配置加载之后**才创建：未知命令、`usage.unknown-flag`、坏 `.aat/config.json`（`content.config-bad`）都不产生日志
-- `--no-log` 完全不碰 `.aat/logs/`（`do` 的 `.aat/explore/` 证据、`login` 的 `question.json`/`state.json`、`recon` 的 facts 照写，其中 `runId` 为 `null`）
+- `--no-log` 完全不碰 `.aat/logs/`（`do` 的 `.aat/explore/` 证据、`login` 的 `question.json`/`state.json`、`recon` 的 facts 照写，其中 `runId` 为 `null`；这些产物里的 URL 仍经 `redact_url`，填充值/登录态仍不落盘）
 - `.aat/` 全在 `.gitignore` 里；要长期留存只导出 `.aat/decisions/` 与 `.aat/logs/*.jsonl`
 
 ## 一次命令的日志长这样
@@ -81,7 +81,7 @@
 | `snapshot` | `do snapshot` | 页面 URL | `count`、`evidence`（不记节点文本） |
 | `dialog-dismiss` | `do dialog dismiss` | — | `mode:"dismiss"` |
 | `dialog-accept` | `do dialog accept` | — | `mode:"accept"` |
-| `state-apply` | `recon --auth-state`（cli） | auth-state 相对路径 | 不记内容 |
+| `state-apply` | `recon --auth-state`（cli） | auth-state 相对路径 | **不记内容**；失败只记安全摘要（`addCookies`/`addInitScript` 等步骤名 + CLI 原文已隐去 / 超时只报子命令名），不含 cookie/localStorage/sessionStorage 值或 `run-code` JS |
 | `state-save` | `login` 成功、`login --save-only` | 相对保存路径 | 不记内容 |
 | `captcha-shot` | `login` 截验证码 | 验证码选择器 | `evidence` |
 | `login-fill` | `login` 填表 | 选择器 | `field ∈ {user,password,captcha}`；**不含值**（错误文本回显 JS 时清洗） |
@@ -90,7 +90,14 @@
 
 失败约定：动作抛错时先写 `browser.action`（`ok:false`，`error` 截断 ≤300 字），再按命令既有映射抛错（`env.do-failed` / `env.cli-failed` / `env.login-failed` 等）。**不记**：填充值、登录账号/密码、验证码答案、密码/验证码来源、`run-code` 原始 JS、页面节点文本、`state-save` 文件内容、`auth-state.json` 内容。
 
-**错误文本清洗（R1/R2）**：外部 CLI 可能在错误文本里回显 `run-code` 的 JS（里面带填充值）。写 `browser.action.error`、explore `error`、stderr、`--json` 之前，`do fill` 会按本次 fill 的值清洗；`login` 会按本次的**密码、验证码答案、账号**清洗（含 JSON/JS 转义形式）；所有浏览器命令的失败文本还会把 URL 里的凭据参数一并洗掉。`login` 首轮 `question.json` 的 `url` 同样经 `redact_url`。
+**错误文本清洗（R1/R2/R4/G8）**：外部 CLI 可能在错误文本里回显 `run-code` 的 JS（里面带填充值/登录态）。写 `browser.action.error`、explore `error`、stderr、`--json` 之前统一清洗：
+
+- `login`：按本次**密码、验证码答案、账号**（含 JSON/JS 转义形式）清洗；会话探测的 `is not open` 分类用**清洗前**的原始 CLI 文本（R5），清洗文本只用于展示/落盘；
+- `do fill`：按本次 fill 的值清洗；值在 `command.start.argv` 也打码为 `***`；
+- `recon --auth-state`：`addCookies` / `addInitScript` 步骤失败只回显**步骤摘要**（不回显 JS/CLI 原文），超时只报子命令名；其它步骤按 auth-state 值 + URL 凭据清洗；
+- **所有**浏览器命令（`do` / `login` / `recon`）的失败文本、`--json`、stderr 都清洗 URL 里的 userinfo 与凭据 query 参数；`main` 在输出前统一兜底脱敏（成功输出与错误消息/fix 都过 `redact_text`）；
+- `do` / `recon` / `login` 写入 **explore / facts / `--json` 的 URL 字段**同样经 `redact_url`（userinfo 去掉、凭据 query 参数 → `***`）；`login` 首轮 `question.json` 的 `url`、`state.json` 的 `url` 也一样；
+- `doctor` 的 `target` 详情与 `run` 的 `site-unreachable` 消息同样脱敏 URL 凭据（`baseUrl` 带凭据也不会进输出）。
 
 ### `human.intervention` 词表
 
@@ -129,6 +136,7 @@
 - query 参数名命中 `token|access_token|password|pwd|secret|key|sessionid|cookie|authorization` → 值换成 `***`；**其它参数原样**（`phone=` 会留下）
 - 字段名命中 `password|passwd|pwd|secret|token|access_token|authorization|cookie|sessionid` → 整个值换成 `***`
 - 文本里出现的绝对 URL 也按上面两条洗（console/pageerror 日志用）
+- 同一规则也用于 **CLI 输出兜底**（`main`：`--json`/stderr/文本）、**explore/facts/`--json` 的 URL 字段**、`doctor` target 与 `run` 的 URL 消息；`auth-state.json` 的内容（cookies/localStorage/sessionStorage 值）**永不进**日志/错误/输出，`state-apply` 失败只写步骤摘要
 
 这条**不可关闭**：它是"凭据不进日志"，不是脱敏策略。另外，`command.start.argv` 会打码敏感参数：
 
@@ -192,4 +200,4 @@ AI 辅助测试最难的验收不是"跑通了"，而是"跑通了这件事可�
 
 三种说法的可证伪程度，决定这套东西能不能进生产流程。
 
-> 最后核对：v0.9.0 · 2026-12-14 · 对应 aatpy 21 命令 / 497 测试
+> 最后核对：v0.9.0 · 2026-12-14 · 对应 aatpy 21 命令 / 520 测试
