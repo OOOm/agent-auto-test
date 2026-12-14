@@ -106,16 +106,25 @@ if exist "%~dp0aatpy-mode.cmd" call "%~dp0aatpy-mode.cmd"
 rem 顺序：模式文件决定的解释器优先，.venv 最后（用户目录下的 .venv 可能被应用控制拦）
 if defined AATPY_DEPS (
   set "PYTHONPATH=%~dp0;%AATPY_DEPS%;%PYTHONPATH%"
-  python -m aatpy %*
-  exit /b %errorlevel%
+  python -c "import sys" >nul 2>nul
+  if not errorlevel 1 (
+    python -m aatpy %*
+    exit /b %errorlevel%
+  )
 )
 if defined AATPY_PY (
-  "%AATPY_PY%" -m aatpy %*
-  exit /b %errorlevel%
+  "%AATPY_PY%" -c "import sys" >nul 2>nul
+  if not errorlevel 1 (
+    "%AATPY_PY%" -m aatpy %*
+    exit /b %errorlevel%
+  )
 )
 if exist "%~dp0.venv\\Scripts\\python.exe" (
-  "%~dp0.venv\\Scripts\\python.exe" -m aatpy %*
-  exit /b %errorlevel%
+  "%~dp0.venv\\Scripts\\python.exe" -c "import sys" >nul 2>nul
+  if not errorlevel 1 (
+    "%~dp0.venv\\Scripts\\python.exe" -m aatpy %*
+    exit /b %errorlevel%
+  )
 )
 python -m aatpy %*
 """

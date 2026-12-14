@@ -191,21 +191,31 @@ chcp 65001 >nul
 set "PYTHONIOENCODING=utf-8"
 set "PYTHONUTF8=1"
 set "PYTHONPATH=%~dp0;%PYTHONPATH%"
-rem 安装时写入的模式文件：决定解释器与随包 Node 依赖（venv 被拦 / 被拦机器）
+rem 安装时写入的模式文件：决定解释器与随包 Node 依赖
 if exist "%~dp0aatpy-mode.cmd" call "%~dp0aatpy-mode.cmd"
-rem 顺序：模式文件决定的解释器优先，.venv 最后——.venv 在用户目录下可能被应用控制拦（4551）
+
+rem 每个候选解释器都先"试跑"一次：被应用控制拦的 exe 会直接失败（4551），跳过它
 if defined AATPY_DEPS (
   set "PYTHONPATH=%~dp0;%AATPY_DEPS%;%PYTHONPATH%"
-  python -m aatpy %*
-  exit /b %errorlevel%
+  python -c "import sys" >nul 2>nul
+  if not errorlevel 1 (
+    python -m aatpy %*
+    exit /b %errorlevel%
+  )
 )
 if defined AATPY_PY (
-  "%AATPY_PY%" -m aatpy %*
-  exit /b %errorlevel%
+  "%AATPY_PY%" -c "import sys" >nul 2>nul
+  if not errorlevel 1 (
+    "%AATPY_PY%" -m aatpy %*
+    exit /b %errorlevel%
+  )
 )
 if exist "%~dp0.venv\\Scripts\\python.exe" (
-  "%~dp0.venv\\Scripts\\python.exe" -m aatpy %*
-  exit /b %errorlevel%
+  "%~dp0.venv\\Scripts\\python.exe" -c "import sys" >nul 2>nul
+  if not errorlevel 1 (
+    "%~dp0.venv\\Scripts\\python.exe" -m aatpy %*
+    exit /b %errorlevel%
+  )
 )
 python -m aatpy %*
 """
@@ -273,14 +283,7 @@ def run(ctx):
                         ignore=shutil.ignore_patterns("__pycache__", "*.pyc"))
         copied_deps = True
 
-    # 模式文件用 %~dp0 字面量：拷走后仍相对技能目录，不会指向临时解压目录
-    mode = ["@echo off"]
-    if copied_deps:
-        mode.append('set "AATPY_DEPS=%~dp0.deps"')
-    if copied_node:
-        mode.append('set "AATPY_NODE=%~dp0node\\node_modules"')
-    (dest / "aatpy-mode.cmd").write_text("\r\n".join(mode) + "\r\n", encoding="utf-8", newline="")
-    assets.append("aatpy-mode.cmd")
+
 
     copied_venv = False
     if flags.get("with-venv"):
@@ -295,6 +298,17 @@ def run(ctx):
         shutil.copytree(src_venv, dst_venv, symlinks=True,
                         ignore=shutil.ignore_patterns("__pycache__", "*.pyc"))
         copied_venv = True
+
+    # 模式文件用 %~dp0 字面量：拷走后仍相对技能目录，不会指向临时解压目录
+    mode = ["@echo off"]
+    if copied_deps:
+        mode.append('set "AATPY_DEPS=%~dp0.deps"')
+    if copied_venv:
+        mode.append('set "AATPY_PY=%~dp0.venv\\Scripts\\python.exe"')
+    if copied_node:
+        mode.append('set "AATPY_NODE=%~dp0node\\node_modules"')
+    (dest / "aatpy-mode.cmd").write_text("\r\n".join(mode) + "\r\n", encoding="utf-8", newline="")
+    assets.append("aatpy-mode.cmd")
 
     return {"data": {"dest": str(dest), "files": len(list((dest / "aatpy").rglob("*.py"))),
                      "assets": assets, "venv": copied_venv, "node": copied_node,
