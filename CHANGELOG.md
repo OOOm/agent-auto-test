@@ -2,6 +2,39 @@
 
 本项目按 [SemVer](https://semver.org/lang/zh-CN/) 打 tag：`0.x` 阶段 **次版本号**用于新能力，**修订号**用于修 bug。
 
+## v0.3.1（2026-12-14）· 交付准备度审计与修复
+
+**3 个 P0（都会让交付结论出错）**
+
+- 空跑也过闸门：`report --check` 对 0 用例、对无证据的失败用例放行；`run` 不读 pytest 退出码；`run --smoke` 永远 0 条 → 全部拦住（`total=0` 报问题、失败必须有截图、`collectError` 映射、gen 生成 `@pytest.mark.smoke`）
+- 凭据进交付目录：事件流原样写 URL、报告原样复制 → 新增 `core/redact.py`，采集端与归档端都洗（`token=***`、去 userinfo）
+- 定性表写反：文档 A=产品缺陷、代码 A=定位器失效 → 按代码重写，注明词表以 `core/triage.py` 为准
+
+**P1（14 条，修 13 条）**
+
+- lint 放行 gen 必红的用例（api/poll/无锚点断言）→ `assert.unsupported` / `assert.anchor` / `assert.snippet`
+- `gen --dry-run` 真写盘 → 只算清单不落盘
+- 证据链两处断：events 大小写不匹配挂不上用例、trace 链接指向从不复制的目录 → 统一 `CASE_RE`、report 归档 trace
+- 错误路径 7 处 `internal.unexpected` → `usage.*` / `content.*` + 可执行 fix
+- 未知参数静默忽略 → 一律 `usage.unknown-flag`（每个命令有参数白名单）
+- 坏 config/facts 静默降级 → `content.config-bad` / `content.facts-bad`
+- `init my-e2e` 忽略位置参数 → `usage.unexpected-arg`
+- install 缺依赖清单、离线包内容过期 → 一并修 + `tools/check_dist.py` 防止再过期
+- 关键命令无行为测试 → 新增 36 条 CLI 级测试（`tests-py/test_cli.py`）
+
+**新增能力**
+
+- `aatpy pipeline`：一条命令跑完 gen → verify → run → triage → report；跑前探活目标站点
+- `aatpy session new`：一会话一目录（`sessions/<时间戳>-<任务名>`），多会话并行互不干扰
+- `aatpy plan draft` / `plan fill`：Excel → 清单草稿 → 自动补锚点；拿不准的**带标注截图**问人
+
+**文档**
+
+- 全量重写（11 篇 + README），旧栈描述清零；`SUMMARY.md` 并入 README
+- 示例抽样 18 条实跑通过
+
+**测试**：148 → 251
+
 ## v0.3.0（2026-12-11）· 主语言切到 Python
 
 - **Node 版已移除**：`agent-auto-test/` 整体删除，不再保留参考实现（历史留在 git 里）
