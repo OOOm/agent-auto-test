@@ -161,7 +161,9 @@ class InitInstallTest(unittest.TestCase):
         text = install_cmd.render(r["data"])
         self.assertIn("requirements-pytest.txt", text)
         self.assertIn("Node 栈", text, "install.render 不能再说旧 requirements.txt 提示")
-        self.assertIn("需联网或自备 wheels", text)
+        self.assertIn("install-python.cmd", text)
+        self.assertIn("13 个 win_amd64 wheels", text)
+        self.assertNotIn("需联网或自备 wheels", text)
         self.assertNotIn("需先 pip install -r requirements.txt", text)
 
     def test_asset_sources_requires_requirements_pytest(self):
@@ -178,6 +180,61 @@ class InitInstallTest(unittest.TestCase):
         _shutil.copy(ROOT / "requirements-pytest.txt", src / "requirements-pytest.txt")
         names = [dst for _, dst in install_cmd._asset_sources(src)]
         self.assertIn("requirements-pytest.txt", names)
+
+    def test_install_does_not_copy_install_python_or_wheels(self):
+        """install-python.cmd / wheels 只留在离线包根，永不进 skill 目录（N6 7/7/10/10/10）。"""
+        skills = self.root / "skills"
+        r = install_cmd.run(ctx(self.root, flags={"to": str(skills)}))
+        dest = skills / "aatpy"
+        self.assertFalse((dest / "install-python.cmd").exists())
+        self.assertFalse((dest / "wheels").exists())
+        self.assertEqual(sorted(r["data"]["assets"]),
+                         ["CLI-CONTRACT.md", "DATA-MODEL.md", "USAGE.md", "aatpy-mode.cmd",
+                          "aatpy.cmd", "aatpy.sh", "requirements-pytest.txt", "requirements.txt"])
+        self.assertNotIn("install-python.cmd", r["data"]["assets"])
+
+    def test_install_python_script_static_flow(self):
+        """install-python.cmd：解释器探测/.venv 优先/.deps 回退/离线 pip/doctor/mode 重写/刷新注册/失败码。"""
+        import importlib.util
+        script = ROOT / "tools" / "build-offline-bundle.py"
+        spec = importlib.util.spec_from_file_location("build_install_python_r3b", script)
+        mod = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(mod)
+        text = mod.INSTALL_PYTHON_CMD
+        for token in ("where python", "where py", ".venv\\Scripts\\python.exe", ".deps",
+                      "--no-index", "--find-links wheels", "-r requirements-pytest.txt",
+                      "--target .deps", ".python-doctor", "doctor --json",
+                      "> aatpy-mode.cmd", "AATPY_PY", "AATPY_DEPS", "AATPY_NODE",
+                      "aatpy.cmd install --codebuddy", "aatpy.cmd install --dsh",
+                      "--force", "--with-venv", "exit /b 1", "exit /b 3"):
+            self.assertIn(token, text, token)
+        # 失败语义：pip 失败在 doctor/mode 之前退出 1；doctor 失败在写 mode 之前退出 3
+        self.assertLess(text.index("exit /b 1"), text.index(".python-doctor"))
+        self.assertLess(text.index("exit /b 3"), text.index("> aatpy-mode.cmd"))
+        # 不联网、不自动调用 install.cmd
+        self.assertNotIn("pip download", text)
+        self.assertNotIn("call install.cmd", text)
+        # 默认 install.cmd 仍不自动装 Python 栈（只做提示；不调用 install-python.cmd）
+        self.assertNotIn("call install-python.cmd", mod.INSTALL_CMD)
+        self.assertNotIn("--find-links wheels -r requirements-pytest.txt", mod.INSTALL_CMD)
+        self.assertNotIn("--target .deps -r requirements-pytest.txt", mod.INSTALL_CMD)
+        for token in ("AATPY_DEPS", "AATPY_NODE", "--codebuddy", "--with-venv"):
+            self.assertIn(token, mod.INSTALL_CMD)
+        self.assertIn("13 个 win_amd64 wheels", mod.INSTALL_CMD)
+        self.assertIn("install-python.cmd", mod.INSTALL_CMD)
+        self.assertNotIn("本包不含", mod.INSTALL_CMD)
+
+    def test_skill_has_no_install_python_claim(self):
+        from aatpy.cli.commands.install import SKILL_MD
+        import sys as _sys
+        _sys.path.insert(0, str(ROOT / "tools"))
+        import check_drift
+        claims = check_drift._skill_claim(SKILL_MD)
+        self.assertNotIn("install-python.cmd", claims, "SKILL 随包文件声称不得含 install-python.cmd")
+        self.assertEqual(claims, check_drift._expected_assets("skill_claim"))
+        self.assertIn("install-python.cmd", SKILL_MD, "SKILL 需说明 install-python.cmd 留在离线包根、不进 skill")
+        self.assertIn("wheels/", SKILL_MD)  # 说明边界：wheels 不进 skill
+        self.assertIn("13 个 win_amd64 wheels", SKILL_MD)
 
     def test_install_keeps_existing_venv(self):
         dest = self.root / "skills" / "aatpy"

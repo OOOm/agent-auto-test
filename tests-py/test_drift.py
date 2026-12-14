@@ -227,12 +227,13 @@ class DriftMutationTest(unittest.TestCase):
 
 
 class InstallAssetContractTest(unittest.TestCase):
-    """N6：安装资产单一映射（install 7 / skill 7 / zip=dist=bundle 9）与变异。"""
+    """N6：安装资产单一映射（install 7 / skill 7 / zip=dist=bundle 10；R3b +install-python）与变异。"""
 
     def test_asset_map_counts_and_sources(self):
         counts = {k: len(check_drift._expected_assets(k))
                   for k in ("install", "skill_claim", "zip", "dist", "bundle")}
-        self.assertEqual(counts, {"install": 7, "skill_claim": 7, "zip": 9, "dist": 9, "bundle": 9})
+        self.assertEqual(counts, {"install": 7, "skill_claim": 7, "zip": 10, "dist": 10, "bundle": 10})
+        self.assertEqual(check_drift.INSTALL_ASSET_MAP["install-python.cmd"], {"zip", "dist", "bundle"})
         contract = check_drift._install_contract()
         for kind in ("install", "zip", "dist", "bundle"):
             self.assertEqual(contract[kind], check_drift._expected_assets(kind), kind)
@@ -277,6 +278,9 @@ class InstallAssetContractTest(unittest.TestCase):
             ("zip", "USAGE.md", "tools/check_install.py"),
             ("dist", "IT-WHITELIST.md", "tools/check_dist.py"),
             ("bundle", "DATA-MODEL.md", "tools/build-offline-bundle.py"),
+            ("zip", "install-python.cmd", "tools/check_install.py"),
+            ("dist", "install-python.cmd", "tools/check_dist.py"),
+            ("bundle", "install-python.cmd", "tools/build-offline-bundle.py"),
         ]
         with tempfile.TemporaryDirectory() as d:
             dst = copy_docs(Path(d))
@@ -289,6 +293,20 @@ class InstallAssetContractTest(unittest.TestCase):
                     self.assertIn(file_hint, text)
                     self.assertIn(target, text)
                     self.assertIn("N6" if False else "缺少", text)
+
+    def test_install_python_not_in_install_or_skill_claim(self):
+        """R3b：install-python.cmd 只在 zip/dist/bundle；install/skill 多出必须报错。"""
+        base = check_drift._install_contract()
+        with tempfile.TemporaryDirectory() as d:
+            dst = copy_docs(Path(d))
+            bad = {k: set(v) for k, v in base.items()}
+            bad["install"].add("install-python.cmd")
+            text = messages(errors_for(dst, install_contract=bad))
+            self.assertIn("aatpy/cli/commands/install.py", text)
+            self.assertIn("install-python.cmd", text)
+            self.assertIn("多出", text)
+        self.assertNotIn("install-python.cmd", check_drift._expected_assets("skill_claim"))
+        self.assertNotIn("install-python.cmd", check_drift._expected_assets("install"))
 
     def test_n10_old_skill_text_and_missing_tokens(self):
         with tempfile.TemporaryDirectory() as d:

@@ -21,11 +21,18 @@ import zipfile
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
+TOOLS = Path(__file__).resolve().parent
 sys.path.insert(0, str(ROOT))
+sys.path.insert(0, str(TOOLS))
 
-REQUIRED = ("SKILL.md", "USAGE.md", "DATA-MODEL.md", "CLI-CONTRACT.md",
-            "requirements.txt", "requirements-pytest.txt", "install.cmd", "aatpy.cmd", "IT-WHITELIST.md")
+# 复用 check_dist 的单一事实源（不复制 13 包清单 / 资产清单）
+from check_dist import REQUIRED, REQUIRED_WHEELS, win32_deps_from_wheels  # noqa: E402
+
 INSTALL_CMD_MUST = ("AATPY_DEPS", "AATPY_NODE", "--codebuddy", "--with-venv")
+INSTALL_PYTHON_CMD_MUST = ("--no-index", "--find-links wheels", "requirements-pytest.txt",
+                           "--target .deps", "AATPY_DEPS", "AATPY_PY", "aatpy-mode.cmd",
+                           "AATPY_NODE", "doctor", "--with-venv", "aatpy.cmd install",
+                           "--codebuddy", "--dsh", "--force")
 NODE_REQUIRED = ("node/node_modules/@playwright/test/cli.js",
                  "node/node_modules/@playwright/cli/playwright-cli.js")
 
@@ -47,13 +54,19 @@ def check_zip(zip_path: Path, workdir: Path) -> list[str]:
     for rel in NODE_REQUIRED:
         if rel not in names:
             problems.append(f"缺 Node 依赖：{rel}（离线跑不了用例）")
-    # 核心零依赖后 wheels/ 可以为空；只有 requirements.txt 列了依赖时才要求有 wheel
-    req = workdir / "requirements.txt"
-    if req.is_file():
-        deps = [l for l in req.read_text(encoding="utf-8").splitlines()
-                if l.strip() and not l.strip().startswith("#")]
-        if deps and not any(n.startswith("wheels/") and n.endswith(".whl") for n in names):
-            problems.append("requirements.txt 有依赖，但 wheels/ 里没有 .whl")
+    # Python 栈 13 包闭包（复用 check_dist.REQUIRED_WHEELS；离线安装不需要联网）
+    wheel_names = [n.rsplit("/", 1)[-1].lower() for n in names if n.startswith("wheels/")]
+
+    def has_wheel(pkg: str) -> bool:
+        norm = pkg.lower().replace("_", "-")
+        return any(w.replace("_", "-").startswith(norm + "-") for w in wheel_names)
+
+    for pkg in REQUIRED_WHEELS:
+        if not has_wheel(pkg):
+            problems.append(f"wheels/ 缺依赖：{pkg}")
+    for pkg in sorted(win32_deps_from_wheels(zip_path)):
+        if not has_wheel(pkg):
+            problems.append(f"wheels/ 缺 win32 依赖：{pkg}")
 
     skill = workdir / "SKILL.md"
     if skill.is_file():
@@ -70,6 +83,12 @@ def check_zip(zip_path: Path, workdir: Path) -> list[str]:
         for token in INSTALL_CMD_MUST:
             if token not in body:
                 problems.append(f"install.cmd 缺关键步骤：{token}")
+    install_python = workdir / "install-python.cmd"
+    if install_python.is_file():
+        body = install_python.read_text(encoding="utf-8", errors="ignore")
+        for token in INSTALL_PYTHON_CMD_MUST:
+            if token not in body:
+                problems.append(f"install-python.cmd 缺关键步骤：{token}")
 
     # 包内版本必须与当前实现一致
     init_py = workdir / "aatpy" / "__init__.py"
@@ -101,6 +120,20 @@ def check_skill_install(workdir: Path) -> list[str]:
     if (workdir / "node" / "node_modules" / "@playwright" / "test").is_dir():
         if not (dest / "node" / "node_modules" / "@playwright" / "test").is_dir():
             problems.append("install 没把 node/ 复制进技能目录（run 会找不到 @playwright/test）")
+    problems.extend(skill_boundary_problems(dest, workdir))
+    return problems
+
+
+def skill_boundary_problems(dest: Path, workdir: Path | None = None) -> list[str]:
+    """skill 目录边界：install-python.cmd / wheels 不复制；源有 .deps 时应被复制。"""
+    problems: list[str] = []
+    for forbidden in ("install-python.cmd", "wheels"):
+        if (dest / forbidden).exists():
+            problems.append(f"技能目录不应包含 {forbidden}（install-python.cmd/wheels 只留在离线包根）")
+    if workdir is not None:
+        deps_src = workdir / ".deps"
+        if deps_src.is_dir() and any(deps_src.iterdir()) and not (dest / ".deps").is_dir():
+            problems.append("install 没把 .deps 复制进技能目录（系统 Python 模式会缺依赖）")
     return problems
 
 

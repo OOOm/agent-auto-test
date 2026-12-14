@@ -184,7 +184,7 @@ aatpy doctor [--json]
 | `runner` | 未知 `runner.kind` | 是 | 只支持 `playwright-node` / `pytest` |
 | `target` | 总是 | 否 | 配了 `baseUrl` 才探连通性；401/403/500 都算可达 |
 
-默认配置（`runner.kind=playwright-node`、`browser.driver=cli`）是 6 个探针：`python`、`browser`、`browser-driver`、`node`、`playwright-test`、`target`。任一阻塞探针失败 → exit 3，`fix` 必须可执行。`requirements-pytest.txt` 随技能目录/离线包提供，但离线包默认 Node 栈、不装 Python 栈依赖（`pip install -r requirements-pytest.txt` 需联网或自备 wheels）；`fix` 指向 Node 栈（`runner.kind=playwright-node` / `browser.driver=cli`）时无需任何额外依赖：
+默认配置（`runner.kind=playwright-node`、`browser.driver=cli`）是 6 个探针：`python`、`browser`、`browser-driver`、`node`、`playwright-test`、`target`。任一阻塞探针失败 → exit 3，`fix` 必须可执行。`requirements-pytest.txt` 随技能目录/离线包提供；离线包默认 Node 栈，另随带 13 个 win_amd64 wheels + 可选 `install-python.cmd`（需离线 Python 栈时显式运行；联网环境也可 `pip install -r requirements-pytest.txt`）；`fix` 指向 Node 栈（`runner.kind=playwright-node` / `browser.driver=cli`）时无需任何额外依赖：
 
 ```json
 {"ok": false, "blocking": ["browser-driver"], "probes": [
@@ -503,7 +503,7 @@ aatpy install (--dsh | --codebuddy | --to <skills 目录>) [--name <目录名>] 
 - `--dsh` → `~/.dsh/skills`；`--codebuddy` → `~/.codebuddy/skills`；`--to` 用指定目录
 - 目标目录名默认 `aatpy`（`--name` 可改）
 - 实际写入：`<dest>/aatpy/**`（含 `__pycache__`/`*.pyc` 除外）+ 复制 `requirements.txt` / `requirements-pytest.txt` / 使用说明（USAGE）/ 数据模型（DATA-MODEL）/ 命令行契约（CLI-CONTRACT） + 启动器 `aatpy.sh` / `aatpy.cmd`、`aatpy-mode.cmd` + 内嵌技能说明（`install.py` 的 `SKILL_MD`，作为技能说明文件随包）
-- `requirements-pytest.txt` 随技能目录/离线包复制，供 Python 执行器使用：`pip install -r requirements-pytest.txt`（**需联网或自备 wheels**）；离线包默认 Node 栈、不装 Python 栈依赖，也不含其 wheels
+- `requirements-pytest.txt` 随技能目录/离线包复制，供 Python 执行器使用：联网环境 `pip install -r requirements-pytest.txt`；离线包随带 13 个 win_amd64 wheels（`wheels/`）与可选 `install-python.cmd`（仅包根，**不进 install/skill**）；默认 Node 栈不变；推荐先 `install.cmd` 再 `install-python.cmd`，反向也支持；`install-python.cmd` 离线装 13 包 → 临时 pytest 项目 `doctor --json` → 整文件重写 `aatpy-mode.cmd` → 客户端存在时刷新注册；pip 失败 exit 1 / doctor 失败 exit 3 均不改 mode/注册。`check_install` 只适用于含 Node 完整包（`--no-node` 仅过 `check_dist`）；Windows 真机两序/Chrome/greenlet/Device Guard/IT/包体积为 T14 手工项（未在本机验证）。
 - `--with-venv`：把当前仓库的 `.venv` 一起复制（自包含运行环境）；存在 `node/node_modules` 或 `.deps` 时也一并复制
 - 已存在且没 `--force` → `content.already-installed`（exit 1）；`--force` 只替换 `aatpy/`，保留 `.venv` 这类环境产物
 
@@ -677,8 +677,7 @@ aatpy status [--json]
 6. **默认会话保持打开、不自动清理浏览器进程**：用完显式 `aatpy do close --session <名>`
 7. **`runner.options.trace` 仍生效但已弃用**：请改用 `runner.options.tracing`
 8. **`schemaVersion` / `report.kind` 仍只是声明**：换栈要改代码，见 [`docs/05-ADAPTERS.md`](05-ADAPTERS.md)
-9. **`requirements-pytest.txt` 只随包提供清单**：Python 栈依赖仍需联网或自备 wheels（离线包只带默认 Node 栈的 `node/node_modules`）
-10. **页面文本与执行期原始证据边界（N7 已收窄：N7-A 已修 + N7-B 保留；Owner-Agent 已接受，不豁免 R10）**：**N7-A 已洗**新 run `results.json` 的 `cases[].shotIndex[].label`（`run` 写盘前）、`report` 的 `summary.md`/`report.html` 标签（旧 dirty results 也覆盖）、复制后的 `test-report/evidence/shots/index.jsonl` 标签（旧 run 再洗；**JSON 语法坏行/非对象行/`label` 非字符串或缺失行跳过（B2）**；合法行保留其余字段；当前 run 无源 index 时旧归档 index 不自动清理（O3））；N7-A 的 URL/已知凭据清洗遵循 old-main（完整/绝对 URL 与 fill/已知值整段；相对/嵌套 URL 片段按 N8 ①/③ residual）。**N7-B 仍保留原文**：页面正文、path 段、`raw/`、`test-results/`、`trace.zip`、PNG、源 `shots/index.jsonl`、旧 `results.json`/旧 `.aat`、Node 原始 events、plan/smoke 输入及生成 `tests/` 标签；`report` 只再洗复制 events（old-main URL 规则）、summary/HTML、labels/evidence index；不迁移旧 `.aat`；`.aat/` 与 `test-report/` 外发前自审
-11. **安全扫尾（N8；final fallback：①/③ 降级 accepted residual；②/④/⑤ 保留 accepted residual）**：**① residual（old-main）**：自由文本/相对 URL（`/path?token=...`、`?token=...`、`#/route?...`、`//u:p@host/...`、裸 `path?token=...`）不自动结构遮罩（`redact_text` 仅 `https?://`；`do` click/fill/press 仅 `"://"` 提取 `url_secrets`）；**③ residual（old-main）**：嵌套 `next=`/`redirect=` 内层 userinfo/token 不递归；嵌套 scheme-less/裸 userinfo、混合编码内层 path、顶层 percent-encoded userinfo、`goto alice:secret@host/...` username 部分保留（O7）。**R1–R10 old-main 恢复**：fill/结构 known 值整段 `***`、完整/绝对 URL known 整段、R7 host/phone、R1–R9 保持；**不宣称 ①/③ 已修/“任意 URL 形态”/“应洗面 0”**。② `<3` 短值不全局替换（完整 URL 敏感参数仍结构遮罩）；④ 旧 `.aat/logs`/旧 run 不迁移（读取/复制再脱敏）；⑤ `baseUrl` 运行期透传（输出/audit/report/doctor 脱敏保持）；详见 [`docs/06-ROADMAP.md`](06-ROADMAP.md) N8；N9 不重开
+9. **页面文本与执行期原始证据边界（N7 已收窄：N7-A 已修 + N7-B 保留；Owner-Agent 已接受，不豁免 R10）**：**N7-A 已洗**新 run `results.json` 的 `cases[].shotIndex[].label`（`run` 写盘前）、`report` 的 `summary.md`/`report.html` 标签（旧 dirty results 也覆盖）、复制后的 `test-report/evidence/shots/index.jsonl` 标签（旧 run 再洗；**JSON 语法坏行/非对象行/`label` 非字符串或缺失行跳过（B2）**；合法行保留其余字段；当前 run 无源 index 时旧归档 index 不自动清理（O3））；N7-A 的 URL/已知凭据清洗遵循 old-main（完整/绝对 URL 与 fill/已知值整段；相对/嵌套 URL 片段按 N8 ①/③ residual）。**N7-B 仍保留原文**：页面正文、path 段、`raw/`、`test-results/`、`trace.zip`、PNG、源 `shots/index.jsonl`、旧 `results.json`/旧 `.aat`、Node 原始 events、plan/smoke 输入及生成 `tests/` 标签；`report` 只再洗复制 events（old-main URL 规则）、summary/HTML、labels/evidence index；不迁移旧 `.aat`；`.aat/` 与 `test-report/` 外发前自审
+10. **安全扫尾（N8；final fallback：①/③ 降级 accepted residual；②/④/⑤ 保留 accepted residual）**：**① residual（old-main）**：自由文本/相对 URL（`/path?token=...`、`?token=...`、`#/route?...`、`//u:p@host/...`、裸 `path?token=...`）不自动结构遮罩（`redact_text` 仅 `https?://`；`do` click/fill/press 仅 `"://"` 提取 `url_secrets`）；**③ residual（old-main）**：嵌套 `next=`/`redirect=` 内层 userinfo/token 不递归；嵌套 scheme-less/裸 userinfo、混合编码内层 path、顶层 percent-encoded userinfo、`goto alice:secret@host/...` username 部分保留（O7）。**R1–R10 old-main 恢复**：fill/结构 known 值整段 `***`、完整/绝对 URL known 整段、R7 host/phone、R1–R9 保持；**不宣称 ①/③ 已修/“任意 URL 形态”/“应洗面 0”**。② `<3` 短值不全局替换（完整 URL 敏感参数仍结构遮罩）；④ 旧 `.aat/logs`/旧 run 不迁移（读取/复制再脱敏）；⑤ `baseUrl` 运行期透传（输出/audit/report/doctor 脱敏保持）；详见 [`docs/06-ROADMAP.md`](06-ROADMAP.md) N8；N9 不重开
 
-> 最后核对：v0.9.0 · 2026-12-15 · 对应 aatpy 21 命令 / 649 测试
+> 最后核对：v0.9.0 · 2026-12-15 · 对应 aatpy 21 命令 / 660 测试

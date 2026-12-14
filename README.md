@@ -8,7 +8,7 @@
 ```
 
 - 当前版本 **v0.9.0**（`python3 -m aatpy version`），变更见 [`CHANGELOG.md`](CHANGELOG.md)
-- 唯一实现是 **`aatpy/`**（Python 3.10+）；21 个命令全部已实现，649 项 unittest 全绿，26 个测试文件
+- 唯一实现是 **`aatpy/`**（Python 3.10+）；21 个命令全部已实现，660 项 unittest 全绿，26 个测试文件
 - 第一次用看 [`docs/09-USAGE.md`](docs/09-USAGE.md)；要改工具看 [`docs/08-IMPLEMENTATION.md`](docs/08-IMPLEMENTATION.md)
 
 ## 是什么
@@ -43,7 +43,7 @@
 - **系统 Chrome**（或 Edge：把 `.aat/config.json` 的 `browser.channel` 改成 `msedge`）
 - **Python ≥ 3.10**：核心零依赖（`requirements.txt` 为空说明，不需要 pip 装第三方包）
 
-可选 Python 执行器（`runner.kind=pytest` + `browser.driver=pytest`）：`pip install -r requirements-pytest.txt`（清单随技能目录/离线包提供，**需联网或自备 wheels**；离线包默认 Node 栈、不含 Python 栈 wheels）。
+可选 Python 执行器（`runner.kind=pytest` + `browser.driver=pytest`）：联网环境 `pip install -r requirements-pytest.txt`；离线包随带 **13 个 win_amd64 wheels**（`wheels/`）与可选 `install-python.cmd`（默认 Node 栈不变；推荐先 `install.cmd` 再 `install-python.cmd`，反向也支持；`install-python.cmd`/`wheels/` 永不进 skill 目录）。
 
 ## 30 秒上手
 
@@ -76,7 +76,7 @@ python3 -m aatpy pipeline --check    # gen → verify → run → [triage] → r
 自检：
 
 ```bash
-python3 tools/check.py           # 语法编译 + 全部 unittest（649 项）
+python3 tools/check.py           # 语法编译 + 全部 unittest（660 项）
 python3 tools/check_docs.py      # 文档编号/链接/过时说法 + 漂移检查（命令/参数/词表/事件/SKILL/版本）
 python3 tools/check_drift.py     # 只跑漂移检查（代码 vs 契约文档/README/SKILL）
 python3 tools/check_install.py   # 离线包自检（无 dist/ 时跳过）
@@ -142,7 +142,7 @@ agent-auto-test/
 │   │                         anchors/clidriver/browser_session/setup_refs/triage…
 │   ├── ingest/               xlsx/docx 零依赖解析（zip + XML）
 │   └── templates/            evidence.py / evidence.ts（拷进项目的证据层模板）
-├── tests-py/                 26 个测试文件、649 项 unittest（离线可跑，不需要浏览器）
+├── tests-py/                 26 个测试文件、660 项 unittest（离线可跑，不需要浏览器）
 ├── docs/                     00–11 文档（本文末有地图）
 ├── scaffold/                 可跑的测试工程样例（demo 站点）
 ├── tools/                    check.py · check_docs.py · check_drift.py · check_labels.py · build_doc.py …
@@ -150,7 +150,7 @@ agent-auto-test/
 └── pyproject.toml            aatpy 包定义（console_scripts: aatpy）
 ```
 
-离线（公司 Windows 机、无外网）用 `python3 tools/build-offline-bundle.py --python 3.12` 现场打一个包：解压 → `install.cmd`（建 venv + 离线装依赖 + 自检）→ 用 `aatpy.cmd <命令>` 代替 `python3 -m aatpy`（启动器已设 `PYTHONUTF8=1`，避免 GBK 控制台乱码）。
+离线（公司 Windows 机、无外网）用 `python3 tools/build-offline-bundle.py --python 3.12` 现场打一个包（含 13 个 Python 栈 win_amd64 wheels 与 `install-python.cmd`；`--no-node` 可不打 Node 但 `check_dist` 仍要求 13 wheels）：解压 → `install.cmd`（建 venv + 离线装 Node 栈 + 自检）→ 需要 Python 执行器时再运行包根 `install-python.cmd` → 用 `aatpy.cmd <命令>` 代替 `python3 -m aatpy`（启动器已设 `PYTHONUTF8=1`，避免 GBK 控制台乱码）。Windows 真机两序、Chrome/greenlet/Device Guard/IT 白名单、包体积尚未在本机验证（T14 手工项）。
 
 ## 已知限制
 
@@ -162,7 +162,7 @@ agent-auto-test/
 - **`recon --auth-state` 注入失败摘要**：CLI 的 `addCookies`/`addInitScript` 步骤只给摘要、`open`/`goto` 只留清洗后的 URL/错误、超时只报子命令名；pytest 的 `new_context(storage_state)` 失败给 `env.auth-state-bad` 固定安全摘要（`原文已隐去`）、`add_init_script(sessionStorage)` 失败给 `env.browser-launch` 固定安全摘要，`launch`/`new_page`/`goto`/`collect`/`shot` 用 auth-state 值 + URL 凭据清洗；排障看步骤名、错误码与 `doctor`。**非注入步骤**（`launch`/`new_page`/`goto`/`collect`/`shot`/`close`）的清洗后文本不剥离脚本结构，可能保留静态 JS 关键字（如 `const stores`/`location.origin`）或 URL 形态值的裸路径片段（无已知 auth-state 值/完整 URL 凭据；见 [`docs/06-ROADMAP.md`](docs/06-ROADMAP.md) N9）；注入步骤失败只给固定安全摘要，校验错误只含 `target` + 固定 reason。
 - **配置写坏会让所有命令停下**：`.aat/config.json` 不是合法 JSON（或 `browser.cliSession` 不是非空字符串）时，任何命令（含 `version` / `log`）都报 `content.config-bad`（exit 1）——配置在读日志之前加载，所以连日志都没有。修好 JSON 或删掉它用默认值（`--no-log` 能绕过，但不建议）。
 - **`--help` 只打印命令的 name/summary/usage**，不列参数表；参数以 [`docs/02-CLI-CONTRACT.md`](docs/02-CLI-CONTRACT.md) 为准。
-- **离线 Python 栈需自备 wheels**：`requirements-pytest.txt` 随技能目录/离线包提供，但离线包只带默认 Node 栈的 `node/node_modules`；要离线跑 Python 执行器需另备 wheels（已登记延后）。
+- **离线 Python 栈（可选；T14 未真机）**：离线包随带 13 个 win_amd64 wheels（`wheels/`）与可选 `install-python.cmd`；默认 Node 栈不需要。推荐先 `install.cmd` 再 `install-python.cmd`（反向也支持）；`install-python.cmd` 离线执行 `pip install --no-index --find-links wheels -r requirements-pytest.txt`、用临时 pytest 项目跑 `doctor --json`、整文件重写 `aatpy-mode.cmd`（保留 `AATPY_NODE`）并刷新 skill 注册；`.venv` 优先、不可用时回退 `.deps`；pip 失败 exit 1 / doctor 失败 exit 3 均不改 mode/注册；`install-python.cmd`/`wheels/` 永不进 skill。**Windows 真机两序、Python doctor 7 探针、pytest/Chrome/greenlet/Device Guard/IT 白名单/包体积/版本匹配尚未在本机验证（T14 手工项，不宣称 Windows 已验证）。**
 - **只覆盖 Web UI**：接口测试、App、性能压测不在范围内；不支持 `.xls`/`.doc`（97-2003 二进制），请另存为 `.xlsx`/`.docx`。
 - **Windows 上未做完整实测**：离线包按 Windows 打的，第一次跑遇到环境问题请把 `doctor` 原文和窗口截图发回来；普通终端请保持 `PYTHONUTF8=1`（`aatpy.cmd` 已内置）。
 
@@ -199,4 +199,4 @@ agent-auto-test/
 | [`CHANGELOG.md`](CHANGELOG.md) | 版本变更（历史与新栈相关的记录都在这里） |
 | [`DELIVERY-PROFILE.md`](DELIVERY-PROFILE.md) | 交付/CI 事实与规则 |
 
-> 最后核对：v0.9.0 · 2026-12-15 · 对应 aatpy 21 命令 / 649 测试
+> 最后核对：v0.9.0 · 2026-12-15 · 对应 aatpy 21 命令 / 660 测试

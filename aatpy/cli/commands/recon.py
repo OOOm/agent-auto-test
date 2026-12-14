@@ -30,8 +30,9 @@ _AUTH_MISSING_FIX = ("先 aatpy login --save <文件>（或 login --save-only �
 _AUTH_BAD_FIX = ("重新执行 aatpy login --save <文件>（或 login --save-only）生成登录态；"
                  "或提供合法 Playwright storageState（cookies[] + origins[]，可带 "
                  "origins[].sessionStorage[]）后重试")
-_PYTEST_IMPORT_FIX = ("先 pip install -r requirements-pytest.txt（需联网或自备 wheels；"
-                      "离线包默认 Node 栈，不装 Python 栈）；若公司机被应用控制拦 greenlet，"
+_PYTEST_IMPORT_FIX = ("先 pip install -r requirements-pytest.txt（离线包默认 Node 栈；"
+                      "离线包随带 13 个 win_amd64 wheels，需离线 Python 栈时运行包根 install-python.cmd）；"
+                      "若公司机被应用控制拦 greenlet，"
                       "把 .aat/config.json 的 browser.driver 设成 cli（用 npx -y @playwright/cli，"
                       "不依赖原生扩展）")
 _PYTEST_LAUNCH_FIX = "确认本机装了 Chrome（或把 browser.channel 改成 msedge）"

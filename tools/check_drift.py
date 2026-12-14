@@ -180,7 +180,8 @@ INSTALL_ASSET_MAP = {
     "aatpy.cmd":               {"install", "zip", "dist", "bundle", "skill_claim"},
     "aatpy.sh":                {"install", "skill_claim"},               # 仅技能目录（mac/Linux）
     "SKILL.md":                {"zip", "dist", "bundle"},                # 离线包/自检必备；不是“随包文件”声称
-    "install.cmd":             {"zip", "dist", "bundle"},                # 离线包安装器
+    "install.cmd":             {"zip", "dist", "bundle"},                # 离线包安装器（默认 Node）
+    "install-python.cmd":      {"zip", "dist", "bundle"},                # 可选 Python 栈安装器（仅包根；不进 install/skill）
     "IT-WHITELIST.md":         {"zip", "dist", "bundle"},                # 离线包 IT 申请单
 }
 
