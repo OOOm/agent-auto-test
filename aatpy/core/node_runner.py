@@ -107,7 +107,8 @@ def _ensure_node_modules(root: Path) -> None:
     print("提示：项目里没有 @playwright/test，先装一次：npm i -D @playwright/test", file=sys.stderr)
 
 
-def run_node(root: Path, run_dir: Path, config: dict, timeout: int = 1800) -> tuple[dict, int]:
+def run_node(root: Path, run_dir: Path, config: dict, timeout: int = 1800,
+             headed: bool = False) -> tuple[dict, int]:
     root = Path(root)
     run_dir = Path(run_dir)
     shots = run_dir / "shots"
@@ -124,8 +125,11 @@ def run_node(root: Path, run_dir: Path, config: dict, timeout: int = 1800) -> tu
     }
     _ensure_node_modules(root)
     test_cli = root / "node_modules" / "@playwright" / "test" / "cli.js"
-    cmd = (["node", str(test_cli), "test", "--reporter=json"] if test_cli.is_file()
-           else ["npx", "playwright", "test", "--reporter=json"])
+    base = (["node", str(test_cli), "test"] if test_cli.is_file()
+            else ["npx", "playwright", "test"])
+    if headed:
+        base.append("--headed")
+    cmd = base + ["--reporter=json"]
     started = time.time()
     try:
         proc = subprocess.run(cmd, cwd=root, env=env_vars, capture_output=True, text=True, timeout=timeout)

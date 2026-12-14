@@ -200,4 +200,4 @@ session → doctor → ingest → recon → plan           → gen+verify → ru
 我不想动的东西：[例如"不装依赖""不改 .aat/config.json 的账号"]
 ```
 
-> 最后核对：v0.3.8 · 2026-12-14 · 对应 aatpy 17 命令 / 251 测试
+> 最后核对：v0.3.9 · 2026-12-14 · 对应 aatpy 17 命令 / 251 测试

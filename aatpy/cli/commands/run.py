@@ -108,7 +108,8 @@ def run(ctx):
     runner_kind = (config.get("runner") or {}).get("kind", "playwright-node")
     if runner_kind == "playwright-node" or flags.get("driver") == "node":
         from aatpy.core.node_runner import run_node
-        results, code = run_node(root, run_dir, config)
+        headed = bool(flags.get("headed")) or bool((config.get("runner") or {}).get("options", {}).get("headed"))
+        results, code = run_node(root, run_dir, config, headed=headed)
         (run_dir / "results.json").write_text(json.dumps(results, ensure_ascii=False, indent=2) + "\n",
                                               encoding="utf-8")
         summary = results["summary"]

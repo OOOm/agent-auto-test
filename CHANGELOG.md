@@ -2,6 +2,17 @@
 
 本项目按 [SemVer](https://semver.org/lang/zh-CN/) 打 tag：`0.x` 阶段 **次版本号**用于新能力，**修订号**用于修 bug。
 
+## v0.3.9（2026-12-14）· 可以看它操作了（--headed）
+
+以前 `recon` 的 `--headed` 只对 Python 驱动生效，`run` 根本没有这个开关。
+现在两条路都支持：
+
+- `aatpy run --headed`：把浏览器窗口显示出来（Node 执行器传 `--headed`）
+- `aatpy recon --url ... --headed`：CLI 驱动也会带 `--headed`（以前被忽略）
+- 也可以在 `runner.options.headed: true` 里固定
+
+默认仍是 headless：更快、不抢焦点、公司机不易被安全策略打断；证据（截图/trace）一样全。
+
 ## v0.3.8（2026-12-14）· 真离线：Node 依赖随包
 
 v0.3.7 虽然不再依赖 greenlet，但 `run` 仍要 `npx playwright`（要联网）。这一版把

@@ -28,7 +28,7 @@
 把安装包丢给它就行——比如在 CodeBuddy 里说：
 
 ```
-这个包你装一下：D:\share\agent-auto-test-v0.3.8-python-3.12-win_amd64.zip
+这个包你装一下：D:\share\agent-auto-test-v0.3.9-python-3.12-win_amd64.zip
 装完把环境自检结果给我
 ```
 
@@ -152,6 +152,32 @@
 | 配置文件被写坏了 | "content.config-bad: .aat/config.json 不是合法 JSON（第 2 行第 1 列）" | 修好 JSON（字符串用双引号、不能有注释/尾逗号），或直接删掉 `.aat/config.json` 用默认配置 |
 | 参数写错了 | "usage.unknown-flag: 未知参数：--case" + 可用参数清单 | 让它按列出的参数重写，别让它猜 |
 
+## 默认看不到浏览器窗口
+
+测试默认是**无头**跑（headless），屏幕上看不到浏览器在动——这是有意的：更快、不抢焦点、
+公司机也不会因为弹窗被安全策略打断。
+
+过程中的证据仍然完整：
+
+- 每一步都有截图（`test-report/evidence/shots/`）
+- 失败的用例有 trace，可回放
+- 报告里能逐条看
+
+**想亲眼看它操作**：加 `--headed`
+
+```bash
+aatpy.cmd run --headed        # 跑用例时把浏览器窗口显示出来
+aatpy.cmd recon --url <url> --headed
+```
+
+或者在 `.aat/config.json` 里固定：
+
+```json
+{ "runner": { "options": { "headed": true } } }
+```
+
+> `--headed` 在有桌面会话的机器上才有效；远程会话/无桌面环境会起不来。
+
 ## 多会话并行（同时跑多个任务时）
 
 同一个目录只够一个会话用：`plan.json`、`tests/`、`.aat/` 证据、`test-report/` 都在根下，两个任务同时开工会互相覆盖。
@@ -237,4 +263,4 @@ aatpy.cmd pipeline --check                :: 一条命令：gen → verify → r
 
 退出码：`0` 通过 · `1` 内容不达标 · `2` 用法错 · `3` 环境问题 · `4` 需要人工（已定义，当前没有命令会返回）。
 
-> 最后核对：v0.3.8 · 2026-12-14 · 对应 aatpy 17 命令 / 251 测试
+> 最后核对：v0.3.9 · 2026-12-14 · 对应 aatpy 17 命令 / 251 测试

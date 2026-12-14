@@ -65,7 +65,7 @@ class ReconCliTest(unittest.TestCase):
             class FakeDriver:
                 def __init__(self, *a, **k):
                     pass
-                def open(self, url):
+                def open(self, url, headed=False):
                     pass
                 def run_code(self, js):
                     if "COLLECT" in js or "querySelectorAll" in js:

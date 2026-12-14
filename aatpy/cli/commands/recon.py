@@ -23,7 +23,7 @@ def run(ctx):
     page_name = page_slug(flags.get("name") or url.rstrip("/").split("/")[-1] or "page")
 
     if driver == "cli":
-        return _recon_cli(root, url, page_name, browser_cfg)
+        return _recon_cli(root, url, page_name, browser_cfg, headed=bool(flags.get("headed")))
 
     try:
         from playwright.sync_api import sync_playwright
@@ -64,7 +64,7 @@ def run(ctx):
     return {"data": {**facts, "path": str(out.relative_to(root).as_posix())}, "exitCode": EXIT["OK"]}
 
 
-def _recon_cli(root: Path, url: str, page_name: str, browser_cfg: dict) -> dict:
+def _recon_cli(root: Path, url: str, page_name: str, browser_cfg: dict, headed: bool = False) -> dict:
     """用 @playwright/cli 探页面：run-code 跑同一份 COLLECT_JS，截图交给 CLI。"""
     from aatpy.core.clidriver import CliDriver, CliError
 
@@ -73,7 +73,7 @@ def _recon_cli(root: Path, url: str, page_name: str, browser_cfg: dict) -> dict:
     shot_abs = root / shot_rel
     shot_abs.parent.mkdir(parents=True, exist_ok=True)
     try:
-        cli.open(url)
+        cli.open(url, headed=headed)
         nodes = cli.run_code(f"async page => {{ return JSON.stringify(await page.evaluate({COLLECT_JS})); }}") or []
         title = cli.run_code("async page => await page.title()") or ""
         cli.screenshot(shot_abs)

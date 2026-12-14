@@ -56,8 +56,8 @@ class CliDriver:
             raise CliError((proc.stderr or proc.stdout).strip()[:500])
         return proc.stdout
 
-    def open(self, url: str) -> None:
-        self._run("open", url)
+    def open(self, url: str, headed: bool = False) -> None:
+        self._run(*(("open", url, "--headed") if headed else ("open", url)))
 
     def run_code(self, js: str):
         """跑一段 `async page => {...}`，返回它的返回值（CLI 会打印成 JSON 字符串）。"""

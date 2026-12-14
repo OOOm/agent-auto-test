@@ -15,7 +15,7 @@ COMMAND_FLAGS = {
     "plan": frozenset(),
     "gen": frozenset({"force", "dry-run"}),
     "verify": frozenset(),
-    "run": frozenset({"smoke", "run", "driver"}),
+    "run": frozenset({"smoke", "run", "driver", "headed"}),
     "triage": frozenset({"run", "apply"}),
     "decide": frozenset({"kind", "file", "run"}),
     "report": frozenset({"run", "check", "html"}),
