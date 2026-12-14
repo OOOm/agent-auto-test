@@ -1,0 +1,144 @@
+"""Node 执行器：跑 `npx playwright test`，把 JSON 报告归一成 docs/03 的 run 结构。
+
+用它的场景：Python 的 Playwright 装不上（greenlet 被应用控制拦），但 Node 可用。
+"""
+import json
+import os
+import re
+import subprocess
+import time
+from pathlib import Path
+
+from aatpy.core.errors import env
+
+CASE_RE = re.compile(r"CASE[-_]?(\d+)", re.I)
+
+
+def _cases_from_report(report: dict) -> list[dict]:
+    """把 Playwright JSON 报告摊平成 {id,title,status,durationMs,retries,error}。"""
+    out: list[dict] = []
+
+    def walk(suites):
+        for suite in suites or []:
+            walk(suite.get("suites"))
+            for spec in suite.get("specs") or []:
+                title = spec.get("title") or ""
+                m = CASE_RE.search(title)
+                case_id = f"CASE-{int(m.group(1)):02d}" if m else title
+                tests = spec.get("tests") or []
+                results = [r for t in tests for r in (t.get("results") or [])]
+                statuses = [r.get("status") for r in results]
+                if not statuses or all(s == "skipped" for s in statuses):
+                    status = "skipped"
+                elif "passed" in statuses:
+                    status = "passed"
+                else:
+                    status = "failed"
+                error = ""
+                for r in results:
+                    err = r.get("error") or {}
+                    if err.get("message"):
+                        error = str(err["message"]).splitlines()[0][:300]
+                        break
+                out.append({
+                    "id": case_id,
+                    "title": title,
+                    "status": status,
+                    "durationMs": sum(int(r.get("duration") or 0) for r in results),
+                    "retries": max(len(t.get("results") or []) - 1 for t in tests) if tests else 0,
+                    "error": error,
+                })
+
+    walk(report.get("suites"))
+    return out
+
+
+def _shot_index(shots_dir: Path) -> dict[str, list[dict]]:
+    idx = shots_dir / "index.jsonl"
+    by_case: dict[str, list[dict]] = {}
+    if not idx.is_file():
+        return by_case
+    for line in idx.read_text(encoding="utf-8", errors="ignore").splitlines():
+        try:
+            row = json.loads(line)
+        except Exception:
+            continue
+        case = str(row.get("caseId") or "")
+        if not case:
+            continue
+        by_case.setdefault(case, []).append({
+            "step": row.get("step"), "label": row.get("label"),
+            "file": row.get("file"), "schemaVersion": row.get("schemaVersion", 1),
+        })
+    return by_case
+
+
+def run_node(root: Path, run_dir: Path, config: dict, timeout: int = 1800) -> tuple[dict, int]:
+    root = Path(root)
+    run_dir = Path(run_dir)
+    shots = run_dir / "shots"
+    events = run_dir / "events"
+    raw = run_dir / "raw"
+    for d in (shots, events, raw, run_dir / "test-results"):
+        d.mkdir(parents=True, exist_ok=True)
+
+    env_vars = {
+        **os.environ,
+        "AAT_SHOTS_DIR": str(shots),
+        "AAT_EVIDENCE_DIR": str(events),
+        "AAT_BROWSER_CHANNEL": (config.get("browser") or {}).get("channel", "chrome"),
+    }
+    cmd = ["npx", "playwright", "test", "--reporter=json"]
+    started = time.time()
+    try:
+        proc = subprocess.run(cmd, cwd=root, env=env_vars, capture_output=True, text=True, timeout=timeout)
+    except FileNotFoundError:
+        raise env("找不到 npx：Node 执行器需要 Node.js", code="env.node-missing",
+                  fix="装 Node（公司机通常已有），或把 runner.kind 改回 pytest")
+    except subprocess.TimeoutExpired:
+        raise env(f"Node 执行器超时（>{timeout}s）", code="env.node-timeout", fix="缩小用例集或用 --smoke")
+
+    # --reporter=json 会往 stdout 打一整段（可能多行）JSON；从第一个 { 读到最后一个 }
+    report = {}
+    out = proc.stdout or ""
+    start, end = out.find("{"), out.rfind("}")
+    if start >= 0 and end > start:
+        try:
+            report = json.loads(out[start:end + 1])
+        except Exception:
+            report = {}
+
+    cases = _cases_from_report(report)
+    shots_by_case = _shot_index(shots)
+    for c in cases:
+        entries = shots_by_case.get(c["id"], [])
+        if entries:
+            c["artifacts"] = {"shots": [f".aat/runs/{run_dir.name}/shots/{e['file']}" for e in entries]}
+            c["shotIndex"] = entries
+        if c.get("error"):
+            c["error"] = c["error"]
+    summary = {
+        "total": len(cases),
+        "passed": sum(1 for c in cases if c["status"] == "passed"),
+        "failed": sum(1 for c in cases if c["status"] == "failed"),
+        "skipped": sum(1 for c in cases if c["status"] == "skipped"),
+        "flaky": 0,
+    }
+    results = {
+        "schemaVersion": 1,
+        "runId": run_dir.name,
+        "startedAt": time.strftime("%Y-%m-%dT%H:%M:%S%z", time.localtime(started)),
+        "durationMs": int((time.time() - started) * 1000),
+        "command": {"kind": "playwright-node", "argv": cmd},
+        "fingerprint": {"runner": "playwright-node", "browser": env_vars["AAT_BROWSER_CHANNEL"]},
+        "evidence": {"enabled": True, "source": "runner"},
+        "summary": summary,
+        "cases": [{"id": c["id"], "title": c["title"], "status": c["status"],
+                   "durationMs": c["durationMs"], "retries": c["retries"],
+                   "artifacts": c.get("artifacts", {}),
+                   **({"shotIndex": c["shotIndex"]} if c.get("shotIndex") else {}),
+                   **({"error": c["error"]} if c.get("error") else {})} for c in cases],
+    }
+    (raw / "playwright-report.json").write_text(json.dumps(report, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
+    exit_code = 0 if summary["failed"] == 0 and summary["total"] > 0 else 1
+    return results, exit_code

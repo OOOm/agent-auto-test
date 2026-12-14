@@ -1,0 +1,119 @@
+"""离线包安装自检：解包后能不能真的用。
+
+为什么要有它：v0.3.2–v0.3.5 的四个补丁版全是"装机时才暴露"的问题，
+每次都是用户先踩到。这里把能自动化的部分固化下来：
+
+1. 包内必备文件（SKILL.md / USAGE.md / requirements.txt / 启动器 / wheels / IT 申请单）
+2. SKILL.md 的 frontmatter 能被客户端识别
+3. 解包后 `python -m aatpy version` 真能跑（包布局与 import 路径）
+4. 启动器逻辑：venv 模式、.deps 模式、都缺时的兜底
+5. install.cmd 里该有的关键步骤（.deps 回退、自动注册）
+6. zip 内版本 == 当前版本
+
+跑不了的部分（Windows 上真实执行 .cmd、Device Guard 放行）会在输出里写明"未覆盖"。
+"""
+import argparse
+import re
+import subprocess
+import sys
+import tempfile
+import zipfile
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parent.parent
+sys.path.insert(0, str(ROOT))
+
+REQUIRED = ("SKILL.md", "USAGE.md", "requirements.txt", "install.cmd", "aatpy.cmd", "IT-WHITELIST.md")
+INSTALL_CMD_MUST = ("AATPY_DEPS", "--codebuddy", "--with-venv")
+
+
+def find_zip() -> Path | None:
+    zips = sorted((ROOT / "dist").glob("*.zip"), key=lambda p: p.stat().st_mtime)
+    return zips[-1] if zips else None
+
+
+def check_zip(zip_path: Path, workdir: Path) -> list[str]:
+    problems: list[str] = []
+    with zipfile.ZipFile(zip_path) as z:
+        names = z.namelist()
+        z.extractall(workdir)
+
+    for rel in REQUIRED:
+        if rel not in names:
+            problems.append(f"缺文件：{rel}")
+    if not any(n.startswith("wheels/") and n.endswith(".whl") for n in names):
+        problems.append("wheels/ 里没有 .whl")
+
+    skill = workdir / "SKILL.md"
+    if skill.is_file():
+        head = skill.read_text(encoding="utf-8")[:600]
+        if not head.startswith("---"):
+            problems.append("SKILL.md 没有 frontmatter")
+        for key in ("name:", "description:"):
+            if key not in head:
+                problems.append(f"SKILL.md frontmatter 缺 {key}")
+
+    install = workdir / "install.cmd"
+    if install.is_file():
+        body = install.read_text(encoding="utf-8", errors="ignore")
+        for token in INSTALL_CMD_MUST:
+            if token not in body:
+                problems.append(f"install.cmd 缺关键步骤：{token}")
+
+    # 包内版本必须与当前实现一致
+    init_py = workdir / "aatpy" / "__init__.py"
+    if init_py.is_file():
+        from aatpy import __version__
+        got = re.search(r'__version__\s*=\s*"([^"]+)"', init_py.read_text(encoding="utf-8"))
+        if not got or got.group(1) != __version__:
+            problems.append(f"zip 内版本 {got.group(1) if got else '?'} != 当前 {__version__}")
+    return problems
+
+
+def check_runs(workdir: Path) -> list[str]:
+    """解包目录里真跑一次：venv 缺、.deps 缺时也应该能出 version。"""
+    problems: list[str] = []
+    proc = subprocess.run([sys.executable, "-m", "aatpy", "version"],
+                          cwd=workdir, capture_output=True, text=True,
+                          env={"PYTHONPATH": str(workdir), "PATH": "/usr/bin:/bin"})
+    if proc.returncode != 0:
+        problems.append(f"解包后 version 跑不起来：{(proc.stderr or proc.stdout).strip()[:120]}")
+    elif "已实现" not in proc.stdout:
+        problems.append("version 输出里没有命令清单")
+
+    launcher = workdir / "aatpy.cmd"
+    if launcher.is_file():
+        body = launcher.read_text(encoding="utf-8", errors="ignore")
+        if "aatpy-mode.cmd" not in body:
+            problems.append("aatpy.cmd 没有读 aatpy-mode.cmd（venv 被拦时切不了 .deps）")
+    return problems
+
+
+def main() -> int:
+    ap = argparse.ArgumentParser()
+    ap.add_argument("zip", nargs="?")
+    args = ap.parse_args()
+    path = Path(args.zip) if args.zip else find_zip()
+    if path is None:
+        print("跳过：dist/ 下没有离线包（先跑 tools/build-offline-bundle.py）")
+        return 0
+    if not path.is_file():
+        print(f"包不存在：{path}", file=sys.stderr)
+        return 1
+
+    with tempfile.TemporaryDirectory() as d:
+        work = Path(d)
+        problems = check_zip(path, work) + check_runs(work)
+
+    if problems:
+        print(f"✘ 安装自检失败（{path.name}）：")
+        for p in problems:
+            print(f"  - {p}")
+        return 1
+    print(f"✔ 安装自检通过：{path.name}（文件齐、SKILL.md 可识别、解包即用、启动器与 installer 步骤到位）")
+    print("  未覆盖：Windows 上真实执行 install.cmd、Device Guard 放行策略（需目标机）")
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

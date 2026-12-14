@@ -1,0 +1,90 @@
+"""Node 执行器：TS 渲染 + Playwright JSON 报告归一（不依赖 Node 也能测）。"""
+import sys
+import unittest
+from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+
+from aatpy.core import gen_node  # noqa: E402
+from aatpy.core.node_runner import _cases_from_report, _shot_index  # noqa: E402
+
+ANCHORS = {"a1": {"id": "a1", "locator": "getByRole('button', { name: '登录' })"},
+           "a2": {"id": "a2", "locator": "getByLabel('用户名')"}}
+
+
+class GenNodeTest(unittest.TestCase):
+    def _plan(self, case):
+        return {"feature": "登录页", "cases": [case]}
+
+    def test_renders_goto_and_visible(self):
+        files = gen_node.plan_files(self._plan({
+            "id": "CASE-01", "title": "可见", "steps": [{"action": "goto", "value": "/index.html"}],
+            "assert": {"type": "visible", "anchorId": "a1"}}), [{"anchors": list(ANCHORS.values())}], "// ev")
+        spec = files[0]["content"]
+        self.assertIn("test(\"CASE-01 可见\"", spec)
+        self.assertIn('await page.goto("/index.html")', spec)
+        self.assertIn("await expect(page.getByRole('button', { name: '登录' })).toBeVisible()", spec)
+        self.assertIn("await shot(page, \"CASE-01\", 1", spec)
+
+    def test_fill_and_text(self):
+        files = gen_node.plan_files(self._plan({
+            "id": "CASE-02", "title": "填", "steps": [{"action": "fill", "anchorId": "a2", "value": "tester"}],
+            "assert": {"type": "text", "anchorId": "a1", "expected": "欢迎"}}), [{"anchors": list(ANCHORS.values())}], "")
+        spec = files[0]["content"]
+        self.assertIn('.fill("tester")', spec)
+        self.assertIn(".toHaveText(\"欢迎\")", spec)
+
+    def test_smoke_tag(self):
+        files = gen_node.plan_files(self._plan({
+            "id": "CASE-03", "title": "冒烟", "tags": ["@smoke"], "steps": [{"action": "goto", "value": "/"}],
+            "assert": {"type": "visible", "anchorId": "a1"}}), [{"anchors": list(ANCHORS.values())}], "")
+        self.assertIn("@smoke", files[0]["content"])
+
+    def test_unknown_assert_raises(self):
+        with self.assertRaises(Exception):
+            gen_node.plan_files(self._plan({
+                "id": "CASE-04", "title": "x", "steps": [], "assert": {"type": "api"}}),
+                [{"anchors": list(ANCHORS.values())}], "")
+
+    def test_missing_anchor_raises(self):
+        with self.assertRaises(Exception):
+            gen_node.plan_files(self._plan({
+                "id": "CASE-05", "title": "x", "steps": [],
+                "assert": {"type": "visible", "anchorId": "nope"}}), [{"anchors": []}], "")
+
+
+class ReportMapTest(unittest.TestCase):
+    REPORT = {"suites": [{"specs": [
+        {"title": "CASE-01 登录页", "tests": [{"results": [{"status": "passed", "duration": 120}]}]},
+        {"title": "CASE-02 错误密码", "tests": [{"results": [
+            {"status": "failed", "duration": 80, "error": {"message": "boom\nstack"}}]}]},
+        {"title": "未命名的用例", "tests": [{"results": [{"status": "skipped"}]}]},
+    ]}]}
+
+    def test_maps_status_and_ids(self):
+        cases = _cases_from_report(self.REPORT)
+        self.assertEqual([c["id"] for c in cases], ["CASE-01", "CASE-02", "未命名的用例"])
+        self.assertEqual(cases[0]["status"], "passed")
+        self.assertEqual(cases[1]["status"], "failed")
+        self.assertEqual(cases[1]["error"], "boom")
+        self.assertEqual(cases[2]["status"], "skipped")
+
+    def test_empty_report(self):
+        self.assertEqual(_cases_from_report({}), [])
+
+    def test_shot_index_groups_by_case(self):
+        import json
+        import tempfile
+        with tempfile.TemporaryDirectory() as d:
+            p = Path(d) / "index.jsonl"
+            p.write_text("\n".join([
+                json.dumps({"caseId": "CASE-01", "step": 1, "label": "a", "file": "CASE-01-01-001.png"}),
+                json.dumps({"caseId": "CASE-01", "step": 99, "label": "b", "file": "CASE-01-99-002.png"}),
+            ]) + "\n", encoding="utf-8")
+            idx = _shot_index(Path(d))
+            self.assertEqual(len(idx["CASE-01"]), 2)
+            self.assertEqual(idx["CASE-01"][1]["step"], 99)
+
+
+if __name__ == "__main__":
+    unittest.main()

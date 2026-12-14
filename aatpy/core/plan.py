@@ -10,9 +10,10 @@ import re
 from pathlib import Path
 
 SCHEMA_VERSION = 1
-ASSERT_TYPES = ["text", "visible", "count", "rowCount", "url", "value", "custom"]
+from aatpy.core.vocab import ASSERT_NAMES as ASSERT_TYPES
 # 这些断言必须落在具体元素上：没有 anchorId 时 gen 会渲染出 expect(None)
-ANCHOR_REQUIRED = {"text", "count", "rowCount", "value", "visible", "hidden", "custom"}
+from aatpy.core.vocab import ASSERTS as _A
+ANCHOR_REQUIRED = {k for k, v in _A.items() if v["anchor"]}
 # 还没实现、但结构上被写进过 plan 的断言：lint 放行只会让 gen 必红，所以直接拒绝
 UNSUPPORTED_TYPES = {"api": "api 断言", "poll": "poll 断言"}
 CATEGORIES = ["render", "search", "paging", "boundary", "validation", "permission", "flow"]
@@ -27,8 +28,9 @@ CATEGORY_ALIASES = {
     "permission": ["权限", "越权", "角色"],
     "flow": ["流程", "主流程", "业务流"],
 }
-ACTIONS = ["goto", "fill", "click", "select", "check", "press", "upload", "waitForResponse", "hover"]
-NEEDS_EXPECTED = {"text", "count", "rowCount", "value"}
+from aatpy.core.vocab import ACTION_NAMES as ACTIONS
+from aatpy.core.vocab import ASSERTS as _ASSERTS
+NEEDS_EXPECTED = {k for k, v in _ASSERTS.items() if v["expected"]}
 PRIORITIES = ["P0", "P1", "P2", "P3"]
 CASE_ID = re.compile(r"^CASE-\d+$")
 PLAN_REQUIRED = ["schemaVersion", "feature", "cases"]
