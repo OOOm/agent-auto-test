@@ -85,8 +85,20 @@ def probe_pytest():
             "fix": "" if ok else "离线安装 pytest（run 需要它执行用例）"}
 
 
+def probe_target(ctx):
+    from aatpy.core.config import load_config
+    from aatpy.core.net import reachable
+    base = (load_config(ctx["root"]) or {}).get("baseUrl")
+    if not base:
+        return {"name": "target", "ok": True, "blocking": False,
+                "detail": "没配 baseUrl（跳过连通性检查）", "fix": ""}
+    ok, why = reachable(base)
+    return {"name": "target", "ok": ok, "blocking": False, "detail": f"{base} → {why}",
+            "fix": "" if ok else "站点连不上：确认地址/端口、是否要走 VPN、服务是否已启动"}
+
+
 def run(ctx):
-    probes = [probe_python(), probe_playwright(), probe_browser(), probe_pytest()]
+    probes = [probe_python(), probe_playwright(), probe_browser(), probe_pytest(), probe_target(ctx)]
     blocking = [p["name"] for p in probes if p["blocking"] and not p["ok"]]
     return {"data": {"ok": not blocking, "blocking": blocking, "probes": probes},
             "exitCode": EXIT["OK"] if not blocking else EXIT["ENV"]}

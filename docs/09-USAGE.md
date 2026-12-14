@@ -141,6 +141,8 @@
 | 需要人工登录 / 扫码 | "需要你登录一次" | 手动登一次 |
 | 清单里有它不确定的期望值 | "这条预期是什么" | 告诉它正确值 |
 | 有失败但没定性 | "还有 N 条未定性" | 做判断一 |
+| 目标站点连不上 | "目标站点连不上（连接被拒绝/超时）" | 查地址端口、VPN、服务有没有启；**它不会硬跑一轮** |
+| 页面上有同名按钮，它拿不准 | 发一张标注截图："1 和 2，点哪个？" | 回一个编号 |
 
 ## 已知限制（试用期间）
 
@@ -168,11 +170,12 @@
 装完后的目录里：
 
 ```bat
-aatpy.cmd doctor              :: 环境自检，看四项是否全绿
+aatpy.cmd doctor              :: 环境自检（含目标站点连通性）
 aatpy.cmd init my-e2e         :: 建一个测试工程
 aatpy.cmd recon --url https://你的页面
-aatpy.cmd run
-aatpy.cmd report --html --check
+aatpy.cmd pipeline --check    :: 一条命令：gen → verify → run → 归因 → 报告
 ```
+
+`pipeline` 里已经包含 `run` 和 `report`；要单独跑某一步再分别用 `run` / `report --html --check`。
 
 退出码：`0` 通过 · `1` 内容不达标 · `2` 用法错 · `3` 环境问题 · `4` 需要人工。
