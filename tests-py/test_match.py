@@ -1,7 +1,7 @@
 """步骤解析 / 锚点匹配 / 预期解析（标准库 unittest）。"""
 import unittest
 
-from aatpy.core.annotate import build_html
+from aatpy.core.annotate import build_html, png_size
 from aatpy.core.fill import expected_to_assert
 from aatpy.core.match import match, parse_step
 
@@ -75,6 +75,26 @@ class ExpectedTest(unittest.TestCase):
 
 
 class AnnotateTest(unittest.TestCase):
+    def test_png_size_reads_ihdr(self):
+        import struct, tempfile
+        from pathlib import Path
+        with tempfile.TemporaryDirectory() as d:
+            p = Path(d) / "x.png"
+            sig = b"\x89PNG\r\n\x1a\n"
+            ihdr = b"IHDR" + struct.pack(">II", 1280, 720) + b"\x08\x06\x00\x00\x00"
+            p.write_bytes(sig + struct.pack(">I", len(ihdr)) + ihdr)
+            self.assertEqual(png_size(p), (1280, 720))
+            self.assertEqual(png_size(Path(d) / "nope.png"), (1280, 800))
+
+    def test_scaled_width_keeps_boxes_in_same_scale(self):
+        from pathlib import Path
+        html = build_html(Path("/tmp/x.png"),
+                          [{"rect": {"x": 100, "y": 50, "w": 40, "h": 20}, "name": "查询", "role": "button"}],
+                          "哪个？", scale=0.5, width=2000)
+        self.assertIn('width="1000"', html)     # 图片按 0.5 缩放
+        self.assertIn("left:50px", html)        # 框按同一比例
+        self.assertIn("top:25px", html)
+
     def test_html_marks_each_candidate_with_number(self):
         html = build_html(__import__("pathlib").Path("/tmp/x.png"),
                           [{"rect": {"x": 5, "y": 6, "w": 20, "h": 10}, "name": "查询", "role": "button"}],
