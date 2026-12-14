@@ -28,7 +28,7 @@
 把安装包丢给它就行——比如在 CodeBuddy 里说：
 
 ```
-这个包你装一下：D:\share\agent-auto-test-v0.3.4-python-3.12-win_amd64.zip
+这个包你装一下：D:\share\agent-auto-test-v0.3.5-python-3.12-win_amd64.zip
 装完把环境自检结果给我
 ```
 
@@ -168,6 +168,33 @@ cd sessions\20261214-101530-订单冒烟
 - 会话目录不自动清理：要归档就把整个目录打包（含 `test-report/` 和 `.aat/`），要删就整个删
 - 不在会话目录里也能跑（老工程兼容），只是 `doctor` 和 `pipeline` 会多一行提示
 
+## 公司机被 Device Guard / 应用控制拦截怎么办
+
+两种拦截，原因不同：
+
+| 报错 | 被拦的是什么 | 怎么办 |
+|---|---|---|
+| `... .venv\Scripts\python.exe was blocked by your organization's Device Guard policy`（exitCode 4551） | **复制的 python.exe**（用户目录下的解释器） | 安装器会**自动**改用「系统 Python + 本地 `.deps`」，不新建 exe；看到日志里 `[!] 无法运行 .venv 里的 python.exe` 就说明已切换 |
+| `ImportError`，`doctor` 里 playwright 导入失败 | **greenlet 的 `.pyd`**（playwright 必需的原生扩展，同步/异步 API 都依赖） | **绕不开**。把离线包根目录的白名单申请单发给 IT，按哈希放行这一个文件，或让 IT 信任整个 Python 目录 |
+
+第二种情况下，`plan` / `ingest` / `gen` / `verify` / `report` 仍可用（不需要浏览器），
+只有 `recon` / `run` / `replay` 用不了。**重装依赖不会有帮助**——`doctor` 会直接这么说。
+
+## 公司机杀毒拦截 `python.exe` 怎么办
+
+杀软拦的是**「用户目录下运行解释器」**这个行为，不是这个包——包里没有任何 `.exe`。
+
+安装器会自动处理：如果 `.venv\Scripts\python.exe` 起不来，就改用
+**公司已装的 Python + 本地 `.deps` 依赖目录**（不新建任何 exe）。看安装日志里这一行：
+
+```
+[!] 无法运行 .venv 里的 python.exe（杀软拦截时很常见）
+    改用「系统 Python + 本地依赖目录 .deps」，不新建任何 exe。
+```
+
+两种模式都被拦时，拿离线包根目录里的 **IT 白名单申请单**找 IT：里面列了要放行的文件与 sha256，
+以及"只信任包目录"的最小方案。
+
 ## 已知限制（试用期间）
 
 - **还没在 Windows 上实测过**——离线包是按 Windows 打的，第一次跑可能遇到环境问题，遇到就把窗口截图发回来
@@ -210,4 +237,4 @@ aatpy.cmd pipeline --check                :: 一条命令：gen → verify → r
 
 退出码：`0` 通过 · `1` 内容不达标 · `2` 用法错 · `3` 环境问题 · `4` 需要人工（已定义，当前没有命令会返回）。
 
-> 最后核对：v0.3.4 · 2026-12-14 · 对应 aatpy 17 命令 / 251 测试
+> 最后核对：v0.3.5 · 2026-12-14 · 对应 aatpy 17 命令 / 251 测试

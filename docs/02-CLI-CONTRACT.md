@@ -82,7 +82,7 @@ $ echo $?
 {
   "schemaVersion": 1,
   "baseUrl": "https://uat.example.com",
-  "browser": { "channel": "chrome" },
+  "browser": { "driver": "pytest", "channel": "chrome", "cli": "npx -y @playwright/cli" },
   "runner": { "kind": "pytest", "testDir": "tests", "options": { "tracing": "retain-on-failure" } },
   "report": { "kind": "markdown", "outDir": "test-report" },
   "guards": { "maxP0": 8, "redactLogs": false, "forbidPatterns": ["waitForTimeout", "networkidle"] },
@@ -93,6 +93,9 @@ $ echo $?
 | 键 | 谁读 | 作用 |
 |---|---|---|
 | `baseUrl` | `run` / `doctor`（target 探针） | 探活（连不上 exit 3）+ 透传 `--base-url` 给 pytest |
+| `browser.driver` | 选浏览器驱动：`pytest`（默认，Playwright Python）或 `cli`（`@playwright/cli`） | 公司机被应用控制拦 `greenlet` 时设 `cli`——它走 Node，不需要原生扩展 |
+| `browser.cli` | `driver=cli` 时用的命令 | 默认 `npx -y @playwright/cli`；离线环境写本机已装的路径 |
+| `browser.timeout` | CLI 单步超时（秒） | 默认 120 |
 | `browser.channel` | `recon` / `run` / `plan fill`（标注图） | 默认 `chrome`；没有 Chrome 时改 `msedge` |
 | `runner.testDir` | `run` | 用例目录，默认 `tests` |
 | `runner.options.tracing` | `run` | 非空时加 `--tracing=<值>`（`on` / `retain-on-failure` / `off`） |
@@ -103,7 +106,8 @@ $ echo $?
 | `guards.forbidPatterns` | `verify` | 项目自定义禁用写法，出现在生成物里 → `spec.forbidden` |
 | `sources.columns` | `ingest` | 列名同义词覆盖 |
 
-**出现在默认配置里但当前代码不读的键**：`schemaVersion`、`browser.driver`、`runner.kind`、`report.kind`。改了它们不会切换实现——换栈要改代码，见 [`docs/05-ADAPTERS.md`](05-ADAPTERS.md)。
+**当前 `browser.driver` 已生效**：`pytest` 走 Playwright Python；`cli` 走 `@playwright/cli`（recon 已支持，run 尚在迁移）。
+其余键（`schemaVersion` / `runner.kind` / `report.kind`）仍只是声明，换栈要改代码，见 [`docs/05-ADAPTERS.md`](05-ADAPTERS.md)。
 
 ## 命令清单（17 个）
 
@@ -143,7 +147,7 @@ aatpy version [--json]
 人读：
 
 ```
-aatpy 0.3.4
+aatpy 0.3.5
 已实现：decide, doctor, gen, ingest, init, install, log, pipeline, plan, recon, replay, report, run, session, triage, verify, version
 ```
 
@@ -511,4 +515,4 @@ aatpy install (--dsh | --codebuddy | --to <skills 目录>) [--name <目录名>] 
 5. **`install` 只复制 `aatpy/` 与技能说明**：不含 `requirements.txt` 与 `docs/`，目标机要自己备依赖
 6. **`<command> --help` 不打印子命令帮助**：只在没有命令时打印
 
-> 最后核对：v0.3.4 · 2026-12-14 · 对应 aatpy 17 命令 / 251 测试
+> 最后核对：v0.3.5 · 2026-12-14 · 对应 aatpy 17 命令 / 251 测试

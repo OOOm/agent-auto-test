@@ -106,6 +106,18 @@ PYTHONPATH=<本 skill 目录> python3 -m aatpy doctor
 7. 有失败：`triage` 给候选，你 `decide --kind triage` 定性
 8. `report --html --check` —— 报告 + 交付闸门
 
+## 公司机被应用控制拦 `greenlet` 时
+
+`doctor` 里 `playwright` 报"原生扩展被应用控制策略拦截" → Playwright Python 这条路走不通。
+让用户把 `.aat/config.json` 改成：
+
+```json
+{ "browser": { "driver": "cli", "cli": "npx -y @playwright/cli" } }
+```
+
+`driver=cli` 用 `@playwright/cli`（Node）驱动浏览器，**不需要 greenlet**；`recon` 已支持，
+`run` 仍在迁移——先确认 `aatpy recon --url <url>` 能出锚点，再谈跑用例。
+
 ## 拿不准的锚点：带截图问人，不许猜
 
 `plan fill` 补不上的锚点会写进 `.aat/questions/questions.json`，并**画好标注图**

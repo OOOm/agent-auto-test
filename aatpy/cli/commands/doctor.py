@@ -57,9 +57,41 @@ def probe_playwright():
         return {"name": "playwright", "ok": True, "blocking": True,
                 "detail": version("playwright"), "fix": ""}
     except Exception as e:
+        msg = f"{type(e).__name__}: {e}"
+        # 公司机常见：Device Guard / 应用控制拦新写入的原生扩展（greenlet 的 .pyd）
+        if "greenlet" in msg.lower() or "device guard" in msg.lower() or "4551" in msg:
+            return {"name": "playwright", "ok": False, "blocking": True,
+                    "detail": f"原生扩展被应用控制策略拦截（{msg.splitlines()[0][:80]}）",
+                    "fix": ("这台机器的 Device Guard 不允许加载新写入的 greenlet 原生扩展。"
+                            "三条路：①把包根的 IT-WHITELIST.md 给 IT 申请按哈希放行 "
+                            "greenlet/_greenlet.cp312-win_amd64.pyd；"
+                            "②让 IT 信任整条 Python 目录；③换一台未启用应用控制的机器。" +
+                            "（重装依赖没用，别试）")}
         return {"name": "playwright", "ok": False, "blocking": True,
-                "detail": f"导入失败：{type(e).__name__}",
+                "detail": f"导入失败：{msg[:100]}",
                 "fix": "离线安装：pip install --no-index --find-links wheels -r requirements.txt"}
+
+
+def probe_cli(cfg):
+    """driver=cli：探 @playwright/cli 是否可用（不依赖 greenlet，公司机被拦时用它）。"""
+    import shlex
+    import subprocess
+    command = (cfg.get("browser") or {}).get("cli") or "npx -y @playwright/cli"
+    try:
+        proc = subprocess.run(shlex.split(command) + ["--version"], capture_output=True,
+                              text=True, timeout=60)
+    except FileNotFoundError:
+        return {"name": "playwright", "ok": False, "blocking": True,
+                "detail": f"找不到 CLI：{command}",
+                "fix": "装 Node，或在 .aat/config.json 写 browser.cli（例如 npx -y @playwright/cli）"}
+    except Exception as e:
+        return {"name": "playwright", "ok": False, "blocking": True,
+                "detail": f"CLI 启动失败：{type(e).__name__}", "fix": f"手动跑一次 {command} --version"}
+    if proc.returncode != 0:
+        return {"name": "playwright", "ok": False, "blocking": True,
+                "detail": f"CLI 不可用：{(proc.stderr or proc.stdout).strip()[:80]}",
+                "fix": f"手动跑一次 {command} --version 看报错"}
+    return {"name": "playwright", "ok": True, "blocking": True, "detail": f"cli {proc.stdout.strip()[:20]}", "fix": ""}
 
 
 def probe_browser():
@@ -99,7 +131,11 @@ def probe_target(ctx):
 
 
 def run(ctx):
-    probes = [probe_python(), probe_playwright(), probe_browser(), probe_pytest(), probe_target(ctx)]
+    from aatpy.core.config import load_config
+    cfg = load_config(ctx["root"]) or {}
+    driver = (cfg.get("browser") or {}).get("driver") or "pytest"
+    playwright_probe = probe_cli(cfg) if driver == "cli" else probe_playwright()
+    probes = [probe_python(), playwright_probe, probe_browser(), probe_pytest(), probe_target(ctx)]
     blocking = [p["name"] for p in probes if p["blocking"] and not p["ok"]]
     hint = session_hint(ctx["root"])
     return {"data": {"ok": not blocking, "blocking": blocking, "probes": probes,

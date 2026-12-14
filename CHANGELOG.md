@@ -2,6 +2,21 @@
 
 本项目按 [SemVer](https://semver.org/lang/zh-CN/) 打 tag：`0.x` 阶段 **次版本号**用于新能力，**修订号**用于修 bug。
 
+## v0.3.5（2026-12-14）· 公司机 Device Guard 拦截的应对
+
+公司机实测（WinError 4551）：应用控制策略拦了两种东西——**复制的 `python.exe`** 和
+**greenlet 的原生扩展 `.pyd`**。前者能绕，后者不能。
+
+- `install.cmd`：探测 `.venv\Scripts\python.exe` 是否真能跑；跑不了就自动切「系统 Python + 本地 `.deps`」，
+  不新建任何 exe，并在自检失败时明确说明是策略拦截、重装依赖没用
+- `aatpy.cmd`：由安装时写入的 `aatpy-mode.cmd` 决定解释器（venv / .deps / 系统）
+- `doctor`：识别 Device Guard / greenlet 拦截，给出三条可执行路径（按哈希放行 / 信任 Python 目录 / 换机器），
+  不再笼统说"pip install"
+- 离线包新增 `IT-WHITELIST.md`：文件清单 + sha256（含 `_greenlet.cp312-win_amd64.pyd`
+  的哈希 `891643fc…`）+ 最小放行方案
+
+已知边界：greenlet 被拦时 `recon`/`run`/`replay` 不可用，`plan`/`ingest`/`gen`/`verify`/`report` 仍可用。
+
 ## v0.3.4（2026-12-14）· 安装一路到位
 
 公司机安装日志暴露 3 个卡点（另 2 个已在 v0.3.2 / v0.3.3 修）：

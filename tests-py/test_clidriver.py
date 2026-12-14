@@ -1,0 +1,90 @@
+"""CLI 驱动（@playwright/cli）：不依赖 greenlet 的那条路。"""
+import json
+import sys
+import unittest
+from pathlib import Path
+from unittest import mock
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+
+from aatpy.core.clidriver import CliDriver, CliError  # noqa: E402
+
+
+def fake_run(stdout="", returncode=0, stderr=""):
+    return mock.Mock(returncode=returncode, stdout=stdout, stderr=stderr)
+
+
+class CliDriverTest(unittest.TestCase):
+    def test_run_code_parses_json_string(self):
+        d = CliDriver("fake-cli")
+        out = json.dumps(json.dumps({"title": "x", "n": 2})) + "\n### Ran Playwright code\n"
+        with mock.patch("subprocess.run", return_value=fake_run(stdout=out)):
+            self.assertEqual(d.run_code("async page => 1"), {"title": "x", "n": 2})
+
+    def test_run_code_plain_string(self):
+        d = CliDriver("fake-cli")
+        with mock.patch("subprocess.run", return_value=fake_run(stdout=json.dumps("hello") + "\n")):
+            self.assertEqual(d.run_code("async page => 'hello'"), "hello")
+
+    def test_nonzero_exit_raises(self):
+        d = CliDriver("fake-cli")
+        with mock.patch("subprocess.run", return_value=fake_run(returncode=1, stderr="boom")):
+            with self.assertRaises(CliError):
+                d.open("http://x/")
+
+    def test_timeout_maps_to_env_error(self):
+        import subprocess as sp
+        d = CliDriver("fake-cli", timeout=1)
+        with mock.patch("subprocess.run", side_effect=sp.TimeoutExpired("x", 1)):
+            with self.assertRaises(Exception) as e:
+                d.open("http://x/")
+            self.assertIn("timeout", str(e.exception.code))
+
+    def test_open_passes_url(self):
+        d = CliDriver("fake-cli")
+        with mock.patch("subprocess.run", return_value=fake_run()) as run:
+            d.open("http://127.0.0.1:4173/index.html")
+            args = run.call_args[0][0]
+            self.assertEqual(args[:2], ["fake-cli", "open"])
+            self.assertIn("http://127.0.0.1:4173/index.html", args)
+
+
+class ReconCliTest(unittest.TestCase):
+    def test_recon_via_cli_writes_same_facts(self):
+        from aatpy.cli.commands import recon
+        import tempfile
+
+        nodes = [{"tag": "button", "role": "button", "text": "查询", "visible": True,
+                  "rect": {"x": 1, "y": 2, "w": 3, "h": 4}}]
+        with tempfile.TemporaryDirectory() as d:
+            root = Path(d)
+            (root / ".aat").mkdir()
+            (root / ".aat" / "config.json").write_text(
+                json.dumps({"browser": {"driver": "cli", "cli": "fake-cli"}}), encoding="utf-8")
+
+            class FakeDriver:
+                def __init__(self, *a, **k):
+                    pass
+                def open(self, url):
+                    pass
+                def run_code(self, js):
+                    if "COLLECT" in js or "querySelectorAll" in js:
+                        return nodes
+                    return "标题"
+                def screenshot(self, path):
+                    Path(path).write_bytes(b"\x89PNG\r\n\x1a\n")
+                def close(self):
+                    pass
+
+            with mock.patch("aatpy.core.clidriver.CliDriver", FakeDriver):
+                r = recon.run({"root": root, "flags": {"url": "http://x/", "driver": "cli"}, "sub": None})
+            facts = json.loads((root / ".aat" / "facts" / "x.json").read_text(encoding="utf-8"))
+            self.assertEqual(facts["driver"], "cli")
+            self.assertEqual(facts["title"], "标题")
+            self.assertEqual(len(facts["anchors"]), 1)
+            self.assertEqual(facts["anchors"][0]["rect"], {"x": 1, "y": 2, "w": 3, "h": 4})
+            self.assertTrue((root / ".aat" / "facts" / "x.png").is_file())
+
+
+if __name__ == "__main__":
+    unittest.main()
