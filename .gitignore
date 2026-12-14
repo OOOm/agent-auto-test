@@ -37,3 +37,6 @@ docs/agent-auto-test-设计文档.html
 build/
 dist/
 venv/
+
+# 单篇渲染产物
+docs/*.html

@@ -30,7 +30,7 @@ h4{font-size:14px;margin:20px 0 6px;color:var(--muted)}
 p{margin:10px 0}
 code{font-family:ui-monospace,SFMono-Regular,Menlo,monospace;font-size:.9em;background:var(--soft);padding:1px 5px;border-radius:4px}
 pre{background:var(--soft);border:1px solid var(--line);border-radius:8px;padding:12px 14px;overflow:auto}
-pre code{background:none;padding:0}
+pre code{background:none;padding:0;white-space:pre-wrap;overflow-wrap:anywhere}
 table{width:100%;border-collapse:collapse;font-size:13.5px;margin:12px 0}
 th,td{border:1px solid var(--line);padding:7px 10px;text-align:left;vertical-align:top}
 th{background:var(--soft)}
@@ -55,6 +55,27 @@ def inline(text: str) -> str:
             t = re.sub(r"\*\*([^*]+)\*\*", r"<b>\1</b>", t)
             out.append(t)
     return "".join(out)
+
+
+def split_row(line: str) -> list[str]:
+    """按 | 切单元格，但 `code` 里的 | 不当分隔符。"""
+    s = line.strip()
+    if s.startswith("|"):
+        s = s[1:]
+    if s.endswith("|"):
+        s = s[:-1]
+    cells, buf, in_code = [], [], False
+    for ch in s:
+        if ch == "`":
+            in_code = not in_code
+            buf.append(ch)
+        elif ch == "|" and not in_code:
+            cells.append("".join(buf).strip())
+            buf = []
+        else:
+            buf.append(ch)
+    cells.append("".join(buf).strip())
+    return cells
 
 
 def slug(text: str) -> str:
@@ -91,11 +112,11 @@ def render_md(text: str) -> tuple[str, list[tuple[int, str, str]]]:
             continue
 
         if re.match(r"^\s*\|.*\|\s*$", line) and i + 1 < len(lines) and re.match(r"^\s*\|[\s:|-]+\|\s*$", lines[i + 1]):
-            header = [c.strip() for c in line.strip().strip("|").split("|")]
+            header = split_row(line)
             i += 2
             rows = []
             while i < len(lines) and re.match(r"^\s*\|.*\|\s*$", lines[i]):
-                rows.append([c.strip() for c in lines[i].strip().strip("|").split("|")])
+                rows.append(split_row(lines[i]))
                 i += 1
             out.append("<table><thead><tr>" + "".join(f"<th>{inline(c)}</th>" for c in header) + "</tr></thead><tbody>")
             for r in rows:
@@ -145,28 +166,46 @@ def render_md(text: str) -> tuple[str, list[tuple[int, str, str]]]:
 
 
 def main() -> int:
+    single = None
+    if "--single" in sys.argv:
+        i = sys.argv.index("--single")
+        single = sys.argv[i + 1] if i + 1 < len(sys.argv) else None
+
     parts = sorted(DOCS.glob("*.md"))
+    if single:
+        parts = [p for p in parts if p.name.startswith(single)]
+        if not parts:
+            print(f"没有匹配 {single} 的文档", file=sys.stderr)
+            return 1
     body, nav = [], []
     for p in parts:
         text = p.read_text(encoding="utf-8")
         rendered, toc = render_md(text)
         anchor = slug(p.stem)
-        nav.append(f'<a href="#{anchor}">{html.escape(p.stem)}</a>')
+        if not single:
+            nav.append(f'<a href="#{anchor}">{html.escape(p.stem)}</a>')
         for level, title, a in toc:
             cls = "h3" if level == 3 else ""
-            nav.append(f'<a class="{cls}" href="#{a}">{html.escape(title)}</a>')
+            label = title.replace("`", "")
+            nav.append(f'<a class="{cls}" href="#{a}">{html.escape(label)}</a>')
         body.append(f'<section id="{anchor}">{rendered}</section>')
+
+    doc_title = PROJECT + " · 设计文档"
+    if single:
+        first = parts[0].read_text(encoding="utf-8").split("\n")[0].lstrip("# ").strip()
+        doc_title = first or doc_title
 
     page = f"""<!DOCTYPE html>
 <html lang="zh-CN"><head><meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
-<title>{PROJECT} · 设计文档</title><style>{CSS}</style></head>
+<title>{html.escape(doc_title)}</title><style>{CSS}</style></head>
 <body>
-<nav><div class="title">{PROJECT} · 设计文档</div>{''.join(nav)}</nav>
+<nav><div class="title">{html.escape(doc_title)}</div>{''.join(nav)}</nav>
 <main>{''.join(body)}</main>
 </body></html>"""
-    OUT.write_text(page, encoding="utf-8")
-    print(f"已生成：{OUT.relative_to(ROOT)}（{len(parts)} 篇文档，{len(page)} 字节）")
+    out_path = (DOCS / f"{parts[0].stem}.html") if single else OUT
+    out_path.write_text(page, encoding="utf-8")
+    print(f"已生成：{out_path.relative_to(ROOT)}（{len(parts)} 篇文档，{len(page)} 字节）")
     return 0
 
 

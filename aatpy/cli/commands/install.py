@@ -35,6 +35,26 @@ PYTHONPATH=<本 skill 目录> python3 -m aatpy <command>
 `version` `doctor` `ingest` `plan`（lint/lock）`gen` `verify` `run` `triage` `decide`
 `recon` `replay` `log` `init` `install` `report`（--html / --check）
 
+## 第一次：装与自检（你可以自己做）
+
+如果发现 `aatpy` 跑不起来（`No module named aatpy` / doctor 有阻塞项），按环境走：
+
+**Windows 离线包**（`agent-auto-test-python-3.12-win_amd64.zip`）
+
+1. 解压到任意目录，记住路径（记作 `<包>`）
+2. 跑 `<包>\install.cmd`（建 `.venv` + 离线装依赖 + 自检）
+3. 之后用 `<包>\\aatpy.cmd <命令>`，它等价于 `python -m aatpy`
+
+**有网环境**
+
+```bash
+pip install -r requirements.txt
+python -m aatpy doctor
+```
+
+**自检通过的标准**：`doctor` 四项全绿（Python ≥3.10 / playwright / 系统 Chrome 或 Edge / pytest）。
+没通过就把 `doctor` 的原文给用户看，**不要假装装好了，也不要自己编替代方案**。
+
 ## 标准流程
 
 1. `doctor` —— 环境体检，exit 3 = 硬停
