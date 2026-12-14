@@ -2,6 +2,16 @@
 
 本项目按 [SemVer](https://semver.org/lang/zh-CN/) 打 tag：`0.x` 阶段 **次版本号**用于新能力，**修订号**用于修 bug。
 
+## v0.7.2（2026-12-14）· Windows 子进程解码 + 日志打码
+
+公司机反馈两处（AI 按硬规则 0 没改工具，只上报）：
+
+- **`subprocess.run(text=True)` 没指定编码**：Windows 默认按 GBK 解码，CLI 输出 UTF-8 时
+  直接抛 `UnicodeDecodeError` → 所有调用 CLI 的命令（login / recon / do / smoke）都会中招。
+  现在全部显式 `encoding="utf-8", errors="replace"`；新增测试遍历 `aatpy/` 防止回退。
+- **审计日志记了明文 `--password`**（截图里看到 `redacted: false`）：
+  `create_logger` 现在对 `--password/--token/--secret/--captcha` 这类参数的值打码 `***`。
+
 ## v0.7.1（2026-12-14）· 离线包补两份契约文档
 
 v0.7.0 的 `SKILL.md` 引用了 `DATA-MODEL.md` / `CLI-CONTRACT.md`，但**离线包里没有这两个文件**

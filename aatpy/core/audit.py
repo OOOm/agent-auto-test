@@ -133,12 +133,37 @@ def _fingerprint() -> dict:
     }
 
 
+SENSITIVE_FLAGS = ("password", "passwd", "pwd", "token", "secret", "captcha")
+
+
+def redact_argv(argv) -> list:
+    """把 `--password x` 这类参数的值打码；日志不能留明文凭据。"""
+    out, mask_next = [], False
+    for item in argv or []:
+        s = str(item)
+        if mask_next:
+            out.append("***")
+            mask_next = False
+            continue
+        if s.startswith("-"):
+            name = s.lstrip("-").split("=", 1)[0].lower()
+            if any(k in name for k in SENSITIVE_FLAGS):
+                if "=" in s:
+                    out.append(s.split("=", 1)[0] + "=***")
+                else:
+                    out.append(s)
+                    mask_next = True
+                continue
+        out.append(item)
+    return out
+
+
 def create_logger(root, command: str, argv=None, redact: bool = False) -> Logger:
     """建 logger 并落第一条 command.start（与 Node 版字段对齐）。"""
     logger = Logger(root, command, argv, redact_payload=redact)
     logger.event("command.start", {
         "cmd": command,
-        "argv": list(argv or []),
+        "argv": redact_argv(argv),
         "cwd": str(Path(root).resolve()),
         "actor": os.environ.get("AAT_ACTOR", "agent"),
         "redacted": bool(redact),

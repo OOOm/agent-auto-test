@@ -86,7 +86,7 @@ def probe_cli(cfg):
     command = (cfg.get("browser") or {}).get("cli") or None
     try:
         argv = resolve_command(command)
-        proc = subprocess.run(argv + ["--version"], capture_output=True, text=True, timeout=60)
+        proc = subprocess.run(argv + ["--version"], capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=60)
     except FileNotFoundError:
         return {"name": "playwright", "ok": False, "blocking": True,
                 "detail": f"找不到 CLI：{command or 'npx -y @playwright/cli'}",

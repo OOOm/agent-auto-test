@@ -1,6 +1,6 @@
 # 10 · 并行与多会话（需求）
 
-> 状态：**已实现**（v0.7.1 起可用），跟踪：[#55](https://github.com/OOOm/agent-auto-test/issues/55)
+> 状态：**已实现**（v0.7.2 起可用），跟踪：[#55](https://github.com/OOOm/agent-auto-test/issues/55)
 > 目标读者：决定"要不要开新会话"的人；以及将来维护它的人。
 
 ## 1. 背景
@@ -161,4 +161,4 @@ aatpy session new --name 订单冒烟
 | 文档 | 本篇 + [`docs/09-USAGE.md`](09-USAGE.md) 的「多会话并行」一节 |
 | 测试 | `tests-py/test_session.py`（15 条：建目录、命名归一、已存在、`--dir` 非目录、提示、schema） |
 
-> 最后核对：v0.7.1 · 2026-12-14 · 对应 aatpy 20 命令 / 251 测试
+> 最后核对：v0.7.2 · 2026-12-14 · 对应 aatpy 21 命令 / 308 测试
