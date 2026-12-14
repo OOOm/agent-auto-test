@@ -28,7 +28,7 @@
 把安装包丢给它就行——比如在 CodeBuddy 里说：
 
 ```
-这个包你装一下：D:\share\agent-auto-test-v0.5.2-python-3.12-win_amd64.zip
+这个包你装一下：D:\share\agent-auto-test-v0.6.0-python-3.12-win_amd64.zip
 装完把环境自检结果给我
 ```
 
@@ -195,6 +195,26 @@ cd sessions\20261214-101530-订单冒烟
 - 会话目录不自动清理：要归档就把整个目录打包（含 `test-report/` 和 `.aat/`），要删就整个删
 - 不在会话目录里也能跑（老工程兼容），只是 `doctor` 和 `pipeline` 会多一行提示
 
+## 验证码：先本地 OCR，认不出就问你
+
+```bash
+aatpy.cmd login --url <登录页> \
+  --captcha-selector "#captchaImg" \
+  --captcha-input "#captcha" --submit "#loginBtn" \
+  --save auth-state.json
+```
+
+流程：
+
+1. 截验证码图片到 `.aat/login/captcha.png`
+2. **本地 OCR 试一次**（有 `tesseract` 就用；Windows 上还能用系统自带 OCR）
+3. 认出来了 → 自动填、自动点、验证成功 → 存登录态
+4. **认不出来** → 退出码 `4`，把图片路径给你，问"这个图片的验证码是多少？"
+   你把图发给用户，拿到答案后重跑：`aatpy login --url ... --captcha 3f8a`
+
+OCR 是可选的：`doctor` 会显示有没有可用后端（没有也不影响，直接问你）。
+**不装任何模型**——模型动辄几十 MB，还要原生 DLL，公司机的应用控制会拦。
+
 ## 需要登录的页面怎么测
 
 **只需人工登录一次**（验证码/扫码只能人做），之后全自动：
@@ -301,4 +321,4 @@ aatpy.cmd pipeline --check                :: 一条命令：gen → verify → r
 
 退出码：`0` 通过 · `1` 内容不达标 · `2` 用法错 · `3` 环境问题 · `4` 需要人工（已定义，当前没有命令会返回）。
 
-> 最后核对：v0.5.2 · 2026-12-14 · 对应 aatpy 20 命令 / 251 测试
+> 最后核对：v0.6.0 · 2026-12-14 · 对应 aatpy 20 命令 / 251 测试

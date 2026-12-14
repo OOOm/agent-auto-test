@@ -102,6 +102,13 @@ def probe_cli(cfg):
     return {"name": "playwright", "ok": True, "blocking": True, "detail": f"cli {proc.stdout.strip()[:20]}", "fix": ""}
 
 
+def ocr_note() -> str:
+    """本地 OCR 是可选能力：有就写进输出，没有就不提（不改探针数量与退出码）。"""
+    from aatpy.core import ocr as ocr_mod
+    backends = ocr_mod.available()
+    return ("本地 OCR：" + "、".join(backends)) if backends else ""
+
+
 def probe_browser():
     for channel, path in _candidates():
         if Path(path).exists():
@@ -158,6 +165,9 @@ def render(d):
         lines.append(f"  [{mark}] {p['name']:<12} {p['detail']}")
         if not p["ok"] and p["fix"]:
             lines.append(f"         修复：{p['fix']}")
+    note = ocr_note()
+    if note:
+        lines += ["", f"  {note}（验证码可自动识别；认不出会问你）"]
     if (d.get("session") or {}).get("hint"):
         lines += ["", d["session"]["hint"]]
     return "\n".join(lines)
