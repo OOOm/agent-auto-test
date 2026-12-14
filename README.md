@@ -7,8 +7,8 @@
 命令负责：探查 · 渲染用例 · 执行 · 归因初判 · 出报告 · 记日志
 ```
 
-- 当前版本 **v0.3.0**（`python3 -m aatpy version`），变更见 [`CHANGELOG.md`](CHANGELOG.md)
-- 唯一实现是 **`aatpy/`**（Python 3.10+）；17 个命令全部已实现，209 项 unittest 全绿
+- 当前版本 **v0.3.1**（`python3 -m aatpy version`），变更见 [`CHANGELOG.md`](CHANGELOG.md)
+- 唯一实现是 **`aatpy/`**（Python 3.10+）；17 个命令全部已实现，251 项 unittest 全绿
 - 第一次用看 [`docs/09-USAGE.md`](docs/09-USAGE.md)；要改工具看 [`docs/08-IMPLEMENTATION.md`](docs/08-IMPLEMENTATION.md)
 
 ## 是什么
@@ -114,7 +114,7 @@ agent-auto-test/
 │   ├── core/                 领域逻辑：plan/gen/verify/runner/triage/report/audit/anchors…
 │   ├── ingest/               xlsx/docx 零依赖解析（zip + XML）
 │   └── templates/            evidence.py（拷进项目的证据层模板）
-├── tests-py/                 209 项 unittest（离线可跑，不需要浏览器）
+├── tests-py/                 251 项 unittest（离线可跑，不需要浏览器）
 ├── docs/                     00–10 文档（本文末有地图）
 ├── scaffold/                 可跑的测试工程样例（demo 站点）
 ├── tools/                    check.py · check_docs.py · check_labels.py · build_doc.py …
@@ -160,4 +160,4 @@ agent-auto-test/
 | [`CHANGELOG.md`](CHANGELOG.md) | 版本变更（历史与新栈相关的记录都在这里） |
 | [`DELIVERY-PROFILE.md`](DELIVERY-PROFILE.md) | 交付/CI 事实与规则 |
 
-> 最后核对：v0.3.0 · 2026-12-14 · 对应 aatpy 17 命令 / 209 测试
+> 最后核对：v0.3.1 · 2026-12-14 · 对应 aatpy 17 命令 / 251 测试
