@@ -23,9 +23,10 @@ def run(ctx):
     page_name = page_slug(flags.get("name") or url.rstrip("/").split("/")[-1] or "page")
 
     auth_state = flags.get("auth-state") or browser_cfg.get("authState")
+    session = flags_session(browser_cfg, flags.get("session"))
     if driver == "cli":
         return _recon_cli(root, url, page_name, browser_cfg, headed=bool(flags.get("headed")),
-                          auth_state=auth_state)
+                          auth_state=auth_state, session=session)
 
     try:
         from playwright.sync_api import sync_playwright
@@ -66,12 +67,18 @@ def run(ctx):
     return {"data": {**facts, "path": str(out.relative_to(root).as_posix())}, "exitCode": EXIT["OK"]}
 
 
+def flags_session(browser_cfg: dict, override: str | None = None) -> str | None:
+    """复用命名会话（`-s=<name>`）：人工登录过一次后，后续命令都接同一个浏览器。"""
+    return override or browser_cfg.get("cliSession") or None
+
+
 def _recon_cli(root: Path, url: str, page_name: str, browser_cfg: dict, headed: bool = False,
-               auth_state: str | None = None) -> dict:
+               auth_state: str | None = None, session: str | None = None) -> dict:
     """用 @playwright/cli 探页面：run-code 跑同一份 COLLECT_JS，截图交给 CLI。"""
     from aatpy.core.clidriver import CliDriver, CliError
 
-    cli = CliDriver(browser_cfg.get("cli") or None, timeout=int(browser_cfg.get("timeout") or 120))
+    cli = CliDriver(browser_cfg.get("cli") or None, timeout=int(browser_cfg.get("timeout") or 120),
+                    session=flags_session(browser_cfg))
     shot_rel = f".aat/facts/{page_name}.png"
     shot_abs = root / shot_rel
     shot_abs.parent.mkdir(parents=True, exist_ok=True)

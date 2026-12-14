@@ -27,8 +27,21 @@ def vendored_cli(node_root: str | None = None) -> list[str] | None:
     return ["node", str(js)] if js.is_file() else None
 
 
-def resolve_command(configured: str | None = None, node_root: str | None = None) -> list[str]:
-    return vendored_cli(node_root) or shlex.split(configured or DEFAULT_CLI)
+def resolve_command(configured: str | None = None, node_root: str | None = None,
+                    session: str | None = None) -> list[str]:
+    """解析 CLI 命令；`session` 会作为 `-s=<name>` 插到子命令之前。"""
+    argv = vendored_cli(node_root) or shlex.split(configured or DEFAULT_CLI)
+    if not session:
+        return argv
+    flag = f"-s={session}"
+    # `node <cli.js>` → 插在脚本之后；`npx -y <pkg>` → 插在包名之后
+    if len(argv) >= 2 and argv[0] == "node":
+        head = 2
+    elif argv[:2] == ["npx", "-y"] and len(argv) >= 3:
+        head = 3
+    else:
+        head = 1
+    return argv[:head] + [flag] + argv[head:]
 
 
 class CliError(Exception):
@@ -37,8 +50,9 @@ class CliError(Exception):
 
 class CliDriver:
     def __init__(self, command: str | list[str] | None = None, timeout: int = 120,
-                 node_root: str | None = None):
-        self.argv = list(command) if isinstance(command, list) else resolve_command(command, node_root)
+                 node_root: str | None = None, session: str | None = None):
+        self.argv = (list(command) if isinstance(command, list)
+                     else resolve_command(command, node_root, session))
         self.timeout = timeout
 
     def _run(self, *args: str, timeout: int | None = None) -> str:

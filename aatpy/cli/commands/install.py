@@ -120,6 +120,22 @@ PYTHONPATH=<本 skill 目录> python3 -m aatpy doctor
 `driver=cli` 用 `@playwright/cli`（Node）驱动浏览器，**不需要 greenlet**；`recon` 已支持，
 `run` 仍在迁移——先确认 `aatpy recon --url <url>` 能出锚点，再谈跑用例。
 
+## 卡住时的替代路径（别自己写脚本）
+
+工具的价值在于**证据与报告**，不是每一步都必须走完整流程。哪一步走不通，按下面换路，
+**不要临时写 JS/Python 脚本绕过工具**——那样产出进不了报告，下次也没法复用。
+
+| 卡在哪 | 换成 |
+|---|---|
+| 需要登录（验证码/扫码） | 让用户手工登录一次：`aatpy do goto <登录页> --session smoke` 会开可见窗口；登完后续命令都加 `--session smoke` 复用 |
+| 探不到页面（没登录/SPA） | 同上，先复用会话；或 `aatpy do snapshot --session smoke` 看当前页面有什么 |
+| 只想点一下看看 | `aatpy do click "查询" --session smoke` / `do shot`，证据落 `.aat/explore/` |
+| 就是要跑一批页面 | `aatpy smoke --pages pages.json`（`[{"title":"派工人员","url":"/#/personManage"}]`） |
+| 没有 plan 但要结果 | 用 `smoke`；它自己生成清单、冻结、跑、出报告 |
+
+`aatpy do` 是探索用的**原语**：不冻结清单、不出报告，只做动作 + 留证据。
+探索清楚了再去写 plan——这才是两条腿。
+
 ## 拿不准的锚点：带截图问人，不许猜
 
 `plan fill` 补不上的锚点会写进 `.aat/questions/questions.json`，并**画好标注图**

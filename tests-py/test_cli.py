@@ -952,3 +952,75 @@ class AskHeadedTest(unittest.TestCase):
         from aatpy.cli.commands.run import _ask_headed
         with patch("sys.stdin.isatty", return_value=True), patch("builtins.input", side_effect=EOFError):
             self.assertFalse(_ask_headed({}, {}))
+
+
+class SmokeCliTest(unittest.TestCase):
+    """smoke：页面清单 → 生成 → 跑 → 报告（不需要 facts、不需要手写 plan）。"""
+
+    def test_needs_pages(self):
+        with tempfile.TemporaryDirectory() as d:
+            rc, out, err = run_cli(["smoke", "--cwd", d, "--no-log"])
+            self.assertEqual(rc, 2, err)
+            self.assertIn("usage.missing-arg", err)
+
+    def test_from_facts_without_links_is_content_error(self):
+        with tempfile.TemporaryDirectory() as d:
+            root = Path(d)
+            write_json(root / ".aat" / "facts" / "home.json",
+                       {"schemaVersion": 1, "page": "home", "anchors": [{"id": "a1", "name": "登录"}]})
+            rc, out, err = run_cli(["smoke", "--cwd", d, "--from-facts", "home", "--no-log"])
+            self.assertEqual(rc, 1, err)
+            self.assertIn("content.no-pages", err)
+
+    def test_build_plan_has_smoke_tags_and_url_assert(self):
+        from aatpy.cli.commands.smoke import _build_plan
+        plan = _build_plan([{"id": "P1", "title": "派工人员", "url": "/#/personManage"}], "冒烟")
+        case = plan["cases"][0]
+        self.assertEqual(case["assert"], {"type": "url", "pattern": "/#/personManage"})
+        self.assertIn("@smoke", case["tags"])
+        self.assertTrue(any("search" in n["what"] for n in plan["notCovered"]),
+                        "冒烟要把不测的类别写全，否则 lint 会拦")
+
+    def test_pages_file_requires_url(self):
+        with tempfile.TemporaryDirectory() as d:
+            root = Path(d)
+            write_json(root / "pages.json", {"pages": [{"title": "没有 url"}]})
+            rc, out, err = run_cli(["smoke", "--cwd", d, "--pages", "pages.json", "--no-log"])
+            self.assertEqual(rc, 1, err)
+            self.assertIn("content.no-pages", err)
+
+
+class DoCliTest(unittest.TestCase):
+    """do：探索原语，不写 plan 也能操作并留证据。"""
+
+    def test_unknown_action_is_usage(self):
+        with tempfile.TemporaryDirectory() as d:
+            rc, out, err = run_cli(["do", "teleport", "--cwd", d, "--no-log"])
+            self.assertEqual(rc, 2, err)
+            self.assertIn("usage.bad-value", err)
+
+    def test_missing_action_is_usage(self):
+        with tempfile.TemporaryDirectory() as d:
+            rc, out, err = run_cli(["do", "--cwd", d, "--no-log"])
+            self.assertEqual(rc, 2, err)
+            self.assertIn("usage.missing-arg", err)
+
+    def test_click_writes_evidence(self):
+        from unittest.mock import patch as _patch
+        with tempfile.TemporaryDirectory() as d:
+            root = Path(d)
+            with _patch("aatpy.cli.commands.do.CliDriver") as drv:
+                instance = drv.return_value
+                instance.screenshot.side_effect = lambda p: Path(p).write_bytes(b"\x89PNG")
+                rc, out, err = run_cli(["do", "click", "查询", "--cwd", d, "--no-log", "--json"])
+            self.assertEqual(rc, 0, err)
+            self.assertIn("explore", json.loads(out)["dir"])
+
+
+class SessionFlagTest(unittest.TestCase):
+    def test_session_flag_position(self):
+        from aatpy.core.clidriver import resolve_command
+        self.assertEqual(resolve_command("npx -y @playwright/cli", session="smoke"),
+                         ["npx", "-y", "@playwright/cli", "-s=smoke"])
+        self.assertEqual(resolve_command("npx -y @playwright/cli"),
+                         ["npx", "-y", "@playwright/cli"])
