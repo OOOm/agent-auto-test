@@ -8,6 +8,10 @@
   3. 无论是否 redact，单条字符串超过 2KB 都截断，防一次事件把日志撑爆
 
 日志落到 `<root>/.aat/logs/<runId>.jsonl`；`--no-log` 时不创建 logger（由 cli 决定）。
+
+事件共 6 类（`EVENTS` 是代码事实源，docs/02 与 docs/04 由漂移检查对账）：
+`command.start` / `command.end` / `file.write` / `browser.session` / `browser.action` /
+`human.intervention`。浏览器动作与人工介入统一走 `BrowserAudit`，不再另起证据日志。
 """
 import json
 import os
@@ -135,6 +139,17 @@ def _fingerprint() -> dict:
 
 SENSITIVE_FLAGS = ("password", "passwd", "pwd", "token", "secret", "captcha")
 
+# 事件总表：代码是唯一事实源（docs/04 的事件表由 tools/check_drift.py 对账）。
+EVENTS = ("command.start", "command.end", "file.write",
+          "browser.session", "browser.action", "human.intervention")
+
+# 布尔参数：`--password-stdin` 后面不跟值，打码时不能把它后面的参数当密码吃掉。
+BOOL_SENSITIVE_FLAGS = frozenset({"password-stdin"})
+
+# browser.action 允许的载荷（其余字段丢弃，防止把填充值/页面文本顺手写进日志）。
+ACTION_FIELDS = ("target", "evidence", "field", "mode", "opened", "count",
+                 "url", "durationMs", "error", "reason")
+
 
 def redact_argv(argv) -> list:
     """把 `--password x` 这类参数的值打码；日志不能留明文凭据。"""
@@ -150,12 +165,80 @@ def redact_argv(argv) -> list:
             if any(k in name for k in SENSITIVE_FLAGS):
                 if "=" in s:
                     out.append(s.split("=", 1)[0] + "=***")
+                elif name in BOOL_SENSITIVE_FLAGS:
+                    # 布尔 flag：值在 stdin，后面那个参数是别人的，不能打码
+                    out.append(s)
                 else:
                     out.append(s)
                     mask_next = True
                 continue
         out.append(item)
     return out
+
+
+class BrowserAudit:
+    """浏览器动作与人工介入的审计封装（`.aat/logs/<runId>.jsonl` 的唯一写入口）。
+
+    - `log is None`（`--no-log`）时所有方法 no-op，完全不碰 `.aat/logs/`；
+    - 事件只记语义动作与字段，**不记**填充值、密码、验证码答案、页面文本、原始 `run-code` JS；
+    - `browserSessionId` / `browserSession` 由命令解析后注入，跨命令同名稳定。
+    """
+
+    def __init__(self, log, *, browser_session: str | None = None,
+                 browser_session_id: str | None = None, driver: str = "cli"):
+        self.log = log
+        self.browser_session = browser_session
+        self.browser_session_id = browser_session_id
+        self.driver = driver
+
+    @property
+    def run_id(self) -> str | None:
+        return getattr(self.log, "run_id", None)
+
+    def _emit(self, event: str, payload: dict):
+        if self.log is None:
+            return None
+        return self.log.event(event, payload)
+
+    def session(self, source: str, *, driver: str | None = None,
+                browser_session: str | None = None, browser_session_id: str | None = None):
+        """命令开头一条：哪个浏览器会话、驱动是什么、名字从哪来。"""
+        return self._emit("browser.session", {
+            "driver": driver if driver is not None else self.driver,
+            "browserSessionId": browser_session_id if browser_session_id is not None
+            else self.browser_session_id,
+            "browserSession": browser_session if browser_session is not None
+            else self.browser_session,
+            "source": source,
+        })
+
+    def action(self, action: str, ok: bool = True, **fields):
+        """一条语义浏览器动作。只保留受控载荷字段；error 截断到 300 字。"""
+        payload = {
+            "driver": self.driver,
+            "browserSessionId": self.browser_session_id,
+            "browserSession": self.browser_session,
+            "action": action,
+            "ok": bool(ok),
+        }
+        for key in ACTION_FIELDS:
+            if key in fields and fields[key] is not None:
+                payload[key] = fields[key]
+        if "error" in payload:
+            payload["error"] = str(payload["error"])[:300]
+        return self._emit("browser.action", payload)
+
+    def human(self, kind: str, phase: str, **fields):
+        """一条人工介入：验证码请求/完成/超时，或人工登录完成/超时。不记答案与密码。"""
+        payload = {
+            "kind": kind,
+            "phase": phase,
+            "browserSessionId": self.browser_session_id,
+            "browserSession": self.browser_session,
+        }
+        if fields.get("image") is not None:
+            payload["image"] = fields["image"]
+        return self._emit("human.intervention", payload)
 
 
 def create_logger(root, command: str, argv=None, redact: bool = False) -> Logger:

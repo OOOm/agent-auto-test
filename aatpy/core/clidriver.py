@@ -75,15 +75,29 @@ class CliDriver:
         self.dismiss_dialog()
 
     def dismiss_dialog(self) -> None:
-        """关掉页面弹窗（"系统有新版本可用"这类 alert 会挡住后续点击）。"""
+        """关掉页面弹窗（"系统有新版本可用"这类 alert 会挡住后续点击）。
+
+        只供 `open()` 自动调用一次（吞异常）；显式处理弹窗走 `dialog(mode)`，失败必须抛错。
+        """
         try:
             self._run("dialog-dismiss", timeout=15)
         except Exception:
             pass
 
-    def run_code(self, js: str):
+    def dialog(self, mode: str) -> None:
+        """显式处理页面弹窗：`dismiss` → `dialog-dismiss`，`accept` → `dialog-accept`。
+
+        与 `open()` 里自动 dismiss 的区别：这里失败必须抛 `CliError`（不吞），
+        让命令层记 `browser.action(ok:false)` 并按 `env.do-failed` 报告。
+        """
+        command = {"dismiss": "dialog-dismiss", "accept": "dialog-accept"}.get(mode)
+        if not command:
+            raise ValueError(f"未知的 dialog 模式：{mode}（只支持 dismiss / accept）")
+        self._run(command, timeout=30)
+
+    def run_code(self, js: str, timeout: int | None = None):
         """跑一段 `async page => {...}`，返回它的返回值（CLI 会打印成 JSON 字符串）。"""
-        out = self._run("run-code", js)
+        out = self._run("run-code", js, timeout=timeout)
         for line in out.splitlines():
             line = line.strip()
             if not line or line.startswith("#") or line.startswith("```"):
@@ -100,6 +114,30 @@ class CliDriver:
             return value
         return None
 
+    def current_url(self, timeout: int = 15) -> str | None:
+        """当前页 URL；会话没有打开的页（CLI 报 `is not open`）→ None；其它错误原样抛。"""
+        try:
+            value = self.run_code("async page => await page.url()", timeout=timeout)
+        except Exception as e:
+            if "is not open" in str(e).lower():
+                return None
+            raise
+        if value is None:
+            return None
+        return str(value)
+
+    def is_open(self, timeout: int = 15) -> bool:
+        """会话里是否已经有一个打开的页面。"""
+        return self.current_url(timeout=timeout) is not None
+
+    def navigate(self, url: str, headed: bool = False) -> bool:
+        """会话已开 → 在当前页 `goto`（保留 sessionStorage）并返回 False；未开 → `open` 返回 True。"""
+        if self.is_open():
+            self._run("goto", url)
+            return False
+        self.open(url, headed=headed)
+        return True
+
     def apply_storage_state(self, state_path: Path, url: str) -> None:
         """把登录态注入当前会话（比 Playwright 的 storageState 多支持 sessionStorage）。
 
@@ -108,14 +146,16 @@ class CliDriver:
           2) Playwright 的 storageState **不含 sessionStorage**；这个业务系统的 token
              很可能就在 sessionStorage（保存下来的 localStorage 只有 userInfo/vmp_version）
 
-        做法：addCookies + addInitScript（在每个页面脚本执行前恢复 localStorage/sessionStorage）
-        → 再 goto。addInitScript 是 Playwright 官方推荐的 sessionStorage 恢复方式。
+        做法：先确认会话是否已开（已开复用当前页，未开先 open）→ addCookies +
+        addInitScript（在每个页面脚本执行前恢复 localStorage/sessionStorage）→ goto。
+        addInitScript 是 Playwright 官方推荐的 sessionStorage 恢复方式。
         """
         state = json.loads(Path(state_path).read_text(encoding="utf-8"))
         cookies = state.get("cookies") or []
         origins = state.get("origins") or []
 
-        self._run("open", url)                       # 先打开目标页，拿到上下文
+        if not self.is_open():
+            self._run("open", url)                   # 先打开目标页，拿到上下文
         if cookies:
             js = ("async page => { const st = " + json.dumps(cookies, ensure_ascii=False) +
                   "; await page.context().addCookies(st); return st.length; }")

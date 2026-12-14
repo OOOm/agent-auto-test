@@ -131,6 +131,103 @@ class VendoredNodeTest(unittest.TestCase):
             self.assertEqual(seen["cmd"][:2], ["node", str(cli)])
 
 
+class CliDriverSessionTest(unittest.TestCase):
+    """会话原语：current_url / is_open / navigate / dialog（不启动真浏览器）。"""
+
+    def test_current_url_returns_url_when_open(self):
+        d = CliDriver(["fake"])
+        with mock.patch.object(d, "run_code", return_value="http://x/home") as rc:
+            self.assertEqual(d.current_url(), "http://x/home")
+            self.assertIn("page.url()", rc.call_args[0][0])
+            self.assertEqual(rc.call_args.kwargs.get("timeout"), 15)
+
+    def test_current_url_returns_none_when_not_open(self):
+        d = CliDriver(["fake"])
+        with mock.patch.object(d, "run_code", side_effect=CliError("Error: browser is not open")):
+            self.assertIsNone(d.current_url())
+
+    def test_current_url_reraises_other_errors(self):
+        d = CliDriver(["fake"])
+        with mock.patch.object(d, "run_code", side_effect=CliError("dialog blocks page")):
+            with self.assertRaises(CliError):
+                d.current_url()
+
+    def test_is_open_uses_current_url(self):
+        d = CliDriver(["fake"])
+        with mock.patch.object(d, "current_url", return_value="http://x"):
+            self.assertTrue(d.is_open())
+        with mock.patch.object(d, "current_url", return_value=None):
+            self.assertFalse(d.is_open())
+
+    def test_navigate_reuses_open_session_with_goto(self):
+        d = CliDriver(["fake"])
+        calls = []
+        with mock.patch.object(d, "is_open", return_value=True), \
+             mock.patch.object(d, "_run", side_effect=lambda *a, **k: calls.append(a) or ""):
+            self.assertFalse(d.navigate("http://x/next", headed=True))
+        self.assertEqual(calls, [("goto", "http://x/next")], "已开会话不许再 open（会丢 sessionStorage）")
+
+    def test_navigate_opens_when_session_closed(self):
+        d = CliDriver(["fake"])
+        calls = []
+        with mock.patch.object(d, "is_open", return_value=False), \
+             mock.patch.object(d, "_run", side_effect=lambda *a, **k: calls.append(a) or ""):
+            self.assertTrue(d.navigate("http://x/login", headed=True))
+        self.assertEqual(calls[0], ("open", "http://x/login", "--headed"))
+        self.assertEqual(calls[-1], ("dialog-dismiss",), "open 仍自动 dismiss 一次（v0.8.0 回归）")
+
+    def test_dialog_maps_modes_and_does_not_swallow(self):
+        d = CliDriver(["fake"])
+        with mock.patch.object(d, "_run", return_value="") as run:
+            d.dialog("dismiss")
+            d.dialog("accept")
+        self.assertEqual([c[0][0] for c in run.call_args_list], ["dialog-dismiss", "dialog-accept"])
+        with mock.patch.object(d, "_run", side_effect=CliError("no dialog")):
+            with self.assertRaises(CliError):
+                d.dialog("accept")
+        with self.assertRaises(ValueError):
+            d.dialog("approve")
+
+    def test_run_code_accepts_timeout(self):
+        d = CliDriver(["fake"])
+        with mock.patch.object(d, "_run", return_value=json.dumps(json.dumps("ok")) + "\n") as run:
+            self.assertEqual(d.run_code("async page => 1", timeout=7), "ok")
+        self.assertEqual(run.call_args.kwargs.get("timeout"), 7)
+
+    def test_apply_storage_state_reuses_open_session(self):
+        import json as _json
+        import tempfile
+        state = {"cookies": [{"name": "sid", "value": "x"}], "origins": []}
+        with tempfile.TemporaryDirectory() as d:
+            p = Path(d) / "auth-state.json"
+            p.write_text(_json.dumps(state), encoding="utf-8")
+            drv = CliDriver(["fake"])
+            calls = []
+            with mock.patch.object(drv, "is_open", return_value=True), \
+                 mock.patch.object(drv, "_run", side_effect=lambda *a, **k: calls.append(a) or ""), \
+                 mock.patch.object(drv, "run_code", side_effect=lambda js, **k: calls.append(("js", js)) or None):
+                drv.apply_storage_state(p, "http://h/page")
+            self.assertFalse([c for c in calls if c and c[0] == "open"],
+                             "会话已开时不要重新 open")
+            self.assertIn("goto", " ".join(str(c) for c in calls))
+
+    def test_apply_storage_state_opens_when_closed(self):
+        import json as _json
+        import tempfile
+        state = {"cookies": [], "origins": []}
+        with tempfile.TemporaryDirectory() as d:
+            p = Path(d) / "auth-state.json"
+            p.write_text(_json.dumps(state), encoding="utf-8")
+            drv = CliDriver(["fake"])
+            calls = []
+            with mock.patch.object(drv, "is_open", return_value=False), \
+                 mock.patch.object(drv, "_run", side_effect=lambda *a, **k: calls.append(a) or ""), \
+                 mock.patch.object(drv, "run_code", side_effect=lambda js, **k: calls.append(("js", js)) or None):
+                drv.apply_storage_state(p, "http://h/page")
+            self.assertEqual(calls[0], ("open", "http://h/page"))
+            self.assertIn("goto", " ".join(str(c) for c in calls))
+
+
 class StorageStateTest(unittest.TestCase):
     """登录态注入：不依赖 CLI 的 state-load（那条会挂）。"""
 
@@ -146,7 +243,7 @@ class StorageStateTest(unittest.TestCase):
             drv = CliDriver(["fake"])
             calls = []
             with mock.patch.object(drv, "_run", side_effect=lambda *a, **k: calls.append(a) or ""), \
-                 mock.patch.object(drv, "run_code", side_effect=lambda js: calls.append(("js", js)) or None):
+                 mock.patch.object(drv, "run_code", side_effect=lambda js, **k: calls.append(("js", js)) or None):
                 drv.apply_storage_state(p, "http://h/page")
             joined = " ".join(str(c) for c in calls)
             self.assertIn("open", joined)
@@ -192,7 +289,7 @@ class SessionStorageTest(unittest.TestCase):
             drv = CliDriver(["fake"])
             calls = []
             with mock.patch.object(drv, "_run", side_effect=lambda *a, **k: calls.append(a) or ""), \
-                 mock.patch.object(drv, "run_code", side_effect=lambda js: calls.append(("js", js))):
+                 mock.patch.object(drv, "run_code", side_effect=lambda js, **k: calls.append(("js", js))):
                 drv.apply_storage_state(p, "http://h/page")
             js = " ".join(str(c) for c in calls)
             self.assertIn("addInitScript", js)          # 在页面脚本之前恢复
