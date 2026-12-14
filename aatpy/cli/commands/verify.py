@@ -3,6 +3,7 @@ import json
 import re
 from pathlib import Path
 
+from aatpy.core.config import load_config
 from aatpy.core.errors import EXIT, content
 
 meta = {"name": "verify", "summary": "检查生成物与规范", "usage": "aatpy verify [--json]"}
@@ -35,6 +36,12 @@ def run(ctx):
         raise content("生成物清单是空的：gen 没有写出任何文件", code="content.not-generated",
                       fix="先跑 aatpy gen；gen 若报错，按它的 fix 先解决")
 
+    # guards.forbidPatterns：项目自定义禁用写法。文档写了就必须生效，
+    # 否则"我在配置里禁了 waitForTimeout"只是自我安慰。
+    guards = load_config(root).get("guards") or {}
+    patterns = guards.get("forbidPatterns") if isinstance(guards, dict) else None
+    config_forbidden = [p for p in patterns if isinstance(p, str) and p] if isinstance(patterns, list) else []
+
     from aatpy.core.gen import sha256
     for path, recorded in manifest.items():
         abs_path = root / path
@@ -48,6 +55,12 @@ def run(ctx):
         for token, why in FORBIDDEN:
             if token in body:
                 violations.append({"rule": "spec.forbidden", "file": path, "message": f"出现禁用写法 {token}", "fixHint": why})
+        for pattern in config_forbidden:
+            if pattern in body:
+                violations.append({"rule": "spec.forbidden", "file": path,
+                                   "message": f"出现禁用写法 {pattern}（guards.forbidPatterns）",
+                                   "fixHint": "这是项目在 .aat/config.json 的 guards.forbidPatterns 里禁掉的写法；"
+                                              "改成显式等待/具体断言，确需保留就先删掉这条配置并写明理由"})
         if path.startswith("tests/") and not EXPECT_RE.search(body):
             violations.append({"rule": "spec.no-assert", "file": path, "message": "用例里没有 expect 断言", "fixHint": "没有断言的用例不算用例"})
 

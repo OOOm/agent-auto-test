@@ -2,6 +2,33 @@
 BOOL = {"json", "check", "smoke", "apply", "force", "dry-run", "help", "html", "list", "print",
         "no-log", "probe", "follow", "resume"}
 
+# 全局参数：任何命令都接受
+GLOBAL_FLAGS = frozenset({"json", "cwd", "no-log", "help"})
+
+# 每个命令自己的参数白名单：不在表里的 `--x` 一律 usage.unknown-flag。
+# 参数必须真的实现或明确移除；"声明了但静默忽略"比报错更伤人
+# （`run --case CASE-02` 会让用户以为只跑了这一条）。
+COMMAND_FLAGS = {
+    "version": frozenset(),
+    "doctor": frozenset(),
+    "ingest": frozenset({"source", "out", "probe"}),
+    "plan": frozenset(),
+    "gen": frozenset({"force", "dry-run"}),
+    "verify": frozenset(),
+    "run": frozenset({"smoke", "run"}),
+    "triage": frozenset({"run", "apply"}),
+    "decide": frozenset({"kind", "file", "run"}),
+    "report": frozenset({"run", "check", "html"}),
+    "pipeline": frozenset({"smoke", "check"}),
+    "install": frozenset({"to", "name", "force", "dsh", "codebuddy"}),
+    "init": frozenset({"dir", "force"}),
+    "session": frozenset({"name", "dir"}),
+    "replay": frozenset({"run", "case", "list", "print"}),
+    "log": frozenset({"run", "kind"}),
+    "recon": frozenset({"url", "name", "headed"}),
+}
+
+
 def parse(argv):
     flags, positional = {}, []
     i = 0
@@ -21,6 +48,9 @@ def parse(argv):
                 i += 1
             else:
                 flags[name] = True
+        elif a.startswith("-") and a != "-":
+            # 未知短参数：也报 usage.unknown-flag，不当位置参数静默吞掉
+            flags[a] = True
         else:
             positional.append(a)
         i += 1
@@ -30,3 +60,14 @@ def parse(argv):
         "positional": positional,
         "flags": flags,
     }
+
+
+def unknown_flags(command: str, flags: dict) -> list[str]:
+    """该命令不认识的参数名（保持原样，短参数带 `-`，长参数不带 `--`）。"""
+    allowed = GLOBAL_FLAGS | COMMAND_FLAGS.get(command, frozenset())
+    return sorted(k for k in flags if k not in allowed)
+
+
+def allowed_flags(command: str) -> list[str]:
+    """帮助/报错里展示的可用参数（去掉 help，--help 单独看）。"""
+    return sorted((GLOBAL_FLAGS | COMMAND_FLAGS.get(command, frozenset())) - {"help"})

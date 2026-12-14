@@ -106,9 +106,15 @@ def run(ctx):
 
     report_path = raw / "report.json"
     opts = (config.get("runner") or {}).get("options") or {}
+    # 统一读 runner.options.tracing；旧键 trace（docs/02 曾这么写）仍生效，但提醒迁移
+    tracing = opts.get("tracing")
+    if "tracing" not in opts and "trace" in opts:
+        tracing = opts.get("trace")
+        print("warning: runner.options.trace 已弃用，请改用 runner.options.tracing"
+              "（本次已按旧键执行）", file=sys.stderr)
     artifacts = run_dir / "test-results"
     cmd = runner.build_command(tests_dir, report_path, smoke=bool(flags.get("smoke")),
-                               output_dir=artifacts, tracing=opts.get("tracing"),
+                               output_dir=artifacts, tracing=tracing,
                                channel=(config.get("browser") or {}).get("channel", "chrome"),
                                base_url=config.get("baseUrl"))
     started = time.time()

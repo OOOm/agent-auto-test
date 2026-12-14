@@ -170,3 +170,98 @@ class ReportOutDirTest(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class UnknownFlagTest(unittest.TestCase):
+    """P1-8：参数白名单之外一律 usage.unknown-flag，不再静默忽略。"""
+
+    def test_unknown_flags_are_rejected(self):
+        cases = [
+            (["run", "--case", "CASE-02"], "--case"),
+            (["run", "--repeat", "3"], "--repeat"),
+            (["plan", "lint", "--typo"], "--typo"),
+            (["verify", "--dir", "tests"], "--dir"),
+            (["gen", "--out", "x"], "--out"),
+            (["report", "--workers", "4"], "--workers"),
+            (["plan", "lint", "-x"], "-x"),
+        ]
+        for argv, needle in cases:
+            with self.subTest(argv=argv), tempfile.TemporaryDirectory() as d:
+                code, out, err = run_main([*argv, "--cwd", d, "--no-log", "--json"])
+                self.assertEqual(code, 2, f"{argv}: {err}")
+                self.assertEqual(json.loads(out)["error"]["code"], "usage.unknown-flag", argv)
+                self.assertIn("未知参数", err)
+                self.assertIn(needle, err, "报错要点名是哪个参数")
+                self.assertIn("修复：", err, "fix 要列出可用参数")
+
+    def test_known_flags_still_work(self):
+        with tempfile.TemporaryDirectory() as d:
+            code, out, err = run_main(["version", "--cwd", d, "--no-log", "--json"])
+            self.assertEqual(code, 0, err)
+            self.assertIn("version", json.loads(out))
+
+
+class TracingCompatTest(unittest.TestCase):
+    """P1-8：统一读 runner.options.tracing；旧键 trace 仍生效但提示迁移。"""
+
+    def _run(self, options):
+        with tempfile.TemporaryDirectory() as d:
+            root = Path(d)
+            (root / "tests").mkdir()
+            write_json(root / ".aat" / "config.json", {"runner": {"options": options}})
+            seen = {}
+
+            def fake(cmd, **kwargs):
+                seen["cmd"] = cmd
+                arg = next(a for a in cmd if a.startswith("--json-report-file="))
+                Path(arg.split("=", 1)[1]).write_text(json.dumps({"tests": []}), encoding="utf-8")
+                return _Proc(5, "no tests ran")
+
+            err = io.StringIO()
+            with redirect_stderr(err), patch.object(run_cmd.subprocess, "run", side_effect=fake):
+                with self.assertRaises(AatError):
+                    run_cmd.run({"root": root, "flags": {}, "sub": None, "positional": [], "command": "run"})
+            return seen["cmd"], err.getvalue()
+
+    def test_tracing_key_is_used_without_warning(self):
+        cmd, err = self._run({"tracing": "on"})
+        self.assertIn("--tracing=on", cmd)
+        self.assertNotIn("warning", err)
+
+    def test_legacy_trace_key_works_with_deprecation_warning(self):
+        cmd, err = self._run({"trace": "retain-on-failure"})
+        self.assertIn("--tracing=retain-on-failure", cmd)
+        self.assertIn("warning", err)
+        self.assertIn("runner.options.tracing", err, "提示要写清新的键名")
+
+
+class ForbidPatternsTest(unittest.TestCase):
+    """P1-8：guards.forbidPatterns 必须真的接进 verify。"""
+
+    def test_config_patterns_are_enforced(self):
+        body = GOOD_TEST + "    page.waitForTimeout(3000)\n"
+        with tempfile.TemporaryDirectory() as d:
+            root = Path(d)
+            (root / "tests").mkdir()
+            (root / "tests/a.py").write_text(body, encoding="utf-8")
+            write_json(root / ".aat" / "gen.json",
+                       {"schemaVersion": 1, "files": [{"path": "tests/a.py", "sha256": sha256(body)}]})
+
+            # 没配置时不该报（内置词表只有下划线版）
+            plain = run_main(["verify", "--cwd", d, "--no-log", "--json"])
+            self.assertEqual(plain[0], 0, plain[2])
+
+            write_json(root / ".aat" / "config.json", {"guards": {"forbidPatterns": ["waitForTimeout"]}})
+            code, out, err = run_main(["verify", "--cwd", d, "--no-log", "--json"])
+            self.assertEqual(code, 1, err)
+            hits = [v for v in json.loads(out)["violations"] if "waitForTimeout" in v["message"]]
+            self.assertEqual(len(hits), 1, json.loads(out)["violations"])
+            self.assertEqual(hits[0]["rule"], "spec.forbidden")
+            self.assertIn("forbidPatterns", hits[0]["fixHint"])
+
+
+class _Proc:
+    def __init__(self, rc, stderr=""):
+        self.returncode = rc
+        self.stdout = ""
+        self.stderr = stderr
