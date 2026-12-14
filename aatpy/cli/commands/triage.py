@@ -47,7 +47,9 @@ def render(d):
     lines = [f"run {d['runId']}：{len(d['items'])} 条失败待定性", ""]
     for it in d["items"]:
         top = (it.get("candidates") or [{}])[0]
-        mark = it.get("class") if it.get("class") != "未定性" else f"未定性（候选 {top.get('class', '-')}）"
+        # 不带 --apply 的 items 没有 class 字段（规则只给 candidates）；有也统一按未定性标注，
+        # 否则默认 `aatpy triage` 会打印 "None"。
+        mark = it.get("class") if it.get("class") not in (None, "未定性") else f"未定性（候选 {top.get('class', '-')}）"
         conf = top.get("confidence", "-")
         lines.append(f"  {it['caseId']}  {mark}  置信 {conf}  {','.join(it.get('ruleHits') or []) or '无规则命中'}")
         if top.get("why"):
