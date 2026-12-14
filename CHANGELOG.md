@@ -2,6 +2,16 @@
 
 本项目按 [SemVer](https://semver.org/lang/zh-CN/) 打 tag：`0.x` 阶段 **次版本号**用于新能力，**修订号**用于修 bug。
 
+## v0.6.3（2026-12-14）· 目录命名：session new 是第一步，已建的能规整
+
+公司机上 AI 自己 `mkdir vclmop-smoke-20261214` 就开工了：名字不符合约定、也不在 `sessions/` 下。
+
+- SKILL.md 明确：**每个任务从 `aatpy session new --name <任务>` 开始，不要自己 mkdir**
+- 新增 `aatpy session adopt --name <任务>`：把已有目录改名成 `<时间戳>-<任务名>` 并挪进 `sessions/`
+  （写 session.json；原目录只留 `.aat/logs` 供审计写回）
+- `init` 在非规范目录里跑会打一行提示（不阻断老工程）
+- 文档补一节；测试 +3
+
 ## v0.6.2（2026-12-14）· 启动器：先试跑解释器，别选被拦的
 
 公司机第三次补丁：技能目录的 `aatpy-mode.cmd` 只写了 `AATPY_NODE`（没有 AATPY_DEPS），

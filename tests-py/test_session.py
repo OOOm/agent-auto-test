@@ -254,3 +254,46 @@ class SessionHintTest(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class SessionAdoptTest(unittest.TestCase):
+    """把 AI 自己 mkdir 的目录规整成会话目录（<时间戳>-<任务名>，进 sessions/）。"""
+
+    def _project(self):
+        import tempfile
+        from pathlib import Path
+        d = tempfile.TemporaryDirectory()
+        root = Path(d.name) / "vclmop-smoke-20261214"
+        (root / ".aat").mkdir(parents=True)
+        (root / ".aat" / "config.json").write_text("{}", encoding="utf-8")
+        (root / "plan.json").write_text("{}", encoding="utf-8")
+        return d, root
+
+    def test_adopt_moves_and_marks(self):
+        d, root = self._project()
+        r = session_cmd.run({"root": root, "flags": {"name": "查询冒烟"}, "sub": "adopt", "positional": []})
+        self.assertEqual(r["exitCode"], 0)
+        target = Path(r["data"]["path"])
+        self.assertTrue(r["data"]["adopted"])
+        self.assertRegex(target.name, r"^\d{8}-\d{6}-查询冒烟$")
+        self.assertEqual(target.parent.name, "sessions")
+        self.assertTrue((target / ".aat" / "session.json").is_file())
+        self.assertTrue((target / "plan.json").is_file())
+        d.cleanup()
+
+    def test_adopt_needs_name(self):
+        d, root = self._project()
+        from aatpy.core.errors import AatError
+        with self.assertRaises(AatError) as e:
+            session_cmd.run({"root": root, "flags": {}, "sub": "adopt", "positional": []})
+        self.assertEqual(e.exception.code, "usage.name-required")
+        d.cleanup()
+
+    def test_init_warns_on_nonstandard_dir(self):
+        import tempfile
+        from pathlib import Path
+        from aatpy.cli.commands import init as init_cmd
+        with tempfile.TemporaryDirectory() as d:
+            target = Path(d) / "my-own-dir"
+            r = init_cmd.run({"root": Path(d), "flags": {"dir": str(target)}, "sub": None, "positional": []})
+            self.assertIn("session new", r["data"]["nameHint"])
