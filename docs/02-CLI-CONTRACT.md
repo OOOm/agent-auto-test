@@ -367,7 +367,7 @@ aatpy report [--run <run-id>] [--html] [--check] [--json]
 
 - 写 `<report.outDir>/summary.md`（默认 `test-report/summary.md`）；`--html` 额外写 `report.html`（自包含、零外链）
 - **准备步骤**：`results.json` 带 `setup` 时，报告在「结果」之后、「失败归因」之前渲染 `## 准备步骤（setup）`（HTML 为 `<h2>准备步骤</h2>`），列出 login / recon 的 run-id 与 browserSessionId，并在列表后附说明：准备步骤是最近准备步骤引用，`setup.login` 取最近一次成功 login 的 `.aat/login/state.json`，不校验本轮 `browser.authState`；页面事实卡只列被 plan 引用到锚点且有 `runId` 的项；不代表本轮实际使用；无 `setup` 时输出与旧版一致（无说明/无空节）
-- 证据跟着报告走：`.aat/runs/<id>/shots/`（PNG 原样；`index.jsonl` 归档副本逐行清洗 `label`，旧 run 再洗；**坏行（JSON 语法坏行、非对象行、`label` 非字符串/缺失行）跳过**，合法 object+字符串 label 行保留其余字段；当前 run 无源 `shots/index.jsonl` 时上一轮归档 index 不会被清理（既有不批量删除行为；外发前重新生成报告或清理旧 `test-report/`））、`events/`（复制前再脱敏一次，含 ①/③ 相对/嵌套 URL）、`test-results/**/trace.zip`（原样）→ `<outDir>/evidence/{shots,events,traces}/`；源 `.aat/runs/<id>/shots/` 不改
+- 证据跟着报告走：`.aat/runs/<id>/shots/`（PNG 原样；`index.jsonl` 归档副本逐行清洗 `label`，旧 run 再洗；**坏行（JSON 语法坏行、非对象行、`label` 非字符串/缺失行）跳过**，合法 object+字符串 label 行保留其余字段；当前 run 无源 `shots/index.jsonl` 时上一轮归档 index 不会被清理（既有不批量删除行为；外发前重新生成报告或清理旧 `test-report/`））、`events/`（复制前再脱敏一次：**old-main 绝对 URL 凭据**（userinfo / 凭据 query / fragment）；**相对/嵌套 URL 为 N8 ①/③ accepted residual**（不自动结构遮罩/不递归）；非 URL 页面/console 文本保留）、`test-results/**/trace.zip`（原样）→ `<outDir>/evidence/{shots,events,traces}/`；源 `.aat/runs/<id>/shots/` 不改
 - 不写 `--html` 时会删掉上一轮遗留的 `report.html`，并在 `htmlNotice` 里说明
 - `--check`：有 `problems` → exit 1；不加 `--check` 时只渲染，不拦
 
