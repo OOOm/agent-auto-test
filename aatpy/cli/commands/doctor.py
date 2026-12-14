@@ -58,6 +58,12 @@ def probe_playwright():
                 "detail": version("playwright"), "fix": ""}
     except Exception as e:
         msg = f"{type(e).__name__}: {e}"
+        cli = probe_cli({})
+        if cli["ok"]:
+            return {"name": "playwright", "ok": True, "blocking": False,
+                    "detail": f"Python 版不可用（{msg.splitlines()[0][:50]}），但 {cli['detail']} 可用",
+                    "fix": "新建工程默认走 Node 执行器（runner.kind=playwright-node）；"
+                           "Python 执行器需要另装 greenlet，受限机器上不要用"}
         # 公司机常见：Device Guard / 应用控制拦新写入的原生扩展（greenlet 的 .pyd）
         if "greenlet" in msg.lower() or "device guard" in msg.lower() or "4551" in msg:
             return {"name": "playwright", "ok": False, "blocking": True,
@@ -133,7 +139,7 @@ def probe_target(ctx):
 def run(ctx):
     from aatpy.core.config import load_config
     cfg = load_config(ctx["root"]) or {}
-    driver = (cfg.get("browser") or {}).get("driver") or "pytest"
+    driver = (cfg.get("browser") or {}).get("driver") or "cli"
     playwright_probe = probe_cli(cfg) if driver == "cli" else probe_playwright()
     probes = [probe_python(), playwright_probe, probe_browser(), probe_pytest(), probe_target(ctx)]
     blocking = [p["name"] for p in probes if p["blocking"] and not p["ok"]]

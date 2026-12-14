@@ -223,7 +223,9 @@ def build(py_version: str, platform_tag: str, out: Path) -> Path:
          "--only-binary=:all:", "-d", str(wheels)])
     # pip 按**宿主机**求值 environment marker（`sys_platform == "win32"` 在 mac 上被跳过），
     # 所以 Windows 专属依赖要单独拉，否则目标机离线装 pytest 会缺包。
-    for extra in WINDOWS_ONLY:
+    req_text = (ROOT / "requirements.txt").read_text(encoding="utf-8")
+    has_deps = any(line.strip() and not line.strip().startswith("#") for line in req_text.splitlines())
+    for extra in (WINDOWS_ONLY if has_deps else ()):
         run([sys.executable, "-m", "pip", "download", extra, "--no-deps",
              "--platform", platform_tag, "--python-version", py_version,
              "--only-binary=:all:", "-d", str(wheels)])

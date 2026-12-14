@@ -91,6 +91,7 @@ class FilesTest(unittest.TestCase):
 
     def test_write_files_refreshes_own_output_but_not_hand_edits(self):
         with tempfile.TemporaryDirectory() as d:
+            force_pytest(d)
             root = Path(d)
             files = [{"path": "tests/a.py", "content": "NEW\n"}]
             (root / "tests").mkdir()
@@ -107,6 +108,7 @@ class FilesTest(unittest.TestCase):
 
     def test_generated_files_always_refresh(self):
         with tempfile.TemporaryDirectory() as d:
+            force_pytest(d)
             root = Path(d)
             (root / "support").mkdir()
             (root / "support/evidence.py").write_text("old\n", encoding="utf-8")
@@ -156,6 +158,7 @@ class GenCommandTest(unittest.TestCase):
 
     def test_unsupported_assert_is_content_error(self):
         with tempfile.TemporaryDirectory() as d:
+            force_pytest(d)
             root = Path(d)
             plan = copy.deepcopy(PLAN)
             plan["cases"][0]["assert"] = {"type": "api", "anchorId": "anchor-1", "expected": "200"}
@@ -168,6 +171,19 @@ class GenCommandTest(unittest.TestCase):
             self.assertFalse((root / "tests").exists(), "拒绝时不能留下半成品")
 
 
+def force_pytest(root) -> None:
+    """这些用例测 Python 渲染器；默认执行器已是 Node。"""
+    import json
+    from pathlib import Path
+    aat = Path(root) / ".aat"
+    aat.mkdir(parents=True, exist_ok=True)
+    cfg = aat / "config.json"
+    doc = json.loads(cfg.read_text(encoding="utf-8")) if cfg.exists() else {}
+    doc.setdefault("runner", {})["kind"] = "pytest"
+    doc.setdefault("browser", {})["driver"] = "pytest"
+    cfg.write_text(json.dumps(doc), encoding="utf-8")
+
+
 class DryRunTest(unittest.TestCase):
     """P1-3：--dry-run 只算清单与 hash，不写生成物、不动 manifest。"""
 
@@ -176,6 +192,7 @@ class DryRunTest(unittest.TestCase):
 
     def test_dry_run_writes_nothing(self):
         with tempfile.TemporaryDirectory() as d:
+            force_pytest(d)
             root = Path(d)
             make_project(root, PLAN)
             before = self.snapshot(root)
@@ -195,6 +212,7 @@ class DryRunTest(unittest.TestCase):
 
     def test_dry_run_keeps_manifest_bytes(self):
         with tempfile.TemporaryDirectory() as d:
+            force_pytest(d)
             root = Path(d)
             make_project(root, PLAN)
             manifest = root / ".aat" / "gen.json"
@@ -211,6 +229,7 @@ class DryRunTest(unittest.TestCase):
 
     def test_real_run_still_writes_files_and_manifest(self):
         with tempfile.TemporaryDirectory() as d:
+            force_pytest(d)
             root = Path(d)
             make_project(root, PLAN)
             result = gen_cmd.run(gen_ctx(root))

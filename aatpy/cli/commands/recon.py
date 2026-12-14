@@ -19,7 +19,7 @@ def run(ctx):
     config = load_config(root)
     browser_cfg = config.get("browser") or {}
     channel = browser_cfg.get("channel", "chrome")
-    driver = flags.get("driver") or browser_cfg.get("driver") or "pytest"
+    driver = flags.get("driver") or browser_cfg.get("driver") or "cli"
     page_name = page_slug(flags.get("name") or url.rstrip("/").split("/")[-1] or "page")
 
     if driver == "cli":

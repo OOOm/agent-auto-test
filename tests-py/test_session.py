@@ -206,6 +206,11 @@ class SessionHintTest(unittest.TestCase):
         plain = self.root / "plain"
         plain.mkdir()
         session_dir = Path(new_session(self.root)["data"]["path"])
+        # 两个目录要跑同一个环境（否则新建会话用的是 node 默认配置，退出码自然不同）
+        import shutil
+        shutil.copy2(session_dir / ".aat" / "config.json", plain / ".aat" / "config.json") \
+            if (plain / ".aat").is_dir() else (plain / ".aat").mkdir(parents=True) or shutil.copy2(
+                session_dir / ".aat" / "config.json", plain / ".aat" / "config.json")
         before = doctor_cmd.run(ctx(plain, sub=None))
         after = doctor_cmd.run(ctx(session_dir, sub=None))
         self.assertEqual(before["exitCode"], after["exitCode"], "提示不能改退出码")

@@ -30,6 +30,12 @@ def run_cli(argv):
     return code, out.getvalue(), err.getvalue()
 
 
+def force_pytest(root: Path) -> None:
+    """这些用例测的是 Python 执行器；默认已经是 Node，所以显式写回 pytest。"""
+    write_json(Path(root) / ".aat" / "config.json",
+               {"runner": {"kind": "pytest"}, "browser": {"driver": "pytest"}})
+
+
 def write_json(path: Path, doc) -> None:
     path.parent.mkdir(parents=True, exist_ok=True)
     path.write_text(json.dumps(doc, ensure_ascii=False), encoding="utf-8")
@@ -130,6 +136,7 @@ class RunCommandCliTest(unittest.TestCase):
     def test_missing_tests_dir_is_env_error(self):
         """run ①：没有 tests 目录 → exit 3 env.tests-missing，不启动 pytest。"""
         with tempfile.TemporaryDirectory() as d:
+            force_pytest(d)
             with patch("aatpy.cli.commands.run.subprocess.run") as sub:
                 rc, out, err = run_cli(["run", "--cwd", d, "--no-log", "--json"])
             self.assertEqual(rc, 3, err)
@@ -142,6 +149,7 @@ class RunCommandCliTest(unittest.TestCase):
     def test_missing_pytest_maps_to_env_error(self):
         """run ②：python -m pytest 起不来（rc=1 且没有报告）→ env.run-report-missing。"""
         with tempfile.TemporaryDirectory() as d:
+            force_pytest(d)
             (Path(d) / "tests").mkdir()
             proc = _Proc(1, "No module named pytest")
             with patch("aatpy.cli.commands.run.subprocess.run", return_value=proc):
@@ -154,6 +162,7 @@ class RunCommandCliTest(unittest.TestCase):
     def test_zero_collected_is_content_error(self):
         """run：rc=0 但收集到 0 条也是空跑 → content.run-failed，结果仍落盘。"""
         with tempfile.TemporaryDirectory() as d:
+            force_pytest(d)
             (Path(d) / "tests").mkdir()
             with patch("aatpy.cli.commands.run.subprocess.run", side_effect=fake_pytest([], 0)):
                 rc, out, err = run_cli(["run", "--cwd", d, "--no-log", "--json"])
@@ -168,6 +177,7 @@ class RunCommandCliTest(unittest.TestCase):
     def test_results_structure_and_exit_code_mapping(self):
         """run ④：正常跑 + mock pytest → results.json 结构 + exitCode 0/1 映射。"""
         with tempfile.TemporaryDirectory() as d:
+            force_pytest(d)
             root = Path(d)
             (root / "tests").mkdir()
             ok_tests = [{"nodeid": "tests/test_登录.py::test_case_01_可用",
@@ -205,6 +215,7 @@ class RunCommandCliTest(unittest.TestCase):
     def test_smoke_passes_marker_and_records_command(self):
         """run ⑤：--smoke 必须真的把 `-m smoke` 传给 pytest，并记进 command。"""
         with tempfile.TemporaryDirectory() as d:
+            force_pytest(d)
             (Path(d) / "tests").mkdir()
             tests = [{"nodeid": "tests/test_x.py::test_case_01_ok", "outcome": "passed", "duration": 0.1}]
             seen = {}
@@ -228,6 +239,7 @@ class RunCommandCliTest(unittest.TestCase):
         审计用「把 run._evidence 改成返回空 dict，209 条测试仍全绿」证明没有行为测试。
         """
         with tempfile.TemporaryDirectory() as d:
+            force_pytest(d)
             root = Path(d)
             (root / "tests").mkdir()
             run_dir = root / ".aat" / "runs" / "R-EVT"
@@ -258,6 +270,7 @@ class GenCommandCliTest(unittest.TestCase):
     def test_no_facts_is_content_error(self):
         """gen ①：没有事实卡 → exit 1 content.facts-missing（不落半成品）。"""
         with tempfile.TemporaryDirectory() as d:
+            force_pytest(d)
             make_locked_project(Path(d), facts=False)
             rc, out, err = run_cli(["gen", "--cwd", d, "--no-log", "--json"])
             self.assertEqual(rc, 1, err)
@@ -270,6 +283,7 @@ class GenCommandCliTest(unittest.TestCase):
     def test_generates_files_and_manifest(self):
         """gen ②：正常生成 → 3 个文件 + .aat/gen.json（sha256 清单）。"""
         with tempfile.TemporaryDirectory() as d:
+            force_pytest(d)
             root = Path(d)
             make_locked_project(root)
             rc, out, err = run_cli(["gen", "--cwd", d, "--no-log"])
@@ -293,6 +307,7 @@ class GenCommandCliTest(unittest.TestCase):
     def test_plan_changed_is_content_error(self):
         """gen：plan 在 lock 之后被改过 → exit 1 content.plan-changed（run 侧由 gen 负责）。"""
         with tempfile.TemporaryDirectory() as d:
+            force_pytest(d)
             root = Path(d)
             make_locked_project(root)
             changed = json.loads(json.dumps(PLAN))
@@ -461,6 +476,7 @@ class ReconCommandCliTest(unittest.TestCase):
                 return False
 
         with tempfile.TemporaryDirectory() as d:
+            force_pytest(d)
             with _fake_playwright(lambda: Cm()):
                 rc, out, err = run_cli(["recon", "--url", "http://x/index.html", "--name", "index",
                                         "--cwd", d, "--no-log", "--json"])
@@ -515,6 +531,7 @@ class ReconCommandCliTest(unittest.TestCase):
                 return False
 
         with tempfile.TemporaryDirectory() as d:
+            force_pytest(d)
             root = Path(d)
             with _fake_playwright(lambda: Cm()):
                 rc, out, err = run_cli(["recon", "--url", "http://x/index.html", "--name", "index",
@@ -562,6 +579,7 @@ class DoctorCommandCliTest(unittest.TestCase):
                                                   "导入失败：ModuleNotFoundError", "离线安装 playwright"),
                   _probe("browser", True), _probe("pytest", True, False), _probe("target", True, False)]
         with tempfile.TemporaryDirectory() as d:
+            force_pytest(d)
             patches = self._patches(probes)
             with patches[0], patches[1], patches[2], patches[3], patches[4]:
                 rc, out, err = run_cli(["doctor", "--cwd", d, "--no-log"])
@@ -575,6 +593,7 @@ class DoctorCommandCliTest(unittest.TestCase):
         probes = [_probe("python", True), _probe("playwright", True), _probe("browser", True),
                   _probe("pytest", True, False), _probe("target", True, False)]
         with tempfile.TemporaryDirectory() as d:
+            force_pytest(d)
             patches = self._patches(probes)
             with patches[0], patches[1], patches[2], patches[3], patches[4]:
                 rc, out, err = run_cli(["doctor", "--cwd", d, "--no-log", "--json"])
@@ -593,6 +612,7 @@ class PipelineCommandCliTest(unittest.TestCase):
     def test_stops_at_failed_run_without_report(self):
         """pipeline ①：gen/verify 过了，run 收集失败 → 停在 run，exit 1，不出报告。"""
         with tempfile.TemporaryDirectory() as d:
+            force_pytest(d)
             root = Path(d)
             make_locked_project(root)
             with patch("aatpy.cli.commands.run.subprocess.run",
@@ -611,6 +631,7 @@ class PipelineCommandCliTest(unittest.TestCase):
     def test_green_writes_report_and_prints_path(self):
         """pipeline ②：全绿 → 生成 report.html/summary.md 并打印报告路径，exit 0。"""
         with tempfile.TemporaryDirectory() as d:
+            force_pytest(d)
             root = Path(d)
             make_locked_project(root)
             tests = [{"nodeid": "tests/test_登录与任务列表.py::test_case_01_登录页可用",
@@ -635,6 +656,7 @@ class RunExtraCliTest(unittest.TestCase):
     def test_site_unreachable_is_env_error(self):
         """run：baseUrl 连不上 → exit 3 env.site-unreachable，一条用例都不执行。"""
         with tempfile.TemporaryDirectory() as d:
+            force_pytest(d)
             root = Path(d)
             (root / "tests").mkdir()
             write_json(root / ".aat" / "config.json",
@@ -652,6 +674,7 @@ class RunExtraCliTest(unittest.TestCase):
     def test_pytest_interrupted_maps_to_collect_error(self):
         """run：pytest 被中断（rc=2）→ content.run-failed，collectError 带原因。"""
         with tempfile.TemporaryDirectory() as d:
+            force_pytest(d)
             (Path(d) / "tests").mkdir()
             with patch("aatpy.cli.commands.run.subprocess.run",
                        return_value=_Proc(2, "KeyboardInterrupt")):
@@ -668,6 +691,7 @@ class GenExtraCliTest(unittest.TestCase):
     def test_force_overwrites_hand_edit(self):
         """gen：手改生成物默认跳过；--force 才覆盖，并刷新 manifest。"""
         with tempfile.TemporaryDirectory() as d:
+            force_pytest(d)
             root = Path(d)
             make_locked_project(root)
             self.assertEqual(run_cli(["gen", "--cwd", d, "--no-log"])[0], 0)
@@ -695,6 +719,7 @@ class GenExtraCliTest(unittest.TestCase):
     def test_missing_plan_is_content_error(self):
         """gen：没有 plan.json → exit 1 content.plan-missing。"""
         with tempfile.TemporaryDirectory() as d:
+            force_pytest(d)
             rc, out, err = run_cli(["gen", "--cwd", d, "--no-log", "--json"])
             self.assertEqual(rc, 1, err)
             self.assertEqual(json.loads(out)["error"]["code"], "content.plan-missing")
@@ -703,6 +728,7 @@ class GenExtraCliTest(unittest.TestCase):
     def test_bad_plan_json_is_content_error(self):
         """gen：plan.json 不是合法 JSON → exit 1 content.plan-bad-json。"""
         with tempfile.TemporaryDirectory() as d:
+            force_pytest(d)
             root = Path(d)
             (root / "plan.json").write_text("{not json", encoding="utf-8")
             rc, out, err = run_cli(["gen", "--cwd", d, "--no-log", "--json"])
@@ -801,6 +827,7 @@ class ReconExtraCliTest(unittest.TestCase):
     def test_missing_url_is_usage_error(self):
         """recon：缺 --url → exit 2 usage.missing-arg。"""
         with tempfile.TemporaryDirectory() as d:
+            force_pytest(d)
             rc, out, err = run_cli(["recon", "--cwd", d, "--no-log", "--json"])
             self.assertEqual(rc, 2, err)
             self.assertEqual(json.loads(out)["error"]["code"], "usage.missing-arg")
@@ -809,6 +836,7 @@ class ReconExtraCliTest(unittest.TestCase):
     def test_playwright_import_failure_is_env_error(self):
         """recon：没装 playwright → exit 3 env.playwright-missing。"""
         with tempfile.TemporaryDirectory() as d:
+            force_pytest(d)
             with patch.dict(sys.modules, {"playwright": None, "playwright.sync_api": None}):
                 rc, out, err = run_cli(["recon", "--url", "http://x/i.html",
                                         "--cwd", d, "--no-log", "--json"])
@@ -842,6 +870,7 @@ class PipelineExtraCliTest(unittest.TestCase):
     def test_stops_at_gen_when_facts_missing(self):
         """pipeline：gen 失败 → 不进入 verify/run/report。"""
         with tempfile.TemporaryDirectory() as d:
+            force_pytest(d)
             root = Path(d)
             make_locked_project(root, facts=False)
             rc, out, err = run_cli(["pipeline", "--cwd", d, "--no-log"])
@@ -854,6 +883,7 @@ class PipelineExtraCliTest(unittest.TestCase):
     def test_stops_at_verify_when_generated_file_hand_edited(self):
         """pipeline：verify 发现手改 → 停在该步（有 stoppedAt 文本），不出报告。"""
         with tempfile.TemporaryDirectory() as d:
+            force_pytest(d)
             root = Path(d)
             make_locked_project(root)
             (root / "tests").mkdir()
@@ -867,6 +897,7 @@ class PipelineExtraCliTest(unittest.TestCase):
     def test_smoke_flag_reaches_pytest(self):
         """pipeline --smoke：透传到 run，pytest 命令带 -m smoke。"""
         with tempfile.TemporaryDirectory() as d:
+            force_pytest(d)
             root = Path(d)
             make_locked_project(root)
             tests = [{"nodeid": "tests/test_登录与任务列表.py::test_case_01_登录页可用",

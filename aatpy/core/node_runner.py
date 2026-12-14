@@ -6,6 +6,7 @@ import json
 import os
 import re
 import subprocess
+import sys
 import time
 from pathlib import Path
 
@@ -88,6 +89,9 @@ def run_node(root: Path, run_dir: Path, config: dict, timeout: int = 1800) -> tu
         "AAT_EVIDENCE_DIR": str(events),
         "AAT_BROWSER_CHANNEL": (config.get("browser") or {}).get("channel", "chrome"),
     }
+    # 项目里没有 @playwright/test 时，npx 会退到全局包，config 里的 import 就解析不了
+    if not (root / "node_modules" / "@playwright" / "test").exists() and not (root / "node_modules" / "playwright").exists():
+        print("提示：项目里没有 @playwright/test，先装一次：npm i -D @playwright/test", file=sys.stderr)
     cmd = ["npx", "playwright", "test", "--reporter=json"]
     started = time.time()
     try:
