@@ -44,9 +44,12 @@ class SessionNewTest(unittest.TestCase):
         target = Path(r["data"]["path"])
         self.assertTrue(target.is_dir())
         self.assertEqual(target.name, r["data"]["sessionId"])
-        for rel in ("pytest.ini", "conftest.py", "tests/test_example.py",
+        for rel in ("pytest.ini", "conftest.py",
                     "support/evidence.py", "scope.example.json", ".aat/config.json"):
             self.assertTrue((target / rel).is_file(), f"缺模板：{rel}")
+        # 会话目录不带占位用例：否则它会混进真实运行的统计（issue #67 N2）
+        self.assertFalse((target / "tests/test_example.py").exists(),
+                         "session new 不该写示例用例")
         self.assertIn(".aat/session.json", r["data"]["written"])
         self.assertEqual(r["data"]["sessionsRoot"], str((self.root / "sessions").resolve()))
 
@@ -69,10 +72,11 @@ class SessionNewTest(unittest.TestCase):
         init_target = self.root / "plain-init"
         init_r = init_cmd.run(ctx(self.root, sub=None, flags={"dir": str(init_target)}, positional=["init"]))
         self.assertEqual(r["data"]["written"],
-                         [w for w in init_r["data"]["written"]] + [".aat/session.json"])
-        self.assertEqual(set(init_cmd.scaffold_files()),
+                         [w for w in init_r["data"]["written"] if w != "tests/test_example.py"]
+                     + [".aat/session.json"])
+        self.assertEqual(set(init_cmd.scaffold_files()) - {"tests/test_example.py"},
                          set(r["data"]["written"]) - {".aat/session.json"})
-        for rel in init_r["data"]["written"]:
+        for rel in [w for w in init_r["data"]["written"] if w != "tests/test_example.py"]:
             self.assertEqual((session_dir / rel).read_bytes(), (init_target / rel).read_bytes(),
                              f"init 与 session 的模板不一致：{rel}")
 
@@ -121,7 +125,7 @@ class SessionNewTest(unittest.TestCase):
         conftest.write_text("# 我改过：不要覆盖\n", encoding="utf-8")
         # 模板文件也一并按字节留证：拒绝创建时一个字节都不该被重写
         untouched = {rel: (target / rel).read_bytes()
-                     for rel in ("tests/test_example.py", ".aat/config.json")}
+                     for rel in ("conftest.py", ".aat/config.json")}
         marker = (target / ".aat/session.json").read_bytes()
         with self.assertRaises(Exception) as e:
             new_session(self.root)
@@ -147,7 +151,7 @@ class SessionNewTest(unittest.TestCase):
         self.assertTrue(relative.endswith(r["data"]["sessionId"]))
         target = Path(r["data"]["path"])
         self.assertTrue((target / ".aat/session.json").is_file(), "会话其实建成了")
-        self.assertTrue((target / "tests/test_example.py").is_file())
+        self.assertTrue((target / "conftest.py").is_file())
         self.assertIn(".aat/session.json", r["data"]["written"])
 
     def test_relative_dir_resolved_against_root_not_process_cwd(self):

@@ -26,6 +26,7 @@ from playwright.sync_api import expect
 from support.evidence import shot
 
 
+@pytest.mark.skip(reason="scaffold 示例：确认工程能跑后用你自己的用例替换它")
 def test_example(page):
     page.goto("/")
     shot(page, "CASE-001", 1, "完成：goto /")
@@ -91,11 +92,17 @@ def scaffold_files() -> dict:
     }
 
 
-def write_scaffold(target: Path) -> list:
-    """把模板写进 target（已存在文件会被覆盖；是否允许覆盖由调用方判断）。"""
+def write_scaffold(target: Path, with_example: bool = True) -> list:
+    """把模板写进 target（已存在文件会被覆盖；是否允许覆盖由调用方判断）。
+
+    with_example=False：不写 tests/test_example.py（会话目录用，避免占位用例混进真实统计）。
+    """
     target = Path(target)
+    files = scaffold_files()
+    if not with_example:
+        files.pop("tests/test_example.py", None)
     written = []
-    for rel, text in scaffold_files().items():
+    for rel, text in files.items():
         p = target / rel
         p.parent.mkdir(parents=True, exist_ok=True)
         p.write_text(text, encoding="utf-8")
