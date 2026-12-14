@@ -1,6 +1,7 @@
 """HTML 报告：纯函数、零外部资源（照 Node 版 report-html 的骨架，精简版）。"""
 from html import escape
 
+from aatpy.core.redact import redact_label
 from aatpy.core.report import python_version
 
 CSS = """
@@ -127,8 +128,8 @@ def render(run: dict, triage: dict | None, plan: dict | None, problems: list[str
             continue
         figs = "".join(
             f'<figure><a href="evidence/shots/{_e(sh.get("file"))}">'
-            f'<img src="evidence/shots/{_e(sh.get("file"))}" loading="lazy" alt="{_e(sh.get("label"))}"></a>'
-            f'<figcaption>{"断言前" if sh.get("step") == 99 else f"第 {sh.get(chr(115)+chr(116)+chr(101)+chr(112))} 步"} · {_e(sh.get("label"))}</figcaption></figure>'
+            f'<img src="evidence/shots/{_e(sh.get("file"))}" loading="lazy" alt="{_e(redact_label(sh.get("label") or ""))}"></a>'
+            f'<figcaption>{"断言前" if sh.get("step") == 99 else f"第 {sh.get(chr(115)+chr(116)+chr(101)+chr(112))} 步"} · {_e(redact_label(sh.get("label") or ""))}</figcaption></figure>'
             for sh in c.get("shotIndex") or []
         )
         sections.append(f'<section><h3>{_e(c.get("id"))} · {_e(c.get("title"))}</h3><div class="shots">{figs}</div></section>')

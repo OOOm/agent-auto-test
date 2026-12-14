@@ -6,7 +6,7 @@ from pathlib import Path
 from aatpy.core.config import load_config
 from aatpy.core.errors import EXIT, content
 from aatpy.core.plan import PlanError, load_plan
-from aatpy.core.redact import redact_jsonl, scrub_text, url_secrets
+from aatpy.core.redact import redact_jsonl, redact_label, scrub_text, url_secrets
 from aatpy.core.report import check, render_markdown
 from aatpy.core.report_html import render as render_html
 from aatpy.core.runner import CASE_RE
@@ -28,6 +28,26 @@ def _rel(root: Path, path: Path) -> str:
         return path.relative_to(root).as_posix()
     except ValueError:
         return str(path)
+
+
+def _copy_shots_index(src_path: Path, dst_path: Path, secrets) -> None:
+    """N7-A：复制 evidence/shots/index.jsonl 时清洗 label（旧 run 再洗；坏行跳过）。
+
+    源 `.aat/runs/<id>/shots/index.jsonl` 保持 raw（不重写）；只改归档副本的
+    `label` 字段（`redact_label`，含 URL/已知凭据），其余字段（file/step/caseId/ts 等）原样。
+    """
+    lines = []
+    for line in src_path.read_text(encoding="utf-8").splitlines():
+        if not line.strip():
+            continue
+        try:
+            obj = json.loads(line)
+        except (json.JSONDecodeError, TypeError):
+            continue  # 坏行跳过（不把可疑原文带进交付物）
+        if isinstance(obj, dict) and isinstance(obj.get("label"), str):
+            obj["label"] = redact_label(obj["label"], secrets)
+        lines.append(json.dumps(obj, ensure_ascii=False))
+    dst_path.write_text("\n".join(lines) + ("\n" if lines else ""), encoding="utf-8")
 
 
 def _archive_traces(root: Path, src: Path, ev_dst: Path, run_doc: dict) -> list[str]:
@@ -113,7 +133,16 @@ def run(ctx):
                 else:
                     shutil.copy2(f, ev_dst / sub / name)
         else:
-            shutil.copytree(src / sub, ev_dst / sub)
+            # N7-A：shots/ 里 PNG 原样 copy（字节不变），index.jsonl 归档副本逐行清洗 label；
+            # 不删除上一轮残留文件（IDE safe-delete 限制），也不改源 `.aat/runs/<id>/shots/`。
+            (ev_dst / sub).mkdir(parents=True, exist_ok=True)
+            for f in sorted((src / sub).iterdir()):
+                if f.is_dir():
+                    shutil.copytree(f, ev_dst / sub / f.name, dirs_exist_ok=True)
+                elif f.name == "index.jsonl":
+                    _copy_shots_index(f, ev_dst / sub / f.name, base_secrets)
+                else:
+                    shutil.copy2(f, ev_dst / sub / f.name)
 
     traced = _archive_traces(root, src, ev_dst, run_doc)
     # R7 扫尾：报告文本/HTML 里若带 baseUrl 凭据片段或 URL 凭据，写盘前统一清洗

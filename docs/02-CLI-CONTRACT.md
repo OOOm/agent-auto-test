@@ -367,7 +367,7 @@ aatpy report [--run <run-id>] [--html] [--check] [--json]
 
 - 写 `<report.outDir>/summary.md`（默认 `test-report/summary.md`）；`--html` 额外写 `report.html`（自包含、零外链）
 - **准备步骤**：`results.json` 带 `setup` 时，报告在「结果」之后、「失败归因」之前渲染 `## 准备步骤（setup）`（HTML 为 `<h2>准备步骤</h2>`），列出 login / recon 的 run-id 与 browserSessionId，并在列表后附说明：准备步骤是最近准备步骤引用，`setup.login` 取最近一次成功 login 的 `.aat/login/state.json`，不校验本轮 `browser.authState`；页面事实卡只列被 plan 引用到锚点且有 `runId` 的项；不代表本轮实际使用；无 `setup` 时输出与旧版一致（无说明/无空节）
-- 证据跟着报告走：`.aat/runs/<id>/shots/`、`events/`（复制前再脱敏一次）、`test-results/**/trace.zip` → `<outDir>/evidence/{shots,events,traces}/`
+- 证据跟着报告走：`.aat/runs/<id>/shots/`（PNG 原样；`index.jsonl` 归档副本逐行清洗 `label`，旧 run 再洗、坏行跳过、其余字段保留）、`events/`（复制前再脱敏一次，含 ①/③ 相对/嵌套 URL）、`test-results/**/trace.zip`（原样）→ `<outDir>/evidence/{shots,events,traces}/`；源 `.aat/runs/<id>/shots/` 不改
 - 不写 `--html` 时会删掉上一轮遗留的 `report.html`，并在 `htmlNotice` 里说明
 - `--check`：有 `problems` → exit 1；不加 `--check` 时只渲染，不拦
 
@@ -536,8 +536,8 @@ aatpy do <goto|attach|click|fill|press|shot|snapshot|dialog|close> [参数...] [
 - `do attach` 的 `current_url()` 探测失败：`CliError` 且非「未开」→ `env.session-unavailable`；CLI 缺失/超时（`AatError`）→ 原样透传 `env.cli-missing` / `env.cli-timeout`；会话确实未开且无 `--url` → `env.browser-not-open`
 - `--no-log` 下 explore 证据照写，`runId` 为 `null`；explore 里的 URL 同样经 `redact_url`
 - `do fill` 的值在 `command.start.argv`、`browser.action.error`、explore `error`、stderr、`--json` 里一律 `***`；只有页面收到真实值（见 [`docs/04-AUDIT-LOG.md`](04-AUDIT-LOG.md)）
-- `goto`/`attach`/`snapshot` 的 URL 字段（`--json`、explore、audit target）与失败文本里的 URL 凭据（userinfo / 凭据 query / **fragment/hash query**）统一打码为 `***`；非凭据参数（如 `phone=`）保留；外部 CLI 只回显无 scheme 片段（如 `secret@host`、`token=...`）时按 URL 提取的凭据值清洗
-- explore 的 `actions.jsonl` 所有字符串字段写盘前过 `redact_record`：`click.text`/`fill.label`/`press.key` 里的 URL 凭据同样打码，普通业务文本保留；`do shot` 名若写成 URL 只取路由末段
+- `goto`/`attach`/`snapshot` 的 URL 字段（`--json`、explore、audit target）与失败文本里的 URL 凭据（userinfo / 凭据 query / **fragment/hash query**）统一打码为 `***`；非凭据参数（如 `phone=`）保留；外部 CLI 只回显无 scheme 片段（如 `secret@host`、`token=...`）时按 URL 提取的凭据值清洗；**相对 URL 与嵌套 URL（006 N8 ①/③）**：受限相对形式（`/path?...`、`/path#...`、`?...=`、`#/route?...`、`#key=value`、`//host/...`、裸 `path?...`/`path#...`）与任意非敏感参数中的 URL 形态值（`next=`/`redirect=` 等，raw/一次 decode，depth ≤2）仅遮 userinfo/敏感 query/fragment；path/host/`phone=`/非敏感参数/JS 保留
+- explore 的 `actions.jsonl` 所有字符串字段写盘前过 `redact_record`：`click.text`/`fill.label`/`press.key` 里的绝对/相对/嵌套 URL 凭据同样打码，普通业务文本保留；`do` click/fill/press 取 `url_secrets` 不再要求 `"://"`；`do shot` 名若写成 URL 只取路由末段
 
 错误码：`usage.missing-arg`、`usage.bad-value`、`env.browser-not-open`、`env.session-unavailable`、`env.do-failed`、`env.cli-missing` / `env.cli-timeout`。
 
@@ -678,6 +678,7 @@ aatpy status [--json]
 7. **`runner.options.trace` 仍生效但已弃用**：请改用 `runner.options.tracing`
 8. **`schemaVersion` / `report.kind` 仍只是声明**：换栈要改代码，见 [`docs/05-ADAPTERS.md`](05-ADAPTERS.md)
 9. **`requirements-pytest.txt` 只随包提供清单**：Python 栈依赖仍需联网或自备 wheels（离线包只带默认 Node 栈的 `node/node_modules`）
-10. **页面文本与执行期原始证据边界（N7；Owner-Agent 已接受，不豁免 R10）**：页面正文（`do snapshot` 节点文本、facts 锚点 `name`/`locator`、explore 文本的非 URL 部分）按业务数据保留；`recon --url` 的 path 段保留（定位需要）；`.aat/runs/<id>/raw/`（pytest `raw/report.json`、Node `raw/playwright-report.json`）、`test-results/` 原始附件、`trace.zip`、截图、`shots/index.jsonl` 与 `results.json` 的 `cases[].shotIndex[].label`、复制后的 `test-report/evidence/shots/index.jsonl`、Node 原始 `.aat/runs/<id>/events`、用户 plan/smoke 输入及其派生标签均保留原文（不自动脱敏）；`report` 只对复制到 `test-report/evidence/events` 的 JSONL 与 `summary.md`/`report.html` 再脱敏；`results.json` 的 `collectError.stderr`/`cases[].error` 在 `run` 写盘前清洗；`.aat/` 与 `test-report/` 外发前自审
+10. **页面文本与执行期原始证据边界（N7 已收窄：N7-A 已修 + N7-B 保留；Owner-Agent 已接受，不豁免 R10）**：**N7-A 已洗**新 run `results.json` 的 `cases[].shotIndex[].label`（`run` 写盘前）、`report` 的 `summary.md`/`report.html` 标签（旧 dirty results 也覆盖）、复制后的 `test-report/evidence/shots/index.jsonl` 标签（旧 run 再洗、坏行跳过）；**N7-B 仍保留原文**：页面正文（`do snapshot` 节点文本、facts 锚点 `name`/`locator`、explore 文本的非 URL 部分）、`recon --url` 的 path 段、`.aat/runs/<id>/raw/`（pytest `raw/report.json`、Node `raw/playwright-report.json`）、`test-results/` 原始附件、`trace.zip`、截图、源 `shots/index.jsonl`、旧 `results.json`/旧 `.aat`、Node 原始 `.aat/runs/<id>/events`、用户 plan/smoke 输入及生成 `tests/` 标签；`report` 只对复制到 `test-report/evidence/events` 的 JSONL、`summary.md`/`report.html`、labels 与 evidence index 再清洗；`results.json` 的 `collectError.stderr`/`cases[].error` 写盘前清洗；不迁移旧 `.aat`；`.aat/` 与 `test-report/` 外发前自审
+11. **安全扫尾残差（N8；006 ①/③ 已修有界，②/④/⑤ 保留）**：② `url_secrets` 不收集 `<3` 短值、裸短片段不全局替换（完整 URL 敏感参数仍结构遮罩）；④ 旧 `.aat/logs`/旧 run 不迁移/不重写（`report`/`log show` 读取再脱敏）；⑤ `baseUrl` 仍透传 `--base-url` 与生成 `playwright.config.ts`（运行必需，输出/audit/report/doctor 脱敏保持）；①/③ 的 depth>2、双重编码、顶层非 http(s) scheme、自由文本裸 `user:pass@host`、内层 path 秘密等为边界残差；详见 [`docs/06-ROADMAP.md`](06-ROADMAP.md) N8；N9 不重开
 
-> 最后核对：v0.9.0 · 2026-12-15 · 对应 aatpy 21 命令 / 618 测试
+> 最后核对：v0.9.0 · 2026-12-15 · 对应 aatpy 21 命令 / 653 测试

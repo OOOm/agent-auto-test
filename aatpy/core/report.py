@@ -5,6 +5,7 @@
 有 `setup` 时报告会附“最近准备步骤引用”说明（N2；无 setup 输出与旧版一致）。
 """
 from aatpy.core.plan import PlanError, case_asserts  # noqa: F401
+from aatpy.core.redact import redact_label
 
 
 def python_version(run: dict) -> str:
@@ -114,7 +115,8 @@ def render_markdown(run: dict, triage: dict | None, plan: dict | None, trace_ids
         lines += ["", f"### {c['id']}", ""]
         for s in c.get("shotIndex") or []:
             where = "断言前" if s.get("step") == 99 else f"第 {s.get('step')} 步"
-            lines.append(f"- {where} · {s.get('label', '')} · [看截图](evidence/shots/{s.get('file')})")
+            label = redact_label(s.get("label") or "")
+            lines.append(f"- {where} · {label} · [看截图](evidence/shots/{s.get('file')})")
     return "\n".join(lines) + "\n"
 
 

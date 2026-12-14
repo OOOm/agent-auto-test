@@ -14,7 +14,7 @@ from aatpy.core.config import load_config
 from aatpy.core.errors import EXIT, content, env, usage
 from aatpy.core.facts import load_facts
 from aatpy.core.plan import PlanError, load_plan
-from aatpy.core.redact import scrub_text, url_secrets
+from aatpy.core.redact import redact_label, scrub_text, url_secrets
 from aatpy.core.setup_refs import collect_setup
 
 meta = {"name": "run", "summary": "执行用例并归一结果", "usage": "aatpy run [--smoke] [--json]"}
@@ -25,16 +25,20 @@ def _run_id() -> str:
 
 
 def _scrub_run_doc(doc: dict, secrets: list[str]) -> dict:
-    """写 results.json 前清洗执行期错误文本（R7/G8 扫尾）：cases[].error / collectError。
+    """写 results.json 前清洗执行期错误文本（R7/G8 扫尾）与 shotIndex[].label（N7-A）。
 
-    pytest 的 stderr 与 Node 的 error message 都可能带回显的 URL/凭据片段；绝对 URL 由
-    `scrub_text` 统一脱敏，baseUrl 的 userinfo/query/fragment 值也一并替换。
+    - cases[].error / collectError：URL/已知凭据文本脱敏；
+    - cases[].shotIndex[].label：按 `redact_label` 结构策略 + URL/已知凭据清洗（pytest/Node 统一）；
+    - 其他字段不动；源 `.aat/runs/<id>/shots/index.jsonl` 保持 raw（N7-B）。
     """
     for case in doc.get("cases") or []:
         if not isinstance(case, dict):
             continue
         if isinstance(case.get("title"), str):
             case["title"] = scrub_text(case["title"], secrets)
+        for shot in case.get("shotIndex") or []:
+            if isinstance(shot, dict) and isinstance(shot.get("label"), str):
+                shot["label"] = redact_label(shot["label"], secrets)
         err = case.get("error")
         if isinstance(err, str):
             case["error"] = scrub_text(err, secrets)

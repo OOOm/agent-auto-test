@@ -3222,5 +3222,78 @@ class ReconPytestAuthFailureTest(ReconAuthBase):
                         self.assertNotIn(marker, out + err)
 
 
+# ================================================================ ATO-2026-006：N8 ①/③ 相对/嵌套 URL 的 do 输出清洗
+
+
+class DoRelativeNestedUrlTest(FakeCliBase):
+    """do click/fill/press：相对 URL 与嵌套 next= 的凭据清洗（成功/失败/--no-log）。"""
+
+    def test_click_relative_url_success(self):
+        self.patch_state(open=True, url=HOME_URL)
+        dirty = "/p?token=RELTOK77&phone=13800138000"
+        rc, out, err = self.invoke("do", "click", dirty, "--json")
+        self.assertEqual(rc, 0, err)
+        data = json.loads(out)
+        self.assertEqual(data["text"], "/p?token=***&phone=13800138000")
+        row = next(r for r in self.explore_rows() if r["kind"] == "click")
+        self.assertEqual(row["text"], "/p?token=***&phone=13800138000")
+        self.assert_no_secret("RELTOK77", texts=(out, err))
+        self.assertIn("phone=13800138000", out)
+
+    def test_fill_relative_label_and_value(self):
+        self.patch_state(open=True, url=HOME_URL)
+        label = "/p?token=RELTOK77&phone=13800138000"
+        rc, out, err = self.invoke("do", "fill", label, "MyDoSecret99", "--json")
+        self.assertEqual(rc, 0, err)
+        data = json.loads(out)
+        self.assertEqual(data["label"], "/p?token=***&phone=13800138000")
+        row = next(r for r in self.explore_rows() if r["kind"] == "fill")
+        self.assertEqual((row["label"], row["value"]),
+                         ("/p?token=***&phone=13800138000", "***"))
+        self.assert_no_secret("RELTOK77", "MyDoSecret99", texts=(out, err))
+        self.assertIn("phone=13800138000", out)
+
+    def test_press_nested_url_success(self):
+        self.patch_state(open=True, url=HOME_URL)
+        key = "/p?next=https://alice:secret@h/x?token=INNERTOK88&phone=1"
+        rc, out, err = self.invoke("do", "press", key, "--json")
+        self.assertEqual(rc, 0, err)
+        data = json.loads(out)
+        self.assertEqual(data["key"], "/p?next=https://h/x?token=***&phone=1")
+        row = next(r for r in self.explore_rows() if r["kind"] == "press")
+        self.assertEqual(row["key"], "/p?next=https://h/x?token=***&phone=1")
+        self.assert_no_secret("alice", "secret", "INNERTOK88", texts=(out, err))
+        self.assertIn("phone=1", out)
+
+    def test_click_relative_failure_echo_scrubbed(self):
+        self.patch_state(open=True, url=HOME_URL, fail_click_contains="/p?token=RELTOK77")
+        dirty = "/p?token=RELTOK77&phone=13800138000"
+        rc, out, err = self.invoke("do", "click", dirty, "--json")
+        self.assertEqual(rc, 3, err)
+        self.assertEqual(json.loads(out)["error"]["code"], "env.do-failed")
+        self.assert_no_secret("RELTOK77", texts=(out, err))
+        self.assertIn("***", out + err)
+        self.assertIn("phone=13800138000", out + err)
+        action = next(a for a in self.actions(self.last_run_id) if a["action"] == "click")
+        self.assertFalse(action["ok"])
+        self.assertNotIn("RELTOK77", json.dumps(action, ensure_ascii=False))
+        err_row = next(r for r in self.explore_rows() if r["kind"] == "error")
+        self.assertNotIn("RELTOK77", json.dumps(err_row, ensure_ascii=False))
+
+    def test_fill_nested_url_failure_no_log(self):
+        self.patch_state(open=True, url=HOME_URL, fail_fill=True)
+        label = "/p?next=https://alice:secret@h/x?token=INNERTOK88&phone=13800138000"
+        rc, out, err = self.invoke("do", "fill", label, "MyDoSecret99", "--json", "--no-log")
+        self.assertEqual(rc, 3, err)
+        self.assertEqual(json.loads(out)["error"]["code"], "env.do-failed")
+        self.assert_no_secret("alice", "secret", "INNERTOK88", "MyDoSecret99", texts=(out, err))
+        self.assert_no_secret_paths("alice", "secret", "INNERTOK88", "MyDoSecret99")
+        self.assertFalse((self.root / ".aat" / "logs").exists(), "--no-log 不建日志目录")
+        self.assertIn("***", out + err)
+        err_row = next(r for r in self.explore_rows() if r["kind"] == "error")
+        self.assertNotIn("INNERTOK88", json.dumps(err_row, ensure_ascii=False))
+        self.assertNotIn("alice", json.dumps(err_row, ensure_ascii=False))
+
+
 if __name__ == "__main__":
     unittest.main()

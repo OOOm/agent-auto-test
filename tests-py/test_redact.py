@@ -523,3 +523,441 @@ class MainOutputSanitizationTest(unittest.TestCase):
         self.assertNotIn("alice", out + err)
         self.assertNotIn("TOK", out + err)
         self.assertIn("token=***", out + err)
+
+
+# ================================================================ ATO-2026-006：N7-A / N8 ①/③ / ②④⑤
+
+
+class LabelPolicyTest(unittest.TestCase):
+    """N7-A：plan 派生 shot 标签策略（结构遮罩 + URL/已知凭据清洗；幂等）。"""
+
+    def test_structured_action_values(self):
+        cases = {
+            "完成：click anchor-1": "完成：click anchor-1",
+            "完成：fill anchor-1": "完成：fill anchor-1",
+            "完成：check anchor-1": "完成：check anchor-1",
+            "完成：hover anchor-1": "完成：hover anchor-1",
+            "完成：fill 010400": "完成：fill ***",
+            "完成：upload C:\\secret\\a.pdf": "完成：upload ***",
+            "完成：select 已审批": "完成：select ***",
+            "完成：press Enter": "完成：press Enter",
+            "完成：press Control+A": "完成：press Control+A",
+            "完成：press a": "完成：press a",
+            "完成：press S3cr3tKey": "完成：press ***",
+        }
+        for raw, want in cases.items():
+            with self.subTest(raw=raw):
+                self.assertEqual(core_redact.redact_label(raw), want)
+
+    def test_press_whitelist_and_combos(self):
+        for ok in ("Enter", "Tab", "Escape", "Backspace", "F12", "Digit5", "KeyA", "Numpad7",
+                   "Shift+Control+Enter", "Control+A", "Alt+Tab", "Meta+KeyA", "Space", "1", "z"):
+            self.assertEqual(core_redact.redact_label(f"完成：press {ok}"), f"完成：press {ok}")
+        for bad in ("S3cr3tKey", "Control+S3cr3tKey", "Control", "Enter+", "Control++A", "MyKey"):
+            self.assertEqual(core_redact.redact_label(f"完成：press {bad}"), "完成：press ***")
+        self.assertEqual(core_redact.redact_label("完成：press anchor-abc"), "完成：press anchor-abc")
+
+    def test_goto_and_wait_for_response_urls(self):
+        cases = {
+            "完成：goto https://alice:secret@h/p?token=TOK&phone=13800138000":
+                "完成：goto https://h/p?token=***&phone=13800138000",
+            "完成：goto /p?token=RELTOK77&phone=13800138000":
+                "完成：goto /p?token=***&phone=13800138000",
+            "完成：goto /p?next=https://u:p@h/x?token=INNERTOK88&phone=1":
+                "完成：goto /p?next=https://h/x?token=***&phone=1",
+            "完成：goto /": "完成：goto /",
+            "完成：goto": "完成：goto",
+            "完成：waitForResponse **/api/order?token=RELTOK77":
+                "完成：waitForResponse **/api/order?token=***",
+            "完成：waitForResponse **/api/order?token=RELTOK77&phone=13800138000":
+                "完成：waitForResponse **/api/order?token=***&phone=13800138000",
+        }
+        for raw, want in cases.items():
+            with self.subTest(raw=raw):
+                self.assertEqual(core_redact.redact_label(raw), want)
+
+    def test_assertion_and_free_text_preserved(self):
+        for clean in ("断言前：text", "断言前：url+contains+notContains+visible",
+                      "登录页", "业务标签：订单 123", "订单列表-已审批"):
+            self.assertEqual(core_redact.redact_label(clean), clean)
+        dirty = "登录页 https://alice:secret@h/p?token=TOK&phone=13800138000"
+        out = core_redact.redact_label(dirty)
+        self.assertIn("登录页 https://h/p?token=***&phone=13800138000", out)
+        self.assertNotIn("alice", out)
+        self.assertNotIn("TOK", out)
+
+    def test_known_secrets_and_relative_userinfo(self):
+        out = core_redact.redact_label("完成：goto //alice:secret@h/x?token=TOK", secrets=["fake.example"])
+        self.assertEqual(out, "完成：goto //h/x?token=***")
+        out = core_redact.redact_label("完成：click 文本 MySecretValue99", secrets=["MySecretValue99"])
+        self.assertEqual(out, "完成：click 文本 ***")
+        self.assertEqual(core_redact.redact_label("完成：fill MySecretValue99", secrets=["MySecretValue99"]),
+                         "完成：fill ***")
+
+    def test_idempotent_and_no_js_stripping(self):
+        samples = [
+            "完成：click anchor-1", "完成：fill 010400", "完成：upload C:\\secret\\a.pdf",
+            "完成：press S3cr3tKey", "完成：goto https://alice:secret@h/p?token=TOK&phone=13800138000",
+            "完成：goto /p?next=https://u:p@h/x?token=INNERTOK88&phone=1",
+            "完成：waitForResponse **/api/order?token=RELTOK77", "断言前：text", "登录页",
+            "完成：goto const stores = [{origin, location.origin}]; token=ab",
+        ]
+        for s in samples:
+            once = core_redact.redact_label(s)
+            self.assertEqual(core_redact.redact_label(once), once, s)
+        js = "完成：goto const stores = [{origin, location.origin}]; token=ab"
+        self.assertIn("const stores", core_redact.redact_label(js))
+        self.assertIn("location.origin", core_redact.redact_label(js))
+
+    def test_template_relative_nested_parity(self):
+        urls = [
+            "/p?token=RELTOK77&phone=13800138000", "?token=RELTOK77", "#/r?token=RELTOK77",
+            "#token=RELTOK77", "//alice:secret@h/p?token=RELTOK77", "path?token=RELTOK77",
+            "https://site/?next=https://alice:secret@h/x?token=INNERTOK88&phone=1",
+            "https://site/?next=%2Fp%3Ftoken%3DINNERTOK88%26phone%3D1",
+            "https://site/?next=/p?token=INNERTOK88&phone=1",
+        ]
+        for url in urls:
+            self.assertEqual(tpl.redact_url(url), core_redact.redact_url(url), url)
+        texts = ["failed /p?token=RELTOK77&phone=1)", "#/r?token=RELTOK77",
+                 "https://site/?next=https://alice:secret@h/x?token=INNERTOK88&phone=1"]
+        for text in texts:
+            self.assertEqual(tpl.redact_text(text), core_redact.redact_text(text), text)
+
+
+class RelativeUrlTest(unittest.TestCase):
+    """N8 ①：自由文本/记录里的受限相对 URL 凭据脱敏（path/phone/JS 保留）。"""
+
+    def test_relative_forms_redacted(self):
+        cases = {
+            "call /p?token=RELTOK77&phone=13800138000 end":
+                "call /p?token=***&phone=13800138000 end",
+            "call /p#token=RELTOK77 end": "call /p#token=*** end",
+            "call ?token=RELTOK77&phone=13800138000 end": "call ?token=***&phone=13800138000 end",
+            "call #/route?token=RELTOK77&phone=13800138000 end":
+                "call #/route?token=***&phone=13800138000 end",
+            "call #token=RELTOK77 end": "call #token=*** end",
+            "call //alice:secret@h/p?token=RELTOK77 end": "call //h/p?token=*** end",
+            "call //alice:secret@h/p end": "call //h/p end",
+            "call a/b?token=RELTOK77 end": "call a/b?token=*** end",
+            "see https://h/x?token=ABSOK88&phone=1.": "see https://h/x?token=***&phone=1.",
+        }
+        for raw, want in cases.items():
+            with self.subTest(raw=raw):
+                self.assertEqual(core_redact.redact_text(raw), want)
+        self.assertNotIn("RELTOK77", core_redact.redact_text("x /p?token=RELTOK77"))
+        self.assertNotIn("alice", core_redact.redact_text("x //alice:secret@h/p"))
+
+    def test_negative_forms_not_mangled(self):
+        clean = [
+            "/api/orders", "#section", "token=ab", "path/only", "a?x=1",
+            "const stores = [{origin, sessionStorage}]; location.origin; return 1;",
+            "jQuery ready; foo?bar:baz", "phone=13800138000",
+        ]
+        for s in clean:
+            self.assertEqual(core_redact.redact_text(s), s, s)
+            self.assertEqual(core_redact.scrub_text(s), s, s)
+
+    def test_scrub_text_and_record_relative(self):
+        out = core_redact.scrub_text("failed at /p?token=RELTOK77&phone=13800138000; host h")
+        self.assertIn("/p?token=***&phone=13800138000", out)
+        self.assertNotIn("RELTOK77", out)
+        rec = core_redact.redact_record({
+            "text": "err /p?next=https://alice:secret@h/x?token=INNERTOK88&phone=1",
+            "url": "/p?token=RELTOK77", "phone": "13800138000",
+        })
+        self.assertIn("/p?next=https://h/x?token=***&phone=1", rec["text"])
+        self.assertNotIn("alice", rec["text"])
+        self.assertNotIn("INNERTOK88", rec["text"])
+        self.assertEqual(rec["url"], "/p?token=***")
+        self.assertEqual(rec["phone"], "13800138000")
+
+    def test_known_relative_value_and_userinfo_collected(self):
+        vals = core_redact.url_secrets("/p?token=RELTOK77")
+        self.assertIn("RELTOK77", vals)
+        out = core_redact.scrub_text("raw echo RELTOK77 in /p?token=RELTOK77", vals)
+        self.assertNotIn("RELTOK77", out)
+        self.assertIn("/p?token=***", out)
+        vals = core_redact.url_secrets("//alice:secret@h/p?token=RELTOK77")
+        self.assertIn("alice:secret@h", vals)
+        self.assertIn("RELTOK77", vals)
+        out = core_redact.scrub_text("echo secret@h /p?token=RELTOK77", vals)
+        self.assertNotIn("secret@h", out)
+        self.assertNotIn("RELTOK77", out)
+
+    def test_boundary_residuals_unchanged(self):
+        # 顶层非 http(s) scheme（无 query）/ 无 URL 形态的裸 userinfo / 裸短片段：按设计保留（residual）
+        for s in ("ftp://alice:secret@h/p", "login as alice:secret@h failed",
+                  "token=ab", "secret@h", "ws://alice:secret@h/socket"):
+            self.assertEqual(core_redact.redact_text(s), s)
+
+    def test_template_collector_relative_events(self):
+        class Page:
+            def on(self, *args):
+                pass
+        class Req:
+            resource_type = "xhr"; method = "GET"
+            url = "/p?token=RELTOK77&phone=13800138000"
+        class Msg:
+            type = "error"; text = "failed /p?token=RELTOK77&phone=13800138000"
+        with tempfile.TemporaryDirectory() as d:
+            old = os.environ.get("AAT_EVIDENCE_DIR")
+            os.environ["AAT_EVIDENCE_DIR"] = d
+            try:
+                c = tpl._Collector(Page())
+                c._on_request(Req())
+                c._on_console(Msg())
+                c.write("CASE-01")
+            finally:
+                if old is None:
+                    os.environ.pop("AAT_EVIDENCE_DIR", None)
+                else:
+                    os.environ["AAT_EVIDENCE_DIR"] = old
+            text = (Path(d) / "CASE-01.jsonl").read_text(encoding="utf-8")
+        self.assertNotIn("RELTOK77", text)
+        self.assertIn("token=***", text)
+        self.assertIn("phone=13800138000", text)
+
+
+class NestedUrlTest(unittest.TestCase):
+    """N8 ③：非敏感参数内 URL 形态值递归脱敏（depth ≤2、一次 decode、保留外层 key/非敏感项/路径）。"""
+
+    def test_any_non_sensitive_param_raw_inner(self):
+        cases = {
+            "https://site/?next=https://alice:secret@h/x?token=INNERTOK88&phone=1":
+                "https://site/?next=https://h/x?token=***&phone=1",
+            "https://site/?redirect=/p?token=INNERTOK88&phone=1":
+                "https://site/?redirect=/p?token=***&phone=1",
+            "https://site/?return=https://alice:secret@h/x?token=INNERTOK88&phone=1&page=2":
+                "https://site/?return=https://h/x?token=***&phone=1&page=2",
+            "https://site/?next=//alice:secret@h/x?token=INNERTOK88&phone=1":
+                "https://site/?next=//h/x?token=***&phone=1",
+            "https://site/?next=https://alice:secret@h/x#token=INNERTOK88&phone=1":
+                "https://site/?next=https://h/x#token=***&phone=1",
+        }
+        for raw, want in cases.items():
+            with self.subTest(raw=raw):
+                self.assertEqual(core_redact.redact_url(raw), want)
+
+    def test_encoded_inner_once(self):
+        enc = "https://site/?next=https%3A%2F%2Falice%3Asecret%40h%2Fx%3Ftoken%3DINNERTOK88%26phone%3D1"
+        out = core_redact.redact_url(enc)
+        self.assertNotIn("INNERTOK88", out)
+        self.assertNotIn("alice", out)
+        self.assertNotIn("secret", out)
+        self.assertIn("next=https%3A%2F%2Fh%2Fx%3Ftoken%3D%2A%2A%2A%26phone%3D1", out)
+        from urllib.parse import unquote
+        decoded = unquote(out)
+        self.assertIn("token=***", decoded)
+        self.assertIn("phone=1", decoded)
+        self.assertIn("/x", decoded)
+
+    def test_depth_two_masked_depth_three_residual(self):
+        d2 = "https://a/?n=https://b/?n=https://c/?token=DEPTH2TOK&phone=1"
+        self.assertNotIn("DEPTH2TOK", core_redact.redact_url(d2))
+        self.assertIn("token=***", core_redact.redact_url(d2))
+        self.assertIn("phone=1", core_redact.redact_url(d2))
+        d3 = "https://a/?n=https://b/?n=https://c/?n=https://d/?token=DEPTH3TOK&phone=1"
+        out = core_redact.redact_url(d3)
+        self.assertIn("DEPTH3TOK", out, "depth>2 为 residual（保留）")
+        self.assertIn("token=***", core_redact.redact_url(d2))
+
+    def test_scrub_text_nested_and_r10_order(self):
+        inner = "https://alice:secret@h/x?token=INNERTOK88&phone=1"
+        text = "Error: https://site.example/?next=" + inner + "&page=2"
+        out = core_redact.scrub_text(text, [inner])
+        self.assertIn("next=***", out, "R10：已知 URL 形态内层值仍整段 ***")
+        self.assertNotIn("INNERTOK88", out)
+        # 未知内层 URL：递归脱敏，保留 next= 与非敏感项
+        out2 = core_redact.scrub_text(text, [])
+        self.assertIn("next=https://h/x?token=***&phone=1", out2)
+        self.assertNotIn("alice", out2)
+        self.assertNotIn("INNERTOK88", out2)
+        self.assertIn("phone=1", out2)
+        self.assertIn("page=2", out2)
+
+    def test_url_secrets_recursive_raw_and_encoded(self):
+        raw = "https://site/?next=https://alice:secret@h/x?token=INNERTOK88&phone=1"
+        vals = core_redact.url_secrets(raw)
+        for want in ("INNERTOK88", "alice:secret@h", "secret@h", "alice@h", "alice", "secret"):
+            self.assertIn(want, vals)
+        self.assertNotIn("phone=1", " ".join(vals))
+        enc = "https://site/?next=https%3A%2F%2Falice%3Asecret%40h%2Fx%3Ftoken%3DINNERTOK88%26phone%3D1"
+        vals = core_redact.url_secrets(enc)
+        self.assertIn("INNERTOK88", vals)
+        self.assertIn("alice:secret@h", vals)
+        self.assertNotIn("13800138000", " ".join(vals))
+
+    def test_real_path_and_phone_preserved(self):
+        out = core_redact.redact_url(
+            "https://site/real/path?next=https://alice:secret@h/keep/path?token=INNERTOK88&phone=13800138000&x=1")
+        self.assertIn("https://site/real/path?next=https://h/keep/path?token=***&phone=13800138000&x=1", out)
+        self.assertIn("phone=13800138000", out)
+        self.assertIn("/keep/path", out)
+
+
+class ShortValueBoundaryTest(unittest.TestCase):
+    """N8 ②：`<3` 短值不用于已知值/裸片段替换；完整 URL 内敏感参数仍结构遮罩。"""
+
+    def test_structural_mask_even_for_short_values(self):
+        self.assertEqual(core_redact.redact_url("/?token=ab"), "/?token=***")
+        self.assertEqual(core_redact.redact_url("?token=ab"), "?token=***")
+        self.assertEqual(core_redact.redact_text("call /p?token=ab&phone=1"), "call /p?token=***&phone=1")
+
+    def test_short_values_not_collected_or_globally_replaced(self):
+        self.assertEqual(core_redact.url_secrets("https://h/?token=ab"), [])
+        self.assertEqual(core_redact.redact_text("token=ab"), "token=ab")
+        self.assertEqual(core_redact.scrub_text("failed token=ab secret@h", []), "failed token=ab secret@h")
+        # 结构遮罩仍有效（与阈值无关）
+        self.assertIn("token=***", core_redact.redact_text("failed /p?token=ab"))
+
+
+class ResidualBoundaryTest(unittest.TestCase):
+    """N8 ④ 旧文件不改 / ⑤ baseUrl 运行期透传；N7-B raw 边界。"""
+
+    def test_old_logs_and_runs_not_rewritten(self):
+        old = json.dumps({"event": "probe", "ts": "2026-12-14T00:00:00+08:00",
+                          "data": {"url": "https://alice:secret@h/x?token=OLDTOKEN99", "phone": "13800138000"}},
+                         ensure_ascii=False)
+        with tempfile.TemporaryDirectory() as d:
+            root = Path(d)
+            (root / ".aat" / "logs").mkdir(parents=True)
+            (root / ".aat" / "runs" / "R-OLD").mkdir(parents=True)
+            (root / ".aat" / "logs" / "R-OLD.jsonl").write_text(old + "\n", encoding="utf-8")
+            (root / ".aat" / "runs" / "R-OLD" / "results.json").write_text(old, encoding="utf-8")
+            r = subprocess.run([sys.executable, "-m", "aatpy", "log", "show", "R-OLD", "--json"],
+                               cwd=root, capture_output=True, text=True, env={"PYTHONPATH": str(ROOT)})
+            self.assertEqual(r.returncode, 0, r.stderr)
+            self.assertNotIn("OLDTOKEN99", r.stdout + r.stderr)
+            self.assertNotIn("alice", r.stdout + r.stderr)
+            self.assertIn("token=***", r.stdout)
+            self.assertIn('"phone": "13800138000"', r.stdout)
+            self.assertEqual((root / ".aat" / "logs" / "R-OLD.jsonl").read_text(encoding="utf-8"), old + "\n")
+            self.assertEqual((root / ".aat" / "runs" / "R-OLD" / "results.json").read_text(encoding="utf-8"), old)
+
+    def test_baseurl_runtime_passthrough_but_output_scrubbed(self):
+        from aatpy.core import runner
+        base = "https://alice:secret@h/base?token=TOK&phone=13800138000"
+        cmd = runner.build_command("tests", "r.json", False, base_url=base)
+        self.assertIn("--base-url=" + base, cmd, "⑤ baseUrl 运行期透传保持（accepted residual）")
+        vals = core_redact.url_secrets(base)
+        out = core_redact.scrub_text("base=" + base, vals)
+        self.assertNotIn("alice", out)
+        self.assertNotIn("secret", out)
+        self.assertNotIn("TOK", out)
+        self.assertIn("phone=13800138000", out)
+
+
+class N7EvidenceCopyTest(unittest.TestCase):
+    """N7-A 产物矩阵：旧 run 再洗、源 raw、PNG/trace 字节不变、坏行跳过、其余字段保留。"""
+
+    def test_old_dirty_run_report_copy_and_source_raw(self):
+        run_id = "R-OLD-DIRTY"
+        dirty_shots = [
+            {"schemaVersion": 1, "caseId": "CASE-01", "step": 1,
+             "label": "完成：fill 010400", "file": "CASE-01-01-001.png", "ts": "t1", "extra": "keep-me"},
+            {"schemaVersion": 1, "caseId": "CASE-01", "step": 2,
+             "label": "完成：goto https://alice:secret@h/p?token=TOK&phone=13800138000",
+             "file": "CASE-01-02-001.png", "ts": "t2"},
+            {"schemaVersion": 1, "caseId": "CASE-01", "step": 99,
+             "label": "断言前：text", "file": "CASE-01-99-001.png", "ts": "t3"},
+        ]
+        with tempfile.TemporaryDirectory() as d:
+            root = Path(d)
+            rd = root / ".aat" / "runs" / run_id
+            (rd / "shots").mkdir(parents=True)
+            (rd / "test-results" / "x").mkdir(parents=True)
+            png1 = rd / "shots" / "CASE-01-01-001.png"
+            png2 = rd / "shots" / "CASE-01-02-001.png"
+            png1.write_bytes(b"\x89PNG\r\n\x1a\nPNG1-BYTES")
+            png2.write_bytes(b"\x89PNG\r\n\x1a\nPNG2-BYTES")
+            trace = rd / "test-results" / "x" / "trace.zip"
+            trace.write_bytes(b"PK\x03\x04TRACE-BYTES")
+            source_index = rd / "shots" / "index.jsonl"
+            source_text = ("\n".join(json.dumps(x, ensure_ascii=False) for x in dirty_shots)
+                           + "\n{not-json-line\n\n")
+            source_index.write_text(source_text, encoding="utf-8")
+            results = {
+                "schemaVersion": 1, "runId": run_id, "startedAt": "2026-12-14T10:00:00+08:00",
+                "durationMs": 1, "fingerprint": {"python": "3.12.14"},
+                "evidence": {"enabled": True, "source": "runner"},
+                "summary": {"total": 1, "passed": 1, "failed": 0, "skipped": 0, "flaky": 0},
+                "cases": [{
+                    "id": "CASE-01", "title": "t", "status": "passed", "durationMs": 1,
+                    "artifacts": {"shots": [f".aat/runs/{run_id}/shots/CASE-01-01-001.png"],
+                                  "trace": f".aat/runs/{run_id}/test-results/x/trace.zip"},
+                    "shotIndex": [dict(x) for x in dirty_shots],
+                }],
+            }
+            results_path = rd / "results.json"
+            results_text = json.dumps(results, ensure_ascii=False)
+            results_path.write_text(results_text, encoding="utf-8")
+            (root / "plan.json").write_text(json.dumps({
+                "schemaVersion": 1, "feature": "f",
+                "notCovered": [{"what": "x", "reason": "y"}], "cases": [{"id": "CASE-01"}]},
+                ensure_ascii=False), encoding="utf-8")
+            r = subprocess.run([sys.executable, "-m", "aatpy", "report", "--run", run_id,
+                                "--html", "--json"], cwd=root, capture_output=True, text=True,
+                               env={"PYTHONPATH": str(ROOT)})
+            self.assertEqual(r.returncode, 0, r.stderr)
+            data = json.loads(r.stdout)
+            evidence_dir = root / "test-report" / "evidence" / "shots"
+            copied_lines = (evidence_dir / "index.jsonl").read_text(encoding="utf-8").splitlines()
+            copied = [json.loads(x) for x in copied_lines]
+            summary = (root / "test-report" / "summary.md").read_text(encoding="utf-8")
+            html = (root / "test-report" / "report.html").read_text(encoding="utf-8")
+            # 源 raw 完全不变
+            self.assertEqual(source_index.read_text(encoding="utf-8"), source_text)
+            self.assertEqual(results_path.read_text(encoding="utf-8"), results_text)
+            self.assertIn("010400", source_text, "源 index 保持 raw")
+            # evidence index：坏行跳过、其他字段保留、label 清洗
+            self.assertEqual(len(copied), 3, "坏行不进入归档副本")
+            self.assertEqual(copied[0]["extra"], "keep-me")
+            self.assertEqual(copied[0]["ts"], "t1")
+            self.assertEqual(copied[0]["label"], "完成：fill ***")
+            self.assertEqual(copied[1]["label"], "完成：goto https://h/p?token=***&phone=13800138000")
+            self.assertEqual(copied[2]["label"], "断言前：text")
+            # report 输出清洁
+            for text in (summary, html, r.stdout + r.stderr):
+                for bad in ("010400", "alice", "TOK"):
+                    self.assertNotIn(bad, text)
+            self.assertIn("phone=13800138000", summary)
+            self.assertIn("phone=13800138000", html)
+            # PNG / trace 字节不变（源与归档均原样）
+            self.assertEqual((evidence_dir / "CASE-01-01-001.png").read_bytes(), png1.read_bytes())
+            self.assertEqual((evidence_dir / "CASE-01-02-001.png").read_bytes(), png2.read_bytes())
+            archived_trace = root / "test-report/evidence/traces/CASE-01/trace.zip"
+            self.assertEqual(archived_trace.read_bytes(), trace.read_bytes())
+            self.assertEqual(png1.read_bytes(), b"\x89PNG\r\n\x1a\nPNG1-BYTES")
+            # --json 不输出标签
+            self.assertNotIn("完成：", r.stdout)
+
+    def test_old_node_raw_events_nested_cleaned_only_in_copy(self):
+        run_id = "R-NODE-OLD"
+        inner = "https://alice:secret@h/x?token=INNERTOK88&phone=1"
+        dirty = {"schemaVersion": 1, "kind": "console",
+                 "text": "failed https://site.example/?next=" + inner}
+        with tempfile.TemporaryDirectory() as d:
+            root = Path(d)
+            rd = root / ".aat" / "runs" / run_id
+            (rd / "events").mkdir(parents=True)
+            src_event = rd / "events" / "CASE-01.jsonl"
+            src_text = json.dumps(dirty, ensure_ascii=False) + "\n"
+            src_event.write_text(src_text, encoding="utf-8")
+            (rd / "results.json").write_text(json.dumps({
+                "schemaVersion": 1, "runId": run_id, "startedAt": "2026-12-14T10:00:00+08:00",
+                "fingerprint": {"runner": "playwright-node"},
+                "evidence": {"enabled": True, "source": "runner"},
+                "summary": {"total": 1, "passed": 1, "failed": 0, "skipped": 0},
+                "cases": [{"id": "CASE-01", "status": "passed", "artifacts": {"events": f".aat/runs/{run_id}/events/CASE-01.jsonl"}}],
+            }), encoding="utf-8")
+            r = subprocess.run([sys.executable, "-m", "aatpy", "report", "--json"],
+                               cwd=root, capture_output=True, text=True, env={"PYTHONPATH": str(ROOT)})
+            self.assertEqual(r.returncode, 0, r.stderr)
+            copied = (root / "test-report/evidence/events/CASE-01.jsonl").read_text(encoding="utf-8")
+            after_src = src_event.read_text(encoding="utf-8")
+        self.assertEqual(after_src, src_text, "Node 源 raw events 不改")
+        self.assertNotIn("alice", copied)
+        self.assertNotIn("INNERTOK88", copied)
+        self.assertIn("next=https://h/x?token=***&phone=1", copied)
+        self.assertIn("phone=1", copied)

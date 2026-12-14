@@ -187,7 +187,8 @@ def run(ctx):
             if not text:
                 raise usage("click 需要元素文字", code="usage.missing-arg",
                             fix='aatpy do click "查询"')
-            add_secrets(url_secrets(text) if "://" in str(text) else [])
+            if isinstance(text, str) and text:
+                add_secrets(url_secrets(text))
             shown_text = scrub(str(text))
             target = shown_text[:200]
             try:
@@ -211,7 +212,7 @@ def run(ctx):
                             fix='aatpy do fill "请输入用户名" 010400')
             label, value = parts[1], parts[2]
             add_secrets([value] if isinstance(value, str) else [])
-            if "://" in str(label):
+            if isinstance(label, str) and label:
                 add_secrets(url_secrets(label))
             shown_label = scrub(str(label))
             target = shown_label[:200]
@@ -231,7 +232,8 @@ def run(ctx):
 
         if action == "press":
             key = parts[1] if len(parts) > 1 else "Enter"
-            add_secrets(url_secrets(key) if "://" in str(key) else [])
+            if isinstance(key, str) and key:
+                add_secrets(url_secrets(key))
             shown_key = scrub(str(key))
             try:
                 ensure_open(lambda: cli.run_code(
