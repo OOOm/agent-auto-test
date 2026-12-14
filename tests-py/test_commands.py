@@ -98,6 +98,7 @@ class InitInstallTest(unittest.TestCase):
         self.assertTrue((target / "conftest.py").exists())
         self.assertTrue((target / "support/evidence.py").exists())
         self.assertTrue((target / ".aat/config.json").exists())
+        self.assertTrue((target / "scope.example.json").exists(), "init 要给开工 6 问的模板")
         self.assertIn("pytest.ini", r["data"]["written"])
 
     def test_init_refuses_existing(self):

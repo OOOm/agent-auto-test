@@ -39,6 +39,15 @@ class PlanCommandTest(unittest.TestCase):
     def write(self, plan):
         (self.dir / "plan.json").write_text(json.dumps(plan, ensure_ascii=False), encoding="utf-8")
 
+    def record_scope(self):
+        d = self.dir / ".aat" / "decisions"
+        d.mkdir(parents=True, exist_ok=True)
+        (d / "scope-x.json").write_text(json.dumps({
+            "kind": "scope", "decisionId": "scope-x",
+            "payload": {"url": "http://x/", "env": "测试"},
+            "rationale": "这一轮只验证登录页与列表首屏，写入类操作留到下一轮。",
+        }, ensure_ascii=False), encoding="utf-8")
+
     def test_clean_plan_passes(self):
         self.write(GOOD)
         r = run_cli(["plan", "lint"], self.dir)
@@ -55,6 +64,7 @@ class PlanCommandTest(unittest.TestCase):
 
     def test_lock_writes_hash_and_refuses_dirty(self):
         self.write(GOOD)
+        self.record_scope()
         r = run_cli(["plan", "lock", "--json"], self.dir)
         self.assertEqual(r.returncode, 0, r.stderr)
         data = json.loads(r.stdout)
@@ -69,6 +79,7 @@ class PlanCommandTest(unittest.TestCase):
     def test_hash_matches_node_algorithm(self):
         """JS 的 JSON.stringify 保留键序、浮点 1.0 输出成 1；Python 必须一致。"""
         self.write(GOOD)
+        self.record_scope()
         data = json.loads(run_cli(["plan", "lock", "--json"], self.dir).stdout)
         import hashlib
         canon = json.dumps(GOOD, ensure_ascii=False, separators=(",", ":"))
@@ -93,6 +104,13 @@ class PlanCommandTest(unittest.TestCase):
         self.write(GOOD)
         r = run_cli(["plan", "nope"], self.dir)
         self.assertEqual(r.returncode, 2)
+
+
+    def test_lock_requires_scope_decision(self):
+        self.write(GOOD)
+        r = run_cli(["plan", "lock", "--json"], self.dir)
+        self.assertEqual(r.returncode, 1)
+        self.assertEqual(json.loads(r.stdout)["error"]["code"], "content.scope-missing")
 
 
 class ErrorContractTest(unittest.TestCase):

@@ -42,6 +42,18 @@ CONFIG = """{
 }
 """
 
+SCOPE = """{
+  "url": "https://uat.example.com/order/list",
+  "env": "测试环境",
+  "account": "test01 / ******（或写：需要人工登录一次）",
+  "scope": ["登录后进入订单列表", "列表首屏有数据", "搜索能过滤"],
+  "notInScope": ["审批流（需要审批人手机确认）", "导出（本轮不验证格式）"],
+  "acceptance": "进入列表后能看到第一页 10 条订单，表头含「订单号/状态/创建时间」",
+  "canWriteData": "否：只读验证，不新建/不修改",
+  "rationale": "这次只验证列表页能否正常打开与查询，写入类操作留到下一轮，避免在生产数据上留下脏数据。"
+}
+"""
+
 PLAN = """{
   "schemaVersion": 1,
   "feature": "示例",
@@ -74,6 +86,7 @@ def run(ctx):
 
     from aatpy.core.gen import _evidence_source
     files = {
+        "scope.example.json": SCOPE,
         "pytest.ini": PYTEST_INI,
         "conftest.py": CONFTEST,
         "tests/test_example.py": EXAMPLE_TEST,
