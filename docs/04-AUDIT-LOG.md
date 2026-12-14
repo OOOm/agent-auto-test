@@ -75,7 +75,7 @@
 | `attach` | `do attach`、`login` 续跑/`--save-only` 探测失败 | 当前/目标 URL 或 `null` | `opened` |
 | `close` | `do close`、Python 驱动 `recon` 收尾 | — | — |
 | `click` | `do click` | 元素文字（≤200 字） | `evidence` |
-| `fill` | `do fill` | 标签/标签文本 | **不含 value** |
+| `fill` | `do fill` | 标签/标签文本 | **不含 value**（argv 日志、错误文本同规则） |
 | `press` | `do press` | 键名 | — |
 | `shot` | `do shot`、`recon` | 相对截图路径 | `evidence` |
 | `snapshot` | `do snapshot` | 页面 URL | `count`、`evidence`（不记节点文本） |
@@ -84,11 +84,13 @@
 | `state-apply` | `recon --auth-state`（cli） | auth-state 相对路径 | 不记内容 |
 | `state-save` | `login` 成功、`login --save-only` | 相对保存路径 | 不记内容 |
 | `captcha-shot` | `login` 截验证码 | 验证码选择器 | `evidence` |
-| `login-fill` | `login` 填表 | 选择器 | `field ∈ {user,password,captcha}`；**不含值** |
+| `login-fill` | `login` 填表 | 选择器 | `field ∈ {user,password,captcha}`；**不含值**（错误文本回显 JS 时清洗） |
 | `login-submit` | `login` 点提交 | 提交选择器 | — |
 | `collect` | `recon` | 页面 URL | `count` |
 
 失败约定：动作抛错时先写 `browser.action`（`ok:false`，`error` 截断 ≤300 字），再按命令既有映射抛错（`env.do-failed` / `env.cli-failed` / `env.login-failed` 等）。**不记**：填充值、登录账号/密码、验证码答案、密码/验证码来源、`run-code` 原始 JS、页面节点文本、`state-save` 文件内容、`auth-state.json` 内容。
+
+**错误文本清洗（R1/R2）**：外部 CLI 可能在错误文本里回显 `run-code` 的 JS（里面带填充值）。写 `browser.action.error`、explore `error`、stderr、`--json` 之前，`do fill` 会按本次 fill 的值清洗；`login` 会按本次的**密码、验证码答案、账号**清洗（含 JSON/JS 转义形式）；所有浏览器命令的失败文本还会把 URL 里的凭据参数一并洗掉。`login` 首轮 `question.json` 的 `url` 同样经 `redact_url`。
 
 ### `human.intervention` 词表
 
@@ -102,7 +104,9 @@
 
 ## 运行期证据边界（`run` / `smoke`）
 
-`run` / `smoke` 的用例执行由 Playwright 直接驱动（pytest 或 Node），**不逐动作写 `browser.action`**：执行期证据在 `.aat/runs/<runId>/`（`shots/`、`events/`、`test-results/`、`results.json`），由 `report` 归档进 `test-report/evidence/`。准备步骤（`login` / `recon`）通过 `results.json.setup` + 报告「准备步骤」一节引用它的 `runId` / `browserSessionId`，把「用例用的登录态/事实卡是哪次命令产出的」串起来（见 [`docs/03-DATA-MODEL.md`](03-DATA-MODEL.md)）。
+`run` / `smoke` 的用例执行由 Playwright 直接驱动（pytest 或 Node），**不逐动作写 `browser.action`**：执行期证据在 `.aat/runs/<runId>/`（`shots/`、`events/`、`test-results/`、`results.json`），由 `report` 归档进 `test-report/evidence/`。准备步骤（`login` / `recon`）通过 `results.json.setup` + 报告「准备步骤」一节引用它的 `runId` / `browserSessionId`，把「这轮用例关联的登录态/事实卡是哪次命令产出的」串起来（见 [`docs/03-DATA-MODEL.md`](03-DATA-MODEL.md)）。
+
+> 口径说明（setup 的边界）：`setup.login` 取**项目最近一次**成功 `login` / `login --save-only` 的 `state.json`（不校验本轮是否配置了 `browser.authState`）；`setup.recon` 只收录被 plan 引用到锚点且有 `runId` 的事实卡。它是「最近准备步骤引用」，不是「本轮实际用到的登录态证明」。
 
 ## 必需字段
 
@@ -132,7 +136,8 @@
 - `--password-env` 的变量名 → `***`
 - `--password-selector` / `--captcha-*` 的值 → `***`
 - `--password-stdin` 是布尔 flag：**不会**把它后面的参数当值打码
-- `--user`（账号）按业务数据保留
+- `--user`（账号）按业务数据保留在 `command.start.argv`（DECISION-003；业务数据）；但 `browser.action.error` / `human.intervention` / `question.json` / `state.json` / `--json` / stderr 不含账号
+- `do fill <标签> <值>` 的**值**位置 → `***`（标签保留；与 explore 的 `value:"***"` 一致）
 
 ## 其余内容：默认原样，`redactLogs` 可收紧
 
@@ -187,4 +192,4 @@ AI 辅助测试最难的验收不是"跑通了"，而是"跑通了这件事可�
 
 三种说法的可证伪程度，决定这套东西能不能进生产流程。
 
-> 最后核对：v0.9.0 · 2026-12-14 · 对应 aatpy 21 命令 / 475 测试
+> 最后核对：v0.9.0 · 2026-12-14 · 对应 aatpy 21 命令 / 497 测试

@@ -8,7 +8,7 @@
 ```
 
 - 当前版本 **v0.9.0**（`python3 -m aatpy version`），变更见 [`CHANGELOG.md`](CHANGELOG.md)
-- 唯一实现是 **`aatpy/`**（Python 3.10+）；21 个命令全部已实现，475 项 unittest 全绿，26 个测试文件
+- 唯一实现是 **`aatpy/`**（Python 3.10+）；21 个命令全部已实现，497 项 unittest 全绿，26 个测试文件
 - 第一次用看 [`docs/09-USAGE.md`](docs/09-USAGE.md)；要改工具看 [`docs/08-IMPLEMENTATION.md`](docs/08-IMPLEMENTATION.md)
 
 ## 是什么
@@ -35,11 +35,21 @@
 
 不适合：接口测试、App、性能压测（见「已知限制」）。
 
+## 运行前提（默认 Node 栈）
+
+新建工程默认是 **Node 栈**（`browser.driver=cli` + `runner.kind=playwright-node`），需要：
+
+- **Node.js ≥ 18** 与 **`@playwright/test`**：有网在项目里 `npm i -D @playwright/test`；离线用离线包（随包 `node/node_modules`，含 `@playwright/test` 与 `@playwright/cli`）
+- **系统 Chrome**（或 Edge：把 `.aat/config.json` 的 `browser.channel` 改成 `msedge`）
+- **Python ≥ 3.10**：核心零依赖（`requirements.txt` 为空说明，不需要 pip 装第三方包）
+
+可选 Python 执行器（`runner.kind=pytest` + `browser.driver=pytest`）：`pip install -r requirements-pytest.txt`（清单随技能目录/离线包提供，**需联网或自备 wheels**；离线包默认 Node 栈、不含 Python 栈 wheels）。
+
 ## 30 秒上手
 
 ```bash
-# 1) 环境自检（核心零依赖；Python 执行器另装 requirements-pytest.txt）
-python3 -m aatpy doctor              # 按 runner.kind × browser.driver 校验；exit 3 = 环境不满足，停下来问人
+# 1) 环境自检（doctor 按 runner.kind × browser.driver 报缺件：默认 Node 栈查 Node + @playwright/test + @playwright/cli）
+python3 -m aatpy doctor              # exit 3 = 环境不满足，停下来问人
 ```
 
 ```bash
@@ -66,8 +76,9 @@ python3 -m aatpy pipeline --check    # gen → verify → run → [triage] → r
 自检：
 
 ```bash
-python3 tools/check.py           # 语法编译 + 全部 unittest（475 项）
+python3 tools/check.py           # 语法编译 + 全部 unittest（497 项）
 python3 tools/check_docs.py      # 文档编号/链接/过时说法 + 漂移检查（命令/参数/词表/事件/SKILL/版本）
+python3 tools/check_drift.py     # 只跑漂移检查（代码 vs 契约文档/README/SKILL）
 python3 tools/check_install.py   # 离线包自检（无 dist/ 时跳过）
 python3 tools/check_labels.py    # 标签自检（gh 未登录时跳过）
 python3 -m aatpy version         # 0.9.0 / 21 个命令
@@ -113,6 +124,7 @@ session new ─→ doctor ─→ ingest（有 Excel 时）─→ login（需要�
 ```
 
 - 两个「会话」别混：**工作目录会话** = `session new/adopt`（一次任务一个目录）；**浏览器会话** = `--session <名>` / `browser.cliSession`（默认 `default`，`do`/`login`/`recon` 共用；用完 `do close`）
+- `run --driver node|pytest` 可**显式覆盖**本次执行器选择（`node` 强制 Node、`pytest` 强制 Python）；省略按 `runner.kind`。它只选执行器、不重新生成用例：`--driver pytest` 需要 `runner.kind=pytest` 生成的 `tests/test_*.py`
 - `plan` 是唯一必须人确认的关：`plan lock` 需要先落一条 `scope` 决策（开工 6 问）
 - 会停下来的地方：`doctor`/`run`/`recon` 的退出码 3（环境）、`login` 的退出码 4（读验证码 / 登录超时）、`plan fill` 补不上的锚点（带标注图问人）、`report --check` 不通过
 - 失败定性词表：`A` 用例/锚点 · `B` 断言/产品 · `C` 网络/环境 · `未定性`，以 `aatpy/core/triage.py` 为准
@@ -130,7 +142,7 @@ agent-auto-test/
 │   │                         anchors/clidriver/browser_session/setup_refs/triage…
 │   ├── ingest/               xlsx/docx 零依赖解析（zip + XML）
 │   └── templates/            evidence.py / evidence.ts（拷进项目的证据层模板）
-├── tests-py/                 26 个测试文件、475 项 unittest（离线可跑，不需要浏览器）
+├── tests-py/                 26 个测试文件、497 项 unittest（离线可跑，不需要浏览器）
 ├── docs/                     00–11 文档（本文末有地图）
 ├── scaffold/                 可跑的测试工程样例（demo 站点）
 ├── tools/                    check.py · check_docs.py · check_drift.py · check_labels.py · build_doc.py …
@@ -148,6 +160,8 @@ agent-auto-test/
 - **`recon --auth-state` 只在 `browser.driver=cli` 生效**：`driver=pytest` 时被忽略（既有缺口）。
 - **配置写坏会让所有命令停下**：`.aat/config.json` 不是合法 JSON（或 `browser.cliSession` 不是非空字符串）时，任何命令（含 `version` / `log`）都报 `content.config-bad`（exit 1）——配置在读日志之前加载，所以连日志都没有。修好 JSON 或删掉它用默认值（`--no-log` 能绕过，但不建议）。
 - **`--help` 只打印命令的 name/summary/usage**，不列参数表；参数以 [`docs/02-CLI-CONTRACT.md`](docs/02-CLI-CONTRACT.md) 为准。
+- **`docs/assets/**` 架构图仍为旧版**（v0.3.0 / 17 命令 / 旧测试数 209 / 旧分层）：已登记延后（owner/trigger 见 [`docs/06-ROADMAP.md`](docs/06-ROADMAP.md) 欠账表）；以文字文档为准。
+- **离线 Python 栈需自备 wheels**：`requirements-pytest.txt` 随技能目录/离线包提供，但离线包只带默认 Node 栈的 `node/node_modules`；要离线跑 Python 执行器需另备 wheels（已登记延后）。
 - **只覆盖 Web UI**：接口测试、App、性能压测不在范围内；不支持 `.xls`/`.doc`（97-2003 二进制），请另存为 `.xlsx`/`.docx`。
 - **Windows 上未做完整实测**：离线包按 Windows 打的，第一次跑遇到环境问题请把 `doctor` 原文和窗口截图发回来；普通终端请保持 `PYTHONUTF8=1`（`aatpy.cmd` 已内置）。
 
@@ -155,7 +169,8 @@ agent-auto-test/
 
 - 许可：[`LICENSE`](LICENSE)（MIT）
 - **凭据不进日志、不进证据、不进决策**：URL 的 userinfo（`user:pass@`）一律去掉；query 参数名命中 `token/password/pwd/secret/key/sessionid/cookie/authorization` 时值换成 `***`；字段名命中同一词表整体打码。日志、`support/evidence.py`、`decide` 落盘、`report` 复制证据各洗一遍。
-- **登录凭据**：密码三种来源（`--password-env` / `--password-stdin` / `--password`）与验证码答案不写入 `.aat/logs/`、`.aat/explore/`、`.aat/login/question.json`、`.aat/login/state.json`、`.aat/runs/`、`test-report/`；`command.start.argv` 对 `--password*`/`--captcha*` 打码（`--password-stdin` 不误伤后续参数）；`--json` 不回显密码。
+- **登录凭据**：密码三种来源（`--password-env` / `--password-stdin` / `--password`）与验证码答案不写入 `.aat/logs/`、`.aat/explore/`、`.aat/login/question.json`、`.aat/login/state.json`、`.aat/runs/`、`test-report/`；`command.start.argv` 对 `--password*`/`--captcha*` 打码（`--password-stdin` 不误伤后续参数）；`--json` 不回显密码。`login` 的错误文本（CLI 可能回显 `run-code` JS）在写 `browser.action.error` / `--json` / stderr 前会清洗密码、验证码答案与账号（含 JSON/JS 转义形式）；`question.json` 的 `url` 经凭据脱敏。
+- **`do fill` 的值**：页面收到的才是真实值；`command.start.argv`、`browser.action.error`、explore `error`、stderr、`--json` 里一律打码为 `***`（标签保留）。
 - **仍然不要给密码**：`--user`（账号）、手机号、业务字段按 DECISION-003 默认保留；`ingest` 的 `unmappedValues` 也会把未识别列业务值落进 `.aat/sources/`。开工 6 问里的"怎么登录"只收账号，登录由人在浏览器/环境变量给一次。
 - **业务数据仍可能落盘**：截图是页面原文，事件流里的 URL path 保留（定位需要），失败信息原样保存。`.aat/` 与 `test-report/` 已进 `.gitignore`，但外发（发群、提工单、共享盘）前必须自己审一遍，或开 `guards.redactLogs: true` 收紧日志。
 - `.aat/` 里有登录态线索、验证码截图与页面快照：**不要提交、不要打包外发**；`auth-state.json` 含凭据。
@@ -179,4 +194,4 @@ agent-auto-test/
 | [`CHANGELOG.md`](CHANGELOG.md) | 版本变更（历史与新栈相关的记录都在这里） |
 | [`DELIVERY-PROFILE.md`](DELIVERY-PROFILE.md) | 交付/CI 事实与规则 |
 
-> 最后核对：v0.9.0 · 2026-12-14 · 对应 aatpy 21 命令 / 475 测试
+> 最后核对：v0.9.0 · 2026-12-14 · 对应 aatpy 21 命令 / 497 测试

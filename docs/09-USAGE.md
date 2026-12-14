@@ -343,6 +343,9 @@ Node 栈下 `plan` / `ingest` / `gen` / `verify` / `run` / `report` / `recon` / 
 - **浏览器会话默认保持打开、不自动清理**：`do`/`login`/`recon` 成功与失败都不隐式关闭；用完显式 `aatpy.cmd do close --session <名>`
 - **密码填表时的本机残余**：`--password-env`/`--password-stdin` 不进 shell 历史与审计，但填表时密码仍会经 CLI 子进程参数传递，本机进程列表可见；`--password` 已弃用并打码
 - **`recon --auth-state` 只在 `browser.driver=cli` 生效**；`browser.driver=pytest` 时请用已登录会话（`--session`）
+- **离线 Python 栈需自备 wheels**：`requirements-pytest.txt` 已随包装备，但离线包只带默认 Node 栈的 `node/node_modules`；要离线跑 Python 执行器需另备 wheels（已登记延后，见 [`docs/06-ROADMAP.md`](06-ROADMAP.md) 欠账表）
+- **`docs/assets/**` 架构图仍为旧版**（已登记延后，见 docs/06）；以文字文档为准
+- **错误文本清洗**：CLI 错误回显 `run-code` JS 时，密码/验证码答案/账号与 URL 凭据参数在进日志、`--json`、stderr 前会清洗为 `***`；`do fill` 的值在 argv 日志里也打码
 - **Excel 用例表导入后**，AI 会整理成清单给你确认，这一步没法全自动；未识别列（如「通过标准」「二级菜单（功能名）」）的值会保留在 `cases[].unmappedValues`（业务数据，外发前自审）
 - 只管 Web 页面；接口、App、压测不在范围内
 
@@ -383,4 +386,4 @@ aatpy.cmd pipeline --check                :: 一条命令：gen → verify → r
 
 退出码：`0` 通过 · `1` 内容不达标 · `2` 用法错 · `3` 环境问题 · `4` 需要人工（`login` 的待验证码 `human.captcha-required` / 登录超时 `human.login-timeout`）。
 
-> 最后核对：v0.9.0 · 2026-12-14 · 对应 aatpy 21 命令 / 475 测试
+> 最后核对：v0.9.0 · 2026-12-14 · 对应 aatpy 21 命令 / 497 测试

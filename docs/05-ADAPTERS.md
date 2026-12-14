@@ -14,7 +14,7 @@
 | 输入解析 | 零依赖 zip + XML 解 `.xlsx` / `.docx` | 无（`zipfile` + `xml.etree`） |
 
 所以本文不是"adapter 接口文档"，而是**当前两套栈的落点与换栈时要动哪些文件、动完怎么验收**。
-新建工程默认 `browser.driver=cli` + `runner.kind=playwright-node`（公司机被应用控制拦 `greenlet` 时也能用）；Python 栈把两项都改成 `pytest` 并装 `requirements-pytest.txt`。`doctor` 按 `runner.kind` × `browser.driver` 校验依赖（见 [`docs/02-CLI-CONTRACT.md`](02-CLI-CONTRACT.md) 的 doctor 矩阵）。
+新建工程默认 `browser.driver=cli` + `runner.kind=playwright-node`（公司机被应用控制拦 `greenlet` 时也能用）。**默认 Node 栈前提**：Node.js ≥ 18 + `@playwright/test`（有网在项目里 `npm i -D @playwright/test`；离线包随包 `node/node_modules`，含 `@playwright/test` 与 `@playwright/cli`）+ 系统 Chrome/Edge。Python 栈把 `browser.driver` 与 `runner.kind` 都改成 `pytest`，并 `pip install -r requirements-pytest.txt`（清单随技能目录/离线包提供，但依赖需联网或自备 wheels；离线包默认 Node 栈、不含 Python 栈 wheels）。`run --driver node|pytest` 可显式覆盖本次执行器选择。`doctor` 按 `runner.kind` × `browser.driver` 校验依赖（见 [`docs/02-CLI-CONTRACT.md`](02-CLI-CONTRACT.md) 的 doctor 矩阵）。
 
 ## 哪些模块与栈无关（换栈时不要碰）
 
@@ -81,7 +81,7 @@
 没有 adapter 契约测试。改完按这个顺序验：
 
 ```bash
-python3 tools/check.py          # 475 项 unittest（改到哪个模块就同步改它的测试）
+python3 tools/check.py          # 497 项 unittest（改到哪个模块就同步改它的测试）
 python3 tools/check_docs.py     # 文档 + 漂移检查（命令/参数/词表/事件/SKILL/版本）
 python3 -m aatpy version        # 21 个命令仍然齐全
 cd <一个临时工程>
@@ -101,4 +101,4 @@ python3 -m aatpy report --check # 闸门仍然拦得住
 
 静默降级是审计的天敌：日志与产物里看不出差别，结论就没法信。
 
-> 最后核对：v0.9.0 · 2026-12-14 · 对应 aatpy 21 命令 / 475 测试
+> 最后核对：v0.9.0 · 2026-12-14 · 对应 aatpy 21 命令 / 497 测试

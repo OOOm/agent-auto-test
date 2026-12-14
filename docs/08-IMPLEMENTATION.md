@@ -58,7 +58,7 @@ agent-auto-test/
 │   └── templates/
 │       ├── evidence.py        拷进项目的证据层（shot / _Collector / install）
 │       └── evidence.ts        Node 执行器的证据层（shot 等）
-├── tests-py/                  26 个测试文件，475 项 unittest（离线可跑）
+├── tests-py/                  26 个测试文件，497 项 unittest（离线可跑）
 ├── docs/                      00–11 + assets/
 ├── scaffold/                  可跑的示例工程（本地 demo 站点 + 用例）
 ├── tools/                     check.py · check_docs.py · check_drift.py · check_labels.py
@@ -70,7 +70,7 @@ agent-auto-test/
 └── LICENSE                    MIT
 ```
 
-`docs/`、`scaffold/`、`tests-py/` 属于本仓库，不进安装产物；`install` 复制 `aatpy/`、技能说明（内嵌 `SKILL_MD`）与 `requirements.txt` / 使用说明（USAGE）/ 数据模型（DATA-MODEL）/ 命令行契约（CLI-CONTRACT）（存在时）。
+`docs/`、`scaffold/`、`tests-py/` 属于本仓库，不进安装产物；`install` 复制 `aatpy/`、技能说明（内嵌 `SKILL_MD`）与 `requirements.txt` / `requirements-pytest.txt` / 使用说明（USAGE）/ 数据模型（DATA-MODEL）/ 命令行契约（CLI-CONTRACT）（存在时）。
 
 ## 依赖规则
 
@@ -163,7 +163,7 @@ def render(data) -> str:       # 可选；没有就退回 indent=2 的 JSON
 | `tools/check_labels.py` | `.github/labels.yml` 与远端标签比对（`gh` 未登录时跳过） |
 | `tools/build_doc.py` | 把 `docs/*.md` 合成单文件 HTML（`docs/agent-auto-test-设计文档.html`，gitignore） |
 | `tools/render_arch.py` | 生成 `docs/assets/arch-*.svg` 与 `architecture.html` |
-| `tools/build-offline-bundle.py` | 打 Windows 离线包（venv + wheels + `install.cmd`/`aatpy.cmd`） |
+| `tools/build-offline-bundle.py` | 打 Windows 离线包（venv + 随包 `node/` + `requirements-pytest.txt` + `install.cmd`/`aatpy.cmd`；默认 Node 栈，文案与 IT 白名单对齐 Node 栈） |
 | `tools/make-fixtures.py` | 生成 `test/fixtures/svn-repo` 的样例 Excel/Word |
 
 `package.json` 里的 `npm run check` 只是串起前三个脚本，脚本体全是 `python3 …`。
@@ -197,28 +197,28 @@ def render(data) -> str:       # 可选；没有就退回 indent=2 的 JSON
 | 文件 | 测什么 | 需要浏览器 |
 |---|---|---|
 | `test_audit.py` | 日志字段、run-id、脱敏、`--json` 与 `--no-log` | 否 |
-| `test_redact.py` | URL userinfo / 凭据参数 / 文本内 URL | 否 |
+| `test_redact.py` | URL userinfo / 凭据参数 / 文本内 URL；R1 错误文本清洗（原样+JSON/JS 转义+URL）与 `scrub_exception` | 否 |
 | `test_plan.py` | lint 规则、lock、坏 JSON、schema 过新、草稿映射与分类推断 | 否 |
 | `test_gen.py` | 代码生成、幂等、dry-run、manifest | 否 |
 | `test_verify.py` | 五类违规、无清单报错、`forbidPatterns` | 否 |
 | `test_runner.py` | 拼命令、解析报告、trace 归档、指纹 | 否 |
-| `test_run.py` | 空跑拦截、pytest 退出码、证据聚合 | 否（pytest 用假进程） |
+| `test_run.py` | 空跑拦截、pytest 退出码、证据聚合；G2 `--driver` 双向覆盖与非法值 | 否（pytest 用假进程） |
 | `test_triage.py` | 规则命中、apply 只认本轮、决策落盘 | 否 |
 | `test_report.py` | 九条闸门、markdown 渲染、HTML、证据复制 | 否 |
 | `test_evidence.py` | 截图索引、事件脱敏、caseId 归一 | 否 |
 | `test_ingest.py` | probe/落盘、坏文件、警告码、CLI 退出码 | 否 |
 | `test_session.py` | 建目录、命名归一、已存在、提示 | 否 |
-| `test_commands.py` | init/install/log/replay 等命令级行为 | 否 |
-| `test_browser_session.py` | resolve_session / browserSessionId / BrowserAudit / redact_argv / --no-log | 否 |
-| `test_browser_commands.py` | 假 CLI 端到端：会话/弹窗/登录续跑/审计链/setup/报告（`fake_cli.py`） | 否 |
+| `test_commands.py` | init/install/log/replay 等命令级行为；R3 install 复制 `requirements-pytest.txt`、资产清单、`render` 文案 | 否 |
+| `test_browser_session.py` | resolve_session / browserSessionId / BrowserAudit / redact_argv（含 `do fill` 位置值打码）/ --no-log | 否 |
+| `test_browser_commands.py` | 假 CLI 端到端：会话/弹窗/登录续跑/审计链/setup/报告；R1/R2 错误回显清洗、`do fill` argv 打码、N3 question URL 脱敏（`fake_cli.py`） | 否 |
 | `test_asserts_multi.py` | 断言数组、contains/notContains、custom language、双渲染器、闸门、旧 plan hash | 否 |
-| `test_doctor_matrix.py` | runner.kind × browser.driver 矩阵、缺件、未知值、真实探针行为 | 否 |
+| `test_doctor_matrix.py` | runner.kind × browser.driver 矩阵、缺件、未知值、真实探针行为；R3 fix 文案（Node 栈 vs 离线 Python 栈） | 否 |
 | `test_drift.py` | 漂移检查 0 错误 + 9 类文档变异拦截 + check_docs 集成 | 否 |
 | `test_clidriver.py` | CLI 驱动原语（current_url/is_open/navigate/dialog/storageState） | 否（mock 子进程） |
 | `test_node_mode.py` | Node 渲染器、custom js、报告归一 | 否 |
 | `test_match.py` / `test_net.py` | 步骤匹配、探活 | 否（net 用本地假服务器） |
 | `test_p1b.py` | 错误路径专项：错误码/退出码/参数白名单/坏配置与坏事实卡/decide 脱敏 | 否 |
-| `test_dist.py` | 离线包结构检查（无 zip 时跳过） | 否 |
+| `test_dist.py` | 离线包结构检查（无 zip 时跳过）；R3 `requirements-pytest.txt` 必备；G4 打包文案对齐 Node 栈 | 否 |
 
 **离线可跑是硬约束**：`python3 tools/check.py` 不许依赖网络、浏览器、Node 或第三方依赖；浏览器命令用 `tests-py/fake_cli.py`（独立进程、状态落 JSON）模拟 `@playwright/cli`，doctor 探针全部可注入。真实 `@playwright/cli` + Chrome、真实 `run`/`smoke` 与 Windows 真机没有自动化覆盖——见 [`docs/06-ROADMAP.md`](06-ROADMAP.md) 的欠账表与 [`docs/11-FIELD-FEEDBACK.md`](11-FIELD-FEEDBACK.md)。
 
@@ -230,8 +230,8 @@ def render(data) -> str:       # 可选；没有就退回 indent=2 的 JSON
 4. `aatpy/cli/args.py`：`COMMAND_FLAGS` 加一行白名单（否则任何 `--x` 都会被当成未知参数）
 5. `tests-py/test_commands.py`（或新文件）：至少一条命令级行为测试
 6. [`docs/02-CLI-CONTRACT.md`](02-CLI-CONTRACT.md) 与 [`README.md`](../README.md) 的命令表
-7. `README.md` 与本文里的"21 个命令 / 475 测试 / 26 个测试文件"数字（`tools/check_docs.py` 会报错对账）
+7. `README.md` 与本文里的"21 个命令 / 497 测试 / 26 个测试文件"数字（`tools/check_docs.py` 会报错对账）
 8. 跑 `python3 tools/check_docs.py` 与 `python3 tools/check_drift.py`：命令表/参数白名单/词表/事件/关键章节词/版本页脚必须与代码一致
 9. 加断言/动作/事件/参数时，同步 `docs/02`（参数白名单与章节）、`docs/03`（断言/动作表）、`docs/04`（事件表）与内嵌 `SKILL_MD`
 
-> 最后核对：v0.9.0 · 2026-12-14 · 对应 aatpy 21 命令 / 475 测试
+> 最后核对：v0.9.0 · 2026-12-14 · 对应 aatpy 21 命令 / 497 测试

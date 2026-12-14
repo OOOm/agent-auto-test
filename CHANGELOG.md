@@ -61,7 +61,7 @@
 - 内嵌 `SKILL_MD`：21 命令、断言/动作块、GBK/`PYTHONUTF8=1`、doctor 矩阵、登录续跑与密码来源、会话/弹窗、审计、ingest 单文件与 `unmappedValues`
 - 修正既有漂移：17 vs 21 命令、`docs/02` 缺 `do`/`login`/`smoke`/`status` 章节、退出码 4「无产出」、`run 尚在迁移`、`recon` 探不了登录页、`@playwright/test` 被误判 DANGER 等
 - 版本号：`aatpy` / `package.json` / `pyproject.toml` → `0.9.0`；`package.json` 增 `drift:check` 脚本；`package-lock.json` 保持不动（不在本 PR 范围）
-- 测试：从 310 项增到 475 项（26 个测试文件），新增 `fake_cli.py`（离线假 `@playwright/cli`）、`test_browser_session.py`、`test_browser_commands.py`、`test_asserts_multi.py`、`test_doctor_matrix.py`、`test_drift.py`；doctor 测试全部改为可注入/离线
+- 测试：从 310 项增到 497 项（26 个测试文件），新增 `fake_cli.py`（离线假 `@playwright/cli`）、`test_browser_session.py`、`test_browser_commands.py`、`test_asserts_multi.py`、`test_doctor_matrix.py`、`test_drift.py`；doctor 测试全部改为可注入/离线
 
 ### 行为变化与升级提示
 
@@ -75,6 +75,20 @@
 - **`ingest --source <单个文件>`** 是唯一单文件入口（不新增 `--file`）
 - **`login` 的 `human.captcha-required` / `human.login-timeout` 是退出码 4 的实际产出口**
 - 旧 `question.json` / 旧 `results.json`（无 `setup`）/ 旧日志（无浏览器字段）保持可读
+
+### PR #94 审查修补（REVISE → 修复，2026-12-14）
+
+首轮 Code Review 提出 R1–R3 required changes 与 DOC-SYNC G1–G6；修复如下：
+
+- **R1 登录错误文本清洗（安全）**：外部 CLI 可能把 `run-code` 的 JS 原样回显到 stderr（含密码/验证码答案/账号）。现在 `login` 在写 `browser.action.error`、explore `error`、stderr、`--json` 前，按本次运行的密码、验证码答案、账号（原样 + JSON/JS 转义形式）清洗为 `***`，并脱敏 URL 凭据参数；`_fill`/`_submit`/`_save_state`/`_probe_session`/`open`/轮询/外层异常统一走清洗（保留 `code`/`fix`/退出码）。账号按 DECISION-003 仍保留在 `command.start.argv`（业务数据），但不出现在错误载荷/`--json`/stderr/`question.json`/`state.json`；`question.json` 的 `url` 也改为脱敏（N3）。新增首次登录 / 验证码续跑 / 账号 fill 失败 / 提交失败回归（fake CLI 回显 JS，含引号与反斜杠转义）。
+- **R2 `do fill` 值打码（安全）**：`do fill <标签> <值>` 的值位置在 `command.start.argv` 打码为 `***`（支持 flag 任意位置；标签保留），失败时 CLI 回显的 JS 同样清洗后再写 `browser.action.error`/explore `error`/stderr/`--json`；`docs/02`、`docs/03`、`docs/04`、README、SKILL 同步。
+- **R3 `requirements-pytest.txt` 随包（打包）**：`install` 复制该清单（缺失 → `content.source-missing`）、离线包构建脚本复制它、`check_install.REQUIRED` 与 `check_dist.REQUIRED` 校验它（技能目录也校验）；`SKILL_MD` 的声称与产物一致。`install.render`、`doctor`/`recon`/`gen_node`/`run` 的 fix 文案改为准确口径：默认 Node 栈（`browser.driver=cli` + `runner.kind=playwright-node`）不需要 greenlet、离线包只带 Node 栈 `node/`；Python 栈依赖 `requirements-pytest.txt`，需联网或自备 wheels（离线包默认不装、不含其 wheels）。新增静态/复制/缺失测试。
+- **G2 `run --driver` 语义对齐**：实现文档承诺——`--driver pytest` 强制 Python 执行器、`--driver node` 强制 Node 执行器、省略按 `runner.kind`；非法/无值 → `usage.bad-value`（在创建 run 目录前拦下）。`docs/02` 补充「只选执行器、不重新生成用例」的配对说明；`test_run.py` 增两向覆盖与非法值测试。
+- **G3 README 前提与自检**：补默认 Node 栈前置（Node.js ≥ 18 + `@playwright/test`，有网 `npm i -D @playwright/test` / 离线包随包 `node/`）；自检块单列 `python3 tools/check_drift.py`；`docs/05`/`docs/09` 同步。
+- **G4 离线包文案**：`build-offline-bundle.py` 生成的 `install.cmd`、`IT-WHITELIST.md`、`README-offline.md` 改为 Node 栈优先（默认栈不需要 greenlet/IT 放行；greenlet 仅 Python 栈需要），README 写明 Node 前提与 `requirements-pytest.txt`；`test_dist.py` 静态校验。
+- **G6 顺手修复**：`--save-only` 互斥补 `--password-selector`；`docs/02` 错误码总表补 `env.do-failed` / `env.login-failed`、修正 `env.node-timeout`、Node 命令示例补 `npx playwright test` 回退、install 技能说明措辞；N1（`do attach`/`login` 错误码映射）与 N2（`setup.login` 口径）文档写明。
+- **G5 登记延后（未修，不冒充已修）**：`docs/assets/**` 旧图与 `tools/render_arch.py` 过期、离线 Python 栈 wheels、`check_drift` 语义覆盖、`setup.login` 口径登记在 [`docs/06-ROADMAP.md`](docs/06-ROADMAP.md)「已登记延后（owner + trigger）」；`docs/00`/`docs/02`/README 明示以文字为准。
+- 测试：475 → 497 项（26 个测试文件），全绿；新增 `test_redact.ScrubTest`、`test_browser_session` argv 打码、`test_browser_commands` R1/R2/N3、`test_run.RunDriverOverrideTest`、`test_commands`/`test_dist` R3/G4、`test_doctor_matrix`/`test_cli` R3 文案断言。
 
 ## v0.8.0（2026-12-14）· 公司机 9 条问题里的 6 个工具 bug
 

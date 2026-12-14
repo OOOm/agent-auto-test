@@ -24,6 +24,7 @@ AI 做自动化测试翻车，几乎不是"不会写 Playwright 代码"，而是
 
 图：[`assets/arch-layers.svg`](assets/arch-layers.svg)（分层）、[`assets/arch-flow.svg`](assets/arch-flow.svg)（一条命令的数据流）、[`assets/arch-stages.svg`](assets/arch-stages.svg)（流水线）。
 三张图由 `python3 tools/render_arch.py` 生成，与 [`docs/08-IMPLEMENTATION.md`](08-IMPLEMENTATION.md) 同源。
+> ⚠️ 已知延后：`docs/assets/**` 三张图仍是旧版生成物（v0.3.0 / 17 命令 / 旧测试数 209 / 旧分层），`render_arch.py` 文案也未更新；已登记在 [`docs/06-ROADMAP.md`](06-ROADMAP.md) 欠账表（owner + trigger），本 PR 未重跑图源。以本文文字与 [`docs/08-IMPLEMENTATION.md`](08-IMPLEMENTATION.md) 为准。
 
 ```
 ┌──────────────────────────────────────────────────────────────┐
@@ -46,7 +47,7 @@ AI 做自动化测试翻车，几乎不是"不会写 Playwright 代码"，而是
 │             + 仓库根 scaffold/（可跑的 demo 工程，验收用）        │
 ├──────────────────────────────────────────────────────────────┤
 │ 5. tests-py  tests-py/test_*.py                               │
-│             475 项 unittest，离线可跑，不需要浏览器/Node          │
+│             497 项 unittest，离线可跑，不需要浏览器/Node          │
 └──────────────────────────────────────────────────────────────┘
 ```
 
@@ -144,4 +145,4 @@ AI 做自动化测试翻车，几乎不是"不会写 Playwright 代码"，而是
 
 **为什么规则只做候选。** 规则会变（今天要求断言金额，明天要求断言审批流），写在 `aatpy/core/triage.py` 的 `RULES` 里改一次就生效；但最终定性仍由 `decide` 记录人的判断——命令提供证据，人给结论，日志留痕。
 
-> 最后核对：v0.9.0 · 2026-12-14 · 对应 aatpy 21 命令 / 475 测试
+> 最后核对：v0.9.0 · 2026-12-14 · 对应 aatpy 21 命令 / 497 测试
