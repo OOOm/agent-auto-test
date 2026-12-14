@@ -11,7 +11,7 @@ from pathlib import Path
 
 from aatpy.core import runner
 from aatpy.core.config import load_config
-from aatpy.core.errors import EXIT, env
+from aatpy.core.errors import EXIT, content, env
 from aatpy.core.facts import load_facts
 from aatpy.core.plan import PlanError, load_plan
 
@@ -20,6 +20,28 @@ meta = {"name": "run", "summary": "执行用例并归一结果", "usage": "aatpy
 
 def _run_id() -> str:
     return datetime.now().strftime("%Y%m%d-%H%M%S") + "-" + "".join(random.choices(string.hexdigits.lower()[:16], k=4))
+
+
+PYTEST_EXIT_WHY = {2: "被中断", 3: "内部错误", 4: "用法错误", 5: "没有收集到用例"}
+
+
+def _collect_error(rc: int, smoke: bool, stderr: str) -> dict | None:
+    """pytest 退出码 != 0/1（0 正常、1 有用例失败）都是"这一轮没跑成"。"""
+    if rc in (0, 1):
+        return None
+    why = PYTEST_EXIT_WHY.get(rc, "非预期退出码")
+    message = f"pytest 退出码 {rc}（{why}）"
+    if rc == 5 and smoke:
+        message += "：-m smoke 没有匹配到用例，先确认 plan 的 tags 含 @smoke 并重跑 aatpy gen"
+    return {"exitCode": rc, "message": message, "stderr": (stderr or "")[-800:]}
+
+
+def _no_tests_error(rc: int, smoke: bool, stderr: str) -> dict:
+    """退出码 0/1 但收集到 0 条用例：同样是空跑，不能算成功。"""
+    message = "pytest 收集到 0 条用例（一条都没跑）"
+    if smoke:
+        message += "：-m smoke 没有匹配到用例，先确认 plan 的 tags 含 @smoke 并重跑 aatpy gen"
+    return {"exitCode": rc, "message": message, "stderr": (stderr or "")[-800:]}
 
 
 def _evidence(run_dir: Path) -> dict:
@@ -85,13 +107,18 @@ def run(ctx):
                                "AAT_EVIDENCE_DIR": str(run_dir / "events")})
     duration_ms = int((time.time() - started) * 1000)
 
+    collect_error = _collect_error(proc.returncode, bool(flags.get("smoke")), proc.stderr)
     if not report_path.exists():
-        raise env("pytest 没有产出 JSON 报告（没装 pytest-json-report？）",
-                  code="env.run-report-missing",
-                  fix="离线包应含 pytest-json-report；确认 pytest 参数没被 conftest 改掉",
-                  detail={"stderr": proc.stderr[-800:]})
-
-    parts = runner.parse_parts(report_path, plan)
+        if collect_error is None:
+            raise env("pytest 没有产出 JSON 报告（没装 pytest-json-report？）",
+                      code="env.run-report-missing",
+                      fix="离线包应含 pytest-json-report；确认 pytest 参数没被 conftest 改掉",
+                      detail={"exitCode": proc.returncode, "stderr": proc.stderr[-800:]})
+        parts = {"cases": [], "summary": {"total": 0, "passed": 0, "failed": 0, "skipped": 0, "flaky": 0}}
+    else:
+        parts = runner.parse_parts(report_path, plan)
+    if collect_error is None and parts["summary"]["total"] == 0:
+        collect_error = _no_tests_error(proc.returncode, bool(flags.get("smoke")), proc.stderr)
     runner.collect_traces(artifacts, parts["cases"])
     evidence = _evidence(run_dir)
     for c in parts["cases"]:
@@ -116,7 +143,15 @@ def run(ctx):
         "summary": parts["summary"],
         "cases": parts["cases"],
     }
+    if collect_error is not None:
+        doc["collectError"] = collect_error
     (run_dir / "results.json").write_text(json.dumps(doc, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
+
+    if collect_error is not None:
+        raise content(f"pytest 没有跑出结果：{collect_error['message']}", code="content.run-failed",
+                      fix="检查 tests/ 下是否有用例；用 --smoke 时确认 plan 的 tags 含 @smoke 且已重跑 aatpy gen",
+                      detail={"runId": run_id, "exitCode": proc.returncode,
+                              "results": f".aat/runs/{run_id}/results.json"})
 
     failed = doc["summary"]["failed"]
     return {"data": {"runId": run_id, "summary": doc["summary"],

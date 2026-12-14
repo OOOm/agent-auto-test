@@ -3,7 +3,8 @@
 与 Node 版 `agent-auto-test/src/core/audit.mjs` 同形状（见 docs/04-AUDIT-LOG.md）：
 
   1. 每条事件带 runId + seq（从 1 连续），缺号即"有事件没落盘"，视为损坏
-  2. 默认写原样（DECISION-003，测试环境）；只有显式 redact 时才裁剪
+  2. 凭据始终脱敏（URL userinfo、password/token 等字段），不依赖 redact 开关；
+     其余内容默认原样（DECISION-003，测试环境），只有显式 redact 时才整体裁剪
   3. 无论是否 redact，单条字符串超过 2KB 都截断，防一次事件把日志撑爆
 
 日志落到 `<root>/.aat/logs/<runId>.jsonl`；`--no-log` 时不创建 logger（由 cli 决定）。
@@ -19,6 +20,7 @@ from pathlib import Path
 from urllib.parse import parse_qsl, urlsplit
 
 from aatpy.core.paths import logs_dir
+from aatpy.core.redact import redact_record
 
 REDACT_KEY = re.compile(r"token|password|passwd|secret|authorization|cookie|session", re.I)
 MAX_STR = 2048
@@ -100,8 +102,9 @@ class Logger:
 
     def _write(self, event: str, data: dict | None = None) -> dict:
         self._seq += 1
-        # 先脱敏再截断：无论是否 redact，单条字符串都受 2KB 上限约束（见文件头第 3 条）
-        clean = truncate(redact(data or {})) if self.redact else truncate(data or {})
+        # 先脱敏再截断：凭据始终洗掉；redact 开关只影响"其余内容是否整体裁剪"
+        data = redact_record(data or {})
+        clean = truncate(redact(data)) if self.redact else truncate(data)
         record = {
             "ts": datetime.now().astimezone().isoformat(timespec="milliseconds"),
             "runId": self.run_id,

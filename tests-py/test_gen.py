@@ -56,6 +56,23 @@ class FilesTest(unittest.TestCase):
         self.assertIn('shot(page, "CASE-01", 1', spec)
         self.assertIn("support/evidence.py", files)
 
+    def test_smoke_tag_gets_one_marker(self):
+        import copy
+        plan = copy.deepcopy(PLAN)
+        plan["cases"][0]["tags"] = ["@smoke", "@smoke"]  # 重复 tag 也只打一次
+        plan["cases"].append({
+            "id": "CASE-02", "title": "非冒烟", "priority": "P1", "tags": ["@regression"],
+            "steps": [{"action": "click", "anchorId": "anchor-1"}],
+            "assert": {"type": "visible", "anchorId": "anchor-2"},
+        })
+        spec = {f["path"]: f["content"] for f in plan_files(plan, FACTS)}["tests/test_登录与任务列表.py"]
+        self.assertEqual(spec.count("@pytest.mark.smoke"), 1, spec)
+        lines = spec.splitlines()
+        idx = next(i for i, line in enumerate(lines) if line == "@pytest.mark.smoke")
+        self.assertTrue(lines[idx + 1].startswith("def test_case_01"), lines[idx:idx + 2])
+        case2 = next(i for i, line in enumerate(lines) if line.startswith("def test_case_02"))
+        self.assertEqual(lines[case2 - 1], "", "非 @smoke 用例不应带 smoke 标记")
+
     def test_write_files_refreshes_own_output_but_not_hand_edits(self):
         with tempfile.TemporaryDirectory() as d:
             root = Path(d)

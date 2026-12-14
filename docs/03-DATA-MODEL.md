@@ -207,6 +207,14 @@
 
 失败用例额外带 `error: { message, stackFirstLine, signature }`。`signature` 是去除数字/路径/耗时后的错误指纹，用于"同一处反复挂"的聚类。
 
+pytest 没跑成（退出码不是 0/1，或收集到 0 条用例）时，额外带 `collectError`：
+
+```json
+{ "collectError": { "exitCode": 5, "message": "pytest 退出码 5（没有收集到用例）", "stderr": "…" } }
+```
+
+`run` 此时以 `content.run-failed`（退出码 1）结束，**空跑不算成功**；`--smoke` 下 0 条会额外提示检查 `tags` 里的 `@smoke`。
+
 ### run 目录里的证据
 
 一次运行除 `results.json` 外，还可能带这些（**仅 adapter 声明 `capability.evidence` 时**）：
@@ -238,8 +246,8 @@
 }
 ```
 
-顶层 `evidence: { enabled, source }` 表示这一轮**是否采集了证据**——交付闸门读它，
-而不是读某个用例上有没有截图（否则换栈后闸门会静默失效）。
+顶层 `evidence: { enabled, source }` 表示这一轮**是否采集了证据**；交付闸门另有一条独立规则：
+失败用例必须带截图，`enabled=false` 不豁免（关掉采集不能把失败洗成通过）。
 
 证据格式版本在生成物里：`support/evidence.ts` 导出 `EVIDENCE_VERSION`，每条记录带 `schemaVersion`。
 
@@ -275,6 +283,17 @@
 ```
 
 `class` ∈ `A|B|C|未定性`。规则初判与模型定性的**分歧**要保留（`ruleHits` + `decisionId`），这是日后调规则的数据来源。
+
+### 定性词表（A / B / C）
+
+**以此表为准**——实现见 `aatpy/core/triage.py` 的 `RULES`，`docs/09` 只是面向用户的解释。
+
+| class | 含义 | 典型触发（规则） | 处理 |
+|---|---|---|---|
+| `A` | 用例/锚点问题（定位器失效） | `strict mode violation`、`locator not found`、`resolved to 0 elements` | 改用例或锚点，别急着提缺陷 |
+| `B` | 断言不通过 / 接口业务错误（可能是产品缺陷） | `expect(...)` 不通过、接口业务错误码、`data=null` | 手工复现；同样失败就提缺陷单，测试保留红 |
+| `C` | 网络/限流/超时（环境问题） | `net::ERR_*`、`429/502/503`、超时且没有请求记录 | 排查环境后重跑 |
+| `未定性` | 人还没点头 | 无决策或决策不合法 | 补 `aat decide`，闸门会拦 |
 
 ## decision（`.aat/decisions/<kind>-<id>.json`）
 

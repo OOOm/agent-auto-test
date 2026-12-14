@@ -4,16 +4,53 @@
 1. 证据是记录，不是断言：写证据失败绝不让用例失败
 2. 有上限：事件最多 3000 条，文本截断
 3. 只在真有事件时才落文件，不留空 JSONL
+4. 凭据不过夜：写盘前去掉 URL userinfo、把 token/password 等参数值换成 `***`
 """
 import json
 import os
 import pathlib
 import re
 import time
+from urllib.parse import unquote_plus, urlsplit, urlunsplit
 
 EVIDENCE_VERSION = 1
 MAX_EVENTS = 3000
 API_RE = re.compile(r"/(?:api|graphql|rpc)/")
+SENSITIVE_PARAMS = frozenset({
+    "token", "access_token", "password", "pwd", "secret", "key",
+    "sessionid", "cookie", "authorization",
+})
+URL_RE = re.compile(r"https?://[^\s\"'<>]+", re.I)
+
+
+def _redact_query(query: str) -> str:
+    out = []
+    for seg in query.split("&"):
+        if not seg:
+            continue
+        raw_key, eq, _ = seg.partition("=")
+        key = unquote_plus(raw_key).strip().lower()
+        out.append(f"{raw_key}=***" if (eq and key in SENSITIVE_PARAMS) else seg)
+    return "&".join(out)
+
+
+def redact_url(url: str) -> str:
+    """去 userinfo + query 参数名级脱敏；path 不动（路径本身是定位信息）。"""
+    try:
+        parts = urlsplit(url)
+    except ValueError:
+        return "***"
+    netloc = parts.netloc.rpartition("@")[2]
+    if parts.scheme and not netloc:
+        return "***"  # 有 scheme 没 host，解析不了
+    return urlunsplit((parts.scheme, netloc, parts.path, _redact_query(parts.query), parts.fragment))
+
+
+def redact_text(text: str) -> str:
+    """console/pageerror 文本里出现的 URL 也按同一套规则洗。"""
+    if not isinstance(text, str) or "://" not in text:
+        return text
+    return URL_RE.sub(lambda m: redact_url(m.group(0)), text)
 
 
 def _dirs():
@@ -63,14 +100,15 @@ class _Collector:
             self.events.append({"schemaVersion": EVIDENCE_VERSION, "t": int(time.time() * 1000), **ev})
 
     def _on_console(self, msg):
-        self._push(kind="console", type=msg.type, text=str(msg.text)[:500])
+        self._push(kind="console", type=msg.type, text=redact_text(str(msg.text))[:500])
 
     def _on_pageerror(self, err):
-        self._push(kind="pageerror", text=str(err)[:1000])
+        self._push(kind="pageerror", text=redact_text(str(err))[:1000])
 
     def _on_request(self, req):
         if req.resource_type in ("xhr", "fetch"):
-            self._push(kind="request", method=req.method, url=req.url[:500])
+            # 落盘前脱敏：token/password 等参数值换 ***，userinfo 去掉
+            self._push(kind="request", method=req.method, url=redact_url(str(req.url))[:500])
 
     def write(self, case_id: str) -> None:
         if not self.events:
