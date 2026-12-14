@@ -67,7 +67,7 @@ class SessionNewTest(unittest.TestCase):
         r = new_session(self.root)
         session_dir = Path(r["data"]["path"])
         init_target = self.root / "plain-init"
-        init_r = init_cmd.run(ctx(self.root, sub=None, flags={"dir": str(init_target)}))
+        init_r = init_cmd.run(ctx(self.root, sub=None, flags={"dir": str(init_target)}, positional=["init"]))
         self.assertEqual(r["data"]["written"],
                          [w for w in init_r["data"]["written"]] + [".aat/session.json"])
         self.assertEqual(set(init_cmd.scaffold_files()),

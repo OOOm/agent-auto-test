@@ -1,5 +1,7 @@
 """log / replay / init / install / recon 的离线测试。"""
 import json
+import subprocess
+import sys
 import tempfile
 import unittest
 from pathlib import Path
@@ -9,6 +11,13 @@ from aatpy.cli.commands import install as install_cmd
 from aatpy.cli.commands import log as log_cmd
 from aatpy.cli.commands import replay as replay_cmd
 from aatpy.core.anchors import dedupe, to_anchor
+
+ROOT = Path(__file__).resolve().parents[1]
+
+
+def run_cli(args, cwd):
+    return subprocess.run([sys.executable, "-m", "aatpy", *args], cwd=cwd, capture_output=True, text=True,
+                          env={"PYTHONPATH": str(ROOT), "PATH": "/usr/bin:/bin:/usr/local/bin"})
 
 
 def ctx(root, **kw):
@@ -133,6 +142,26 @@ class InitInstallTest(unittest.TestCase):
         dest = self.root / "skills"
         install_cmd.run(ctx(self.root, flags={"to": str(dest), "name": "agent-auto-test"}))
         self.assertTrue((dest / "agent-auto-test" / "aatpy" / "__init__.py").exists())
+
+
+class InitCliTest(unittest.TestCase):
+    """P1-10：aatpy init my-e2e 必须 exit 2，不许静默在当前目录初始化。"""
+
+    def test_positional_is_rejected_and_cwd_not_polluted(self):
+        with tempfile.TemporaryDirectory() as d:
+            r = run_cli(["init", "my-e2e"], d)
+            self.assertEqual(r.returncode, 2, r.stderr)
+            self.assertIn("usage.unexpected-arg", r.stderr)
+            self.assertIn("--dir", r.stderr, "fix 要写清正确的用法")
+            self.assertFalse((Path(d) / "pytest.ini").exists(), "不许在当前目录初始化")
+            self.assertFalse((Path(d) / "my-e2e").exists(), "也不许偷偷建目标目录")
+
+    def test_dir_flag_still_works(self):
+        with tempfile.TemporaryDirectory() as d:
+            r = run_cli(["init", "--dir", "my-e2e"], d)
+            self.assertEqual(r.returncode, 0, r.stderr)
+            self.assertTrue((Path(d) / "my-e2e" / "pytest.ini").exists())
+            self.assertFalse((Path(d) / "pytest.ini").exists(), "只有 --dir 的目标目录该被初始化")
 
 
 class AnchorTest(unittest.TestCase):

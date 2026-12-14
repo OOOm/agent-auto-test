@@ -8,8 +8,9 @@ import re
 import subprocess
 import sys
 
-# pytest 的 nodeid 里是 test_case_01（下划线），归一时统一成 CASE-01
-CASE_RE = re.compile(r"CASE[-_](\d+)", re.IGNORECASE)
+# pytest 的 nodeid 里是 test_case_01（下划线、小写），归一时统一成 CASE-01；
+# 与 templates/evidence.py 的 CASE_RE 同语义（gen 生成的函数名也是 test_case_01）
+CASE_RE = re.compile(r"CASE[-_]?(\d+)", re.IGNORECASE)
 STATUS = {"passed": "passed", "failed": "failed", "error": "failed", "skipped": "skipped", "xfailed": "skipped", "xpassed": "passed"}
 
 

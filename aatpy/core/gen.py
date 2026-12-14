@@ -11,10 +11,21 @@ import json
 import re
 from pathlib import Path
 
-from aatpy.core.plan import plan_hash
+from aatpy.core.plan import ANCHOR_REQUIRED, plan_hash
 
 FORBIDDEN_HINT = "不要手改"
 SLUG_STRIP = re.compile(r"[^\w\u4e00-\u9fff]+")
+
+
+class UnsupportedAssert(ValueError):
+    """lint 已拒绝、gen 也不该渲染的断言（api/poll/缺锚点/缺 snippet）。
+
+    带上 fix，命令层把它映射成 content.assert-unsupported（而不是 internal.unexpected）。
+    """
+
+    def __init__(self, message: str, fix: str = ""):
+        super().__init__(message)
+        self.fix = fix
 
 
 def slug(text: str) -> str:
@@ -87,6 +98,23 @@ def anchor_map(facts) -> dict:
 
 def assert_code(assertion: dict, anchors: dict, case_id: str) -> str:
     kind = assertion.get("type")
+    if kind in ("api", "poll"):
+        raise UnsupportedAssert(
+            f"断言类型 {kind} 还没实现，gen 不再生成必红的占位代码：{case_id}",
+            fix="改用 text/count/url 断言，或等 Python 版实现 api/poll")
+    if kind in ANCHOR_REQUIRED and not assertion.get("anchorId"):
+        raise UnsupportedAssert(
+            f"{kind} 断言没有 anchorId，gen 不生成 expect(None)：{case_id}",
+            fix="先跑 aatpy recon 拿到锚点，再在 plan 的 assert.anchorId 里引用它")
+    if kind == "custom":
+        snippet = str(assertion.get("snippet") or "").strip("\n")
+        if not snippet.strip():
+            raise UnsupportedAssert(
+                f"custom 断言没有 snippet：{case_id}",
+                fix="把人工写好的断言代码放进 plan 的 assert.snippet")
+        body = "\n".join(f"    {line}" if line.strip() else "" for line in snippet.splitlines())
+        return "    # custom 断言（needsHumanReview）：原样来自 plan.assert.snippet\n" + body
+
     loc = anchor_expr(anchors[assertion["anchorId"]]) if assertion.get("anchorId") else None
 
     if kind == "visible":
@@ -104,12 +132,6 @@ def assert_code(assertion: dict, anchors: dict, case_id: str) -> str:
     if kind == "url":
         pattern = assertion.get("pattern") or assertion.get("expected") or ""
         return f"    expect(page).to_have_url(re.compile({py_str(glob_to_regex(pattern))}))"
-    if kind == "api":
-        return f"    # api 断言需要额外数据源，见 docs/03\n    raise AssertionError('api 断言尚未在 Python 版实现：{case_id}')"
-    if kind == "poll":
-        return f"    # poll 断言见 docs/03\n    raise AssertionError('poll 断言尚未在 Python 版实现：{case_id}')"
-    if kind == "custom":
-        return f"    # custom 断言（needsHumanReview）：{assertion.get('snippet', '')}\n    raise AssertionError('custom 断言需要人工实现：{case_id}')"
     raise ValueError(f"未知断言类型：{kind}")
 
 
@@ -248,23 +270,46 @@ def assert_lock_matches(root: Path, plan: dict) -> None:
         raise ValueError(f"plan 在 lock 之后被改过（locked {locked} / current {current}）：重新 aat plan lock")
 
 
+def _skip_reason(f: dict, abs_path: Path, previous: dict, force: bool) -> str | None:
+    """这一条该写还是跳过；返回跳过原因，None 表示要写（写盘与 dry-run 共用）。"""
+    if abs_path.exists() and not force:
+        prev = abs_path.read_text(encoding="utf-8")
+        if prev == f["content"]:
+            return "已存在且内容一致"
+        recorded = previous.get(f["path"])
+        ours = recorded is not None and recorded == sha256(prev)
+        if not f.get("generated") and not ours:
+            return "已存在且内容不同（可能是手改；确认可覆盖就加 --force）"
+    return None
+
+
+def _file_record(f: dict) -> dict:
+    return {"path": f["path"], "sha256": sha256(f["content"]), "bytes": len(f["content"].encode("utf-8"))}
+
+
+def preview_files(root: Path, files: list[dict], previous: dict | None = None, force: bool = False) -> dict:
+    """dry-run：只算清单与 hash，不碰盘。"""
+    previous = previous or {}
+    written, skipped = [], []
+    for f in files:
+        reason = _skip_reason(f, Path(root) / f["path"], previous, force)
+        if reason:
+            skipped.append({"path": f["path"], "reason": reason})
+        else:
+            written.append(_file_record(f))
+    return {"written": written, "skipped": skipped}
+
+
 def write_files(root: Path, files: list[dict], previous: dict | None = None, force: bool = False) -> dict:
     previous = previous or {}
     written, skipped = [], []
     for f in files:
         abs_path = Path(root) / f["path"]
-        content = f["content"]
-        if abs_path.exists() and not force:
-            prev = abs_path.read_text(encoding="utf-8")
-            if prev == content:
-                skipped.append({"path": f["path"], "reason": "已存在且内容一致"})
-                continue
-            recorded = previous.get(f["path"])
-            ours = recorded is not None and recorded == sha256(prev)
-            if not f.get("generated") and not ours:
-                skipped.append({"path": f["path"], "reason": "已存在且内容不同（可能是手改；确认可覆盖就加 --force）"})
-                continue
+        reason = _skip_reason(f, abs_path, previous, force)
+        if reason:
+            skipped.append({"path": f["path"], "reason": reason})
+            continue
         abs_path.parent.mkdir(parents=True, exist_ok=True)
-        abs_path.write_text(content, encoding="utf-8")
-        written.append({"path": f["path"], "sha256": sha256(content), "bytes": len(content.encode("utf-8"))})
+        abs_path.write_text(f["content"], encoding="utf-8")
+        written.append(_file_record(f))
     return {"written": written, "skipped": skipped}

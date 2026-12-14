@@ -50,6 +50,26 @@ class VerifyTest(unittest.TestCase):
         r = run(ctx(self.root))
         self.assertIn("spec.no-assert", {v["rule"] for v in r["data"]["violations"]})
 
+    def plan(self, assertion, **case):
+        doc = {"schemaVersion": 1, "feature": "演示", "cases": [
+            {"id": "CASE-01", "title": "t", "priority": "P0", "steps": [], "assert": assertion, **case}]}
+        (self.root / "plan.json").write_text(json.dumps(doc, ensure_ascii=False), encoding="utf-8")
+
+    def test_custom_without_snippet_is_flagged(self):
+        for snippet in (None, "", "  \n"):
+            assertion = {"type": "custom", "anchorId": "anchor-1"}
+            if snippet is not None:
+                assertion["snippet"] = snippet
+            self.plan(assertion, needsHumanReview=True)
+            r = run(ctx(self.root))
+            self.assertEqual(r["exitCode"], 1, repr(snippet))
+            self.assertIn("spec.custom-snippet", {v["rule"] for v in r["data"]["violations"]})
+
+    def test_custom_with_snippet_passes(self):
+        self.plan({"type": "custom", "anchorId": "anchor-1", "snippet": "expect(page.locator('#a'))"},
+                  needsHumanReview=True)
+        self.assertEqual(run(ctx(self.root))["exitCode"], 0)
+
 
 if __name__ == "__main__":
     unittest.main()

@@ -79,5 +79,43 @@ class PytestExitCodeTest(unittest.TestCase):
             self.assertEqual(doc["summary"]["total"], 1)
 
 
+class EvidenceAttachTest(unittest.TestCase):
+    """P1-6：gen 生成的 test_case_01 也要把 events 挂回 CASE-01。"""
+
+    RUN_ID = "20261214-000000-evt"
+
+    def _run(self, d, event_name):
+        root = Path(d)
+        (root / "tests").mkdir()
+        events = root / ".aat" / "runs" / self.RUN_ID / "events"
+        events.mkdir(parents=True)
+        (events / event_name).write_text('{"kind": "console", "text": "hi"}\n', encoding="utf-8")
+        tests = [{"nodeid": "tests/test_演示.py::test_case_01", "outcome": "passed", "duration": 0.1}]
+        with patch.object(run_cmd, "_run_id", return_value=self.RUN_ID), \
+                patch.object(run_cmd.subprocess, "run", side_effect=_fake_pytest(tests, 0)):
+            result = run_cmd.run(_ctx(root))
+        doc = json.loads((root / ".aat" / "runs" / self.RUN_ID / "results.json").read_text(encoding="utf-8"))
+        return result, doc
+
+    def test_events_named_case_attach(self):
+        with tempfile.TemporaryDirectory() as d:
+            result, doc = self._run(d, "CASE-01.jsonl")
+            self.assertEqual(result["exitCode"], 0)
+            case = doc["cases"][0]
+            self.assertEqual(case["id"], "CASE-01")
+            self.assertEqual(case["artifacts"]["events"], f".aat/runs/{self.RUN_ID}/events/CASE-01.jsonl")
+            self.assertTrue(doc["evidence"]["enabled"])
+
+    def test_legacy_event_name_attaches_too(self):
+        """老项目里 events 可能叫 test_case_01.jsonl：归一后仍然挂得上，且记真实文件名。"""
+        with tempfile.TemporaryDirectory() as d:
+            _, doc = self._run(d, "test_case_01.jsonl")
+            case = doc["cases"][0]
+            self.assertEqual(case["id"], "CASE-01")
+            self.assertEqual(case["artifacts"]["events"],
+                             f".aat/runs/{self.RUN_ID}/events/test_case_01.jsonl")
+            self.assertTrue(doc["evidence"]["enabled"])
+
+
 if __name__ == "__main__":
     unittest.main()

@@ -44,6 +44,12 @@ def _no_tests_error(rc: int, smoke: bool, stderr: str) -> dict:
     return {"exitCode": rc, "message": message, "stderr": (stderr or "")[-800:]}
 
 
+def _case_key(name: str) -> str:
+    """events/shots 里的名字统一成 CASE-01（老 run 里可能写成 test_case_01）。"""
+    m = runner.CASE_RE.search(str(name or ""))
+    return f"CASE-{m.group(1)}" if m else str(name)
+
+
 def _evidence(run_dir: Path) -> dict:
     """读 shots/index.jsonl 与 events/*.jsonl，按用例聚合。"""
     by_case: dict[str, dict] = {}
@@ -56,13 +62,13 @@ def _evidence(run_dir: Path) -> dict:
                 rec = json.loads(line)
             except json.JSONDecodeError:
                 continue
-            entry = by_case.setdefault(rec.get("caseId", "?"), {"shots": []})
+            entry = by_case.setdefault(_case_key(rec.get("caseId", "?")), {"shots": []})
             entry["shots"].append({"step": rec.get("step"), "label": rec.get("label"),
                                    "file": rec.get("file"), "schemaVersion": rec.get("schemaVersion", 1)})
     events_dir = run_dir / "events"
     if events_dir.is_dir():
         for f in sorted(events_dir.glob("*.jsonl")):
-            entry = by_case.setdefault(f.stem, {"shots": []})
+            entry = by_case.setdefault(_case_key(f.stem), {"shots": []})
             entry["events"] = str(f)
     return {"enabled": bool(by_case), "byCase": by_case}
 
@@ -127,7 +133,8 @@ def run(ctx):
         if ev:
             arts["shots"] = [f".aat/runs/{run_id}/shots/{s['file']}" for s in ev["shots"]]
             if "events" in ev:
-                arts["events"] = f".aat/runs/{run_id}/events/{c['id']}.jsonl"
+                # 记真实文件名（老 run 的 events 可能叫 test_case_01.jsonl）
+                arts["events"] = Path(ev["events"]).resolve().relative_to(Path(root).resolve()).as_posix()
             c["shotIndex"] = ev["shots"]
         if arts.get("trace"):
             arts["trace"] = str(Path(arts["trace"]).resolve().relative_to(root).as_posix())

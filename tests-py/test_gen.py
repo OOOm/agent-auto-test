@@ -1,10 +1,13 @@
 """gen / verify（标准库 unittest）。"""
+import copy
 import json
 import tempfile
 import unittest
 from pathlib import Path
 
-from aatpy.core.gen import (js_locator_to_py, plan_files, write_files, sha256, plan_hash)
+from aatpy.cli.commands import gen as gen_cmd
+from aatpy.core.errors import AatError
+from aatpy.core.gen import (UnsupportedAssert, js_locator_to_py, plan_files, write_files, sha256, plan_hash)
 from aatpy.core.gen import glob_to_regex
 
 FACTS = [{
@@ -25,6 +28,19 @@ PLAN = {
         "assert": {"type": "text", "anchorId": "anchor-2", "expected": "用户名"},
     }],
 }
+
+
+def make_project(root: Path, plan: dict, facts=FACTS) -> None:
+    """造一个已 lock 的最小工程（gen 只认 plan + facts + plan.lock.json）。"""
+    (root / ".aat" / "facts").mkdir(parents=True, exist_ok=True)
+    (root / ".aat" / "facts" / "index.json").write_text(json.dumps(facts, ensure_ascii=False), encoding="utf-8")
+    (root / "plan.json").write_text(json.dumps(plan, ensure_ascii=False), encoding="utf-8")
+    (root / ".aat" / "plan.lock.json").write_text(
+        json.dumps({"schemaVersion": 1, "hash": plan_hash(plan)}, ensure_ascii=False), encoding="utf-8")
+
+
+def gen_ctx(root):
+    return {"root": Path(root), "flags": {}, "sub": None, "positional": ["gen"], "command": "gen"}
 
 
 class LocatorTest(unittest.TestCase):
@@ -96,6 +112,118 @@ class FilesTest(unittest.TestCase):
             (root / "support/evidence.py").write_text("old\n", encoding="utf-8")
             files = [{"path": "support/evidence.py", "content": "new\n", "generated": True}]
             self.assertEqual(len(write_files(root, files)["written"]), 1)
+
+
+class AssertRenderTest(unittest.TestCase):
+    """P1-2：lint 拒绝的断言，gen 不允许再生成必红占位代码 / expect(None)。"""
+
+    def plan_with(self, assertion, **case):
+        plan = copy.deepcopy(PLAN)
+        plan["cases"][0]["assert"] = assertion
+        plan["cases"][0].update(case)
+        return plan
+
+    def spec(self, plan):
+        return {f["path"]: f["content"] for f in plan_files(plan, FACTS)}["tests/test_登录与任务列表.py"]
+
+    def test_api_poll_refuse_to_generate(self):
+        for kind in ("api", "poll"):
+            with self.assertRaises(UnsupportedAssert, msg=kind):
+                plan_files(self.plan_with({"type": kind, "anchorId": "anchor-1", "expected": "200"}), FACTS)
+
+    def test_anchorless_assert_never_renders_expect_none(self):
+        for kind, extra in (("visible", {}), ("text", {"expected": "x"})):
+            with self.assertRaises(UnsupportedAssert, msg=kind) as caught:
+                plan_files(self.plan_with({"type": kind, **extra}), FACTS)
+            self.assertIn("anchorId", str(caught.exception))
+
+    def test_never_generates_unimplemented_assertion_stub(self):
+        # api/poll 根本不给生成；custom 生成的是人写的 snippet，不是「尚未实现」
+        with self.assertRaises(UnsupportedAssert):
+            plan_files(self.plan_with({"type": "api", "anchorId": "anchor-1", "expected": "200"}), FACTS)
+        plan = self.plan_with({"type": "custom", "anchorId": "anchor-1",
+                               "snippet": "expect(page.locator('#ok')).to_have_text('ok')"},
+                              needsHumanReview=True)
+        spec = self.spec(plan)
+        self.assertNotIn("raise AssertionError", spec)
+        self.assertNotIn("尚未实现", spec)
+        self.assertNotIn("expect(None)", spec)
+        self.assertIn("expect(page.locator('#ok')).to_have_text('ok')", spec)
+
+
+class GenCommandTest(unittest.TestCase):
+    """P1-2：gen 命令层把不支持的断言映射成可执行的内容错误，而不是 internal。"""
+
+    def test_unsupported_assert_is_content_error(self):
+        with tempfile.TemporaryDirectory() as d:
+            root = Path(d)
+            plan = copy.deepcopy(PLAN)
+            plan["cases"][0]["assert"] = {"type": "api", "anchorId": "anchor-1", "expected": "200"}
+            make_project(root, plan)
+            with self.assertRaises(AatError) as caught:
+                gen_cmd.run(gen_ctx(root))
+            self.assertEqual(caught.exception.code, "content.assert-unsupported")
+            self.assertEqual(caught.exception.exit_code, 1)
+            self.assertIn("text/count/url", caught.exception.fix)
+            self.assertFalse((root / "tests").exists(), "拒绝时不能留下半成品")
+
+
+class DryRunTest(unittest.TestCase):
+    """P1-3：--dry-run 只算清单与 hash，不写生成物、不动 manifest。"""
+
+    def snapshot(self, root: Path) -> list[str]:
+        return sorted(p.relative_to(root).as_posix() for p in root.rglob("*") if p.is_file())
+
+    def test_dry_run_writes_nothing(self):
+        with tempfile.TemporaryDirectory() as d:
+            root = Path(d)
+            make_project(root, PLAN)
+            before = self.snapshot(root)
+            ctx = gen_ctx(root)
+            ctx["flags"] = {"dry-run": True}
+            result = gen_cmd.run(ctx)
+
+            self.assertEqual(self.snapshot(root), before, "dry-run 之后目录文件列表必须一模一样")
+            self.assertTrue(result["data"]["dryRun"])
+            self.assertEqual([w["path"] for w in result["data"]["written"]],
+                             ["tests/test_登录与任务列表.py", "support/evidence.py", "support/pages/登录与任务列表.py"])
+            self.assertTrue(all(w["sha256"].startswith("sha256:") for w in result["data"]["written"]),
+                            "dry-run 也要给出每个文件的 hash")
+            self.assertFalse((root / "tests").exists())
+            self.assertFalse((root / "support").exists())
+            self.assertFalse((root / ".aat" / "gen.json").exists())
+
+    def test_dry_run_keeps_manifest_bytes(self):
+        with tempfile.TemporaryDirectory() as d:
+            root = Path(d)
+            make_project(root, PLAN)
+            manifest = root / ".aat" / "gen.json"
+            sentinel = '{"schemaVersion": 1, "files": [], "note": "dry-run 不许动我"}\n'
+            manifest.write_text(sentinel, encoding="utf-8")
+            before = self.snapshot(root)
+
+            ctx = gen_ctx(root)
+            ctx["flags"] = {"dry-run": True}
+            gen_cmd.run(ctx)
+
+            self.assertEqual(manifest.read_text(encoding="utf-8"), sentinel)
+            self.assertEqual(self.snapshot(root), before)
+
+    def test_real_run_still_writes_files_and_manifest(self):
+        with tempfile.TemporaryDirectory() as d:
+            root = Path(d)
+            make_project(root, PLAN)
+            result = gen_cmd.run(gen_ctx(root))
+
+            self.assertFalse(result["data"]["dryRun"])
+            self.assertTrue((root / "tests" / "test_登录与任务列表.py").exists())
+            manifest = json.loads((root / ".aat" / "gen.json").read_text(encoding="utf-8"))
+            self.assertEqual([f["path"] for f in manifest["files"]],
+                             ["tests/test_登录与任务列表.py", "support/evidence.py", "support/pages/登录与任务列表.py"])
+
+            again = gen_cmd.run(gen_ctx(root))
+            self.assertEqual(again["data"]["written"], [], "第二次生成应全部跳过（幂等）")
+            self.assertEqual({s["reason"] for s in again["data"]["skipped"]}, {"已存在且内容一致"})
 
 
 if __name__ == "__main__":
