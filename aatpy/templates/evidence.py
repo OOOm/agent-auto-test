@@ -11,7 +11,7 @@ import os
 import pathlib
 import re
 import time
-from urllib.parse import quote, unquote_plus, urlsplit, urlunsplit
+from urllib.parse import unquote_plus, urlsplit, urlunsplit
 
 EVIDENCE_VERSION = 1
 MAX_EVENTS = 3000
@@ -21,68 +21,34 @@ SENSITIVE_PARAMS = frozenset({
     "sessionid", "cookie", "authorization",
 })
 URL_RE = re.compile(r"https?://[^\s\"'<>]+", re.I)
-# N8 ③：嵌套 URL 深度（顶层 0 → depth 1 → depth 2；更深 residual）；N8 ①：相对 URL span。
-MAX_NESTED_URL_DEPTH = 2
-URL_SPAN_RE = re.compile(
-    r"https?://[^\s\"'<>]+"
-    r"|(?<![A-Za-z0-9+.-]:)//[^\s\"'<>]*[?#@][^\s\"'<>]*"
-    r"|(?<![A-Za-z0-9+.-]:)(?<!/)/(?:[^\s\"'<>]*?)[?#][^\s\"'<>]*"
-    r"|\?[^\s\"'<>]*=[^\s\"'<>]*"
-    r"|#(?:/[^\s\"'<>]*\?[^\s\"'<>]*|[^\s\"'<>]*=[^\s\"'<>]*)"
-    r"|[A-Za-z0-9._~%/-]+[?#][^\s\"'<>]+",
-    re.I,
-)
-SPAN_TRAIL = ".,;:!?)]}"
 # 与 aatpy/core/runner.py 的 CASE_RE 同语义（模板要能独立复制进项目，不能 import aatpy）：
 # gen 生成的函数名是 test_case_01，node 名里必须能认出 CASE-01
 CASE_RE = re.compile(r"CASE[-_]?(\d+)", re.IGNORECASE)
 
 
-def _is_url_form(value) -> bool:
-    if not isinstance(value, str) or not value:
-        return False
-    if "://" in value or value.startswith(("//", "/", "?", "#")):
-        return True
-    return bool(re.match(r"^[A-Za-z0-9._~%/-]+[?#]", value))
-
-
-def _redact_query(query: str, depth: int = 0) -> str:
-    """替换凭据参数；非敏感参数中的 URL 形态值递归脱敏（N8 ③ ≤ depth 2，一次 decode）。"""
+def _redact_query(query: str) -> str:
     out = []
     for seg in query.split("&"):
         if not seg:
             continue
-        raw_key, eq, raw_val = seg.partition("=")
-        if not eq:
-            out.append(seg)
-            continue
+        raw_key, eq, _ = seg.partition("=")
         key = unquote_plus(raw_key).strip().lower()
-        if key in SENSITIVE_PARAMS:
-            out.append(f"{raw_key}=***")
-            continue
-        val = raw_val
-        if depth < MAX_NESTED_URL_DEPTH and raw_val:
-            decoded = unquote_plus(raw_val)
-            if _is_url_form(raw_val):
-                val = redact_url(raw_val, depth + 1)
-            elif decoded != raw_val and _is_url_form(decoded):
-                val = quote(redact_url(decoded, depth + 1), safe="")
-        out.append(f"{raw_key}={val}")
+        out.append(f"{raw_key}=***" if (eq and key in SENSITIVE_PARAMS) else seg)
     return "&".join(out)
 
 
-def _redact_fragment(fragment: str, depth: int = 0) -> str:
+def _redact_fragment(fragment: str) -> str:
     """fragment / hash 路由里的 query 也按同一词表脱敏；路由段不动。"""
     if not fragment:
         return fragment
     if "?" in fragment:
         route, query = fragment.split("?", 1)
-        return route + "?" + _redact_query(query, depth)
-    return _redact_query(fragment, depth)
+        return route + "?" + _redact_query(query)
+    return _redact_query(fragment)
 
 
-def redact_url(url: str, depth: int = 0) -> str:
-    """去 userinfo + 参数脱敏 + 非敏感参数内 URL 递归（N8 ③）；path 不动。"""
+def redact_url(url: str) -> str:
+    """去 userinfo + 参数名级脱敏（query 与 fragment/hash query）；path 不动（路径本身是定位信息）。"""
     try:
         parts = urlsplit(url)
     except ValueError:
@@ -90,27 +56,15 @@ def redact_url(url: str, depth: int = 0) -> str:
     netloc = parts.netloc.rpartition("@")[2]
     if parts.scheme and not netloc:
         return "***"  # 有 scheme 没 host，解析不了
-    return urlunsplit((parts.scheme, netloc, parts.path, _redact_query(parts.query, depth),
-                       _redact_fragment(parts.fragment, depth)))
-
-
-def _clean_url_span(span: str):
-    if span.lower().startswith(("http://", "https://")):
-        return redact_url(span), ""
-    url = span.rstrip(SPAN_TRAIL)
-    return redact_url(url), span[len(url):]
+    return urlunsplit((parts.scheme, netloc, parts.path, _redact_query(parts.query),
+                       _redact_fragment(parts.fragment)))
 
 
 def redact_text(text: str) -> str:
-    """console/pageerror 文本里出现的绝对/受限相对 URL 按同一套规则洗（N8 ①/③）。"""
-    if not isinstance(text, str) or not text:
+    """console/pageerror 文本里出现的 URL 也按同一套规则洗。"""
+    if not isinstance(text, str) or "://" not in text:
         return text
-
-    def repl(m):
-        safe, tail = _clean_url_span(m.group(0))
-        return safe + tail
-
-    return URL_SPAN_RE.sub(repl, text)
+    return URL_RE.sub(lambda m: redact_url(m.group(0)), text)
 
 
 def _dirs():

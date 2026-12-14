@@ -358,7 +358,7 @@
 要点：
 
 - `fingerprint.python` 是 **Python 版本**（键名 `node` → `python` 是键名修正、值语义不变）；旧结果可能只有 `fingerprint.node`，`report` / `report_html` 按 `python → 旧 node → -` 回退读取；`report` 文案写 `Python {python}`；新结果不写 `node`；Node 执行器结果无 Python 字段，显示 `Python -`；外部消费者应优先 `python`、缺省回退 `node`
-- `cases[].error` 与 `collectError.stderr` 在 `run` 写盘前经 `scrub_text`（绝对/受限相对 URL 与嵌套 URL 凭据、baseUrl 凭据片段 → `***`，path/host/`phone=` 保留）；`report` 复制 events 时再脱敏一次。**N7 边界（006 已收窄）**：新 run `cases[].shotIndex[].label` 在 `run` 写盘前经 `redact_label` 清洗（pytest/Node 统一）；`report` 的 summary/HTML 渲染时清洗 labels（旧 dirty results 也覆盖）；复制到 `test-report/evidence/shots/index.jsonl` 的 label 再洗（旧 run 再洗；JSON 语法坏行、非对象行、`label` 非字符串/缺失行跳过；合法行保留其余字段）；**N7-B 保留原文**：`raw/report.json`（pytest）与 `raw/playwright-report.json`（Node）、`test-results/` 附件、`trace.zip`、PNG、源 `shots/index.jsonl`、旧 `results.json`/旧 `.aat`、Node 原始 events、生成 `tests/` 标签；不迁移旧 `.aat`。
+- `cases[].error` 与 `collectError.stderr` 在 `run` 写盘前经 `scrub_text`（old-main：绝对 URL userinfo/凭据 query/fragment 与 baseUrl 凭据片段 → `***`；相对/嵌套 URL 为 N8 ①/③ residual）；`report` 复制 events 时再脱敏一次（old-main 规则）。**N7 边界（N7-A 已修 + N7-B 保留；B2/O3 收口）**：新 run `cases[].shotIndex[].label` 写盘前经 `redact_label` 清洗（pytest/Node；URL/已知凭据清洗遵循 old-main；相对/嵌套 URL 片段按 N8 ①/③ residual）；`report` summary/HTML 渲染时清洗 labels（旧 dirty results 也覆盖）；归档 `evidence/shots/index.jsonl` 再洗（旧 run；**语法坏行/非对象行/`label` 非字符串或缺失行跳过（B2）**；合法行保留其余字段）；**N7-B 保留**：`raw/report.json`、`raw/playwright-report.json`、`test-results/`、`trace.zip`、PNG、源 `shots/index.jsonl`、旧 `results.json`/旧 `.aat`、Node 原始 events、生成 `tests/` 标签；不迁移旧 `.aat`。
 - `setup`（可选，additive）：准备步骤（`setup`）是“最近准备步骤引用”：`setup.login` 取项目最近一次成功 `login`（含 `login --save-only`）写入的 `.aat/login/state.json`，不校验本轮 `browser.authState` 或登录态是否仍有效；`setup.recon` 只收录被 plan 引用到锚点且有 `runId` 的事实卡。它不代表本轮实际使用了这些登录态/事实卡。两类都没有时**不写该键**（旧形状不变）；`report` 据此渲染「准备步骤」并在有 setup 时附说明，`triage` / `replay` 不读它；加字段不升 `schemaVersion`（仍为 1）
 - `flaky` 恒为 0（没有重试机制）；`retries` 恒为 0
 - 失败用例额外带 `error: { message, stackFirstLine, signature }`；`signature` 是数字归一化后的错误指纹，用于"同一处反复挂"的聚类
@@ -393,7 +393,7 @@
 
 上限：单用例 3000 条事件；写盘前脱敏（去 URL userinfo、凭据 query 与 fragment/hash query 参数值换 `***`）；没有事件就不落文件。Python 采集器（`evidence.py`）写盘前脱敏；Node 模板（`evidence.ts`）记录原始事件，`report` 复制 events 时会再按同一规则脱敏。
 
-`results.json` 里对应的 `artifacts` 字段：`shots`（相对路径数组）、`trace`（相对路径）、`events`（相对路径）。`report` 归档时：`events/*.jsonl` 再脱敏后复制（含可识别 ①/③ 相对/嵌套 URL；非 URL 页面/console 文本保留）；`shots/` 的 PNG 原样复制、`index.jsonl` 归档副本逐行清洗 `label`（旧 run 再洗；JSON 语法坏行/非对象行/label 非字符串或缺失行跳过；合法行保留其余字段）；`trace.zip` 原样复制；源 `.aat/runs/<id>/shots/index.jsonl` 保持 raw；不迁移旧 `.aat`/旧 results；**当前 run 无源 `shots/index.jsonl` 时旧归档 index 不自动清理（O3，既有行为）**。
+`results.json` 里对应的 `artifacts` 字段：`shots`（相对路径数组）、`trace`（相对路径）、`events`（相对路径）。`report` 归档时：`events/*.jsonl` 再脱敏后复制（old-main URL 规则；非 URL 页面/console 文本保留；相对/嵌套 URL 为 N8 ①/③ residual）；`shots/` 的 PNG 原样复制、`index.jsonl` 归档副本逐行清洗 `label`（旧 run 再洗；JSON 语法坏行/非对象行/label 非字符串或缺失行跳过（B2）；合法行保留其余字段）；`trace.zip` 原样复制；源 `.aat/runs/<id>/shots/index.jsonl` 保持 raw；不迁移旧 `.aat`/旧 results；**当前 run 无源 `shots/index.jsonl` 时旧归档 index 不自动清理（O3，既有行为）**。
 
 ### 报告归档（`test-report/evidence/`）
 
@@ -420,7 +420,7 @@ test-report/
 
 - `fill` 的 `value` 恒为 `"***"`；`snapshot` 只记 `url` / `count`（节点文本在 `snapshot.json` 里，不进日志）
 - `fill` 的值在 `command.start.argv`、`browser.action.error`、explore `error`、stderr、`--json` 里也都打码为 `***`（R2；CLI 报错回显 `run-code` JS 时先清洗）
-- explore 所有字符串字段写盘前过 `redact_record`：`click.text`/`fill.label`/`press.key` 里的 URL 凭据（绝对/受限相对 URL 与可识别嵌套 URL 的 userinfo / 凭据 query / fragment，006 ①/③）也打码，普通业务文本/path/`phone=`/JS 保留（R9 + 006）；B1-A/B1-B：完整/绝对 URL known 值按 old-main 整段 `***`；结构/片段/前缀相对 known 值不整段替换、不删 `?`/`#`/`//`，交由 URL span；嵌套 scheme-less/裸 userinfo 等 residual 见 docs/06 N8；`goto`/`attach`/`snapshot` 的 URL 字段经 `redact_url`（含 fragment/hash query 与 ③ 嵌套）；`do shot` 的 URL 形式名称取路由末段
+- explore 所有字符串字段写盘前过 `redact_record`：`click.text`/`fill.label`/`press.key` 里的**绝对 URL** 凭据（userinfo / 凭据 query / fragment，old-main R9）也打码，普通业务文本/path/`phone=`/JS 保留；相对 URL/嵌套 `next=` 为 N8 ①/③ residual；`goto`/`attach`/`snapshot` 的 URL 字段经 `redact_url`（含 fragment/hash query；old-main 不递归嵌套）；`do shot` 的 URL 形式名称取路由末段；fill 值一律 `***`
 - 隐式 `_ensure_open` 会额外记一条 `{"kind":"open","url":"about:blank","reason":"ensure-open"}`
 - 审计事件流的 canonical 载体是 `.aat/logs/<runId>.jsonl`；explore 是证据目录，两者通过 `runId` + `browserSessionId` 关联
 
@@ -510,7 +510,7 @@ test-report/
 - **键名修正（`fingerprint.node` → `fingerprint.python`）**：值语义不变（都是 Python 版本），读取端兼容旧 `node`；**不升 `schemaVersion`**（`results.json` / `plan` 仍为 1）、不双写、不迁移旧 run；外部消费者优先 `python`、缺省回退旧 `node`（仅当未来改值语义/结构时才评估升版）
 - **没有 `migrate` 命令**，也没有证据格式迁移逻辑：升级工具后重跑 `aatpy gen` 刷新 `support/evidence.py` 即可
 
-> 最后核对：v0.9.0 · 2026-12-15 · 对应 aatpy 21 命令 / 677 测试
+> 最后核对：v0.9.0 · 2026-12-15 · 对应 aatpy 21 命令 / 649 测试
 
 ## 覆盖类别（`category`）与 `notCovered`
 
@@ -520,4 +520,4 @@ test-report/
 `notCovered[].what` **写中文也认**（`搜索` / `查询` 匹配 `search`，`分页` 匹配 `paging`，以此类推），
 不要求先查英文词表；`plan lint` 的错误提示会列出可选类别。
 
-> 最后核对：v0.9.0 · 2026-12-15 · 对应 aatpy 21 命令 / 677 测试
+> 最后核对：v0.9.0 · 2026-12-15 · 对应 aatpy 21 命令 / 649 测试

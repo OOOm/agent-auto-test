@@ -3222,214 +3222,61 @@ class ReconPytestAuthFailureTest(ReconAuthBase):
                         self.assertNotIn(marker, out + err)
 
 
-# ================================================================ ATO-2026-006：N8 ①/③ 相对/嵌套 URL 的 do 输出清洗
+# ================================================================ ATO-2026-006 final fallback：R1/R2 fill 值一律 ***（old-main）
 
 
-class DoRelativeNestedUrlTest(FakeCliBase):
-    """do click/fill/press：相对 URL 与嵌套 next= 的凭据清洗（成功/失败/--no-log）。"""
+class FallbackFillRegressionTest(FakeCliBase):
+    """Final fallback：结构 known 值的 fill 值也必须整段 ***（非 URL/URL 上下文；失败/成功/--no-log）。"""
 
-    def test_click_relative_url_success(self):
-        self.patch_state(open=True, url=HOME_URL)
-        dirty = "/p?token=RELTOK77&phone=13800138000"
-        rc, out, err = self.invoke("do", "click", dirty, "--json")
-        self.assertEqual(rc, 0, err)
-        data = json.loads(out)
-        self.assertEqual(data["text"], "/p?token=***&phone=13800138000")
-        row = next(r for r in self.explore_rows() if r["kind"] == "click")
-        self.assertEqual(row["text"], "/p?token=***&phone=13800138000")
-        self.assert_no_secret("RELTOK77", texts=(out, err))
-        self.assertIn("phone=13800138000", out)
+    STRUCTURAL = ("#secret", "//secret", "?secret", "https://", "x?secret",
+                  "/p?token=SECRET99", "?token=SECRET99", "#token=SECRET99",
+                  "p?token=SECRET99", "/p?token=S")
 
-    def test_fill_relative_label_and_value(self):
-        self.patch_state(open=True, url=HOME_URL)
-        label = "/p?token=RELTOK77&phone=13800138000"
-        rc, out, err = self.invoke("do", "fill", label, "MyDoSecret99", "--json")
-        self.assertEqual(rc, 0, err)
-        data = json.loads(out)
-        self.assertEqual(data["label"], "/p?token=***&phone=13800138000")
-        row = next(r for r in self.explore_rows() if r["kind"] == "fill")
-        self.assertEqual((row["label"], row["value"]),
-                         ("/p?token=***&phone=13800138000", "***"))
-        self.assert_no_secret("RELTOK77", "MyDoSecret99", texts=(out, err))
-        self.assertIn("phone=13800138000", out)
-
-    def test_press_nested_url_success(self):
-        self.patch_state(open=True, url=HOME_URL)
-        key = "/p?next=https://alice:secret@h/x?token=INNERTOK88&phone=1"
-        rc, out, err = self.invoke("do", "press", key, "--json")
-        self.assertEqual(rc, 0, err)
-        data = json.loads(out)
-        self.assertEqual(data["key"], "/p?next=https://h/x?token=***&phone=1")
-        row = next(r for r in self.explore_rows() if r["kind"] == "press")
-        self.assertEqual(row["key"], "/p?next=https://h/x?token=***&phone=1")
-        self.assert_no_secret("alice", "secret", "INNERTOK88", texts=(out, err))
-        self.assertIn("phone=1", out)
-
-    def test_click_relative_failure_echo_scrubbed(self):
-        self.patch_state(open=True, url=HOME_URL, fail_click_contains="/p?token=RELTOK77")
-        dirty = "/p?token=RELTOK77&phone=13800138000"
-        rc, out, err = self.invoke("do", "click", dirty, "--json")
-        self.assertEqual(rc, 3, err)
-        self.assertEqual(json.loads(out)["error"]["code"], "env.do-failed")
-        self.assert_no_secret("RELTOK77", texts=(out, err))
-        self.assertIn("***", out + err)
-        self.assertIn("phone=13800138000", out + err)
-        action = next(a for a in self.actions(self.last_run_id) if a["action"] == "click")
-        self.assertFalse(action["ok"])
-        self.assertNotIn("RELTOK77", json.dumps(action, ensure_ascii=False))
-        err_row = next(r for r in self.explore_rows() if r["kind"] == "error")
-        self.assertNotIn("RELTOK77", json.dumps(err_row, ensure_ascii=False))
-
-    def test_fill_nested_url_failure_no_log(self):
-        self.patch_state(open=True, url=HOME_URL, fail_fill=True)
-        label = "/p?next=https://alice:secret@h/x?token=INNERTOK88&phone=13800138000"
-        rc, out, err = self.invoke("do", "fill", label, "MyDoSecret99", "--json", "--no-log")
-        self.assertEqual(rc, 3, err)
-        self.assertEqual(json.loads(out)["error"]["code"], "env.do-failed")
-        self.assert_no_secret("alice", "secret", "INNERTOK88", "MyDoSecret99", texts=(out, err))
-        self.assert_no_secret_paths("alice", "secret", "INNERTOK88", "MyDoSecret99")
-        self.assertFalse((self.root / ".aat" / "logs").exists(), "--no-log 不建日志目录")
-        self.assertIn("***", out + err)
-        err_row = next(r for r in self.explore_rows() if r["kind"] == "error")
-        self.assertNotIn("INNERTOK88", json.dumps(err_row, ensure_ascii=False))
-        self.assertNotIn("alice", json.dumps(err_row, ensure_ascii=False))
-
-
-# ================================================================ ATO-2026-006 CODE-REVIEW-001 B1：known 值不得截断 URL token
-
-
-class KnownValueUrlBoundaryTest(FakeCliBase):
-    """B1 e2e：fill 值为结构/片段/前缀型 known 值时，失败回显不得破坏 URL/泄漏 token。"""
-
-    LABEL = "https://alice:secret@h/p?token=SECRET99&phone=13800138000"
-
-    def _assert_clean_failure(self, value):
-        self.patch_state(open=True, url=HOME_URL, fail_fill=True)
-        self.last_run_id = None
-        rc, out, err = self.invoke("do", "fill", self.LABEL, value, "--json")
-        self.assertEqual(rc, 3, err)
-        self.assertEqual(json.loads(out)["error"]["code"], "env.do-failed")
-        self.assert_no_secret("ECRET99", "SECRET99", "alice", "secret@h", "alice:secret@h",
-                              texts=(out, err))
-        self.assert_no_secret_paths("ECRET99", "SECRET99", "alice", "secret@h")
-        self.assertNotIn("***ECRET99", out + err)
-        self.assertIn("token=***", out + err)
-        self.assertIn("https://h/p", out + err, "URL host/path 结构保持")
-        self.assertIn("phone=13800138000", out + err)
-        if self.last_run_id:
-            rows = [json.dumps(r, ensure_ascii=False) for r in self.explore_rows()]
-            for row in rows:
-                self.assertNotIn("ECRET99", row)
-                self.assertNotIn("SECRET99", row)
-                self.assertNotIn("alice", row)
-
-    def test_fill_prefix_known_value_never_leaks_url_token(self):
-        self._assert_clean_failure("/p?token=S")
-
-    def test_fill_structural_known_values_never_leak_url_token(self):
-        for value in ("/", "?", "#", "//", "x?", "?token=", "#token=", "https://h/p?token=S"):
+    def test_fill_structural_values_always_masked_failure(self):
+        for value in self.STRUCTURAL:
             with self.subTest(value=value):
-                self._assert_clean_failure(value)
-
-    def test_fill_prefix_known_value_success_still_works(self):
-        self.patch_state(open=True, url=HOME_URL)
-        rc, out, err = self.invoke("do", "fill", self.LABEL, "/p?token=S", "--json")
-        self.assertEqual(rc, 0, err)
-        data = json.loads(out)
-        self.assertEqual(data["label"], "https://h/p?token=***&phone=13800138000")
-        self.assert_no_secret("ECRET99", "SECRET99", "alice", "secret@h", texts=(out, err))
-        row = next(r for r in self.explore_rows() if r["kind"] == "fill")
-        self.assertEqual((row["label"], row["value"]),
-                         ("https://h/p?token=***&phone=13800138000", "***"))
-
-
-# ================================================================ ATO-2026-006 CODE-REVIEW-002 B1-A/B1-B e2e
-
-
-class KnownValueMultiParamTest(FakeCliBase):
-    """B1-A/B：fill 值为结构/片段/前缀 known 值时，多参数/短 token/嵌套 next 不脱出 URL 解析。"""
-
-    def _run_fill(self, label, value):
-        self.patch_state(open=True, url=HOME_URL, fail_fill=True)
-        self.last_run_id = None
-        rc, out, err = self.invoke("do", "fill", label, value, "--json")
-        self.assertEqual(rc, 3, err)
-        self.assertEqual(json.loads(out)["error"]["code"], "env.do-failed")
-        blob = out + err
-        for bad in ("token=AB", "&token=AB", "u:pass", "INNER88", "MYSECRET99",
-                    "alice", "secret@h"):
-            self.assertNotIn(bad, blob)
-        self.assertIn("***", blob)
-        if "token=" in label or "token=" in value:
-            self.assertIn("token=***", blob)
-        self.assertNotIn("https://h/p***", blob)
-        self.assert_no_secret("token=AB", "u:pass", "INNER88", "MYSECRET99",
-                              "alice", "secret@h", texts=(out, err))
-        self.assert_no_secret_paths("token=AB", "u:pass", "INNER88", "MYSECRET99",
-                                    "alice", "secret@h")
-        if self.last_run_id:
-            for row in self.explore_rows():
-                text = json.dumps(row, ensure_ascii=False)
-                for bad in ("token=AB", "u:pass", "INNER88", "MYSECRET99", "alice", "secret@h"):
-                    self.assertNotIn(bad, text)
-            for action in self.actions(self.last_run_id):
-                text = json.dumps(action, ensure_ascii=False)
-                for bad in ("token=AB", "u:pass", "INNER88", "MYSECRET99", "alice", "secret@h"):
-                    self.assertNotIn(bad, text)
-
-    def test_fill_structural_known_multi_param_short_token(self):
-        cases = [
-            ("https://alice:secret@h/p?token=S&token=AB", "?token=S"),
-            ("https://alice:secret@h/p?token=S&token=AB", "/p?token=S"),
-            ("https://alice:secret@h/p#token=S&token=AB", "#token=S"),
-            ("https://alice:secret@h/p?&token=AB", "?"),
-            ("https://alice:secret@h/p?token=&token=AB", "?token="),
-            ("https://alice:secret@h/p?token=S&phone=13800138000&token=AB", "?token=S"),
-        ]
-        for label, value in cases:
-            with self.subTest(label=label, value=value):
-                self._run_fill(label, value)
-        # phone 保留
-        self.patch_state(open=True, url=HOME_URL, fail_fill=True)
-        rc, out, err = self.invoke(
-            "do", "fill", "https://alice:secret@h/p?token=S&phone=13800138000&token=AB",
-            "?token=S", "--json")
-        self.assertEqual(rc, 3, err)
-        self.assertIn("phone=13800138000", out + err)
-
-    def test_fill_structural_known_nested_next_and_comma(self):
-        for label in (
-            "https://alice:secret@h/p?token=S&next=https://u:pass@t/x?token=INNER88",
-            "https://alice:secret@h/p?token=S,next=https://u:pass@t/x?token=INNER88",
-        ):
-            with self.subTest(label=label):
-                self._run_fill(label, "?token=S")
-
-    def test_fill_full_url_known_with_punctuation_b1a(self):
-        # B1-A：完整 URL known 值后接 `.`/中文标点/`/more` 仍整段 ***
-        # 1) label 中带完整 URL known 值 + 标点/续写；用 --no-log 排除 argv 用户输入日志，
-        #    断言错误输出/explore 均整段 ***（old main R10）
-        for label in (
-            "https://example.com/MYSECRET99.",
-            "https://example.com/MYSECRET99/",
-            "输入：https://example.com/MYSECRET99。",
-            "https://example.com/MYSECRET99: timeout",
-            "https://example.com/MYSECRET99/more",
-        ):
-            with self.subTest(label=label):
                 self.patch_state(open=True, url=HOME_URL, fail_fill=True)
-                rc, out, err = self.invoke("do", "fill", label, "https://example.com/MYSECRET99",
-                                           "--json", "--no-log")
+                self.last_run_id = None
+                rc, out, err = self.invoke("do", "fill", "密码框", value, "--json")
                 self.assertEqual(rc, 3, err)
-                self.assertNotIn("MYSECRET99", out + err)
-                self.assertIn("***", out + err)
-                self.assert_no_secret("MYSECRET99", texts=(out, err))
-                self.assert_no_secret_paths("MYSECRET99")
+                blob = out + err
+                self.assertNotIn(value, blob)
+                self.assertIn('fill("***")', blob)
+                self.assert_no_secret(value, texts=(out, err))
+                self.assert_no_secret_paths(value)
+                if self.last_run_id:
+                    for row in self.explore_rows():
+                        self.assertNotIn(value, json.dumps(row, ensure_ascii=False))
+                    for action in self.actions(self.last_run_id):
+                        self.assertNotIn(value, json.dumps(action, ensure_ascii=False))
+
+    def test_fill_structural_values_with_url_label_and_nolog(self):
+        label = "https://alice:secret@h/p?token=S&token=AB"
+        for value in ("#secret", "/p?token=SECRET99", "?token=SECRET99", "#token=SECRET99"):
+            with self.subTest(value=value):
+                self.patch_state(open=True, url=HOME_URL, fail_fill=True)
+                self.last_run_id = None
+                rc, out, err = self.invoke("do", "fill", label, value, "--json", "--no-log")
+                self.assertEqual(rc, 3, err)
+                blob = out + err
+                for bad in (value, "token=AB", "alice", "secret@h"):
+                    self.assertNotIn(bad, blob)
+                self.assertIn("***", blob)
+                self.assertIn("https://h/p?token=***&token=***", blob)
                 self.assertFalse((self.root / ".aat" / "logs").exists(), "--no-log 不建日志目录")
                 for row in self.explore_rows():
-                    self.assertNotIn("MYSECRET99", json.dumps(row, ensure_ascii=False))
-        # 2) fill 值本身带句末 `.`（label 不含 secret；普通日志路径也干净）
-        self._run_fill("输入网址", "https://example.com/MYSECRET99.")
+                    text = json.dumps(row, ensure_ascii=False)
+                    for bad in (value, "token=AB", "alice", "secret@h"):
+                        self.assertNotIn(bad, text)
+
+    def test_fill_structural_value_success_masked(self):
+        self.patch_state(open=True, url=HOME_URL)
+        rc, out, err = self.invoke("do", "fill", "密码框", "#secret", "--json")
+        self.assertEqual(rc, 0, err)
+        self.assertNotIn("#secret", out + err)
+        row = next(r for r in self.explore_rows() if r["kind"] == "fill")
+        self.assertEqual((row["label"], row["value"]), ("密码框", "***"))
+        self.assert_no_secret("#secret", texts=(out, err))
 
 
 if __name__ == "__main__":

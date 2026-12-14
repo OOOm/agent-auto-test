@@ -328,8 +328,6 @@ class LegacyCliTest(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
-
-
 class N7LabelRenderTest(unittest.TestCase):
     """N7-A：report Markdown/HTML 渲染时清洗 shot 标签（含旧 dirty results）。"""
 
