@@ -37,25 +37,37 @@ if not defined PY (
 )
 
 echo == 创建虚拟环境 ==
-if not exist ".venv" %PY% -m venv .venv
-if errorlevel 1 ( echo [X] 建虚拟环境失败 & pause & exit /b 1 )
-
-echo == 离线安装依赖（不联网） ==
-".venv\Scripts\python.exe" -m pip install --no-index --find-links wheels -r requirements.txt
-if errorlevel 1 ( echo [X] 安装失败，看上面的报错 & pause & exit /b 1 )
+set "RUNPY="
+if not exist ".venv" %PY% -m venv .venv 2>nul
+if exist ".venv\Scripts\python.exe" (
+  ".venv\Scripts\python.exe" -c "print(1)" >nul 2>nul && set "RUNPY=.venv\Scripts\python.exe"
+)
+if not defined RUNPY (
+  echo [!] 无法运行 .venv 里的 python.exe（杀软拦截时很常见）
+  echo     改用「系统 Python + 本地依赖目录 .deps」，不新建任何 exe。
+  mkdir ".deps" 2>nul
+  %PY% -m pip install --no-index --find-links wheels --target .deps -r requirements.txt
+  if errorlevel 1 ( echo [X] 安装失败，看上面的报错 & pause & exit /b 1 )
+  echo set "AATPY_DEPS=%~dp0.deps" > aatpy-mode.cmd
+) else (
+  echo == 离线安装依赖（不联网） ==
+  "%RUNPY%" -m pip install --no-index --find-links wheels -r requirements.txt
+  if errorlevel 1 ( echo [X] 安装失败，看上面的报错 & pause & exit /b 1 )
+  echo set "AATPY_PY=%%~dp0.venv\Scripts\python.exe" > aatpy-mode.cmd
+)
 
 echo == 自检 ==
-".venv\Scripts\python.exe" -m aatpy doctor
+call aatpy.cmd doctor
 if errorlevel 3 ( echo [X] 环境自检未通过，见上面缺项 & pause & exit /b 1 )
 
 echo == 注册为 AI 客户端技能 ==
 set "PYTHONPATH=%~dp0;%PYTHONPATH%"
 if exist "%USERPROFILE%\.codebuddy" (
-  ".venv\Scripts\python.exe" -m aatpy install --codebuddy --name agent-auto-test --with-venv --force
+  call aatpy.cmd install --codebuddy --name agent-auto-test --force
   if errorlevel 1 ( echo [!] 注册到 CodeBuddy 失败，可稍后手动跑 aatpy.cmd install --codebuddy )
 )
 if exist "%USERPROFILE%\.dsh" (
-  ".venv\Scripts\python.exe" -m aatpy install --dsh --name agent-auto-test --with-venv --force
+  call aatpy.cmd install --dsh --name agent-auto-test --force
   if errorlevel 1 ( echo [!] 注册到 DSH 失败，可稍后手动跑 aatpy.cmd install --dsh )
 )
 
@@ -70,8 +82,54 @@ pause
 AATPY_CMD = r"""@echo off
 setlocal
 set "PYTHONPATH=%~dp0;%PYTHONPATH%"
-"%~dp0.venv\Scripts\python.exe" -m aatpy %*
+rem 安装时写入的 aatpy-mode.cmd 决定用哪个解释器（venv 被杀软拦时是 .deps 模式）
+if exist "%~dp0aatpy-mode.cmd" call "%~dp0aatpy-mode.cmd"
+if defined AATPY_PY (
+  set "PYTHONPATH=%~dp0;%PYTHONPATH%"
+  "%AATPY_PY%" -m aatpy %*
+  exit /b %errorlevel%
+)
+if defined AATPY_DEPS (
+  set "PYTHONPATH=%~dp0;%AATPY_DEPS%;%PYTHONPATH%"
+  python -m aatpy %*
+  exit /b %errorlevel%
+)
+python -m aatpy %*
 """
+
+def whitelist_text(stage: Path) -> str:
+    """给公司 IT 的白名单申请单：要放行的文件、用途、sha256。"""
+    import hashlib
+    rows, lines = [], []
+    for rel in ["install.cmd", "aatpy.cmd", "aatpy/__init__.py", "wheels/colorama-0.4.6-py2.py3-none-any.whl"]:
+        p = stage / rel
+        if not p.is_file():
+            continue
+        h = hashlib.sha256(p.read_bytes()).hexdigest()
+        rows.append(f"| `{rel}` | {p.stat().st_size} | `{h}` |")
+    lines.append("# 交给 IT：放行申请")
+    lines.append("")
+    lines.append("这个包只是 Python 脚本 + 纯 Python 依赖（wheels），**不含任何 .exe**。")
+    lines.append("如果杀软拦截 `python.exe`，通常是「用户目录下运行解释器」的启发式规则，不是包本身有问题。")
+    lines.append("")
+    lines.append("## 需要放行的文件")
+    lines.append("")
+    lines.append("| 文件 | 字节 | sha256 |")
+    lines.append("|---|---|---|")
+    lines.extend(rows)
+    lines.append("")
+    lines.append("## 两种运行模式（安装器自动选）")
+    lines.append("")
+    lines.append("1. **venv 模式**：用包内 `.venv\\Scripts\\python.exe` 跑（多数机器可用）")
+    lines.append("2. **系统 Python 模式**：venv 被拦时，安装器改用公司已装的 Python + 本地 `.deps` 目录，")
+    lines.append("   **不新建任何 .exe**（推荐给限制严格的公司机）")
+    lines.append("")
+    lines.append("## 如果 .deps 模式也被拦")
+    lines.append("")
+    lines.append("需要 IT 对包目录（或 `%USERPROFILE%\\.codebuddy\\skills\\agent-auto-test`）加信任：")
+    lines.append("只读放行 + 允许执行 python.exe。这是最少改动、最可控的做法。")
+    return "\n".join(lines)
+
 
 def readme_text() -> str:
     """离线包说明；命令清单从注册表动态读取，避免再次写死成旧版。"""
@@ -152,6 +210,7 @@ def build(py_version: str, platform_tag: str, out: Path) -> Path:
     (stage / "install.cmd").write_text(INSTALL_CMD, encoding="utf-8", newline="\r\n")
     (stage / "aatpy.cmd").write_text(AATPY_CMD, encoding="utf-8", newline="\r\n")
     (stage / "README-offline.md").write_text(readme_text(), encoding="utf-8", newline="\r\n")
+    (stage / "IT-WHITELIST.md").write_text(whitelist_text(stage), encoding="utf-8", newline="\r\n")
     # SKILL.md：客户端（CodeBuddy / DSH）靠 frontmatter 识别技能，包里必须有
     from aatpy.cli.commands.install import SKILL_MD
     (stage / "SKILL.md").write_text(SKILL_MD, encoding="utf-8", newline="\r\n")
