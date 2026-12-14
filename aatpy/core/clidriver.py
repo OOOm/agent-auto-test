@@ -157,6 +157,17 @@ class CliDriver:
                                      "sessionStorage": extra["session"]})
         Path(path).write_text(json.dumps(state, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
 
+    def element_screenshot(self, selector: str, path: Path) -> bool:
+        """截取单个元素（验证码图片）；选择器无效返回 False。"""
+        path.parent.mkdir(parents=True, exist_ok=True)
+        js = ("async page => { const el = page.locator(" + json.dumps(selector) + ").first();"
+              " if (await el.count() === 0) return false;"
+              " await el.screenshot({ path: " + json.dumps(str(path)) + " }); return true; }")
+        try:
+            return bool(self.run_code(js))
+        except Exception:
+            return False
+
     def screenshot(self, path: Path) -> None:
         path.parent.mkdir(parents=True, exist_ok=True)
         self._run("screenshot", f"--filename={path}")

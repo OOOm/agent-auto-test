@@ -2,6 +2,20 @@
 
 本项目按 [SemVer](https://semver.org/lang/zh-CN/) 打 tag：`0.x` 阶段 **次版本号**用于新能力，**修订号**用于修 bug。
 
+## v0.6.0（2026-12-14）· 验证码：本地 OCR 先试，认不出问你
+
+```bash
+aatpy login --url <登录页> --captcha-selector "#captchaImg" \
+  --captcha-input "#captcha" --submit "#loginBtn" --save auth-state.json
+```
+
+- 截验证码 → **本地 OCR 试一次** → 认出就自动填/点/验证 → 存登录态
+- 认不出 → exit 4 `human.captcha-required`，把 `.aat/login/captcha.png` 路径交出来，
+  AI 据此问用户"这图里验证码是多少"；拿到后 `--captcha <答案>` 续跑
+- OCR 后端可选：`tesseract`（有就用）、Windows 自带 OCR（win32）；**都不带模型**
+  —— 模型几十 MB + 原生 DLL，正是公司机应用控制会拦的东西
+- `doctor` 会显示可用的 OCR 后端；没有也不影响，直接问人
+
 ## v0.5.2（2026-12-14）· 登录态复用：补上 sessionStorage
 
 公司机的 AI 分析得出"登录态无法跨会话保存"（auth-state.json 里 cookies 为 0，
