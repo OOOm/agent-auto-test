@@ -18,7 +18,7 @@ from aatpy.core.browser_session import resolve_session
 from aatpy.core.clidriver import CliDriver
 from aatpy.core.config import load_config
 from aatpy.core.errors import EXIT, AatError, env, usage
-from aatpy.core.redact import scrub_exception, scrub_text
+from aatpy.core.redact import redact_url, scrub_exception, scrub_text
 
 ACTIONS = ("goto", "attach", "click", "fill", "press", "shot", "snapshot", "dialog", "close")
 ACTION_FIX = ("aatpy do goto <url> | attach [--url <url>] | click <文字> | fill <标签> <值> | "
@@ -76,6 +76,10 @@ def run(ctx):
     def scrub(text) -> str:
         return scrub_text(text, secret_values)
 
+    def safe_exc(exc):
+        """把异常换成文本已清洗的同类异常（G8：URL 凭据 / fill 值 / JS 回显不进任何输出）。"""
+        return scrub_exception(exc, secret_values)
+
     def ensure_open(fn):
         """会话没开时先 open 一次再重试——用户不必记住顺序；隐式 open 也进审计。"""
         try:
@@ -86,9 +90,10 @@ def run(ctx):
             try:
                 cli.open("about:blank", headed=False)
             except Exception as oe:
+                safe = safe_exc(oe)
                 audit.action("open", ok=False, target="about:blank",
-                             reason="ensure-open", error=scrub(str(oe)))
-                raise
+                             reason="ensure-open", error=scrub(str(safe)))
+                raise safe from None
             audit.action("open", target="about:blank", opened=True, reason="ensure-open")
             record("open", url="about:blank", reason="ensure-open")
             return fn()
@@ -98,22 +103,25 @@ def run(ctx):
             url = parts[1] if len(parts) > 1 else flags.get("url")
             if not url or url is True:
                 raise usage("goto 需要 URL", code="usage.missing-arg", fix="aatpy do goto http://...")
+            shown = redact_url(url)
             try:
                 opened = cli.navigate(url, headed=bool(flags.get("headed")))
             except Exception as e:
-                audit.action("open", ok=False, target=url, error=str(e))
-                raise
+                safe = safe_exc(e)
+                audit.action("open", ok=False, target=shown, error=scrub(str(safe)))
+                raise safe from None
             shot = out_dir / "goto.png"
             try:
                 cli.screenshot(shot)
             except Exception as e:
-                audit.action("open" if opened else "goto", ok=False, target=url,
-                             opened=opened, error=str(e))
-                raise
+                safe = safe_exc(e)
+                audit.action("open" if opened else "goto", ok=False, target=shown,
+                             opened=opened, error=scrub(str(safe)))
+                raise safe from None
             shot_rel = rel(shot)
-            audit.action("open" if opened else "goto", target=url, opened=opened, evidence=shot_rel)
-            record("goto", url=url, shot=shot_rel, opened=opened)
-            return {"data": {"action": "goto", "url": url, "shot": shot_rel, "dir": dir_rel,
+            audit.action("open" if opened else "goto", target=shown, opened=opened, evidence=shot_rel)
+            record("goto", url=shown, shot=shot_rel, opened=opened)
+            return {"data": {"action": "goto", "url": shown, "shot": shot_rel, "dir": dir_rel,
                              "opened": opened, **session_fields()}, "exitCode": EXIT["OK"]}
 
         if action == "attach":
@@ -121,20 +129,24 @@ def run(ctx):
             if want_url is True:
                 raise usage("--url 需要一个 URL", code="usage.bad-value",
                             fix="aatpy do attach --url http://...")
+            shown_want = redact_url(want_url) if isinstance(want_url, str) else want_url
             try:
                 current = cli.current_url()
             except AatError as e:
-                audit.action("attach", ok=False, target=want_url, error=str(e))
-                raise
+                safe = safe_exc(e)
+                audit.action("attach", ok=False, target=shown_want, error=scrub(str(safe)))
+                raise safe from None
             except Exception as e:
-                audit.action("attach", ok=False, target=want_url, error=str(e))
-                raise env(f"会话探测失败：{e}", code="env.session-unavailable",
+                msg = scrub(str(e))
+                audit.action("attach", ok=False, target=shown_want, error=msg)
+                raise env(f"会话探测失败：{msg}", code="env.session-unavailable",
                           fix=f"若有弹窗先 aatpy do dialog dismiss --session {session_name}；"
                               "再确认 browser.cli 可用")
             if current is not None:
-                audit.action("attach", target=current, opened=False)
-                record("attach", url=current, opened=False)
-                return {"data": {"action": "attach", "url": current, "opened": False,
+                shown_current = redact_url(current)
+                audit.action("attach", target=shown_current, opened=False)
+                record("attach", url=shown_current, opened=False)
+                return {"data": {"action": "attach", "url": shown_current, "opened": False,
                                  **session_fields()}, "exitCode": EXIT["OK"]}
             if not want_url:
                 audit.action("attach", ok=False, error="browser is not open")
@@ -144,11 +156,13 @@ def run(ctx):
             try:
                 cli.open(want_url, headed=bool(flags.get("headed")))
             except Exception as e:
-                audit.action("attach", ok=False, target=want_url, opened=True, error=str(e))
-                raise
-            audit.action("attach", target=want_url, opened=True)
-            record("attach", url=want_url, opened=True)
-            return {"data": {"action": "attach", "url": want_url, "opened": True,
+                safe = safe_exc(e)
+                audit.action("attach", ok=False, target=shown_want, opened=True,
+                             error=scrub(str(safe)))
+                raise safe from None
+            audit.action("attach", target=shown_want, opened=True)
+            record("attach", url=shown_want, opened=True)
+            return {"data": {"action": "attach", "url": shown_want, "opened": True,
                              **session_fields()}, "exitCode": EXIT["OK"]}
 
         if action == "click":
@@ -163,8 +177,9 @@ def run(ctx):
                 shot = out_dir / f"click-{len(list(out_dir.glob('click-*.png'))) + 1}.png"
                 cli.screenshot(shot)
             except Exception as e:
-                audit.action("click", ok=False, target=target, error=str(e))
-                raise
+                safe = safe_exc(e)
+                audit.action("click", ok=False, target=target, error=scrub(str(safe)))
+                raise safe from None
             shot_rel = rel(shot)
             audit.action("click", target=target, evidence=shot_rel)
             record("click", text=text, shot=shot_rel)
@@ -197,8 +212,9 @@ def run(ctx):
                 ensure_open(lambda: cli.run_code(
                     f"async page => {{ await page.keyboard.press({json.dumps(key)}); return 1; }}"))
             except Exception as e:
-                audit.action("press", ok=False, target=key, error=str(e))
-                raise
+                safe = safe_exc(e)
+                audit.action("press", ok=False, target=key, error=scrub(str(safe)))
+                raise safe from None
             audit.action("press", target=key)
             record("press", key=key)
             return {"data": {"action": "press", "key": key, "dir": dir_rel,
@@ -210,8 +226,9 @@ def run(ctx):
             try:
                 ensure_open(lambda: cli.screenshot(shot))
             except Exception as e:
-                audit.action("shot", ok=False, error=str(e))
-                raise
+                safe = safe_exc(e)
+                audit.action("shot", ok=False, error=scrub(str(safe)))
+                raise safe from None
             shot_rel = rel(shot)
             audit.action("shot", target=shot_rel, evidence=shot_rel)
             record("shot", shot=shot_rel)
@@ -228,16 +245,18 @@ def run(ctx):
                     ".filter(e => e.offsetWidth || e.offsetHeight)"
                     ".map(e => ({tag: e.tagName.toLowerCase(), text: (e.innerText || e.getAttribute('placeholder') || '').trim().slice(0, 40)})))))") or []
             except Exception as e:
-                audit.action("snapshot", ok=False, error=str(e))
-                raise
+                safe = safe_exc(e)
+                audit.action("snapshot", ok=False, error=scrub(str(safe)))
+                raise safe from None
+            shown_snap = redact_url(url)
             snap = out_dir / "snapshot.json"
             snap.write_text(json.dumps(nodes, ensure_ascii=False, indent=2), encoding="utf-8")
             snap_rel = rel(snap)
-            audit.action("snapshot", target=url, count=len(nodes), evidence=snap_rel)
-            record("snapshot", url=url, count=len(nodes))
-            return {"data": {"action": "snapshot", "url": url, "title": title, "nodes": len(nodes),
-                             "path": snap_rel, "dir": dir_rel, **session_fields()},
-                    "exitCode": EXIT["OK"]}
+            audit.action("snapshot", target=shown_snap, count=len(nodes), evidence=snap_rel)
+            record("snapshot", url=shown_snap, count=len(nodes))
+            return {"data": {"action": "snapshot", "url": shown_snap, "title": title,
+                             "nodes": len(nodes), "path": snap_rel, "dir": dir_rel,
+                             **session_fields()}, "exitCode": EXIT["OK"]}
 
         if action == "dialog":
             mode = parts[1] if len(parts) > 1 else None
@@ -251,11 +270,13 @@ def run(ctx):
             try:
                 cli.dialog(mode)
             except AatError as e:
-                audit.action(audit_action, ok=False, mode=mode, error=str(e))
-                raise
+                safe = safe_exc(e)
+                audit.action(audit_action, ok=False, mode=mode, error=scrub(str(safe)))
+                raise safe from None
             except Exception as e:
-                audit.action(audit_action, ok=False, mode=mode, error=str(e))
-                raise env(f"处理弹窗失败（{mode}）：{e}", code="env.do-failed",
+                msg = scrub(str(e))
+                audit.action(audit_action, ok=False, mode=mode, error=msg)
+                raise env(f"处理弹窗失败（{mode}）：{msg}", code="env.do-failed",
                           fix=f"先 aatpy do attach --session {session_name} 或 "
                               f"aatpy do snapshot --session {session_name} 确认页面；弹窗可能已经消失")
             audit.action(audit_action, mode=mode)

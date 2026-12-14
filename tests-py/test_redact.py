@@ -6,6 +6,7 @@ import sys
 import tempfile
 import unittest
 from pathlib import Path
+from unittest.mock import patch
 
 from aatpy.core import redact as core_redact
 from aatpy.core.audit import create_logger
@@ -170,3 +171,108 @@ class ScrubTest(unittest.TestCase):
 
         plain = ValueError("boom Secret!9")
         self.assertIs(core_redact.scrub_exception(plain, ["Secret!9"]), plain)
+
+
+class AuthStateSecretsTest(unittest.TestCase):
+    """R4：从 auth-state 结构里收齐 cookie/localStorage/sessionStorage 值（含兜底与去重）。"""
+
+    STATE = {
+        "cookies": [{"name": "sid", "value": "COOKIE_SECRET_123", "domain": "fake"},
+                    {"name": "empty", "value": ""}, {"name": "short", "value": "x"}],
+        "origins": [{"origin": "https://fake.example",
+                     "localStorage": [{"name": "token", "value": "LS_SECRET_456"}],
+                     "sessionStorage": [{"name": "token", "value": "SS_SECRET_789"},
+                                        {"name": "dup", "value": "LS_SECRET_456"}]}],
+        "extra": {"refreshToken": "RT_SECRET_000", "theme": "dark"},
+    }
+
+    def test_collects_value_fields_and_sensitive_key_extras(self):
+        got = core_redact.auth_state_secrets(self.STATE)
+        self.assertEqual(set(got), {"COOKIE_SECRET_123", "LS_SECRET_456", "SS_SECRET_789",
+                                    "RT_SECRET_000"})
+        self.assertNotIn("x", got, "过短值不做全局替换（state-apply 有安全摘要兜底）")
+        self.assertNotIn("dark", got, "普通业务字段（theme）不收集")
+        self.assertNotIn("https://fake.example", got)
+        self.assertEqual(got[0], "COOKIE_SECRET_123", "按长度倒序，长值先替换")
+        self.assertEqual(core_redact.auth_state_secrets({"cookies": "bad", "origins": [None]}), ["bad"],
+                         "键名像凭据的兜底收集（cookies）")
+        self.assertEqual(core_redact.auth_state_secrets({"note": ["x", 1], "origin": "https://h"}), [])
+        self.assertEqual(core_redact.auth_state_secrets(None), [])
+
+    def test_scrub_text_removes_auth_values_and_js_escapes(self):
+        state = {"cookies": [{"value": 'Coo"kie\\Val-1'}],
+                 "origins": [{"localStorage": [{"value": "LOCAL-2"}]}]}
+        values = core_redact.auth_state_secrets(state)
+        secret = 'Coo"kie\\Val-1'
+        escaped = json.dumps(secret, ensure_ascii=False)[1:-1]
+        raw = ('Error: addCookies failed: page.context().addCookies([{"value":"' + escaped + '"}])'
+               ' localStorage.setItem("k","LOCAL-2")')
+        out = core_redact.scrub_text(raw, values)
+        self.assertNotIn(secret, out)
+        self.assertNotIn(escaped, out)
+        self.assertNotIn("Val-1", out)
+        self.assertNotIn("LOCAL-2", out)
+        self.assertIn("addCookies failed", out)
+        self.assertIn("***", out)
+
+
+class MainOutputSanitizationTest(unittest.TestCase):
+    """G8：main 在输出前统一兜底脱敏（成功/失败、--json/stderr、internal）。"""
+
+    def _run(self, mod, argv):
+        import contextlib
+        import io
+        from aatpy.cli import main as main_mod
+        out, err = io.StringIO(), io.StringIO()
+        with patch.object(main_mod, "load", return_value=mod), \
+                patch.object(main_mod, "create_logger", return_value=None):
+            with contextlib.redirect_stdout(out), contextlib.redirect_stderr(err):
+                rc = main_mod.main(argv)
+        return rc, out.getvalue(), err.getvalue()
+
+    def test_error_output_redacts_url_in_message_and_fix(self):
+        from unittest.mock import patch
+        from aatpy.core.errors import env
+
+        class Mod:
+            @staticmethod
+            def run(ctx):
+                raise env("失败：https://alice:secret@h/x?token=TOK&ok=1", code="env.test",
+                          fix="看 https://alice:secret@h/y?token=TOK")
+
+        rc, out, err = self._run(Mod, ["version", "--json", "--no-log"])
+        self.assertEqual(rc, 3)
+        text = out + err
+        for bad in ("alice", "secret", "TOK"):
+            self.assertNotIn(bad, text)
+        self.assertIn("https://h/x?token=***&ok=1", text)
+        self.assertIn("https://h/y?token=***", text)
+        self.assertEqual(json.loads(out)["error"]["code"], "env.test")
+
+    def test_success_output_redacts_url_in_json(self):
+        class Mod:
+            @staticmethod
+            def run(ctx):
+                return {"data": {"url": "https://alice:secret@h/x?token=TOK&ok=1",
+                                 "note": "非凭据 phone=13800138000 保留"}, "exitCode": 0}
+
+        rc, out, err = self._run(Mod, ["version", "--json", "--no-log"])
+        self.assertEqual(rc, 0, err)
+        self.assertNotIn("alice", out)
+        self.assertNotIn("secret", out)
+        self.assertNotIn("TOK", out)
+        data = json.loads(out)
+        self.assertEqual(data["url"], "https://h/x?token=***&ok=1")
+        self.assertIn("phone=13800138000", data["note"], "非凭据 query 参数不误伤")
+
+    def test_internal_error_redacts_url(self):
+        class Mod:
+            @staticmethod
+            def run(ctx):
+                raise ValueError("boom https://alice:secret@h/x?token=TOK")
+
+        rc, out, err = self._run(Mod, ["version", "--json", "--no-log"])
+        self.assertEqual(rc, 1)
+        self.assertNotIn("alice", out + err)
+        self.assertNotIn("TOK", out + err)
+        self.assertIn("token=***", out + err)

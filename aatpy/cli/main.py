@@ -9,6 +9,7 @@ from aatpy.core.audit import create_logger
 from aatpy.core.config import load_config
 from aatpy.core.errors import AatError, EXIT
 from aatpy.core.paths import project_root
+from aatpy.core.redact import redact_text
 
 
 SUMMARY = {
@@ -52,6 +53,15 @@ def help_text() -> str:
 
 def _elapsed_ms(started: float) -> int:
     return round((time.perf_counter() - started) * 1000)
+
+
+def _safe_output(text: str) -> str:
+    """所有 CLI 输出（成功/失败、text/--json、stdout/stderr）的统一兜底脱敏。
+
+    只脱 URL 里的 userinfo 与凭据 query 参数（业务字段/非凭据参数不动）；已知凭据值
+    （密码/验证码/账号/auth-state 值）由各命令在写 audit/构造错误时清洗。
+    """
+    return redact_text(text)
 
 
 def main(argv=None) -> int:
@@ -98,23 +108,26 @@ def main(argv=None) -> int:
         # 先输出再收口：render/print 抛异常会走下面 except，那个分支才写 command.end。
         # 反过来的话一个 run 会落两条 command.end（seq 不连续，日志规则要求一条）。
         if flags.get("json"):
-            print(json.dumps(data, ensure_ascii=False))
+            print(_safe_output(json.dumps(data, ensure_ascii=False)))
         elif data is not None:
-            print(mod.render(data) if hasattr(mod, "render") else json.dumps(data, ensure_ascii=False, indent=2))
+            rendered = mod.render(data) if hasattr(mod, "render") else json.dumps(data, ensure_ascii=False, indent=2)
+            print(_safe_output(rendered))
         if logger:
             logger.end(code, {"durationMs": _elapsed_ms(started)})
         return code
     except AatError as e:
         if logger:
             logger.end(e.exit_code, {"durationMs": _elapsed_ms(started), "error": e.code})
-        print(f"{e.code}: {e.message}", file=sys.stderr)
-        if e.fix:
-            print(f"修复：{e.fix}", file=sys.stderr)
+        message, fix = _safe_output(e.message), _safe_output(e.fix)
+        print(f"{e.code}: {message}", file=sys.stderr)
+        if fix:
+            print(f"修复：{fix}", file=sys.stderr)
         if flags.get("json"):
-            print(json.dumps({"error": {"code": e.code, "message": e.message, "fix": e.fix}}, ensure_ascii=False))
+            print(json.dumps({"error": {"code": e.code, "message": message, "fix": fix}},
+                             ensure_ascii=False))
         return e.exit_code
     except Exception as e:  # 意料外：按 internal.unexpected 收口，不让 traceback 裸奔
-        code, msg = "internal.unexpected", f"{type(e).__name__}: {e}"
+        code, msg = "internal.unexpected", _safe_output(f"{type(e).__name__}: {e}")
         if logger:
             logger.end(EXIT["CONTENT"], {"durationMs": _elapsed_ms(started), "error": code})
         print(f"{code}: {msg}", file=sys.stderr)

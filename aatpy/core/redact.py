@@ -69,6 +69,53 @@ def redact_record(value, key: str = ""):
     return value
 
 
+_AUTH_KEY_HINTS = ("token", "secret", "password", "passwd", "cookie", "session", "auth", "key")
+
+
+def auth_state_secrets(state) -> list[str]:
+    """从 auth-state（Playwright storageState + sessionStorage 扩展）里收集敏感值。
+
+    覆盖 cookies[].value、origins[].localStorage/sessionStorage[].value，并兜底收集
+    键名像凭据的字符串值；返回按长度倒序去重。过短值（<3）无法安全全局替换
+    （会把错误文本里常见字符一起洗掉），auth-state 的 state-apply 失败路径另有
+    「不回显 CLI 原文、只给安全摘要」保护（见 clidriver.apply_storage_state）。
+    """
+    found: set[str] = set()
+
+    def add(value):
+        if isinstance(value, str) and len(value) >= 3:
+            found.add(value)
+
+    if not isinstance(state, dict):
+        return []
+    for cookie in state.get("cookies") or []:
+        if isinstance(cookie, dict):
+            add(cookie.get("value"))
+    for origin in state.get("origins") or []:
+        if not isinstance(origin, dict):
+            continue
+        for store in ("localStorage", "sessionStorage"):
+            for item in origin.get(store) or []:
+                if isinstance(item, dict):
+                    add(item.get("value"))
+
+    def walk(node, depth=0):
+        if depth > 6:
+            return
+        if isinstance(node, dict):
+            for key, value in node.items():
+                if isinstance(value, str) and any(h in str(key).lower() for h in _AUTH_KEY_HINTS):
+                    add(value)
+                else:
+                    walk(value, depth + 1)
+        elif isinstance(node, (list, tuple)):
+            for value in node:
+                walk(value, depth + 1)
+
+    walk(state)
+    return sorted(found, key=len, reverse=True)
+
+
 def _secret_variants(values) -> list[str]:
     """已知敏感值的原样与 JSON/JS 转义形式（CLI 错误文本可能回显 run-code 的 JS）。"""
     variants: set[str] = set()

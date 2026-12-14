@@ -16,6 +16,7 @@ from aatpy.core.audit import BrowserAudit
 from aatpy.core.browser_session import resolve_session
 from aatpy.core.config import load_config
 from aatpy.core.errors import EXIT, AatError, env, usage
+from aatpy.core.redact import auth_state_secrets, redact_url, scrub_exception, scrub_text
 
 meta = {"name": "recon", "summary": "探查页面，产出锚点事实卡",
         "usage": "aatpy recon --url <url> [--name <page>] [--session <名>] [--driver <cli|pytest>] "
@@ -73,20 +74,40 @@ def _recon_cli(root: Path, url: str, page_name: str, browser_cfg: dict, *, heade
     shot_rel = f".aat/facts/{page_name}.png"
     shot_abs = root / shot_rel
     shot_abs.parent.mkdir(parents=True, exist_ok=True)
+    shown_url = redact_url(url)
 
-    def cli_error(action_name: str, exc: Exception, **fields):
-        audit.action(action_name, ok=False, error=str(exc), **fields)
-        if isinstance(exc, CliError):
-            return env(f"playwright-cli 执行失败：{exc}", code="env.cli-failed",
-                       fix="先确认 browser.cli 配置可用（aatpy doctor）；若页面有弹窗先 "
-                           f"aatpy do dialog dismiss --session {session_name}")
-        return None
-
+    # R4：--auth-state 的 cookie / localStorage / sessionStorage 值不能经 CLI 错误回显落盘/输出。
+    # 读入后先收集已知敏感值，供本次 recon 的所有错误文本清洗。
+    auth_secrets: list[str] = []
+    state_file = None
+    state_target = None
     if auth_state:
         state_file = Path(auth_state)
         if not state_file.is_absolute():
             state_file = root / state_file
         state_target = str(auth_state)
+        if state_file.is_file():
+            try:
+                auth_secrets = auth_state_secrets(json.loads(state_file.read_text(encoding="utf-8")))
+            except Exception:
+                auth_secrets = []
+
+    def cli_error(action_name: str, exc: Exception, **fields):
+        """记 audit 并返回要抛出的异常：文本统一清洗（auth-state 值 + URL 凭据）。
+
+        - CliError → 包成 env.cli-failed（保留原错误码语义）；
+        - AatError（CLI 超时/缺失等）→ 清洗后的同类型异常原样上抛（保留 env.cli-timeout 等）。
+        """
+        safe = scrub_exception(exc, auth_secrets)
+        text = scrub_text(str(safe), auth_secrets)
+        audit.action(action_name, ok=False, error=text, **fields)
+        if isinstance(safe, CliError):
+            return env(f"playwright-cli 执行失败：{text}", code="env.cli-failed",
+                       fix="先确认 browser.cli 配置可用（aatpy doctor）；若页面有弹窗先 "
+                           f"aatpy do dialog dismiss --session {session_name}")
+        return safe
+
+    if auth_state:
         if not state_file.is_file():
             audit.action("state-apply", ok=False, target=state_target,
                          error=f"找不到登录态文件：{auth_state}")
@@ -96,46 +117,34 @@ def _recon_cli(root: Path, url: str, page_name: str, browser_cfg: dict, *, heade
         try:
             cli.apply_storage_state(state_file, url)
         except (CliError, AatError) as e:
-            wrapped = cli_error("state-apply", e, target=state_target)
-            if wrapped is not None:
-                raise wrapped
-            raise
+            raise cli_error("state-apply", e, target=state_target) from None
         audit.action("state-apply", target=state_target)
     else:
         try:
             opened = cli.navigate(url, headed=headed)
         except (CliError, AatError) as e:
-            wrapped = cli_error("open", e, target=url)
-            if wrapped is not None:
-                raise wrapped
-            raise
-        audit.action("open" if opened else "goto", target=url, opened=opened)
+            raise cli_error("open", e, target=shown_url) from None
+        audit.action("open" if opened else "goto", target=shown_url, opened=opened)
 
     try:
         nodes = cli.run_code(
             f"async page => {{ return JSON.stringify(await page.evaluate({COLLECT_JS})); }}") or []
         title = cli.run_code("async page => await page.title()") or ""
     except (CliError, AatError) as e:
-        wrapped = cli_error("collect", e, target=url)
-        if wrapped is not None:
-            raise wrapped
-        raise
-    audit.action("collect", target=url, count=len(nodes))
+        raise cli_error("collect", e, target=shown_url) from None
+    audit.action("collect", target=shown_url, count=len(nodes))
 
     try:
         cli.screenshot(shot_abs)
     except (CliError, AatError) as e:
-        wrapped = cli_error("shot", e, target=shot_rel)
-        if wrapped is not None:
-            raise wrapped
-        raise
+        raise cli_error("shot", e, target=shot_rel) from None
     audit.action("shot", target=shot_rel, evidence=shot_rel)
 
     anchors = dedupe([to_anchor(n, i + 1, page_name) for i, n in enumerate(nodes)])
     facts = {
         "schemaVersion": 1,
         "page": page_name,
-        "url": url,
+        "url": shown_url,
         "title": title if isinstance(title, str) else "",
         "screenshot": shot_rel,
         "driver": "cli",
@@ -181,15 +190,17 @@ def _recon_pytest(root: Path, url: str, page_name: str, browser_cfg: dict, *, ch
             browser.close()
             audit.action("close")
     except Exception as e:
-        audit.action(step, ok=False, target=url, error=str(e))
-        raise env(f"打不开浏览器（channel={channel}）：{str(e).splitlines()[0]}", code="env.browser-launch",
+        text = scrub_text(str(e))
+        audit.action(step, ok=False, target=redact_url(url), error=text)
+        raise env(f"打不开浏览器（channel={channel}）：{scrub_text(str(e).splitlines()[0])}",
+                  code="env.browser-launch",
                   fix="确认本机装了 Chrome（或把 browser.channel 改成 msedge）")
 
     anchors = dedupe([to_anchor(n, i + 1, page_name) for i, n in enumerate(nodes)])
     facts = {
         "schemaVersion": 1,
         "page": page_name,
-        "url": url,
+        "url": redact_url(url),
         "title": title if isinstance(title, str) else "",
         "screenshot": shot_rel,
         "driver": "pytest",

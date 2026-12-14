@@ -214,6 +214,7 @@ def probe_pytest_playwright():
 def probe_target(ctx):
     from aatpy.core.config import load_config
     from aatpy.core.net import reachable
+    from aatpy.core.redact import redact_text, redact_url
     base = (load_config(ctx["root"]) or {}).get("baseUrl")
     if not base:
         return {"name": "target", "ok": True, "blocking": False,
@@ -221,7 +222,8 @@ def probe_target(ctx):
     ok, why = reachable(base)
     demo = base.rstrip("/") == "http://127.0.0.1:4173"
     return {"name": "target", "ok": ok, "blocking": False,
-            "detail": f"{base} → {why}" + ("（还是演示默认地址，记得改成你的站点）" if demo else ""),
+            "detail": redact_text(f"{redact_url(base)} → {why}")
+                      + ("（还是演示默认地址，记得改成你的站点）" if demo else ""),
             "fix": "" if ok else "站点连不上：确认地址/端口、是否要走 VPN、服务是否已启动"}
 
 

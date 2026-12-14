@@ -26,6 +26,18 @@ NODES = [{"tag": "button", "role": "button", "text": "查询", "visible": True,
           "rect": {"x": 1, "y": 2, "w": 3, "h": 4}}]
 SECRET = "FakeSecret!23"
 CAPTCHA_ANSWER = "1870"
+# R4：auth-state 内容（cookie / localStorage / sessionStorage 值）；值与文件名都要避开假 CLI 的自动状态
+AUTH_SECRETS = ("COOKIE_SECRET_123", "LS_SECRET_456", "SS_SECRET_789")
+AUTH_STATE = {
+    "cookies": [{"name": "sid", "value": "COOKIE_SECRET_123", "domain": "fake", "path": "/"}],
+    "origins": [{"origin": "http://fake",
+                 "localStorage": [{"name": "token", "value": "LS_SECRET_456"}],
+                 "sessionStorage": [{"name": "token", "value": "SS_SECRET_789"}]}],
+}
+AUTH_FILE = "recon-auth.json"
+# G8：带 userinfo + 凭据 query 的 URL；脱敏后应为 https://fake.example/login?token=***&x=1
+DIRTY_URL = "https://alice:secret@fake.example/login?token=TOK&x=1"
+SAFE_URL = "https://fake.example/login?token=***&x=1"
 
 
 def run_cli(argv):
@@ -96,6 +108,16 @@ class FakeCliBase(unittest.TestCase):
         doc = self.state()
         doc.update(over)
         self.write_state(doc)
+
+    def write_auth_state(self, name=AUTH_FILE, doc=None):
+        write_json(self.root / name, doc if doc is not None else AUTH_STATE)
+        return name
+
+    def set_browser_timeout(self, seconds=1):
+        cfg_path = self.root / ".aat" / "config.json"
+        cfg = read_json(cfg_path)
+        cfg.setdefault("browser", {})["timeout"] = seconds
+        write_json(cfg_path, cfg)
 
     def calls(self):
         if not self.ledger.exists():
@@ -415,6 +437,59 @@ class DoCommandTest(FakeCliBase):
             text = path.read_text(encoding="utf-8", errors="ignore")
             self.assertNotIn("MyDo", text, f"{path.relative_to(self.root)} 泄露了 fill 值")
 
+    # ---- G8：do 的失败/成功输出不得带 URL 凭据
+    def test_goto_failure_redacts_url_credentials(self):
+        self.patch_state(open=True, url=HOME_URL, fail_goto_echo=True)
+        rc, out, err = self.invoke("do", "goto", DIRTY_URL, "--json")
+        self.assertEqual(rc, 3, err)
+        self.assertEqual(json.loads(out)["error"]["code"], "env.do-failed")
+        self.assert_no_secret("alice", "secret", "TOK", texts=(out, err))
+        self.assertIn(SAFE_URL, out + err)
+        actions = self.actions(self.last_run_id)
+        self.assertEqual((actions[0]["action"], actions[0]["ok"], actions[0]["target"]),
+                         ("open", False, SAFE_URL))
+        self.assertNotIn("alice", json.dumps(actions, ensure_ascii=False))
+        err_row = next(r for r in self.explore_rows() if r["kind"] == "error")
+        self.assertNotIn("alice", json.dumps(err_row, ensure_ascii=False))
+        self.assertIn("token=***", err_row["error"])
+
+    def test_attach_probe_failure_redacts_url_credentials(self):
+        self.patch_state(open=True, url=DIRTY_URL, fail_current_url_echo=True)
+        rc, out, err = self.invoke("do", "attach", "--json")
+        self.assertEqual(rc, 3, err)
+        self.assertEqual(json.loads(out)["error"]["code"], "env.session-unavailable")
+        self.assert_no_secret("alice", "secret", "TOK", texts=(out, err))
+        self.assertIn("token=***", err)
+        actions = self.actions(self.last_run_id)
+        self.assertEqual((actions[0]["action"], actions[0]["ok"]), ("attach", False))
+        self.assertIn("token=***", actions[0]["error"])
+        self.assertNotIn("alice", json.dumps(actions, ensure_ascii=False))
+
+    def test_goto_success_url_redacted_in_outputs_and_artifacts(self):
+        self.patch_state(open=False)
+        rc, out, err = self.invoke("do", "goto", DIRTY_URL, "--json")
+        self.assertEqual(rc, 0, err)
+        data = json.loads(out)
+        self.assertEqual(data["url"], SAFE_URL)
+        rows = self.explore_rows()
+        goto_row = next(r for r in rows if r["kind"] == "goto")
+        self.assertEqual(goto_row["url"], SAFE_URL)
+        actions = self.actions(self.last_run_id)
+        self.assertEqual(actions[0]["target"], SAFE_URL)
+        argv = self.events(self.last_run_id)[0]["argv"]
+        self.assertIn(SAFE_URL, argv, "command.start.argv 里的 URL 也必须经 logger 脱敏")
+        self.assert_no_secret("alice", "secret", "TOK", texts=(out, err))
+
+    def test_attach_success_current_url_redacted(self):
+        self.patch_state(open=True, url=DIRTY_URL)
+        rc, out, err = self.invoke("do", "attach", "--json")
+        self.assertEqual(rc, 0, err)
+        data = json.loads(out)
+        self.assertEqual(data["url"], SAFE_URL)
+        row = next(r for r in self.explore_rows() if r["kind"] == "attach")
+        self.assertEqual(row["url"], SAFE_URL)
+        self.assert_no_secret("alice", "secret", "TOK", texts=(out, err))
+
     def test_ensure_open_implicit_open_is_audited(self):
         self.patch_state(open=False)
         rc, out, err = self.invoke("do", "click", "查询", "--json")
@@ -516,6 +591,127 @@ class ReconCommandTest(FakeCliBase):
         actions = self.actions(self.last_run_id)
         self.assertEqual((actions[0]["action"], actions[0]["ok"]), ("state-apply", False))
         self.assertFalse((self.root / ".aat" / "facts" / "nope.json").exists())
+
+    # ---- R4：--auth-state 注入失败/超时不得泄露 cookie/localStorage/sessionStorage 值或 JS
+    def _auth_state_failure(self, *, name="authed", extra=(), env=None):
+        self.write_auth_state()
+        return self.invoke("recon", "--url", HOME_URL, "--name", name,
+                           "--auth-state", AUTH_FILE, "--json", *extra, env=env)
+
+    def test_auth_state_add_cookies_timeout_never_leaks(self):
+        self.set_browser_timeout(1)
+        self.patch_state(open=True, url=HOME_URL, sleep_add_cookies=2)
+        rc, out, err = self._auth_state_failure(name="r4-timeout")
+        self.assertEqual(rc, 3, err)
+        self.assertEqual(json.loads(out)["error"]["code"], "env.cli-timeout")
+        self.assertIn("auth-state 注入失败（addCookies 步骤）", err)
+        self.assertIn("参数已省略", err, "超时消息不能带 run-code 的 JS 参数")
+        self.assert_no_secret(*AUTH_SECRETS, "const st", "page.context()", texts=(out, err))
+        self.assertNotIn("const st", err)
+        actions = self.actions(self.last_run_id)
+        self.assertEqual((actions[0]["action"], actions[0]["ok"], actions[0]["target"]),
+                         ("state-apply", False, AUTH_FILE))
+        self.assertIn("addCookies", actions[0]["error"])
+        self.assertNotIn("const st", json.dumps(actions, ensure_ascii=False))
+        self.assertFalse((self.root / ".aat" / "facts" / "r4-timeout.json").exists())
+        self.assertTrue(self.state()["open"], "state-apply 失败不关闭会话")
+
+    def test_auth_state_add_cookies_js_echo_never_leaks(self):
+        self.patch_state(open=True, url=HOME_URL, fail_add_cookies=True)
+        rc, out, err = self._auth_state_failure(name="r4-echo")
+        self.assertEqual(rc, 3, err)
+        self.assertEqual(json.loads(out)["error"]["code"], "env.cli-failed")
+        self.assertIn("auth-state 注入失败（addCookies 步骤）", err)
+        self.assertIn("原文已隐去", err)
+        self.assert_no_secret(*AUTH_SECRETS, "const st", "page.context()", texts=(out, err))
+        actions = self.actions(self.last_run_id)
+        self.assertEqual((actions[0]["action"], actions[0]["ok"]), ("state-apply", False))
+        self.assertIn("原文已隐去", actions[0]["error"])
+        self.assertNotIn("const st", json.dumps(actions, ensure_ascii=False))
+        self.assertFalse((self.root / ".aat" / "facts" / "r4-echo.json").exists())
+
+    def test_auth_state_add_init_script_timeout_never_leaks(self):
+        self.set_browser_timeout(1)
+        self.patch_state(open=True, url=HOME_URL, sleep_add_init_script=2)
+        rc, out, err = self._auth_state_failure(name="r4-ls-timeout")
+        self.assertEqual(rc, 3, err)
+        self.assertEqual(json.loads(out)["error"]["code"], "env.cli-timeout")
+        self.assertIn("auth-state 注入失败（addInitScript 步骤）", err)
+        self.assertIn("参数已省略", err)
+        self.assert_no_secret(*AUTH_SECRETS, "location.origin", "localStorage.setItem",
+                              texts=(out, err))
+        actions = self.actions(self.last_run_id)
+        self.assertIn("addInitScript", actions[0]["error"])
+        self.assertNotIn("location.origin", json.dumps(actions, ensure_ascii=False))
+        self.assertFalse((self.root / ".aat" / "facts" / "r4-ls-timeout.json").exists())
+
+    def test_auth_state_add_init_script_echo_no_log_never_leaks(self):
+        """R4：addInitScript 回显 JS 失败；--no-log 下 stderr/--json 也不得出现 localStorage/sessionStorage 值。"""
+        self.write_auth_state()
+        self.patch_state(open=True, url=HOME_URL, fail_add_init_script=True)
+        rc, out, err = self.invoke("recon", "--url", HOME_URL, "--name", "r4-nolog",
+                                   "--auth-state", AUTH_FILE, "--json", "--no-log")
+        self.assertEqual(rc, 3, err)
+        self.assertEqual(json.loads(out)["error"]["code"], "env.cli-failed")
+        self.assertIn("auth-state 注入失败（addInitScript 步骤）", err)
+        self.assertIn("原文已隐去", err)
+        self.assert_no_secret(*AUTH_SECRETS, "location.origin", "localStorage.setItem",
+                              texts=(out, err))
+        self.assertFalse((self.root / ".aat" / "logs").exists(), "--no-log 不建日志目录")
+        self.assertFalse((self.root / ".aat" / "facts" / "r4-nolog.json").exists())
+
+    def test_recon_auth_state_on_closed_session_still_succeeds(self):
+        """R4：保留 --auth-state 成功路径（未开会话 → open → addCookies → addInitScript → goto）。"""
+        self.write_auth_state()
+        self.patch_state(open=False, url=HOME_URL)
+        rc, out, err = self.invoke("recon", "--url", HOME_URL, "--name", "r4-ok",
+                                   "--auth-state", AUTH_FILE, "--json")
+        self.assertEqual(rc, 0, err)
+        data = json.loads(out)
+        self.assertEqual((data["page"], data["url"]), ("r4-ok", HOME_URL))
+        self.assertTrue((self.root / ".aat" / "facts" / "r4-ok.json").is_file())
+        actions = self.actions(self.last_run_id)
+        self.assertEqual([a["action"] for a in actions], ["state-apply", "collect", "shot"])
+        self.assertTrue(self.state()["open"])
+        self.assertNotIn("close", self.subcommands())
+        self.assert_no_secret(*AUTH_SECRETS, texts=(out, err))
+
+    # ---- G8：recon 失败/成功输出里的 URL 凭据
+    def test_recon_open_failure_redacts_url_credentials(self):
+        self.patch_state(open=False, fail_open_echo=True)
+        rc, out, err = self.invoke("recon", "--url", DIRTY_URL, "--name", "dirty-open", "--json")
+        self.assertEqual(rc, 3, err)
+        self.assertEqual(json.loads(out)["error"]["code"], "env.cli-failed")
+        self.assert_no_secret("alice", "secret", "TOK", texts=(out, err))
+        self.assertIn(SAFE_URL, out + err)
+        actions = self.actions(self.last_run_id)
+        self.assertEqual((actions[0]["action"], actions[0]["ok"]), ("open", False))
+        self.assertNotIn("alice", json.dumps(actions, ensure_ascii=False))
+        self.assertFalse((self.root / ".aat" / "facts" / "dirty-open.json").exists())
+
+    def test_recon_collect_failure_echoing_url_and_js_is_redacted(self):
+        self.patch_state(open=True, url=DIRTY_URL, fail_collect_echo=True)
+        rc, out, err = self.invoke("recon", "--url", DIRTY_URL, "--name", "dirty-collect", "--json")
+        self.assertEqual(rc, 3, err)
+        self.assertEqual(json.loads(out)["error"]["code"], "env.cli-failed")
+        self.assert_no_secret("alice", "secret", "TOK", texts=(out, err))
+        self.assertIn("token=***", out + err)
+        actions = self.actions(self.last_run_id)
+        self.assertEqual([(a["action"], a["ok"]) for a in actions],
+                         [("goto", True), ("collect", False)])
+        self.assertIn("token=***", actions[-1]["error"])
+
+    def test_recon_success_url_is_redacted_in_facts_and_output(self):
+        self.patch_state(open=False)
+        rc, out, err = self.invoke("recon", "--url", DIRTY_URL, "--name", "dirty-ok", "--json")
+        self.assertEqual(rc, 0, err)
+        data = json.loads(out)
+        self.assertEqual(data["url"], SAFE_URL)
+        facts = self.read_json(self.root / ".aat" / "facts" / "dirty-ok.json")
+        self.assertEqual(facts["url"], SAFE_URL)
+        actions = self.actions(self.last_run_id)
+        self.assertEqual(actions[0]["target"], SAFE_URL)
+        self.assert_no_secret("alice", "secret", "TOK", texts=(out, err))
 
     def test_recon_pytest_driver_audits_with_null_session_ids(self):
         self.write_json(self.root / ".aat" / "config.json",
@@ -1048,6 +1244,70 @@ class LoginCommandTest(FakeCliBase):
         q = self.read_json(self.root / ".aat" / "login" / "question.json")
         self.assertEqual(q["url"], "http://fake/?token=***#/login")
         self.assert_no_secret("alice", "S3cret", "TOK123", texts=(out, err))
+
+    # ---- R5：_probe_session 用原始 CLI 文本分类，清洗文本只用于展示
+    def test_resume_closed_session_with_user_open_still_browser_not_open(self):
+        self.write_question(userSelector="#user")
+        self.patch_state(open=False, url=LOGIN_URL)
+        rc, out, err = self.invoke(
+            "login", "--session", "login", "--captcha", CAPTCHA_ANSWER,
+            "--user-selector", "#user", "--user", "open", "--json")
+        self.assertEqual(rc, 3, err)
+        self.assertEqual(json.loads(out)["error"]["code"], "env.browser-not-open")
+        self.assertIn("没有打开的页面", err)
+        err_doc = json.loads(out)["error"]
+        self.assertNotIn("open", err_doc["message"] + err_doc["fix"],
+                         "账号 open 不出现在错误 message/fix（错误码 env.browser-not-open 是协议 token）")
+        attach = next(e for e in self.events(self.last_run_id)
+                      if e.get("event") == "browser.action" and e.get("action") == "attach")
+        self.assertIn("browser is not ***", attach["error"], "账号 open 在展示文本里被清洗")
+        self._assert_account_not_in_error_payloads(out, err)
+        self.assertTrue((self.root / ".aat" / "login" / "question.json").exists())
+        self.assertFalse((self.state().get("open")), "未开会话不应被探测失败改变状态")
+
+    def test_resume_closed_session_with_password_not_open_still_browser_not_open(self):
+        self.write_question(passwordSelector="#pwd")
+        self.patch_state(open=False, url=LOGIN_URL)
+        rc, out, err = self.invoke(
+            "login", "--session", "login", "--captcha", CAPTCHA_ANSWER,
+            "--password-selector", "#pwd", "--password-env", "AAT_R5_PW2",
+            "--json", env={"AAT_R5_PW2": "not open"})
+        self.assertEqual(rc, 3, err)
+        self.assertEqual(json.loads(out)["error"]["code"], "env.browser-not-open")
+        self.assertIn("没有打开的页面", err)
+        self.assertNotIn("not open", out + err)
+        attach = next(e for e in self.events(self.last_run_id)
+                      if e.get("event") == "browser.action" and e.get("action") == "attach")
+        self.assertIn("browser is ***", attach["error"])
+        self.assert_no_secret("not open", texts=(out, err))
+
+    # ---- G8：login 失败/成功输出里的 URL 凭据
+    def test_login_open_failure_redacts_url_and_secrets(self):
+        self.patch_state(open=False, fail_open_echo=True)
+        rc, out, err = self.invoke(
+            "login", "--url", DIRTY_URL, "--session", "login",
+            "--user-selector", "#user", "--user", "010400",
+            "--password-selector", "#pwd", "--password-env", "AAT_DIRTY_PW",
+            "--save", "auth-state.json", "--json", env={"AAT_DIRTY_PW": "PwLeak!55"})
+        self.assertEqual(rc, 3, err)
+        self.assertEqual(json.loads(out)["error"]["code"], "env.login-failed")
+        self.assert_no_secret("alice", "secret", "TOK", "PwLeak!55", texts=(out, err))
+        self.assertIn(SAFE_URL, out + err)
+        actions = [e for e in self.events(self.last_run_id) if e.get("event") == "browser.action"]
+        self.assertEqual((actions[0]["action"], actions[0]["ok"]), ("open", False))
+        self.assertIn("token=***", actions[0]["error"])
+        self._assert_account_not_in_error_payloads(out, err)
+
+    def test_login_save_only_redacts_current_url(self):
+        self.patch_state(open=True, url=DIRTY_URL)
+        rc, out, err = self.invoke("login", "--save-only", "--session", "login",
+                                   "--save", "auth.json", "--json")
+        self.assertEqual(rc, 0, err)
+        data = json.loads(out)
+        self.assertEqual(data["url"], SAFE_URL)
+        state = self.read_json(self.root / ".aat" / "login" / "state.json")
+        self.assertEqual(state["url"], SAFE_URL)
+        self.assert_no_secret("alice", "secret", "TOK", texts=(out, err))
 
     def test_no_log_writes_no_logs_and_null_run_id(self):
         self.patch_state(open=False, pwd=1, keys=0, login_on_fill=True)

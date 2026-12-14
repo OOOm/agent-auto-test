@@ -10,6 +10,7 @@ import json
 import os
 import re
 import sys
+import time
 from pathlib import Path
 
 PNG = b"\x89PNG\r\n\x1a\n"
@@ -48,8 +49,11 @@ def _fail(message: str, code: int = 1):
 
 
 def _origin(url: str) -> str:
-    m = re.match(r"^(https?://[^/]+)", url or "")
-    return m.group(1) if m else "http://fake"
+    m = re.match(r"^(https?://)([^/]+)", url or "")
+    if not m:
+        return "http://fake"
+    scheme, netloc = m.groups()
+    return scheme + netloc.rpartition("@")[2]   # 真实 storageState 的 origin 不含 userinfo
 
 
 def _go_home(state: dict) -> None:
@@ -73,9 +77,13 @@ def _run_code(state: dict, js: str) -> None:
                "session": [{"name": "token", "value": "fake-session-token"}]})
         return
     if "querySelectorAll" in js:
+        if state.get("fail_collect_echo"):
+            _fail("Error: collect failed on " + str(state.get("url") or "") + " code=" + js)
         _emit(state.get("nodes") or [])
         return
     if "await page.url()" in js:
+        if state.get("fail_current_url_echo"):
+            _fail("Error: CLI failed on " + str(state.get("url") or "") + " while reading current URL")
         _emit(state.get("url", ""))
         return
     if "page.title()" in js:
@@ -115,7 +123,19 @@ def _run_code(state: dict, js: str) -> None:
     if "keyboard.press" in js:
         _emit(1)
         return
-    if "addCookies" in js or "addInitScript" in js:
+    if "addCookies" in js:
+        # R4：state-apply 的 addCookies；可注入超时或“回显整个 JS”的失败
+        if state.get("sleep_add_cookies"):
+            time.sleep(float(state["sleep_add_cookies"]))
+        if state.get("fail_add_cookies"):
+            _fail("Error: addCookies failed while evaluating code: " + js)
+        _emit(1)
+        return
+    if "addInitScript" in js:
+        if state.get("sleep_add_init_script"):
+            time.sleep(float(state["sleep_add_init_script"]))
+        if state.get("fail_add_init_script"):
+            _fail("Error: addInitScript failed while evaluating code: " + js)
         _emit(1)
         return
     _emit(1)
@@ -146,9 +166,11 @@ def main(argv) -> int:
         return 0
 
     if cmd == "open":
+        url = next((a for a in rest if not a.startswith("-")), "")
         if state.get("fail_open"):
             _fail("Error: browser failed to launch")
-        url = next((a for a in rest if not a.startswith("-")), "")
+        if state.get("fail_open_echo"):
+            _fail("Error: open failed for " + url)
         state["open"] = True
         state["closed"] = False
         state["url"] = url
@@ -160,6 +182,8 @@ def main(argv) -> int:
         if not state.get("open"):
             _fail("Error: browser is not open. Run open first.")
         url = next((a for a in rest if not a.startswith("-")), "")
+        if state.get("fail_goto_echo"):
+            _fail("Error: goto failed for " + url)
         state["url"] = url
         state["goto_count"] = int(state.get("goto_count") or 0) + 1
         _save(state_path, state)

@@ -8,6 +8,7 @@ from unittest import mock
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
 from aatpy.core.clidriver import CliDriver, CliError  # noqa: E402
+from aatpy.core.errors import AatError  # noqa: E402
 
 
 def fake_run(stdout="", returncode=0, stderr=""):
@@ -39,6 +40,27 @@ class CliDriverTest(unittest.TestCase):
             with self.assertRaises(Exception) as e:
                 d.open("http://x/")
             self.assertIn("timeout", str(e.exception.code))
+
+    def test_timeout_message_is_safe_summary_without_js_or_url(self):
+        """R4：超时消息只报子命令名，绝不拼 run-code 的 JS 或带凭据 URL。"""
+        import subprocess as sp
+        d = CliDriver("fake-cli", timeout=1)
+        with mock.patch("subprocess.run", side_effect=sp.TimeoutExpired("x", 1)):
+            with self.assertRaises(AatError) as caught:
+                d.run_code('async page => fill("SECRET_VALUE")')
+        msg = str(caught.exception)
+        self.assertEqual(caught.exception.code, "env.cli-timeout")
+        self.assertIn("run-code", msg)
+        self.assertIn("参数已省略", msg)
+        self.assertNotIn("SECRET_VALUE", msg)
+        self.assertNotIn("async page", msg)
+        with mock.patch("subprocess.run", side_effect=sp.TimeoutExpired("x", 1)):
+            with self.assertRaises(AatError) as caught2:
+                d.open("https://alice:secret@h/x?token=TOK")
+        msg2 = str(caught2.exception)
+        self.assertIn("open", msg2)
+        for bad in ("alice", "secret", "TOK", "https://"):
+            self.assertNotIn(bad, msg2)
 
     def test_open_passes_url(self):
         d = CliDriver("fake-cli")

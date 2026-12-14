@@ -13,7 +13,8 @@ import shlex
 import subprocess
 from pathlib import Path
 
-from aatpy.core.errors import env
+from aatpy.core.errors import AatError, env
+from aatpy.core.redact import auth_state_secrets, scrub_text
 
 DEFAULT_CLI = "npx -y @playwright/cli"
 
@@ -64,7 +65,10 @@ class CliDriver:
             raise env(f"找不到 CLI 命令：{cmd[0]}", code="env.cli-missing",
                       fix="确认装了 Node（或随包 node/ 目录完整），也可在 .aat/config.json 写 browser.cli")
         except subprocess.TimeoutExpired:
-            raise env(f"CLI 超时（>{timeout or self.timeout}s）：{' '.join(args[:2])}",
+            # 安全摘要：只报子命令名。不要把 args 拼进消息——run-code 的 args[1] 是整段
+            # JS（可能含 fill 值 / auth-state 内容），open/goto 的 args[1] 可能是带凭据的 URL。
+            cmd_name = str(args[0]) if args else "?"
+            raise env(f"CLI 超时（>{timeout or self.timeout}s）：{cmd_name}（参数已省略）",
                       code="env.cli-timeout", fix="调大 .aat/config.json 的 browser.timeout")
         if proc.returncode != 0:
             raise CliError((proc.stderr or proc.stdout).strip()[:500])
@@ -151,31 +155,53 @@ class CliDriver:
         addInitScript 是 Playwright 官方推荐的 sessionStorage 恢复方式。
         """
         state = json.loads(Path(state_path).read_text(encoding="utf-8"))
+        secrets = auth_state_secrets(state)
         cookies = state.get("cookies") or []
         origins = state.get("origins") or []
 
-        if not self.is_open():
-            self._run("open", url)                   # 先打开目标页，拿到上下文
-        if cookies:
-            js = ("async page => { const st = " + json.dumps(cookies, ensure_ascii=False) +
-                  "; await page.context().addCookies(st); return st.length; }")
-            self.run_code(js)
+        # 每步记下步骤名：失败时能保留诊断（哪一步失败），但**绝不回显**带
+        # auth-state 内容的 run-code JS / CLI 原文（R4）。open/goto 只脱 URL 凭据。
+        step = "open"
+        try:
+            if not self.is_open():
+                self._run("open", url)               # 先打开目标页，拿到上下文
+            step = "addCookies"
+            if cookies:
+                js = ("async page => { const st = " + json.dumps(cookies, ensure_ascii=False) +
+                      "; await page.context().addCookies(st); return st.length; }")
+                self.run_code(js)
 
-        stores = [{"origin": o.get("origin", ""),
-                   "localStorage": o.get("localStorage") or [],
-                   "sessionStorage": o.get("sessionStorage") or []}
-                  for o in origins]
-        if stores:
-            js = ("async page => { const stores = " + json.dumps(stores, ensure_ascii=False) + ";"
-                  " await page.context().addInitScript((all) => {"
-                  "   for (const s of all) {"
-                  "     if (!location.origin.startsWith(s.origin)) continue;"
-                  "     for (const i of s.localStorage) localStorage.setItem(i.name, i.value);"
-                  "     for (const i of s.sessionStorage) sessionStorage.setItem(i.name, i.value);"
-                  "   }"
-                  " }, stores); return stores.length; }")
-            self.run_code(js)
-        self._run("goto", url)                       # 带上登录态重新进入
+            step = "addInitScript"
+            stores = [{"origin": o.get("origin", ""),
+                       "localStorage": o.get("localStorage") or [],
+                       "sessionStorage": o.get("sessionStorage") or []}
+                      for o in origins]
+            if stores:
+                js = ("async page => { const stores = " + json.dumps(stores, ensure_ascii=False) + ";"
+                      " await page.context().addInitScript((all) => {"
+                      "   for (const s of all) {"
+                      "     if (!location.origin.startsWith(s.origin)) continue;"
+                      "     for (const i of s.localStorage) localStorage.setItem(i.name, i.value);"
+                      "     for (const i of s.sessionStorage) sessionStorage.setItem(i.name, i.value);"
+                      "   }"
+                      " }, stores); return stores.length; }")
+                self.run_code(js)
+            step = "goto"
+            self._run("goto", url)                   # 带上登录态重新进入
+        except AatError as e:
+            if step in ("addCookies", "addInitScript"):
+                raise AatError(e.code, f"auth-state 注入失败（{step} 步骤）：{e.message}",
+                               e.fix, e.detail) from None
+            raise
+        except CliError as e:
+            if step in ("addCookies", "addInitScript"):
+                # CLI 报错文本可能回显 run-code 的 JS（含 cookie / localStorage /
+                # sessionStorage 值）：一个字都不回显，只给步骤摘要；错误码仍是 env.cli-failed。
+                raise CliError(
+                    f"auth-state 注入失败（{step} 步骤）：CLI 报错，"
+                    "原文已隐去以避免泄露 auth-state 内容"
+                ) from None
+            raise CliError(scrub_text(str(e), secrets)) from None
 
     def save_state(self, path: Path) -> None:
         """保存登录态：Playwright storageState（cookies + localStorage）+ sessionStorage。

@@ -14,6 +14,7 @@ from aatpy.core.config import load_config
 from aatpy.core.errors import EXIT, content, env, usage
 from aatpy.core.facts import load_facts
 from aatpy.core.plan import PlanError, load_plan
+from aatpy.core.redact import scrub_text
 from aatpy.core.setup_refs import collect_setup
 
 meta = {"name": "run", "summary": "执行用例并归一结果", "usage": "aatpy run [--smoke] [--json]"}
@@ -126,7 +127,7 @@ def run(ctx):
         from aatpy.core.net import reachable
         ok, why = reachable(base_url)
         if not ok:
-            raise env(f"目标站点连不上：{base_url}（{why}）", code="env.site-unreachable",
+            raise env(scrub_text(f"目标站点连不上：{base_url}（{why}）"), code="env.site-unreachable",
                       fix="确认地址/端口、是否要走 VPN、服务是否已启动；改好后重跑（本轮没有执行任何用例）")
 
     tests_dir = (config.get("runner") or {}).get("testDir", "tests")

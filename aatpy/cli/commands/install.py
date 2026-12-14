@@ -119,7 +119,8 @@ PYTHONPATH=<本 skill 目录> python3 -m aatpy <command>
 - 人工节点写 `human.intervention`（`captcha requested|resolved|timeout`、`manual-login completed|timeout`）
 - `browserSessionId` = `bs-` + sha256(会话名)[:12]，同名跨命令一致；`aatpy log list --session <名|id>` 可按会话过滤；`log show <runId>` 可还原动作与介入
 - `browser.action` **不记**填充值/密码/验证码答案/页面全文；`--no-log` 完全不碰 `.aat/logs/`（`.aat/explore/` 证据照写，`runId:null`）
-- 错误文本回显 CLI 输出前先清洗：`login` 清洗密码/验证码答案/账号（含 JSON/JS 转义）与 URL 凭据；`do fill` 的值在 `command.start.argv`、audit、explore、stderr、`--json` 里一律 `***`；`login` 的 `question.json` 里 `url` 也脱敏
+- 错误文本回显 CLI 输出前先清洗：`login` 清洗密码/验证码答案/账号（含 JSON/JS 转义）与 URL 凭据，且 `is not open` 分类用原始 CLI 文本；`do fill` 的值在 `command.start.argv`、audit、explore、stderr、`--json` 里一律 `***`；`recon --auth-state` 的 `addCookies`/`addInitScript` 失败只回显步骤摘要（不回显 JS/CLI 原文），超时只报子命令名；`question.json`/`state.json`/facts/explore 里的 URL 也脱敏
+- URL 凭据（userinfo / `token=` 等凭据 query）在**所有**输出（`--json`、stderr、audit、explore、facts、`question.json`/`state.json`、doctor/run 的 URL 消息）一律打码为 `***`；非凭据参数（如 `phone=`）保留；`--no-log` 下 explore/facts 也按同规则脱敏
 - `run` / `smoke` 执行期证据在 `.aat/runs/<runId>/`；准备步骤通过 `results.json.setup` 与报告「准备步骤」引用 setup runId
 
 ## 第一次：装与自检（你可以自己做）
@@ -381,7 +382,7 @@ def run(ctx):
         shutil.rmtree(dest / "aatpy")
     # 包必须放在 dest/aatpy 下，`python -m aatpy` 才 import 得到
     shutil.copytree(src, dest / "aatpy", ignore=shutil.ignore_patterns("__pycache__", "*.pyc"))
-    # SKILL.md 会让人 `pip install -r requirements.txt`、看 USAGE.md：这两个必须真在目标目录里
+    # SKILL.md 会引用 requirements.txt / requirements-pytest.txt 与 USAGE.md：必需资产必须真在目标目录里
     assets = []
     for asset_src, asset_name in assets_to_copy:
         shutil.copy2(asset_src, dest / asset_name)

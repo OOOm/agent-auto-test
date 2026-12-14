@@ -207,9 +207,13 @@ def _probe_session(cli, audit: BrowserAudit, session_name: str, values=()) -> di
     try:
         return _snapshot(cli)
     except CliError as e:
+        # R5：分类必须用**清洗前**的原始 CLI 文本——密码/账号/答案若恰是 "is not open"
+        # 的子串（如 open / not / is），清洗后的 text 会把关键字打码，导致误分类；
+        # 清洗后的 text 只用于展示/落盘。
+        raw = str(e).lower()
         safe, text = _sanitized(e, values)
         audit.action("attach", ok=False, error=text)
-        if "is not open" in text.lower():
+        if "is not open" in raw:
             raise env(f"会话 {session_name} 没有打开的页面，无法续跑或保存登录态",
                       code="env.browser-not-open",
                       fix=f"先 aatpy login --url <登录页> --session {session_name} 重新开始，"
@@ -246,7 +250,8 @@ def _finish_success(cli, root: Path, save: Path, audit: BrowserAudit, *, url: st
     _write_state(root, run_id=run_id, session_id=session_id, session_name=session_name,
                  save_rel=_rel_or_abs(root, save), mode=mode, url=url)
     _remove_question(root)
-    return {"data": {"saved": str(save), "url": url, "session": session_name,
+    shown_url = redact_url(url or "")
+    return {"data": {"saved": str(save), "url": shown_url, "session": session_name,
                      "browserSessionId": session_id, "runId": run_id,
                      "captchaImage": None, "saveOnly": mode == "save-only"},
             "exitCode": EXIT["OK"]}

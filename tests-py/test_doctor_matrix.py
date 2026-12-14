@@ -219,6 +219,21 @@ class MissingDependencyTest(unittest.TestCase):
 class RealProbeTest(unittest.TestCase):
     """真实探针函数本身的离线行为（不依赖本机环境）。"""
 
+    def test_probe_target_redacts_url_credentials(self):
+        """G8：baseUrl 里的 userinfo / 凭据 query 不进 doctor 的 detail（--json/文本输出）。"""
+        with tempfile.TemporaryDirectory() as d:
+            root = Path(d)
+            (root / ".aat").mkdir()
+            (root / ".aat" / "config.json").write_text(json.dumps({
+                "baseUrl": "https://alice:secret@fake.example/?token=TOK&x=1"
+            }), encoding="utf-8")
+            with patch("aatpy.core.net.reachable", return_value=(False, "连接超时")):
+                p = doctor_cmd.probe_target({"root": root})
+        self.assertFalse(p["ok"])
+        for bad in ("alice", "secret", "TOK"):
+            self.assertNotIn(bad, p["detail"])
+        self.assertIn("https://fake.example/?token=***&x=1", p["detail"])
+
     def test_probe_node_runs_version_with_utf8_and_detects_missing(self):
         with patch.object(doctor_cmd.shutil, "which", return_value="/usr/bin/node"), \
              patch.object(doctor_cmd.subprocess, "run") as run:
