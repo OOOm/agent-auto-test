@@ -118,6 +118,10 @@ def check_runs(workdir: Path) -> list[str]:
         body = launcher.read_text(encoding="utf-8", errors="ignore")
         if "aatpy-mode.cmd" not in body:
             problems.append("aatpy.cmd 没有读 aatpy-mode.cmd（venv 被拦时切不了 .deps）")
+        elif ("if defined AATPY_DEPS" in body and 'if exist "%~dp0.venv' in body
+              and body.index("if defined AATPY_DEPS") > body.index('if exist "%~dp0.venv')):
+            problems.append("aatpy.cmd 先试 .venv 再试 AATPY_DEPS："
+                            "用户目录下的 .venv 被应用控制拦（4551）时会直接失败")
     return problems
 
 

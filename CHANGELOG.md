@@ -2,6 +2,18 @@
 
 本项目按 [SemVer](https://semver.org/lang/zh-CN/) 打 tag：`0.x` 阶段 **次版本号**用于新能力，**修订号**用于修 bug。
 
+## v0.6.1（2026-12-14）· 启动器顺序：.venv 排最后
+
+公司机又是 AI 手工改 `aatpy.cmd` 才跑起来：安装出来的技能目录里有 `.venv`，
+但它在 `%USERPROFILE%\.codebuddy` 下被 Device Guard 拦（exit 4551）——
+启动器先试 `.venv`，即使 `AATPY_DEPS` 已经设好也先撞上它。
+
+- 两个启动器（`install` 生成的、包里自带的）统一顺序：
+  **`AATPY_DEPS` → `AATPY_PY` → 技能内 `.venv` → 系统 python**
+- `install` 会把源目录的 `.deps` 一起复制，并在 `aatpy-mode.cmd` 写 `AATPY_DEPS`
+- `check_install.py` 新增断言：若启动器同时有 `AATPY_DEPS` 与 `.venv`，
+  前者必须在前
+
 ## v0.6.0（2026-12-14）· 验证码：本地 OCR 先试，认不出问你
 
 ```bash

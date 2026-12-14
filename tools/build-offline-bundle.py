@@ -103,14 +103,18 @@ setlocal
 set "PYTHONPATH=%~dp0;%PYTHONPATH%"
 rem 安装时写入的 aatpy-mode.cmd 决定用哪个解释器（venv 被杀软拦时是 .deps 模式）
 if exist "%~dp0aatpy-mode.cmd" call "%~dp0aatpy-mode.cmd"
-if defined AATPY_PY (
-  set "PYTHONPATH=%~dp0;%PYTHONPATH%"
-  "%AATPY_PY%" -m aatpy %*
-  exit /b %errorlevel%
-)
+rem 顺序：模式文件决定的解释器优先，.venv 最后（用户目录下的 .venv 可能被应用控制拦）
 if defined AATPY_DEPS (
   set "PYTHONPATH=%~dp0;%AATPY_DEPS%;%PYTHONPATH%"
   python -m aatpy %*
+  exit /b %errorlevel%
+)
+if defined AATPY_PY (
+  "%AATPY_PY%" -m aatpy %*
+  exit /b %errorlevel%
+)
+if exist "%~dp0.venv\\Scripts\\python.exe" (
+  "%~dp0.venv\\Scripts\\python.exe" -m aatpy %*
   exit /b %errorlevel%
 )
 python -m aatpy %*
