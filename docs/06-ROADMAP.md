@@ -164,7 +164,7 @@ python3 -m aatpy pipeline --check         # 有失败或闸门问题 → exit 1
 
 | ID | 项 | 完成记录 |
 |---|---|---|
-| G5 | `docs/assets/**` 架构图与 `tools/render_arch.py` 过期 | 2026-12-15 ATO-2026-004（#98/#99）完成：重写 `render_arch.py` 并重生成 4 个 assets（v0.9.0 / 21 命令 / 592 测试 / 26 个测试文件）；五层/真实边界、命令数据流、八阶段/4 类硬停与 `docs/00/01/02/08` 同源；当前 G5 说明已同步；历史记录（`docs/11`、旧 CHANGELOG）不改；详见 CHANGELOG ATO-2026-004。 |
+| G5 | `docs/assets/**` 架构图与 `tools/render_arch.py` 过期 | 2026-12-15 ATO-2026-004（#98/#99）完成：重写 `render_arch.py` 并重生成 4 个 assets（v0.9.0 / 21 命令 / 592 测试 / 26 个测试文件）；五层/真实边界、命令数据流、阶段 0 + 八阶段（doctor → ingest → [login 2.5] → recon → plan → gen → run → triage → report，顺序与 `docs/01` 一致）/4 类硬停与 `docs/00/01/02/08` 同源；当前 G5 说明已同步；历史记录（`docs/11`、旧 CHANGELOG）不改；详见 CHANGELOG ATO-2026-004。 |
 
 ## 不做（明确放弃）
 

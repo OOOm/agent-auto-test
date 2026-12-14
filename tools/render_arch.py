@@ -211,35 +211,37 @@ def flow_svg():
 
 def stages_svg():
     w, parts = 1240, []
-    parts.append(section_title(60, 44, "03", "八个阶段：plan 是唯一必须人确认的关，4 类硬停"))
+    parts.append(section_title(60, 44, "03", "八个阶段（外加阶段 0 建目录）：plan 是唯一必须人确认的关，4 类硬停"))
     stages = [
-        ("ingest", "可选：导入\nExcel / Word", False),
-        ("doctor", "环境体检\nexit 3", True),
-        ("recon", "看清页面\n→ 事实卡", True),
-        ("plan", "清单 + 人确认\n（待问转人工）", True),
-        ("gen", "按清单渲染\n+ verify", False),
-        ("run", "执行\nexit 3", True),
-        ("triage", "失败归因\n（未定性停问）", True),
-        ("report", "交付闸门\n--check / 兜底", True),
+        ("1 doctor", "环境体检\nexit 3", True),
+        ("2 ingest", "可选：导入\nExcel / Word", False),
+        ("3 recon", "看清页面\n→ 事实卡", True),
+        ("4 plan", "清单 + 人确认\n（待问转人工）", True),
+        ("5 gen", "按清单渲染\n+ verify", False),
+        ("6 run", "执行\nexit 3", True),
+        ("7 triage", "失败归因\n（未定性停问）", True),
+        ("8 report", "交付闸门\n--check / 兜底", True),
     ]
     y, h, bw, gap = 78, 88, 128, 12
     for idx, (title, sub, red) in enumerate(stages):
         x = 60 + idx * (bw + gap)
-        parts.append(box(x, y, bw, h, title, sub, title_size=15, sub_size=11.2,
+        parts.append(box(x, y, bw, h, title, sub, title_size=14.5, sub_size=11.2,
                          stroke="#cf222e" if red else "#c9d1d9",
                          accent="#cf222e" if red else "#1f6feb",
                          stroke_width=1.6 if red else 1.3))
         if idx < len(stages) - 1:
             parts.append(arrow(x + bw + 1, y + h / 2, x + bw + gap - 1, y + h / 2))
 
-    login_x, login_y, login_w, login_h = 374, 188, 204, 58
+    # 阶段 2.5：可选 login，位于 ingest（x=200..328）与 recon（x=340..468）之间。
+    login_x, login_y, login_w, login_h = 232, 188, 204, 58
     parts.append(box(login_x, login_y, login_w, login_h,
                      "login 2.5（可选）", "验证码 / 登录超时 exit 4",
                      title_size=13.5, sub_size=11.2, fill="#fff8f0",
                      stroke="#cf222e", accent="#cf222e", dash=True, stroke_width=1.5))
-    parts.append(path_arrow([(404, y + h), (404, login_y - 2)]))
-    parts.append(path_arrow([(540, login_y - 2), (540, y + h + 2)]))
-    parts.append(note(620, 262, "（可选分支，不是第 9 个主阶段；红虚线 = 可能触发 4 类硬停）",
+    # ingest 底 → login 顶；login 顶 → recon 底：ingest → login 2.5 → recon。
+    parts.append(path_arrow([(264, y + h + 2), (264, login_y - 2)]))
+    parts.append(path_arrow([(404, login_y - 2), (404, y + h + 2)]))
+    parts.append(note(334, 268, "（可选分支：ingest → login 2.5 → recon；不是第 9 个主阶段）",
                       size=11.5, anchor="middle"))
 
     parts.append(note(60, 296, "硬停（4 类；红框 / 红虚线标出可能触发的阶段）：", size=13, fill="#cf222e", weight=600))
@@ -248,9 +250,9 @@ def stages_svg():
     parts.append(note(60, 370, "停止并把原文转述给人，不许自己想办法。", size=12.5))
     parts.append(note(60, 400, "补充：plan 是唯一必须人确认的关（另算，不属 4 类硬停）；triage 未定性 → 停下问人，最终由 report --check 兜底拦截。", size=12.5))
     parts.append(note(60, 424, "report 不写「这一轮没测什么」不出报告；闭环反馈：triage 结论回写 plan（用例错 → 改用例；产品坏 → 保留红），下一轮不重复踩。", size=12.5))
-    parts.append(footer(458))
-    return wrap(w, 478, parts)
-
+    parts.append(note(60, 448, "阶段 0（建目录）：session new --name <任务> / init --dir <目录>，在阶段 1 doctor 之前；本图主链画阶段 1–8 + 可选 login 2.5。", size=12))
+    parts.append(footer(474))
+    return wrap(w, 494, parts)
 
 PAGE = """<!doctype html>
 <html lang="zh-CN">
@@ -287,8 +289,8 @@ PAGE = """<!doctype html>
     <figcaption><b>数据流</b>：退出码由 <code>code</code> 前缀推导，命令不自己退出；<code>command.end</code> 总会收口；<code>--json</code> 与失败路径都保证 stdout 可解析；单栈按配置分支、无独立适配器层。</figcaption>
   </figure>
   <figure>
-    <img src="arch-stages.svg" alt="八个阶段、可选 login 2.5 与 4 类硬停">
-    <figcaption><b>阶段</b>：八个阶段 + 可选 <code>login 2.5</code>；红框 / 红虚线是 4 类硬停的可能触发阶段；<code>plan</code> 是唯一必须人确认的关；<code>triage</code> 未定性停下问人，<code>report --check</code> 兜底。</figcaption>
+    <img src="arch-stages.svg" alt="阶段 0 + 八个阶段、可选 login 2.5 与 4 类硬停">
+    <figcaption><b>阶段</b>：阶段 0（建目录，<code>session new</code> / <code>init</code>）之后为八个阶段 <code>doctor → ingest → recon → plan → gen → run → triage → report</code> + 可选 <code>login 2.5</code>（位于 <code>ingest</code> 与 <code>recon</code> 之间，非第 9 主阶段）；红框 / 红虚线是 4 类硬停的可能触发阶段；<code>plan</code> 是唯一必须人确认的关；<code>triage</code> 未定性停下问人，<code>report --check</code> 兜底。</figcaption>
   </figure>
 </main>
 <footer>v__VERSION__ · __COMMANDS__ 命令 · __TESTS__ 测试 · __TEST_FILES__ 个测试文件 · 图源 <code>tools/render_arch.py</code></footer>

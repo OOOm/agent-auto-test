@@ -33,8 +33,8 @@
     <figcaption><b>数据流</b>：退出码由 <code>code</code> 前缀推导，命令不自己退出；<code>command.end</code> 总会收口；<code>--json</code> 与失败路径都保证 stdout 可解析；单栈按配置分支、无独立适配器层。</figcaption>
   </figure>
   <figure>
-    <img src="arch-stages.svg" alt="八个阶段、可选 login 2.5 与 4 类硬停">
-    <figcaption><b>阶段</b>：八个阶段 + 可选 <code>login 2.5</code>；红框 / 红虚线是 4 类硬停的可能触发阶段；<code>plan</code> 是唯一必须人确认的关；<code>triage</code> 未定性停下问人，<code>report --check</code> 兜底。</figcaption>
+    <img src="arch-stages.svg" alt="阶段 0 + 八个阶段、可选 login 2.5 与 4 类硬停">
+    <figcaption><b>阶段</b>：阶段 0（建目录，<code>session new</code> / <code>init</code>）之后为八个阶段 <code>doctor → ingest → recon → plan → gen → run → triage → report</code> + 可选 <code>login 2.5</code>（位于 <code>ingest</code> 与 <code>recon</code> 之间，非第 9 主阶段）；红框 / 红虚线是 4 类硬停的可能触发阶段；<code>plan</code> 是唯一必须人确认的关；<code>triage</code> 未定性停下问人，<code>report --check</code> 兜底。</figcaption>
   </figure>
 </main>
 <footer>v0.9.0 · 21 命令 · 592 测试 · 26 个测试文件 · 图源 <code>tools/render_arch.py</code></footer>

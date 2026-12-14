@@ -24,7 +24,7 @@ AI 做自动化测试翻车，几乎不是"不会写 Playwright 代码"，而是
 
 图：[`assets/arch-layers.svg`](assets/arch-layers.svg)（分层）、[`assets/arch-flow.svg`](assets/arch-flow.svg)（一条命令的数据流）、[`assets/arch-stages.svg`](assets/arch-stages.svg)（流水线）。
 三张图由 `python3 tools/render_arch.py` 生成，与 [`docs/08-IMPLEMENTATION.md`](08-IMPLEMENTATION.md) 同源。
-> 2026-12-15 已更新至当前架构（v0.9.0 / 21 命令 / 592 测试 / 26 个测试文件）；由 `tools/render_arch.py` 生成，与 `docs/08-IMPLEMENTATION.md` 同源（G5 关闭，见 [`docs/06-ROADMAP.md`](06-ROADMAP.md) 与 [`CHANGELOG.md`](../CHANGELOG.md)）。
+> 2026-12-15 已更新至当前架构（v0.9.0 / 21 命令 / 592 测试 / 26 个测试文件）；由 `tools/render_arch.py` 生成，与 `docs/08-IMPLEMENTATION.md` 同源（G5 关闭，见 [`docs/06-ROADMAP.md`](06-ROADMAP.md) 与 [`CHANGELOG.md`](../CHANGELOG.md)）；阶段顺序与 [`docs/01-WORKFLOW.md`](01-WORKFLOW.md) 一致（阶段 0 建目录 → 八阶段 + 可选 login 2.5 位于 ingest 与 recon 之间）。
 
 ```
 ┌──────────────────────────────────────────────────────────────┐
