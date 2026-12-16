@@ -178,4 +178,4 @@ aatpy session new --name 订单冒烟
 | 测试 | `tests-py/test_session.py`（建目录、命名归一、已存在、`--dir` 非目录、提示、schema、adopt） |
 | 浏览器会话 | 见 [`docs/02-CLI-CONTRACT.md`](02-CLI-CONTRACT.md) 的 `do` / `login` / `recon`；`browserSessionId = bs- + sha256(会话名)[:12]` 写入 `.aat/logs/<runId>.jsonl` |
 
-> 最后核对：v0.9.12 · 2026-12-16 · 对应 aatpy 22 命令 / 845 测试
+> 最后核对：v0.9.13 · 2026-12-16 · 对应 aatpy 22 命令 / 845 测试

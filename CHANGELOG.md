@@ -2,14 +2,9 @@
 
 本项目按 [SemVer](https://semver.org/lang/zh-CN/) 打 tag：`0.x` 阶段 **次版本号**用于新能力，**修订号**用于修 bug。
 
-## v0.9.12（2026-12-16，候选·未发布）· HTML 测试报告升级：灯箱预览 + 导出 Excel + 单文件可分享 HTML
+## v0.9.13（2026-12-16，已发布）· 探索加速 + 用例资产目录 MVP（含 0.9.10 / 0.9.12 全部内容）
 
-Mission `ATO-2026-015`（issue #142）。
-
-- **R1 图片灯箱预览**：`report.html` 点缩略图 → 浮层放大；上一张/下一张、←→、ESC / 点遮罩关闭、caption；纯内联 JS/CSS（无 CDN）；原链接保留
-- **R2 导出 Excel**：`report --xlsx` → `<outDir>/report.xlsx`（纯标准库 zipfile+OOXML，不新增依赖）；5 个 sheet：汇总 / 用例明细 / 失败归因 / 覆盖 / 证据索引；数字与 summary.md 一致、不另造字段；不嵌截图；JSON 回 `xlsxPath`
-- **R3 单文件可分享 HTML**：`report --html --standalone` → `report-share.html`（CSS/JS 内联 + 截图 base64 内嵌，不依赖 `evidence/`；trace/事件流/原始 results 不内嵌）；同时写普通 `report.html`；CLI 报大小；JSON 回 `standalonePath` / `standaloneBytes`
-- docs/02 report、docs/09、SKILL、CHANGELOG；README/页脚；测试 746 → 756
+> **最新版 = v0.9.13**：在 0.9.10 稳定里程碑与 0.9.12 报告升级之上，补齐探索加速（#140）与用例资产目录 MVP（#146）。0.9.10 已发布；0.9.11 并入 v0.9.12；0.9.12 已发布；本版 v0.9.13 已发布（tag + GitHub Release + 离线包，由 Human Owner 2026-12-16 授权；A3）。
 
 ### ATO-2026-008（2026-12-16）· #140 探索加速：O1 批量 recon / O2 锚点文案过滤 / O3 无锚点快路径 / O5 pytest --headed
 
@@ -35,7 +30,19 @@ Mission #153 / Task #154 / issue #146；feature / medium / A2；单 PR；版本�
 - **CODE-REVIEW-001 B1–B3 修复（同轮，docs/profile/code/tests）**：**B1** `sources.columns.*` 整棵子树放行（`expected`/`steps`/任意列名键；值仍做凭据扫描；不再误报 `config-unknown-key-stripped`；export→verify→import→from-assets→gen e2e 通过）；**B2** `session new --from-assets` 的 `--dir`/目标位于资产目录内（含 `assetDir/sessions`）在 `mkdir` 前 `content.asset-target-invalid`，不在资产目录内建会话/不污染资产；**B3** from-assets 的 `content.session-exists`/`--dir 不是目录` 错误改相对路径（不回显绝对 home），成功 JSON 的既有 `path`/`sessionsRoot` 作为兼容例外写入 docs/02/002（`assetInfo`/`assetSource`/README/meta/错误保持相对），`--dir` 加入 audit argv 打码；**O1** 源 `.aat`/plan/config/lock 符号链接一律 `content.asset-invalid`；**O2** Node provenance 改为与 pytest 同键序（`summary`→`provenance`→`cases`）+ Node 测试；**O3** profile 009 记实际 2 成功 PR runs（76/74 s）+ main pending、`final-audit` 清 traceback；**O5** `credential` 文案、symlink→credential/invalid 优先级、凭据文件名/键边界（`facts/token.json`/列名键 `password` 拒；值 `Token`/`Password`/`密码错误` 放行）与负例测试、`session adopt --from-assets` 拒、资产 `.aat/decisions/` 仅允许 `meta.scopeDecision` 一个文件；**O4** 文档说明 `assets import` 只落资产/不含 scaffold，完整会话用 `session new --from-assets`；测试 834→845（+11，既有 26 文件）。
 - **文档/计数/G5/profile**：docs/02（22 命令/`## assets`/参数白名单/`session`/`report`/错误表）、docs/03（资产布局/digest/anchor/lock/provenance/compare；Node/pytest 同键序）、docs/04（无新事件；argv/路径脱敏）、docs/06（#146 关闭 + 多环境/页面指纹/过期提示/压缩截图/稳定 ID/来源过期/compare 入 HTML·xlsx 延后 + owner/trigger；G5 0.9.12/22/845/26；保留 008 0.9.12/21/787 与 004/0.9.2 历史）、docs/07/08/09、README、SKILL、docs/00/01/05/10/11/12 计数/页脚；15 页脚；docs 计数按实际；**008 DECISION-002 单源**（版本保持 0.9.12、无新版本号/tag/Release、old→new、新错误码入表、profile 008→3+1、009 账本）；profile 008 修正 **3+1**（PR 85/77/65 s + main `49799048326` 74 s，PR #152→`6c19671`）+ 009 账本/CI/PR；004 清单；002 矩阵；008/009 T14 不伪造；历史 docs/12 §十一/docs/11 正文/旧 CHANGELOG 不改写；无 tag/Release/dist；单 PR。
 
-## v0.9.11（2026-12-16，候选·未发布）· 0.9.10 反馈跟进：ingest 误判回归 + plan 断言草案 + minRows
+- **发布资产（v0.9.13）**：tag `v0.9.13` + GitHub Release + 离线包 `agent-auto-test-v0.9.13-python-3.12-win_amd64.zip`（**53,548,287 bytes / 51.1 MB / sha256 `dc155b844f35c709…`**；完整含 Node 构建 + `check_dist`/`check_install` 通过；Windows 真机/Device Guard 未验证，属 T14）。
+
+## v0.9.12（2026-12-16，已发布）· HTML 测试报告升级：灯箱预览 + 导出 Excel + 单文件可分享 HTML
+
+Mission `ATO-2026-015`（issue #142）。
+
+- **R1 图片灯箱预览**：`report.html` 点缩略图 → 浮层放大；上一张/下一张、←→、ESC / 点遮罩关闭、caption；纯内联 JS/CSS（无 CDN）；原链接保留
+- **R2 导出 Excel**：`report --xlsx` → `<outDir>/report.xlsx`（纯标准库 zipfile+OOXML，不新增依赖）；5 个 sheet：汇总 / 用例明细 / 失败归因 / 覆盖 / 证据索引；数字与 summary.md 一致、不另造字段；不嵌截图；JSON 回 `xlsxPath`
+- **R3 单文件可分享 HTML**：`report --html --standalone` → `report-share.html`（CSS/JS 内联 + 截图 base64 内嵌，不依赖 `evidence/`；trace/事件流/原始 results 不内嵌）；同时写普通 `report.html`；CLI 报大小；JSON 回 `standalonePath` / `standaloneBytes`
+- docs/02 report、docs/09、SKILL、CHANGELOG；README/页脚；测试 746 → 756
+
+
+## v0.9.11（2026-12-16，已并入 v0.9.12）· 0.9.10 反馈跟进：ingest 误判回归 + plan 断言草案 + minRows
 
 Mission `ATO-2026-014`（issue #143；反馈核对包：两轮 0.9.6/0.9.10 会话）。
 
@@ -46,7 +53,7 @@ Mission `ATO-2026-014`（issue #143；反馈核对包：两轮 0.9.6/0.9.10 会�
 - **R8 `fingerprint.runner`**：`audit._fingerprint()` 不再写死 `pytest` → 取 `runner.kind`（playwright-node / pytest）
 - docs/01、02、03、07、09、SKILL、README/页脚；测试 728 → **746**
 
-## v0.9.10（2026-12-16，候选·未发布）· 0.9.6 报告（辅助人管理查询冒烟 13 条）：定位可靠性 + 批量冒烟余项
+## v0.9.10（2026-12-16，已发布）· 0.9.6 报告（辅助人管理查询冒烟 13 条）：定位可靠性 + 批量冒烟余项
 
 Mission `ATO-2026-013`（issue #136）。0.9.7–0.9.9 已修的不重做；本轮补报告里剩下的：
 
@@ -59,7 +66,7 @@ Mission `ATO-2026-013`（issue #136）。0.9.7–0.9.9 已修的不重做；本�
 - **P2**：`do --timeout <秒>`；`status` 全完成提示看 report.html；docs 补 PowerShell `$LASTEXITCODE`（`;` 串联只看最后一条）。
 - docs/03、docs/07、docs/09、docs/02、docs/01、docs/12 §十一、SKILL；测试 713 → **728**。
 
-## v0.9.9（2026-12-16，候选·未发布）· 0.9.x 反馈收口：失败兜底截图 + 话术 + 验收清单
+## v0.9.9（2026-12-16，已并入 v0.9.10）· 0.9.x 反馈收口：失败兜底截图 + 话术 + 验收清单
 
 Mission `ATO-2026-012`（issue #133）。把今天五轮反馈（#127–#131）的**遗留项**收口：
 
