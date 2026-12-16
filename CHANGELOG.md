@@ -2,6 +2,26 @@
 
 本项目按 [SemVer](https://semver.org/lang/zh-CN/) 打 tag：`0.x` 阶段 **次版本号**用于新能力，**修订号**用于修 bug。
 
+## v0.9.4（2026-12-16）· login 自动识别登录表单（selector 可省略）
+
+反馈：另一用户用 v0.8.0 时，`login` 的 5 个 CSS 选择器拿不到 —— `recon` facts 只有 `getByRole(...)`，
+`do snapshot` 只有 tag+text 且不列验证码 `<img>`，模型只能猜（vclmop 那次）或去用 chrome-devtools MCP（掉出 skill）。
+
+- **`login` 自动识别登录表单**（`aatpy/cli/commands/login.py`：`FORM_PROBE_JS` + `classify_login_form`）：
+  打开登录页（或续跑时已开会话当前页）探一遍 `input`/`button`/`img` 的属性与位置，按
+  placeholder / name / id / aria-label / alt / src 文案 + 距离认出 用户名 / 密码 / 验证码输入框、
+  验证码图片、提交按钮，产出 CSS 选择器。`--user-selector` / `--password-selector` /
+  `--captcha-selector` / `--captcha-input` / `--submit` 全部**可省略**；
+  优先级 **显式 flag > question.json > 自动识别**；识别出的选择器写进 `question.json`，续跑不用再给。
+- **校验时序**：缺 selector 的检查延后到「开页面 + 自动识别」之后（给了 `--user`/密码来源却连自动识别都
+  找不到用户名/密码框 → `usage.missing-arg` 并提示补 `--user-selector`；验证码流程凑不齐三件套 →
+  `usage.missing-arg`）；给了 selector 却没给对应值仍在启动浏览器前拦。
+- **SKILL**：登录段落改成「一般只需 `--user` + `--password-env`」；「卡住时的替代路径」补一条：
+  页面 DOM 信息只用 `aatpy recon` / `do snapshot` / `do shot`，**不要用 chrome-devtools 等外部浏览器 MCP 工具**。
+- **docs**：docs/02 login 契约、docs/09 USAGE 同步；测试 678 → 684（fake CLI 加 `__aatFormProbe` 分支 +
+  `LoginAutoDetectTest` 6 条：vclmop 表单分类、无 selector 首次登录、显式覆盖、自动识别后续跑、
+  question 缺 selector 时续跑再识别、识别不出仍 usage.missing-arg）。
+
 ## v0.9.3（2026-12-16）· vclmop 查询冒烟案例的工具缺陷修复
 
 来源：用户导出的 `20261216-110037-vclmop查询冒烟` 会话（复盘见 [`docs/12-VCLMOP-SMOKE-CASE.md`](docs/12-VCLMOP-SMOKE-CASE.md)）。

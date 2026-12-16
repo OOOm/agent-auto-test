@@ -556,10 +556,12 @@ aatpy login --url <登录页> [--session <名>] [--save <文件>] [--timeout <�
 三种模式（会话沿用 `--session` / `browser.cliSession`，默认 `default`；**不隐式 close**）：
 
 - **首次登录**（无 `--captcha`、非 `--save-only`）：`open` → 可选填账号/密码 → 有验证码则截图并以 exit 4 抛 `human.captcha-required`（写 `.aat/login/question.json`）→ 否则轮询登录成功 → 存登录态 + `.aat/login/state.json`
-- **验证码续跑**（带 `--captcha <答案>`）：从 `question.json` 取默认 url/selectors/save/session，**不重新 `open`**（否则验证码会换）；按需补填账号/密码；刷新验证码截图；填验证码 + 点提交；轮询成功 → 存登录态、写 `state.json`、删除 `question.json`。验证码流程要求 `--captcha-selector` + `--captcha-input` + `--submit` 三件套齐全（可来自 question 默认），缺任一 → `usage.missing-arg`
+- **验证码续跑**（带 `--captcha <答案>`）：从 `question.json` 取默认 url/selectors/save/session，**不重新 `open`**（否则验证码会换）；按需补填账号/密码；刷新验证码截图；填验证码 + 点提交；轮询成功 → 存登录态、写 `state.json`、删除 `question.json`。验证码流程要求 `--captcha-selector` + `--captcha-input` + `--submit` 三件套齐全（flag / question 默认 / 自动识别凑齐即可），缺任一 → `usage.missing-arg`
 - **仅保存**（`--save-only`）：不接受登录/验证码类参数；探测会话已开 → `save_state` → 写 `state.json`（`mode:"save-only"`）；不导航、不填表、不轮询、不产生 `human.intervention`；`--url`/`--timeout` 允许但忽略
 
-密码来源三选一（校验在启动浏览器之前）：`--password-env <VAR>`（`os.environ[VAR]` 缺失/空 → `usage.password-env-missing`）、`--password-stdin`（读一行，空/EOF → `usage.password-stdin-empty`）、`--password <值>`（保留但弃用：stderr 告警，argv 日志打码）。多来源 → `usage.bad-value`。`--user-selector`/`--user` 成对、密码来源/`--password-selector` 成对（续跑时 selector 可来自 question）。`--save` 默认 `browser.authState` 或 `auth-state.json`。
+密码来源三选一（校验在启动浏览器之前）：`--password-env <VAR>`（`os.environ[VAR]` 缺失/空 → `usage.password-env-missing`）、`--password-stdin`（读一行，空/EOF → `usage.password-stdin-empty`）、`--password <值>`（保留但弃用：stderr 告警，argv 日志打码）。多来源 → `usage.bad-value`。`--save` 默认 `browser.authState` 或 `auth-state.json`。
+
+**登录表单自动识别（selector 可省略）**：`--user-selector` / `--password-selector` / `--captcha-selector` / `--captcha-input` / `--submit` 都可省略——`login` 打开登录页（或续跑时在已开会话的当前页）后会探一遍 `input` / `button` / `img` 的属性与位置，按 placeholder / name / id / aria-label / alt / src 的文案认出用户名、密码、验证码输入框、验证码图片、提交按钮，并把识别出的 CSS 选择器写进 `question.json`。优先级：**显式 flag > `question.json` > 自动识别**。给了 `--user` 或密码来源但没给 selector、页面上又没识别出来 → `usage.missing-arg`；`--captcha*` 相关 flag 或页面上识别到验证码时，三件套凑不齐 → `usage.missing-arg`。`--user-selector` 配 `--user`、`--password-selector` 配密码来源的成对规则仍在（缺值的矛盾在启动浏览器前就拦；仅缺 selector 的等自动识别后再判）。
 
 `question.json`（**不含** user / password / 验证码答案 / 密码来源；`save` 为相对项目根路径或绝对路径）：
 
@@ -682,4 +684,4 @@ aatpy status [--json]
 9. **页面文本与执行期原始证据边界（N7 已收窄：N7-A 已修 + N7-B 保留；Owner-Agent 已接受，不豁免 R10）**：**N7-A 已洗**新 run `results.json` 的 `cases[].shotIndex[].label`（`run` 写盘前）、`report` 的 `summary.md`/`report.html` 标签（旧 dirty results 也覆盖）、复制后的 `test-report/evidence/shots/index.jsonl` 标签（旧 run 再洗；**JSON 语法坏行/非对象行/`label` 非字符串或缺失行跳过（B2）**；合法行保留其余字段；当前 run 无源 index 时旧归档 index 不自动清理（O3））；N7-A 的 URL/已知凭据清洗遵循 old-main（完整/绝对 URL 与 fill/已知值整段；相对/嵌套 URL 片段按 N8 ①/③ residual）。**N7-B 仍保留原文**：页面正文、path 段、`raw/`、`test-results/`、`trace.zip`、PNG、源 `shots/index.jsonl`、旧 `results.json`/旧 `.aat`、Node 原始 events、plan/smoke 输入及生成 `tests/` 标签；`report` 只再洗复制 events（old-main URL 规则）、summary/HTML、labels/evidence index；不迁移旧 `.aat`；`.aat/` 与 `test-report/` 外发前自审
 10. **安全扫尾（N8；final fallback：①/③ 降级 accepted residual；②/④/⑤ 保留 accepted residual）**：**① residual（old-main）**：自由文本/相对 URL（`/path?token=...`、`?token=...`、`#/route?...`、`//u:p@host/...`、裸 `path?token=...`）不自动结构遮罩（`redact_text` 仅 `https?://`；`do` click/fill/press 仅 `"://"` 提取 `url_secrets`）；**③ residual（old-main）**：嵌套 `next=`/`redirect=` 内层 userinfo/token 不递归；嵌套 scheme-less/裸 userinfo、混合编码内层 path、顶层 percent-encoded userinfo、`goto alice:secret@host/...` username 部分保留（O7）。**R1–R10 old-main 恢复**：fill/结构 known 值整段 `***`、完整/绝对 URL known 整段、R7 host/phone、R1–R9 保持；**不宣称 ①/③ 已修/“任意 URL 形态”/“应洗面 0”**。② `<3` 短值不全局替换（完整 URL 敏感参数仍结构遮罩）；④ 旧 `.aat/logs`/旧 run 不迁移（读取/复制再脱敏）；⑤ `baseUrl` 运行期透传（输出/audit/report/doctor 脱敏保持）；详见 [`docs/06-ROADMAP.md`](06-ROADMAP.md) N8；N9 不重开
 
-> 最后核对：v0.9.3 · 2026-12-16 · 对应 aatpy 21 命令 / 678 测试
+> 最后核对：v0.9.4 · 2026-12-16 · 对应 aatpy 21 命令 / 684 测试

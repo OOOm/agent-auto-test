@@ -68,6 +68,10 @@ def _run_code(state: dict, js: str) -> None:
         _fail("Error: browser is not open. Run open first.")
     if state.get("fail_run_code"):
         _fail("Error: injected run-code failure")
+    if "__aatFormProbe" in js:
+        # 登录表单自动识别探测：测试用 fixture 放在 state["login_form"]（没配就空 → 识别不出）
+        _emit(state.get("login_form") or {})
+        return
     if "Object.keys(localStorage)" in js:
         _emit({"url": state.get("url", ""), "keys": int(state.get("keys") or 0),
                "pwd": int(state.get("pwd") or 0)})
