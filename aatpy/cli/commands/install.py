@@ -219,8 +219,9 @@ aatpy session adopt --name 查询冒烟    # 把当前目录改名并挪进 sess
 1. `doctor` —— 环境体检，exit 3 = 硬停
 2. **拿到 Excel 就走这条**：`aatpy ingest --source <目录> --probe` → 确认列 → `aatpy ingest --source <目录>`
    - **只导/只探一个文件**：`aatpy ingest --source path/to/one.xlsx [--probe]`（单文件模式不扫兄弟文件；**不提供 `--file`**，传了报 `usage.unknown-flag`）
+   - **只导某张 sheet**：`aatpy ingest --source <dir> --sheet 用例`（可逗号分隔；`--probe --sheet` 同）。说明/备注类 sheet 不会被当用例表（表头须含 `id`/`title` 类列且是短词）
    - 未识别列（如「通过标准」「二级菜单（功能名）」）每行非空值保留在 `cases[].unmappedValues`；`--probe` 的 `unmappedSamples` 给每列最多 3 个样本
-3. `plan draft` —— 把 `cases.json` 变成 `plan.draft.json`（只映射标题/优先级/分类，**不猜锚点与期望**）
+3. `plan draft` —— 把 `cases.json` 变成 `plan.draft.json`（映射标题/优先级/分类 + **从 expected 抽断言草案**：url/minRows/contains/notContains；**不猜锚点**）
 4. 照 `.aat/sources/cases.json` 里同 `sourceKey` 的"步骤/预期"，逐条补 `steps` 与 `assert`，
    再 `recon --url <url>` 取锚点、删掉 `draft` 标记
    （草稿不补完 `plan lint` 会报 `case.draft`，冻结不了清单——故意的）
@@ -235,10 +236,11 @@ aatpy session adopt --name 查询冒烟    # 把当前目录改名并挪进 sess
 ### 断言词表（`assert.type`；`assert` 可为单对象或非空数组）
 
 <!-- AATPY:ASSERTS -->
-`visible` `hidden` `text` `count` `rowCount` `value` `url` `contains` `notContains` `custom`
+`visible` `hidden` `text` `count` `rowCount` `minRows` `value` `url` `contains` `notContains` `custom`
 <!-- /AATPY:ASSERTS -->
 
-- 有锚点：`visible` `hidden` `text` `count` `rowCount` `value`；无锚点：`url` `contains` `notContains` `custom`
+- 有锚点：`visible` `hidden` `text` `count` `rowCount` `value`；无锚点：`url` `contains` `notContains` `custom` `minRows`
+- `minRows`：`{"type":"minRows","expected":1}` = 表格至少 1 行数据（`table tbody tr` 第 N 行可见，自动等待）——别再写 custom 轮询；**等待型断言（minRows / 轮询 custom）放 assert 数组最前**，`notContains「暂无数据」` 放后面（数组按顺序执行，v0.9.11）
 - `contains` / `notContains`：`expected` 必须是非空字符串（页面正文文本）
 - `custom`：`snippet` 非空；`language: "python"`（默认，Python 执行器）或 `"js"`（Node 执行器）；同一个 plan 里只能用一种语言（混用报 `assert.custom-language`）；case 必须标 `needsHumanReview: true`；`custom` 不再强制 `anchorId`
 - 旧 plan（单对象、`custom` 不写 `language`）继续有效且 `plan_hash` 不变

@@ -100,7 +100,9 @@ def main(argv=None) -> int:
         if not flags.get("no-log"):
             config = load_config(root)
             redact = bool((config.get("guards") or {}).get("redactLogs"))
-            logger = create_logger(root, command, argv, redact=redact)
+            # v0.9.11 R8：fingerprint.runner 写真实执行器（以前写死 "pytest"）
+            runner_kind = str((config.get("runner") or {}).get("kind") or "playwright-node")
+            logger = create_logger(root, command, argv, redact=redact, runner=runner_kind)
             ctx["log"] = logger
 
         result = mod.run(ctx)

@@ -277,6 +277,13 @@ Node 执行器会把它写进 `playwright.config.ts` 的 `trace: "off"`；**写�
 
 **失败时也会补一张截图（v0.9.9）**：生成的用例把主体包了 try/except（Node 是 try/catch）——动作或断言抛错时，会先 `shot(page, caseId, 100, "失败")` 再 re-raise；报告里多一张 `CASE-xx-100-*.png`。这样 `goto` 抛错（以往后面的 `shot` 还没执行 → 没截图）也有失败那一刻的页面；`step=100` 是失败、`99` 是断言前。
 
+## 断言顺序与「至少 N 行」断言（v0.9.11）
+
+- `assert` 数组**按顺序执行**：等待数据出现的断言（`minRows`、轮询型 `custom`）放**最前**，`notContains「暂无数据」` 这类放后面——否则页面还在加载时会先失败。
+- 「表格至少 N 行数据」不再写 custom：`{"type":"minRows","expected":1}` → 生成 `expect(page.locator("table tbody tr").nth(0)).to_be_visible()`（Node 同）；自动等待（默认 expect 超时 5 s）。只认 `table tbody tr`；非表格列表用 `custom`。
+- `plan draft` 现在会从「通过标准」文本抽断言草案：`minRows`（至少 N 条数据行）、`url`（预期URL(hash) 列）、`contains`（功能名 / 引号文案）、`notContains`（错误文案 / 不出现「X」）——仍是 `draft:true`，要人确认 + 补锚点。
+- `ingest --sheet <名>`：只处理指定 sheet（如 `--sheet 用例`；`--probe --sheet` 同）；说明/备注类 sheet 不再被当用例表（表头须含 `id`/`title` 类列且是短词）。
+
 ## `do click` / `do fill` 的定位规则（v0.9.10）
 
 - **`do click <文字>`**：精确文本+可见 → 精确文本 → 包含文本+可见 → 包含文本；**不再盲点第一个**（以前 `getByText().first()` 会点到隐藏菜单项、空等 30 s）。找不到 → 立刻报错并列出候选（`text` / `visible`）。
@@ -437,4 +444,4 @@ aatpy.cmd pipeline --check                :: 一条命令：gen → verify → r
 
 退出码：`0` 通过 · `1` 内容不达标 · `2` 用法错 · `3` 环境问题 · `4` 需要人工（`login` 的待验证码 `human.captcha-required` / 登录超时 `human.login-timeout`）。
 
-> 最后核对：v0.9.10 · 2026-12-16 · 对应 aatpy 21 命令 / 728 测试
+> 最后核对：v0.9.11 · 2026-12-16 · 对应 aatpy 21 命令 / 746 测试

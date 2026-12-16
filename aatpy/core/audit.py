@@ -138,11 +138,12 @@ class Logger:
         return self._write("command.end", payload)
 
 
-def _fingerprint() -> dict:
+def _fingerprint(runner: str | None = None) -> dict:
+    """环境指纹。runner = 本项目的执行器（runner.kind；v0.9.11 前写死 "pytest"）。"""
     return {
         "python": platform.python_version(),
         "platform": f"{sys.platform}-{platform.machine()}",
-        "runner": "pytest",
+        "runner": runner or "pytest",
     }
 
 
@@ -285,8 +286,12 @@ class BrowserAudit:
         return self._emit("human.intervention", payload)
 
 
-def create_logger(root, command: str, argv=None, redact: bool = False) -> Logger:
-    """建 logger 并落第一条 command.start（与 Node 版字段对齐）。"""
+def create_logger(root, command: str, argv=None, redact: bool = False,
+                  runner: str | None = None) -> Logger:
+    """建 logger 并落第一条 command.start（与 Node 版字段对齐）。
+
+    runner：真实执行器（runner.kind）。不传沿用旧默认 "pytest"（兼容旧调用点）。
+    """
     logger = Logger(root, command, argv, redact_payload=redact)
     logger.event("command.start", {
         "cmd": command,
@@ -294,6 +299,6 @@ def create_logger(root, command: str, argv=None, redact: bool = False) -> Logger
         "cwd": str(Path(root).resolve()),
         "actor": os.environ.get("AAT_ACTOR", "agent"),
         "redacted": bool(redact),
-        "fingerprint": _fingerprint(),
+        "fingerprint": _fingerprint(runner),
     })
     return logger

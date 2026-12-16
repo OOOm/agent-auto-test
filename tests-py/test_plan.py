@@ -253,6 +253,41 @@ class DraftTest(unittest.TestCase):
         self.assertEqual(first["assert"], {"type": "visible"})  # 不猜期望
         self.assertEqual(doc["cases"][1]["priority"], "P1")     # 缺优先级退 P1
 
+    def test_draft_derives_assertions_from_expected(self):
+        """v0.9.11 R2：从「通过标准」+「预期URL(hash)」列生成断言草案（不发明）。"""
+        case = {
+            "key": "用例#2", "title": "公估行管理查询", "module": "辅助人管理", "priority": "P0",
+            "steps": [],
+            "expected": ("点击菜单进入页面（URL hash 到达预期值），按页面查询条件执行一次查询（必填项取默认值/可用值），"
+                         "查询结果表格至少返回 1 条数据行（不出现「暂无数据」空态），页面正文出现目标功能名，"
+                         "且不含系统异常/操作失败/服务异常/页面不存在等错误提示；不校验各字段值正确性与分页边界。"),
+            "unmappedValues": {"二级菜单": "公估行管理", "预期URL(hash)": "#/auxiliary"},
+        }
+        doc = self.build({"cases": [case]})
+        a = doc["cases"][0]["assert"]
+        self.assertIsInstance(a, list)
+        self.assertEqual(a[0], {"type": "url", "pattern": "**/#/auxiliary"})
+        self.assertEqual(a[1], {"type": "minRows", "expected": 1},
+                         "minRows 要排在 notContains 前（等数据）")
+        self.assertIn({"type": "contains", "expected": "公估行管理"}, a)
+        for w in ("暂无数据", "系统异常", "操作失败", "服务异常", "页面不存在"):
+            self.assertIn({"type": "notContains", "expected": w}, a)
+        self.assertLess(a.index({"type": "minRows", "expected": 1}),
+                        a.index({"type": "notContains", "expected": "暂无数据"}))
+
+    def test_draft_skips_placeholder_hash_and_falls_back_title(self):
+        case = {"key": "用例#3", "title": "律师事务所管理查询", "priority": "P1",
+                "expected": "页面正文出现目标功能名，且不含系统异常",
+                "unmappedValues": {"二级菜单": "律师事务所管理", "预期URL(hash)": "待确认"}}
+        a = self.build({"cases": [case]})["cases"][0]["assert"]
+        self.assertNotIn("url", [x["type"] for x in a], "「待确认」不是 URL")
+        self.assertIn({"type": "contains", "expected": "律师事务所管理"}, a)
+        self.assertIn({"type": "notContains", "expected": "系统异常"}, a)
+
+    def test_draft_without_patterns_keeps_visible_placeholder(self):
+        doc = self.build({"cases": [{"key": "s#1", "title": "t", "expected": "10 行"}]})
+        self.assertEqual(doc["cases"][0]["assert"], {"type": "visible"})
+
     def test_category_inference(self):
         self.assertEqual(self.infer({"title": "按订单号查询"}), "search")
         self.assertEqual(self.infer({"title": "翻页后数据变化"}), "paging")

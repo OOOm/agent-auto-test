@@ -12,7 +12,7 @@ GLOBAL_FLAGS = frozenset({"json", "cwd", "no-log", "help"})
 COMMAND_FLAGS = {
     "version": frozenset(),
     "doctor": frozenset(),
-    "ingest": frozenset({"source", "out", "probe"}),
+    "ingest": frozenset({"source", "out", "probe", "sheet"}),
     "plan": frozenset(),
     "gen": frozenset({"force", "dry-run"}),
     "verify": frozenset(),

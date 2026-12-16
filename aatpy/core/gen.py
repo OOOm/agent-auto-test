@@ -146,6 +146,12 @@ def assert_code(assertion: dict, anchors: dict, case_id: str) -> str:
     if kind == "url":
         pattern = assertion.get("pattern") or assertion.get("expected") or ""
         return f"    expect(page).to_have_url(re.compile({py_str(glob_to_regex(pattern))}))"
+    if kind == "minRows":
+        n = assertion.get("expected")
+        if isinstance(n, bool) or not isinstance(n, int) or n < 1:
+            raise UnsupportedAssert(f"minRows 断言的 expected 必须是 ≥1 的整数：{case_id}",
+                                    fix='写数字，如 {"type":"minRows","expected":1}')
+        return f'    expect(page.locator("table tbody tr").nth({n - 1})).to_be_visible()'
     raise ValueError(f"未知断言类型：{kind}")
 
 

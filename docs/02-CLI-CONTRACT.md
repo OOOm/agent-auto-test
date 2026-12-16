@@ -35,7 +35,7 @@ Windows 离线包用 `aatpy.cmd <命令>`，等价于 `python -m aatpy`。
 | 命令 | 白名单参数（此外都接受 `--json` `--cwd` `--no-log` `--help`） |
 |---|---|
 | `version` `doctor` `plan` `verify` `status` | （无） |
-| `ingest` | `--source` `--out` `--probe` |
+| `ingest` | `--source` `--out` `--probe` `--sheet` |
 | `gen` | `--force` `--dry-run` |
 | `run` | `--smoke` `--run` `--driver` `--headed` `--no-ask` `--workers` `--trace` |
 | `triage` | `--run` `--apply` |
@@ -209,12 +209,14 @@ aatpy doctor [--json]
 ## ingest
 
 ```bash
-aatpy ingest --source <目录|单个文件> [--probe] [--out .aat/sources] [--json]
+aatpy ingest --source <目录|单个文件> [--probe] [--sheet <名>] [--out .aat/sources] [--json]
 ```
 
 - `--source`：SVN 工作副本下的用例/手册目录，**或单个文件**（`.xlsx` / `.docx`）。目录模式递归扫描，跳过 `.svn`/`.git`/`node_modules`/`.aat`/`__pycache__`/`.idea` 与 Office 锁文件 `~$*`；**单个文件模式只处理该文件**，不扫兄弟文件（只导/只探一份表用 `--source path/to/one.xlsx`，不提供 `--file`，传了会报 `usage.unknown-flag`）
 - `--probe`：只探测不落盘，输出每个 sheet 的表头行/认到的列/未识别列 + `unmappedSamples`（每个未识别列最多 3 个非空值样本），以及手册的章节大纲与"引号文案候选"。**这是流程要求的一步**，列认错则后面全错
 - `--out`：相对项目根的输出目录，默认 `.aat/sources`（当前不限制越出项目根，别写成 `../xxx`）
+- `--sheet <名>`（v0.9.11）：只处理指定的 sheet（名字精确匹配；可逗号分隔多个，如 `--sheet 用例,说明`）；不存在的名字 → warning `sheet.not-found`（`--probe` 也能看到）。`--probe --sheet` 同样只看指定的 sheet
+- **用例表判定（v0.9.11 收紧）**：表头要命中 ≥2 列**且含 `id` 或 `title` 类列**；表头单元格必须是短词（原样 >40 字或归一后 >30 字不算表头）——0.9.10 曾把「说明与复用」的「通过标准 | 点击菜单…」行当表头 → 15 条噪声
 - 未识别列（如「通过标准」「二级菜单（功能名）」）的值会保真进 `cases[].unmappedValues`（每行只收非空单元格）；`sheets[].unmapped` 仍是列名列表
 - 部分 sheet 失败只记 `warnings`，仍 exit 0；`.xls`/`.doc`（97-2003 二进制）不解析，记入 `skipped`，exit 0
 - **一条用例都没解析出来 → `content.no-cases`（exit 1）并给三步 `fix`**。注意：这时三份 JSON 已经写出来了（`cases.json` 里 0 条），别把空清单当成"导进来了"
@@ -238,7 +240,7 @@ aatpy plan lint  [--json]     # 规则校验（默认子命令）
 aatpy plan lock  [--json]     # 校验 + 冻结 sha256 → .aat/plan.lock.json
 ```
 
-- `draft`：只做机械映射（标题/优先级/分类/来源），**不猜锚点与期望**；每条带 `draft: true`
+- `draft`：机械映射（标题/优先级/分类/来源）+ **从 expected / 未识别列抽断言草案**（v0.9.11 R2：`url`←预期URL(hash)、`minRows`←「至少 N 条数据行」、`contains`←功能名/引号文案、`notContains`←错误文案/「不出现「X」」；等待型 `minRows` 排最前）；**不猜锚点**；每条带 `draft: true`（仍要人确认/补锚点/补 steps）
 - `fill`：用 `aatpy/core/match.py` 把步骤绑到锚点，补不上的写进 `.aat/questions/questions.json`，能画图的再画 `.aat/questions/<CASE>-NN.png`；产物是 `plan.json`（带 `draft` 标记的条目不能 lock）。画不出标注图**不阻断**，但 stderr 会有一行 `warning: N 个问题没画出标注图（原因）`
 - `lint`：输出 `{"violations": [{"rule","caseId","message","fixHint"}], "cases": n}`，有违规 exit 1；规则见 [`docs/01-WORKFLOW.md`](01-WORKFLOW.md) 阶段 4 与 [`docs/03-DATA-MODEL.md`](03-DATA-MODEL.md)
 - `lock`：**先要求一条 `scope` 决策**（否则 `content.scope-missing`）；通过后写 `.aat/plan.lock.json`
@@ -698,4 +700,4 @@ aatpy status [--json]
 9. **页面文本与执行期原始证据边界（N7 已收窄：N7-A 已修 + N7-B 保留；Owner-Agent 已接受，不豁免 R10）**：**N7-A 已洗**新 run `results.json` 的 `cases[].shotIndex[].label`（`run` 写盘前）、`report` 的 `summary.md`/`report.html` 标签（旧 dirty results 也覆盖）、复制后的 `test-report/evidence/shots/index.jsonl` 标签（旧 run 再洗；**JSON 语法坏行/非对象行/`label` 非字符串或缺失行跳过（B2）**；合法行保留其余字段；当前 run 无源 index 时旧归档 index 不自动清理（O3））；N7-A 的 URL/已知凭据清洗遵循 old-main（完整/绝对 URL 与 fill/已知值整段；相对/嵌套 URL 片段按 N8 ①/③ residual）。**N7-B 仍保留原文**：页面正文、path 段、`raw/`、`test-results/`、`trace.zip`、PNG、源 `shots/index.jsonl`、旧 `results.json`/旧 `.aat`、Node 原始 events、plan/smoke 输入及生成 `tests/` 标签；`report` 只再洗复制 events（old-main URL 规则）、summary/HTML、labels/evidence index；不迁移旧 `.aat`；`.aat/` 与 `test-report/` 外发前自审
 10. **安全扫尾（N8；final fallback：①/③ 降级 accepted residual；②/④/⑤ 保留 accepted residual）**：**① residual（old-main）**：自由文本/相对 URL（`/path?token=...`、`?token=...`、`#/route?...`、`//u:p@host/...`、裸 `path?token=...`）不自动结构遮罩（`redact_text` 仅 `https?://`；`do` click/fill/press 仅 `"://"` 提取 `url_secrets`）；**③ residual（old-main）**：嵌套 `next=`/`redirect=` 内层 userinfo/token 不递归；嵌套 scheme-less/裸 userinfo、混合编码内层 path、顶层 percent-encoded userinfo、`goto alice:secret@host/...` username 部分保留（O7）。**R1–R10 old-main 恢复**：fill/结构 known 值整段 `***`、完整/绝对 URL known 整段、R7 host/phone、R1–R9 保持；**不宣称 ①/③ 已修/“任意 URL 形态”/“应洗面 0”**。② `<3` 短值不全局替换（完整 URL 敏感参数仍结构遮罩）；④ 旧 `.aat/logs`/旧 run 不迁移（读取/复制再脱敏）；⑤ `baseUrl` 运行期透传（输出/audit/report/doctor 脱敏保持）；详见 [`docs/06-ROADMAP.md`](06-ROADMAP.md) N8；N9 不重开
 
-> 最后核对：v0.9.10 · 2026-12-16 · 对应 aatpy 21 命令 / 728 测试
+> 最后核对：v0.9.11 · 2026-12-16 · 对应 aatpy 21 命令 / 746 测试

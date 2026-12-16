@@ -22,6 +22,13 @@ FIELD_SYNONYMS = {
     "author": ["编制人", "作者", "编写人", "owner", "designer", "责任人"],
 }
 
+# 表头单元格归一后最多多少字。超过就当不了表头：长句里的「菜单」「操作」等词会误中
+# 同义词 —— 0.9.10 实测「说明与复用」第 11 行「通过标准 | 点击菜单进入页面…」被当表头
+# （通过标准→expected + 长句里含「菜单」→module），15 行全成噪声 case（v0.9.11 修）。
+HEADER_CELL_MAX = 30
+# 原始文本（未去括号）也不能太长：normalize 会去掉括号内容，长句可能被「洗短」后误中。
+HEADER_CELL_MAX_RAW = 40
+
 _RE_SPACE = re.compile(r"[\s\u3000]+")
 _RE_PAREN = re.compile(r"[（(][^）)]*[）)]")
 _RE_STRIP = re.compile(r"[【】\[\]*:：]")
@@ -57,8 +64,12 @@ def normalize_header(text) -> str:
 
 
 def match_field(header_text):
+    if len(str(header_text or "").strip()) > HEADER_CELL_MAX_RAW:
+        return None
     norm = normalize_header(header_text)
     if not norm:
+        return None
+    if len(norm) > HEADER_CELL_MAX:
         return None
 
     best = None

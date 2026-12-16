@@ -115,8 +115,18 @@ def _unmapped_samples(sheet: dict) -> dict:
     return out
 
 
-def probe(source, cwd=None) -> dict:
-    """probe：只探测不落盘，把"它认到了什么"摊给人看。"""
+def _sheet_list(raw) -> list[str] | None:
+    """--sheet 的取值：字符串可逗号分隔（`--sheet 用例,说明`）→ 名字列表；空 → None。"""
+    if raw is None or isinstance(raw, bool):
+        return None
+    text = str(raw).strip()
+    if not text:
+        return None
+    return [x.strip() for x in text.split(",") if x.strip()] or None
+
+
+def probe(source, cwd=None, sheet=None) -> dict:
+    """probe：只探测不落盘，把"它认到了什么"摊给人看。sheet = 只看这些 sheet 名。"""
     cwd = Path(cwd or ".").resolve()
     load_config(cwd)
     root = (cwd / source).resolve()
@@ -131,7 +141,7 @@ def probe(source, cwd=None) -> dict:
 
         if item["ext"] == ".xlsx":
             try:
-                parsed = parse_xlsx(buf, file=rel)
+                parsed = parse_xlsx(buf, file=rel, only_sheet=_sheet_list(sheet))
                 files.append({
                     **meta,
                     "kind": "cases",
@@ -168,8 +178,8 @@ def probe(source, cwd=None) -> dict:
     return {"source": _rel(cwd, root) or ".", "files": files, "skipped": skipped}
 
 
-def ingest(source, out=".aat/sources", cwd=None) -> dict:
-    """ingest：解析并落盘到 .aat/sources/。"""
+def ingest(source, out=".aat/sources", cwd=None, sheet=None) -> dict:
+    """ingest：解析并落盘到 .aat/sources/。sheet = 只看这些 sheet 名。"""
     cwd = Path(cwd or ".").resolve()
     load_config(cwd)
     root = (cwd / source).resolve()
@@ -195,7 +205,7 @@ def ingest(source, out=".aat/sources", cwd=None) -> dict:
 
         try:
             if item["ext"] == ".xlsx":
-                parsed = parse_xlsx(buf, file=rel)
+                parsed = parse_xlsx(buf, file=rel, only_sheet=_sheet_list(sheet))
                 case_files.append(parsed)
                 warnings.extend({"file": rel, **w} for w in parsed["warnings"])
             else:

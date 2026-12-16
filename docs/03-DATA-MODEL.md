@@ -247,6 +247,7 @@
 | `text` | 是 | `anchorId` `expected` | `to_have_text("…")` / `toHaveText("…")` |
 | `count` | 是 | `anchorId` `expected` | `to_have_count(n)` / `toHaveCount(n)` |
 | `rowCount` | 是 | `anchorId` `expected` | 同 `count`（`int(expected)`） |
+| `minRows` | 否 | `expected`（≥1 的整数） | 页面表格**至少 N 行数据**（v0.9.11）：`expect(page.locator("table tbody tr").nth(N-1)).to_be_visible()` / `await expect(page.locator('table tbody tr').nth(N-1)).toBeVisible()`（自动等待；只认 `table tbody tr`） |
 | `value` | 是 | `anchorId` `expected` | `to_have_value("…")` / `toHaveValue("…")` |
 | `url` | 否 | `pattern`（没有就取 `expected`） | `to_have_url(re.compile("…"))` / `toHaveURL(new RegExp("…"))` |
 | `contains` | 否 | `expected`（非空字符串） | `expect(page.locator("body")).to_contain_text("…")` / `toContainText("…")` |
@@ -276,7 +277,7 @@
 | `assert.unsupported` | `api` / `poll` |
 | `assert.type` | 不在词表 |
 | `assert.anchor` | `visible` / `hidden` / `text` / `count` / `rowCount` / `value` 缺 `anchorId` |
-| `assert.expected` | 需要 `expected` 的类型缺值；`contains` / `notContains` 的 `expected` 非字符串；`url` 缺 `pattern` |
+| `assert.expected` | 需要 `expected` 的类型缺值；`contains` / `notContains` 的 `expected` 非字符串；`url` 缺 `pattern`；`minRows` 的 `expected` 不是 ≥1 的整数 |
 | `assert.snippet` | `custom` 缺非空 `snippet` |
 | `assert.language` | `custom` 的 `language` 不是 `python` / `js`（省略或空 = `python`） |
 | `assert.custom-language` | 同一 plan 内 `custom` 混用 `python` 与 `js`（每个 plan 一条，`caseId=null`） |
@@ -516,7 +517,7 @@ test-report/
 - **键名修正（`fingerprint.node` → `fingerprint.python`）**：值语义不变（都是 Python 版本），读取端兼容旧 `node`；**不升 `schemaVersion`**（`results.json` / `plan` 仍为 1）、不双写、不迁移旧 run；外部消费者优先 `python`、缺省回退旧 `node`（仅当未来改值语义/结构时才评估升版）
 - **没有 `migrate` 命令**，也没有证据格式迁移逻辑：升级工具后重跑 `aatpy gen` 刷新 `support/evidence.py` 即可
 
-> 最后核对：v0.9.10 · 2026-12-16 · 对应 aatpy 21 命令 / 728 测试
+> 最后核对：v0.9.11 · 2026-12-16 · 对应 aatpy 21 命令 / 746 测试
 
 ## 覆盖类别（`category`）与 `notCovered`
 
@@ -526,4 +527,4 @@ test-report/
 `notCovered[].what` **写中文也认**（`搜索` / `查询` 匹配 `search`，`分页` 匹配 `paging`，以此类推），
 不要求先查英文词表；`plan lint` 的错误提示会列出可选类别。
 
-> 最后核对：v0.9.10 · 2026-12-16 · 对应 aatpy 21 命令 / 728 测试
+> 最后核对：v0.9.11 · 2026-12-16 · 对应 aatpy 21 命令 / 746 测试

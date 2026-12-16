@@ -98,9 +98,10 @@ CLI 驱动默认**保持会话打开**（成功与失败都不 close）：已开
 
 - 用例 id 必须 `^CASE-\d+$`；`priority` ∈ `P0–P3`；`steps[].action` ∈ `goto|fill|click|select|check|press|upload|waitForResponse|hover`
 - `assert` 可为**单对象**或**非空对象数组**（数组为空 / 元素不是对象 / 元素缺 `type` → `schema`）；旧 plan 单对象与 `plan_hash` 不变
-- 断言 `type` ∈ `visible|hidden|text|count|rowCount|value|url|contains|notContains|custom`
-- 有锚点：`visible`/`hidden`/`text`/`count`/`rowCount`/`value` 必须有 `anchorId`；`text`/`count`/`rowCount`/`value`/`contains`/`notContains` 必须有 `expected`，`contains`/`notContains` 的 `expected` 必须是非空**字符串**（页面正文文本）；`url` 必须有 `pattern`（或 `expected`）
-- 无锚点：`contains`、`notContains`、`url`、`custom`（`custom` 不再强制 `anchorId`）
+- 断言 `type` ∈ `visible|hidden|text|count|rowCount|minRows|value|url|contains|notContains|custom`
+- 有锚点：`visible`/`hidden`/`text`/`count`/`rowCount`/`value` 必须有 `anchorId`；`text`/`count`/`rowCount`/`value`/`minRows`/`contains`/`notContains` 必须有 `expected`（`minRows` 是 ≥1 的整数：表格至少 N 行），`contains`/`notContains` 的 `expected` 必须是非空**字符串**（页面正文文本）；`url` 必须有 `pattern`（或 `expected`）
+- 无锚点：`contains`、`notContains`、`url`、`custom`、`minRows`（`custom` 不再强制 `anchorId`）
+- 断言按数组顺序执行：**等待型断言放最前**（`minRows` / 轮询型 `custom`），`notContains「暂无数据」` 这类放后面，否则页面还在加载时会先失败（v0.9.11 R4）
 - `custom` 必须有非空 `snippet`；`language` 省略/空= `python`，只允许 `python` 或 `js`（否则 `assert.language`）；**同一 plan 的 `custom` 不能用两种语言**（`assert.custom-language`，`caseId=null`）；case 必须标 `needsHumanReview: true`（`assert.custom`，case 级，数组内任一 `custom` 都算）
 - `api`/`poll` **显式拒绝**（`assert.unsupported`）：词表外，lint 放行只会让 gen 生成必红的占位代码
 - Python 渲染器只渲染 `python` custom、Node 渲染器只渲染 `js` custom；不匹配时 `gen` 报 `content.assert-unsupported` 并给可执行 fix
@@ -222,4 +223,4 @@ CLI 驱动默认**保持会话打开**（成功与失败都不 close）：已开
 我不想动的东西：[例如"不装依赖""不改 .aat/config.json 的账号"]
 ```
 
-> 最后核对：v0.9.10 · 2026-12-16 · 对应 aatpy 21 命令 / 728 测试
+> 最后核对：v0.9.11 · 2026-12-16 · 对应 aatpy 21 命令 / 746 测试
