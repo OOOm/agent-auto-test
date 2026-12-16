@@ -359,6 +359,323 @@ class LegacyCliTest(unittest.TestCase):
         self.assertNotIn("fingerprint.node", summary)
 
 
+
+
+# ================================================================ ATO-2026-009（#146）：provenance 报告 + report --compare
+
+import contextlib
+import io
+import shutil
+
+from aatpy.cli.main import main as _cli_main
+from aatpy.core.compare import build_compare, render_markdown as render_compare
+from aatpy.core.report import provenance_summary
+
+
+def _report_cli(args, cwd):
+    out, err = io.StringIO(), io.StringIO()
+    with contextlib.redirect_stdout(out), contextlib.redirect_stderr(err):
+        rc = _cli_main([*args, "--cwd", str(cwd)])
+    return rc, out.getvalue(), err.getvalue()
+
+
+def _simple_run(rid, statuses, provenance=None, error=False):
+    cases = []
+    for i, st in enumerate(statuses, start=1):
+        c = {"id": f"CASE-0{i}", "title": f"标题 {i}", "status": st, "durationMs": 1,
+             "artifacts": {"shots": [f".aat/runs/{rid}/shots/CASE-0{i}-01-001.png"]}}
+        if error:
+            c["error"] = {"message": "CANARY_ERR_009 raw failure", "stderr": "CANARY_STDERR_009"}
+            c["title"] = "CANARY_TITLE_009"
+        cases.append(c)
+    s = {"total": len(statuses), "passed": statuses.count("passed"), "failed": statuses.count("failed"),
+         "skipped": statuses.count("skipped")}
+    doc = {"schemaVersion": 1, "runId": rid, "startedAt": "2026-12-16T10:00:00+08:00",
+           "durationMs": 1, "fingerprint": {"os": "mac", "browser": "chrome", "runner": "pytest-playwright"},
+           "evidence": {"enabled": True, "source": "runner"}, "summary": s, "cases": cases}
+    if provenance is not None:
+        doc["provenance"] = provenance
+    return doc
+
+
+def _report_project(root, runs, plan=None, config=None):
+    root = Path(root)
+    for rid, doc in runs.items():
+        d = root / ".aat" / "runs" / rid
+        (d / "shots").mkdir(parents=True, exist_ok=True)
+        (d / "results.json").write_text(json.dumps(doc, ensure_ascii=False), encoding="utf-8")
+    (root / "plan.json").write_text(json.dumps(plan or {
+        "schemaVersion": 1, "feature": "对比", "notCovered": [{"what": "x", "reason": "y"}],
+        "cases": [{"id": "CASE-01"}]}, ensure_ascii=False), encoding="utf-8")
+    if config:
+        (root / ".aat" / "config.json").write_text(json.dumps(config), encoding="utf-8")
+    return root
+
+
+class ProvenanceReportTest(unittest.TestCase):
+    def test_summary_wording_exact(self):
+        self.assertEqual(provenance_summary({"mode": "fresh"}), "fresh（覆盖范围声明，非质量标签）")
+        self.assertEqual(provenance_summary({"mode": "from-assets", "assetDigest": "sha256:" + "a" * 64}),
+                         "from-assets · 资产 sha256:" + "a" * 64 + "（覆盖范围声明，非质量标签）")
+        self.assertEqual(provenance_summary({"mode": "mixed", "assetDigest": "sha256:" + "b" * 64,
+                                             "freshReconPages": ["home", "list"]}),
+                         "mixed · 资产 sha256:" + "b" * 64 + " · 新增/变化页：home、list（覆盖范围声明，非质量标签）")
+
+    def test_old_run_without_provenance_outputs_unchanged(self):
+        run = json.loads(json.dumps(RUN))
+        run.pop("provenance", None)
+        md = render_markdown(run, triage(), PLAN)
+        self.assertNotIn("来源：", md)
+        html = render_html(run, triage(), PLAN, [], False)
+        self.assertNotIn("来源", html)
+        from aatpy.core.report_xlsx import build_xlsx
+        book = _read_xlsx(build_xlsx(run, triage(), PLAN, [], scrub=None))
+        self.assertNotIn("来源", [r[0] for r in book["汇总"]])
+        self.assertEqual(list(book), ["汇总", "用例明细", "失败归因", "覆盖", "证据索引"])
+
+    def test_md_html_xlsx_standalone_and_json_show_provenance(self):
+        run = json.loads(json.dumps(RUN))
+        prov = {"mode": "mixed", "assetDigest": "sha256:" + "c" * 64,
+                "importedAt": "2026-12-16T20:00:00+08:00", "freshReconPages": ["home"]}
+        run["provenance"] = prov
+        line = f"- 来源：{provenance_summary(prov)}"
+        md = render_markdown(run, triage(), PLAN)
+        self.assertIn(line, md)
+        self.assertLess(md.index("- 结果："), md.index(line), "来源行在结果行之后")
+        html = render_html(run, triage(), PLAN, [], False)
+        self.assertIn("来源", html)
+        self.assertIn("mixed · 资产 sha256:" + "c" * 64, html)
+        self.assertIn("新增/变化页：home", html)
+        from aatpy.core.report_xlsx import build_xlsx
+        rows = _read_xlsx(build_xlsx(run, triage(), PLAN, ["p"], scrub=None))["汇总"]
+        self.assertEqual(rows[-1], ["来源", provenance_summary(prov)], "汇总 sheet 末尾增来源行")
+        self.assertEqual(rows[1][0], "run-id")
+        standalone = render_html(run, triage(), PLAN, [], False, standalone=True)
+        self.assertIn("覆盖范围声明，非质量标签", standalone)
+
+    def test_cli_provenance_json_and_old_json_no_key(self):
+        with tempfile.TemporaryDirectory() as d:
+            root = Path(d)
+            old = _simple_run("R-OLD", ["passed"])
+            _report_project(root, {"R-OLD": old})
+            rc, out, err = _report_cli(["report", "--run", "R-OLD", "--json"], root)
+            self.assertEqual(rc, 0, err)
+            data = json.loads(out)
+            self.assertNotIn("provenance", data)
+            self.assertNotIn("compare", data)
+            # 新 run 带 provenance
+            prov = {"mode": "from-assets", "assetDigest": "sha256:" + "d" * 64,
+                    "importedAt": "2026-12-16T20:00:00+08:00", "freshReconPages": []}
+            new = _simple_run("R-NEW", ["passed"], provenance=prov)
+            _report_project(root, {"R-NEW": new})
+            rc, out, err = _report_cli(["report", "--run", "R-NEW", "--json", "--html", "--xlsx", "--standalone"], root)
+            self.assertEqual(rc, 0, err)
+            data = json.loads(out)
+            self.assertEqual(data["provenance"], prov)
+            self.assertNotIn("compare", data)
+            self.assertIn("来源", (root / "test-report/summary.md").read_text(encoding="utf-8"))
+            self.assertIn("from-assets · 资产 sha256:" + "d" * 64,
+                          (root / "test-report/report.html").read_text(encoding="utf-8"))
+            self.assertIn("来源", (root / "test-report/report-share.html").read_text(encoding="utf-8"))
+            self.assertTrue((root / "test-report/report.xlsx").is_file())
+
+
+class CompareReportTest(unittest.TestCase):
+    def _docs(self):
+        base = _simple_run("BASE", ["failed", "passed", "passed", "passed", "skipped"])
+        cur = _simple_run("CUR", ["passed", "failed", "passed", "skipped", "passed"])
+        # CASE-01 failed→passed fixed; CASE-02 passed→failed regressed; CASE-03 unchanged;
+        # CASE-04 passed→skipped changed; CASE-05 skipped→passed changed; + CASE-06 new, CASE-07 removed
+        cur["cases"].append({"id": "CASE-06", "title": "新", "status": "passed", "artifacts": {"shots": ["x"]}})
+        base["cases"].append({"id": "CASE-07", "title": "旧", "status": "passed", "artifacts": {"shots": ["y"]}})
+        base["summary"] = {"total": 6, "passed": 3, "failed": 1, "skipped": 2}
+        cur["summary"] = {"total": 6, "passed": 4, "failed": 1, "skipped": 1}
+        base["provenance"] = {"mode": "from-assets", "assetDigest": "sha256:" + "a" * 64,
+                              "importedAt": "x", "freshReconPages": []}
+        cur["provenance"] = {"mode": "fresh", "assetDigest": None, "importedAt": None, "freshReconPages": []}
+        return base, cur
+
+    def test_build_compare_transitions_summary_and_provenance(self):
+        base, cur = self._docs()
+        cmp = build_compare(base, cur, "BASE", "CUR")
+        self.assertEqual(cmp["schemaVersion"], 1)
+        self.assertFalse(cmp["sameRun"])
+        self.assertEqual(cmp["summary"]["delta"], {"total": 0, "passed": 1, "failed": 0, "skipped": -1})
+        c = cmp["cases"]
+        self.assertEqual([x["id"] for x in c["fixed"]], ["CASE-01"])
+        self.assertEqual([x["id"] for x in c["regressed"]], ["CASE-02"])
+        self.assertEqual([x["id"] for x in c["unchanged"]], ["CASE-03"])
+        self.assertEqual([x["id"] for x in c["changed"]], ["CASE-04", "CASE-05"])
+        self.assertEqual([x["id"] for x in c["new"]], ["CASE-06"])
+        self.assertEqual([x["id"] for x in c["removed"]], ["CASE-07"])
+        self.assertEqual((c["baseTotal"], c["currentTotal"]), (6, 6))
+        self.assertEqual(cmp["provenance"]["base"]["mode"], "from-assets")
+        self.assertEqual(cmp["provenance"]["current"]["mode"], "fresh")
+        self.assertIs(cmp["provenance"]["sameAssetDigest"], None, "fresh 侧 digest=null → sameAssetDigest=null")
+        self.assertIs(cmp["provenance"]["changed"], True)
+        # 两侧 digest 均非 null：相等/不等；changed 按 (mode,digest,freshPages) 比较
+        b2, c2 = self._docs()
+        c2["provenance"] = {"mode": "from-assets", "assetDigest": "sha256:" + "a" * 64,
+                            "importedAt": "y", "freshReconPages": []}
+        eq = build_compare(b2, c2, "BASE", "CUR")
+        self.assertIs(eq["provenance"]["sameAssetDigest"], True)
+        self.assertIs(eq["provenance"]["changed"], False)
+        c2["provenance"] = {"mode": "mixed", "assetDigest": "sha256:" + "b" * 64,
+                            "importedAt": "y", "freshReconPages": ["home"]}
+        ne = build_compare(b2, c2, "BASE", "CUR")
+        self.assertIs(ne["provenance"]["sameAssetDigest"], False)
+        self.assertIs(ne["provenance"]["changed"], True)
+        self.assertEqual(cmp["collectError"], {"base": False, "current": False})
+        # 自比较
+        same = build_compare(base, base, "BASE", "BASE")
+        self.assertTrue(same["sameRun"])
+        self.assertIs(same["provenance"]["changed"], False)
+        # 旧 run unknown → changed null；两边 unknown → sameAssetDigest null
+        old1, old2 = _simple_run("A", ["passed"]), _simple_run("B", ["failed"])
+        u = build_compare(old1, old2, "A", "B")
+        self.assertEqual(u["provenance"]["base"], {"mode": "unknown", "assetDigest": None, "freshReconPages": []})
+        self.assertIsNone(u["provenance"]["sameAssetDigest"])
+        self.assertIsNone(u["provenance"]["changed"])
+        # 重复 id 取首次 + warning
+        dup = _simple_run("D", ["passed"])
+        dup["cases"].append({"id": "CASE-01", "title": "重复", "status": "failed"})
+        d = build_compare(dup, dup, "D", "D")
+        self.assertEqual(d["warnings"], ["duplicate-case-id"])
+        self.assertEqual([x["id"] for x in d["cases"]["unchanged"]], ["CASE-01"])
+
+    def test_compare_md_structure_and_no_raw_error_title(self):
+        base, cur = self._docs()
+        base["cases"][0]["error"] = {"message": "CANARY_ERR_009", "stderr": "CANARY_STDERR_009"}
+        base["cases"][0]["title"] = "CANARY_TITLE_009"
+        cur["cases"][1]["error"] = {"message": "CANARY_CUR_009"}
+        cur["collectError"] = {"message": "CANARY_COLLECT_009", "stderr": "CANARY_STDERR_009"}
+        cmp = build_compare(base, cur, "BASE", "CUR")
+        md = render_compare(cmp)
+        self.assertTrue(md.startswith("# 运行对比 · BASE → CUR"))
+        for part in ("## 汇总", "## 状态迁移", "## 来源", "## collectError", "不构成质量结论", "独立文件不改变默认报告"):
+            self.assertIn(part, md)
+        for bad in ("CANARY_ERR_009", "CANARY_STDERR_009", "CANARY_TITLE_009", "CANARY_CUR_009", "CANARY_COLLECT_009"):
+            self.assertNotIn(bad, md)
+        self.assertIn("true", md.split("## collectError")[1])
+
+    def test_cli_compare_default_files_byte_identical_and_compare_md(self):
+        with tempfile.TemporaryDirectory() as d1, tempfile.TemporaryDirectory() as d2:
+            base = _simple_run("BASE", ["passed", "failed"])
+            cur = _simple_run("CUR", ["passed", "passed"])
+            base["provenance"] = {"mode": "fresh", "assetDigest": None, "importedAt": None, "freshReconPages": []}
+            cur["provenance"] = {"mode": "from-assets", "assetDigest": "sha256:" + "e" * 64,
+                                 "importedAt": "2026-12-16T20:00:00+08:00", "freshReconPages": []}
+            r1 = _report_project(Path(d1), {"BASE": base, "CUR": cur})
+            r2 = _report_project(Path(d2), {"BASE": base, "CUR": cur})
+            flags = ["--run", "CUR", "--html", "--xlsx", "--standalone", "--no-log"]
+            rc1, out1, err1 = _report_cli(["report", *flags], r1)
+            self.assertEqual(rc1, 0, err1)
+            rc2, out2, err2 = _report_cli(["report", *flags, "--compare", "BASE"], r2)
+            self.assertEqual(rc2, 0, err2)
+            for name in ("summary.md", "report.html", "report.xlsx", "report-share.html"):
+                self.assertEqual((r1 / "test-report" / name).read_bytes(), (r2 / "test-report" / name).read_bytes(),
+                                 f"默认文件 {name} 有无 --compare 逐字节相同")
+            self.assertFalse((r1 / "test-report/compare.md").exists())
+            cm = (r2 / "test-report/compare.md").read_text(encoding="utf-8")
+            self.assertIn("# 运行对比 · BASE → CUR", cm)
+            self.assertIn("from-assets", cm)
+            self.assertIn("sha256:" + "e" * 64, cm)
+            # 文本 render 含对比行
+            rc, text, _ = _report_cli(["report", "--run", "CUR", "--compare", "BASE", "--no-log"], r2)
+            self.assertEqual(rc, 0)
+            self.assertIn("对比：test-report/compare.md", text)
+            # 不传 compare 不删旧 compare.md
+            (r2 / "test-report/compare.md").write_text("OLD", encoding="utf-8")
+            rc, _, _ = _report_cli(["report", "--run", "CUR", "--no-log"], r2)
+            self.assertEqual((r2 / "test-report/compare.md").read_text(encoding="utf-8"), "OLD")
+
+    def test_cli_compare_json_schema_and_check_semantics(self):
+        with tempfile.TemporaryDirectory() as d:
+            root = Path(d)
+            base = _simple_run("BASE", ["passed"])
+            cur = _simple_run("CUR", ["passed"], provenance={
+                "mode": "mixed", "assetDigest": "sha256:" + "f" * 64,
+                "importedAt": "i", "freshReconPages": ["home"]})
+            _report_project(root, {"BASE": base, "CUR": cur})
+            rc, out, err = _report_cli(["report", "--run", "CUR", "--compare", "BASE", "--json", "--no-log"], root)
+            self.assertEqual(rc, 0, err)
+            data = json.loads(out)
+            self.assertEqual(data["comparePath"], "test-report/compare.md")
+            cmp = data["compare"]
+            self.assertEqual(cmp["baseRunId"], "BASE")
+            self.assertEqual(cmp["currentRunId"], "CUR")
+            self.assertEqual(cmp["provenance"]["base"]["mode"], "unknown")
+            self.assertEqual(cmp["provenance"]["current"]["mode"], "mixed")
+            self.assertIs(cmp["provenance"]["sameAssetDigest"], None)
+            self.assertIs(cmp["provenance"]["changed"], None)
+            # same run
+            rc, out, _ = _report_cli(["report", "--run", "CUR", "--compare", "CUR", "--json", "--no-log"], root)
+            self.assertEqual(rc, 0)
+            self.assertIs(json.loads(out)["compare"]["sameRun"], True)
+            # --check 只看当前 problems：空 run → exit 1（即使有 compare）
+            empty = _simple_run("EMPTY", [])
+            _report_project(root, {"EMPTY": empty})
+            rc, out, err = _report_cli(["report", "--run", "EMPTY", "--compare", "BASE", "--check", "--json", "--no-log"], root)
+            self.assertEqual(rc, 1, err)
+            self.assertFalse(json.loads(out)["ok"])
+            self.assertTrue(json.loads(out)["comparePath"])
+
+    def test_cli_compare_usage_and_bad_runs(self):
+        with tempfile.TemporaryDirectory() as d:
+            root = Path(d)
+            _report_project(root, {"BASE": _simple_run("BASE", ["passed"]), "CUR": _simple_run("CUR", ["passed"])})
+            cases = [
+                (["report", "--compare", "--json"], 2, "usage.bad-value"),
+                (["report", "--compare", "", "--json"], 2, "usage.bad-value"),
+                (["report", "--run", "CUR", "--compare", "MISSING", "--json"], 1, "content.run-not-found"),
+            ]
+            for args, want_rc, want in cases:
+                with self.subTest(args=args):
+                    rc, out, err = _report_cli([*args, "--no-log"], root)
+                    self.assertEqual(rc, want_rc, err)
+                    self.assertEqual(json.loads(out)["error"]["code"], want)
+            # 坏 base JSON
+            bad = root / ".aat/runs/BAD/results.json"
+            bad.parent.mkdir(parents=True)
+            bad.write_text("{bad", encoding="utf-8")
+            rc, out, _ = _report_cli(["report", "--run", "CUR", "--compare", "BAD", "--json", "--no-log"], root)
+            self.assertEqual((rc, json.loads(out)["error"]["code"]), (1, "content.run-bad-json"))
+            # 坏 current JSON
+            curp = root / ".aat/runs/CUR/results.json"
+            good = curp.read_text(encoding="utf-8")
+            curp.write_text("{bad", encoding="utf-8")
+            rc, out, _ = _report_cli(["report", "--run", "CUR", "--compare", "BASE", "--json", "--no-log"], root)
+            self.assertEqual((rc, json.loads(out)["error"]["code"]), (1, "content.run-bad-json"))
+            # 根非对象/cases 非 list
+            curp.write_text('{"runId":"CUR","cases":{}}', encoding="utf-8")
+            rc, out, _ = _report_cli(["report", "--run", "CUR", "--compare", "BASE", "--json", "--no-log"], root)
+            self.assertEqual((rc, json.loads(out)["error"]["code"]), (1, "content.run-bad-json"))
+            curp.write_text(good, encoding="utf-8")
+            # 无 current → content.no-run（去掉 --run 且 runs 全删）
+            shutil.rmtree(root / ".aat/runs")
+            rc, out, _ = _report_cli(["report", "--compare", "BASE", "--json", "--no-log"], root)
+            self.assertEqual((rc, json.loads(out)["error"]["code"]), (1, "content.no-run"))
+
+    def test_cli_compare_scrubs_canaries_and_handles_combos(self):
+        with tempfile.TemporaryDirectory() as d:
+            root = Path(d)
+            base = _simple_run("BASE", ["failed"], error=True)
+            cur = _simple_run("CUR", ["passed"])
+            base["cases"][0]["error"] = {"message": "CANARY_ERR_009", "stderr": "CANARY_STDERR_009"}
+            cur["cases"][0]["title"] = "CANARY_TITLE_009"
+            _report_project(root, {"BASE": base, "CUR": cur},
+                            config={"baseUrl": "https://***@h/x?token=***"})
+            rc, out, err = _report_cli(["report", "--run", "CUR", "--compare", "BASE", "--html", "--xlsx",
+                                        "--standalone", "--json"], root)
+            self.assertEqual(rc, 0, err)
+            cm = (root / "test-report/compare.md").read_text(encoding="utf-8")
+            for bad in ("CANARY_ERR_009", "CANARY_STDERR_009", "CANARY_TITLE_009"):
+                self.assertNotIn(bad, cm)
+                self.assertNotIn(bad, out + err)
+            self.assertTrue((root / "test-report/compare.md").is_file())
+            self.assertIn("compare", json.loads(out))
+
+
 if __name__ == "__main__":
     unittest.main()
 class N7LabelRenderTest(unittest.TestCase):

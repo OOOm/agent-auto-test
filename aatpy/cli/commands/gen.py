@@ -23,6 +23,9 @@ def run(ctx):
         raise env(str(e), code="content.plan-bad-json", fix="plan.json 不是合法 JSON")
 
     facts = load_facts(root)
+    # 资产绑定：有 .aat/assets-meta.json 时已有页必须与导出时一致（新页 fresh 允许）；旧会话无 meta 不变
+    from aatpy.core.assets import check_gen_asset_meta
+    check_gen_asset_meta(root, facts)
 
     def needs_anchors(p) -> bool:
         for c in p.get("cases") or []:

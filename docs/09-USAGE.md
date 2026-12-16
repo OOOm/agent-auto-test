@@ -217,6 +217,16 @@ cd sessions\20261214-101530-订单冒烟
 - **pytest `--headed`（O5）**：`runner.kind=pytest` / `--driver pytest` 下 `run --headed`、`runner.options.headed: true` 与 `smoke --headed` 现在都真正把 `--headed` 传给 pytest（追加在命令末尾）；`--no-ask` 优先于 `runner.options.headed`；非 headed 的 pytest 命令逐字节不变，Node 执行器/`--workers`/`--trace`/login/do/recon 不变。真桌面窗口仍属 T14 手工项（无桌面/远程会起不来）。
 - **本轮未做（residual）**：O4（snapshot 与 recon 合并）/探索默认不开窗、#141（prepare-lite）、#146（assets 目录）另行排期；单 URL/默认行为/契约不变；`--from-pages` 不做并行/多页 JS/worker，不读 plan/prepared。详见 [`docs/06-ROADMAP.md`](06-ROADMAP.md)。
 
+## 资产复用与运行对比（v0.9.12 / #146）
+
+- **导出**：`aatpy assets export --to order.assets`（目标必须不存在或空；无 `--force`）。只带白名单：`plan.json`、`.aat/config.json`、`.aat/plan.lock.json`、`.aat/decisions/<scope>.json`、可选 `.aat/sources/{cases,manual,index}.json`、`.aat/facts/*.json` + 生成的 `README.md`/`_meta.json`；**不带** auth-state/login、runs/logs/explore/questions/evidence/test-report、截图、tests/support/node_modules。`browser.authState` 剔除 + warning；允许内容里的凭据/敏感 URL/凭据键/凭据文件名 → 硬拒（`content.asset-credential`）；错误/日志/README/meta 不回显值/绝对 home。
+- **校验/导入**：`aatpy assets verify --from order.assets` 只读校验白名单/凭据/config/plan/lock/scope/sources/digest（`sha256-manifest-v1`）/anchor（`{id:locator}` 摘要）/README；`aatpy assets import --from order.assets --into 新目录` 导入空目录/不存在目录；root 仅允许已有 `.aat/logs`（保留）；不写 session/scaffold/tests（只落资产；要完整可跑会话用 `session new --from-assets`）；不覆盖已有内容；写 `.aat/assets-meta.json`。
+- **建会话（带来源）**：`aatpy session new --from-assets order.assets`（`--name` 可省，默认资产目录名去 `.assets`；`--base-url` 与 `--from-assets` 互斥；baseUrl 来自资产 config）。先完整校验资产再建目录；`--dir`/目标不得在资产目录内（否则 `content.asset-target-invalid`，不创建任何目录）；`session.json.assetSource{assetDir,assetDigest,importedAt,pages}` + `.aat/assets-meta.json`；错误用相对路径（成功 JSON 的既有 `path`/`sessionsRoot` 可绝对，属兼容例外）；**仍需按既有流程 `aatpy login`**（资产不含登录态/凭据）。`session adopt` 不支持 `--from-assets`。
+- **锚点/lock 绑定**：导出时按 facts 锚点 `{id: locator}` 计算 `_meta.pages` 摘要；verify/import/from-assets 缺页/多页/摘要不符 → `content.asset-anchor-mismatch`；`gen` 对已绑定资产的已有页缺失/摘要变化 → 拦（`content.asset-anchor-mismatch`，写生成物前），不在 meta 的新页允许 fresh；旧会话无 `.aat/assets-meta.json` 行为不变；lock 原样带入保留 `lockedAt`、不重算/不自动 lock，失配 → `content.asset-lock-mismatch`（先 `plan lock` 再重新导出）。
+- **来源（provenance）**：`run`（Node/pytest/smoke/pipeline/`--no-log`）写 results additive `provenance{mode,assetDigest,importedAt,freshReconPages}`：无资产=fresh；资产未变=from-assets；新页/改页=mixed（`freshReconPages` 升序）；旧 results 不改写、旧报告输出逐字节不变；新 run 报告增 `- 来源：<...>（覆盖范围声明，非质量标签）`（md/html/xlsx 汇总行/standalone/json 同源）。
+- **对比**：`aatpy report --run <当前> --compare <基准>` 写独立 `test-report/compare.md`（`--json` 增 `comparePath`/`compare`；文本增 `对比：test-report/compare.md`）；默认 summary/html/xlsx/standalone 逐字节不变；差异不失败（`--check` 仍只看当前 problems）；缺 base → `content.run-not-found`、无 current → `content.no-run`、坏 JSON/形状 → `content.run-bad-json`、`--compare` 无值 → `usage.bad-value`；compare.md 只含 run-id/汇总/状态迁移（fixed/regressed/new/removed/unchanged/changed）/来源/collectError 布尔，不含原始 error/stderr/title/凭据；不传 `--compare` 不写/不删旧 compare.md。
+- **边界**：`sources.columns` 整棵子树放行（含 `expected`/`steps`/列名键），值仍做凭据扫描；凭据文件名/键按设计拒绝（`facts/token.json`、列名键 `password` 等；业务值 `Token`/`Password`/`密码错误` 放行）；源项目 `.aat`/plan/config/lock 符号链接也拒（`asset-invalid`）；资产 `.aat/decisions/` 只允许 `_meta.scopeDecision` 一个文件。真 Excel/源 sha 过期检测、真实资产目录、真 login+验证码、真 Chrome/pytest、Windows/GBK、真实 compare/复用耗时收益未在本机验证（T14）；多环境 `--env`、页面指纹、ingest/gen 过期提示、压缩/大产物、截图入资产、稳定派生 anchor ID、来源过期检测、compare 进 HTML/xlsx 延后；O4/默认不开窗、#141 prepare-lite 不做。
+
 ## 验证码：截下来交给模型自己读
 
 **登录表单会自动识别，selector 可省略**：`login` 打开登录页后会认出用户名 / 密码 / 验证码输入框、验证码图片、提交按钮，
@@ -462,4 +472,4 @@ aatpy.cmd pipeline --check                :: 一条命令：gen → verify → r
 
 退出码：`0` 通过 · `1` 内容不达标 · `2` 用法错 · `3` 环境问题 · `4` 需要人工（`login` 的待验证码 `human.captcha-required` / 登录超时 `human.login-timeout`）。
 
-> 最后核对：v0.9.12 · 2026-12-16 · 对应 aatpy 21 命令 / 787 测试
+> 最后核对：v0.9.12 · 2026-12-16 · 对应 aatpy 22 命令 / 845 测试

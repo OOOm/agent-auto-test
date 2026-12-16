@@ -19,11 +19,11 @@ COMMAND_FLAGS = {
     "run": frozenset({"smoke", "run", "driver", "headed", "no-ask", "workers", "trace"}),
     "triage": frozenset({"run", "apply"}),
     "decide": frozenset({"kind", "file", "run"}),
-    "report": frozenset({"run", "check", "html", "xlsx", "standalone"}),
+    "report": frozenset({"run", "check", "html", "xlsx", "standalone", "compare"}),
     "pipeline": frozenset({"smoke", "check"}),
     "install": frozenset({"to", "name", "force", "dsh", "codebuddy", "with-venv"}),
     "init": frozenset({"dir", "force", "base-url"}),
-    "session": frozenset({"name", "dir", "base-url"}),
+    "session": frozenset({"name", "dir", "base-url", "from-assets"}),
     "replay": frozenset({"run", "case", "list", "print"}),
     "log": frozenset({"run", "kind", "session"}),
     "login": frozenset({"url", "save", "session", "timeout", "captcha-selector",
@@ -35,6 +35,7 @@ COMMAND_FLAGS = {
     "smoke": frozenset({"pages", "from-facts", "name", "smoke", "headed"}),
     "recon": frozenset({"url", "name", "headed", "driver", "auth-state", "session",
                         "from-pages", "only-text"}),
+    "assets": frozenset({"to", "from", "into"}),
 }
 
 

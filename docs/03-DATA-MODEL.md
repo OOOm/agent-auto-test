@@ -206,6 +206,40 @@
 
 没有 `unstable` / `async` / `texts` / `requests` / `completeness` 这些字段——`recon` 不产出它们。
 
+## assets（资产包布局、摘要与 provenance；v0.9.12 / #146）
+
+- **资产目录**（`assets export --to <dir>`；`README.md`/`_meta.json` 必需、排除 digest）：`{README.md,_meta.json,plan.json,.aat/config.json,.aat/plan.lock.json,.aat/decisions/<scope>.json, 可选 .aat/sources/{cases,manual,index}.json, .aat/facts/*.json}`；不含 auth-state/login/runs/logs/explore/questions/evidence/test-report/PNG/tests/support/node_modules；`README.md` 列摘要/文件/页/来源/锁/边界（含“内部信息/不含登录态/仍需 login”）；`_meta.json`：
+```json
+{"schemaVersion": 1, "digestAlgorithm": "sha256-manifest-v1", "assetDigest": "sha256:…",
+ "files": [{"path": "plan.json", "bytes": 123, "sha256": "sha256:…"}],
+ "createdAt": "2026-12-16T21:00:00+08:00", "scopeDecision": ".aat/decisions/scope-x.json",
+ "planHash": "sha256:…", "lock": {"hash": "sha256:…", "lockedAt": "…", "cases": 1},
+ "sources": [{"path": "cases/订单.xlsx", "sha256": "…", "bytes": 3, "kind": "cases"}],
+ "pages": [{"page": "home", "file": ".aat/facts/home.json", "anchors": 1, "anchorDigest": "sha256:…"}],
+ "warnings": ["browser-authState-stripped"]}
+```
+- **digest**：内容文件（排除 README/_meta）按 POSIX 路径升序 `{path,bytes,sha256}` → 规范 JSON（`sort_keys=True,separators=(",",":")`）sha256 = `assetDigest`；config 规范 JSON、其余原样字节；`README`/`createdAt` 不计入。**source**：`_meta.sources` 绑定 `sources/index.json inputs[]`；源 Excel 不入包。**anchor**：每页 `{id: locator}` 规范 JSON sha256 → `_meta.pages`（导出时计算；过滤 facts 按保留锚点、facts 字节不变）。**lock**：原样带入、保留 `lockedAt`、`_meta.lock`/`planHash` 校验；不重算/不自动 lock。
+- **导入后项目**：`assets import --from <dir> [--into <dir>]` 写资产内容 + `README.md` + `.aat/assets-meta.json`（`_meta` 副本 + `importedAt` + 相对 `assetDir`）；不写 `session.json`/scaffold/tests；目标仅空目录/不存在/root 仅 `.aat/logs`；根特例保留 logs。`session new --from-assets` 额外写 scaffold + `session.json.assetSource{assetDir,assetDigest,importedAt,pages}`（`.aat/assets-meta.json` 同源）。
+- **`results.json` additive provenance**（Node/pytest/smoke/pipeline/`--no-log` 共用；**Node 与 pytest 同键序：放在 `summary` 后、`cases` 前**；旧 results 无 provenance 不改写/不迁移）：
+```json
+"provenance": {"mode": "fresh|from-assets|mixed", "assetDigest": null, "importedAt": null, "freshReconPages": []}
+```
+  无资产信息 → `fresh`（null/[]）；有 `.aat/assets-meta.json`/session `assetSource` → 按当前 facts 页重算 anchorDigest：新页或摘要变化页进 `freshReconPages`（升序）；空 → `from-assets`，非空 → `mixed`；meta 中已无当前 facts 的页不计 fresh；session 与 meta digest 不一致 → `content.asset-digest-mismatch`；meta 坏/缺 → `content.asset-invalid`。
+- **报告来源行**（仅 run 有 provenance 时；唯一文案 `provenance_summary`，md/html/xlsx 汇总行/standalone/`--json` 同源）：`fresh（覆盖范围声明，非质量标签）` / `from-assets · 资产 sha256:<digest>（覆盖范围声明，非质量标签）` / `mixed · 资产 sha256:<digest> · 新增/变化页：a、b（覆盖范围声明，非质量标签）`；无 provenance 的旧 results 输出逐字节不变；来源不参与 `problems`/质量判定。
+- **`compare`（`report --compare <baseRunId>`，独立 `test-report/compare.md`）**：
+```json
+{"schemaVersion": 1, "baseRunId": "…", "currentRunId": "…", "sameRun": false,
+ "summary": {"base": {"total": 0, "passed": 0, "failed": 0, "skipped": 0},
+             "current": {"total": 0, "passed": 0, "failed": 0, "skipped": 0},
+             "delta": {"total": 0, "passed": 0, "failed": 0, "skipped": 0}},
+ "cases": {"baseTotal": 0, "currentTotal": 0, "fixed": [], "regressed": [], "new": [], "removed": [], "unchanged": [], "changed": []},
+ "provenance": {"base": {"mode": "unknown", "assetDigest": null, "freshReconPages": []},
+                "current": {"mode": "fresh", "assetDigest": null, "freshReconPages": []},
+                "sameAssetDigest": null, "changed": null},
+ "collectError": {"base": false, "current": false}, "warnings": []}
+```
+  summary 取各 run `summary`（缺省 0，不按 cases 重算）；`cases` 重复 id 取首次 + `warnings`；case 按 id 聚合（重复取首次 + `warnings:["duplicate-case-id"]`）；`fixed=failed→passed`、`regressed=passed→failed`、`new=仅当前`、`removed=仅基准`、`unchanged=状态相同`、`changed=其余`（各列表按 id 升序、项 `{id,base,current}`）；provenance 旧/缺 → unknown；`sameAssetDigest` 仅两侧 digest 均非 null 时比较；`changed` 任一侧 unknown → null；`collectError` 仅布尔；compare.md 由 `scrub_text` + base secrets 清洗，不含原始 error/stderr/title/凭据；默认 summary/html/xlsx/standalone 逐字节不变；不传 `--compare` 不写/不删旧 compare.md。
+
 ## plan（项目根 `plan.json`，人可读）
 
 ```json
@@ -521,7 +555,7 @@ test-report/
 - **键名修正（`fingerprint.node` → `fingerprint.python`）**：值语义不变（都是 Python 版本），读取端兼容旧 `node`；**不升 `schemaVersion`**（`results.json` / `plan` 仍为 1）、不双写、不迁移旧 run；外部消费者优先 `python`、缺省回退旧 `node`（仅当未来改值语义/结构时才评估升版）
 - **没有 `migrate` 命令**，也没有证据格式迁移逻辑：升级工具后重跑 `aatpy gen` 刷新 `support/evidence.py` 即可
 
-> 最后核对：v0.9.12 · 2026-12-16 · 对应 aatpy 21 命令 / 787 测试
+> 最后核对：v0.9.12 · 2026-12-16 · 对应 aatpy 22 命令 / 845 测试
 
 ## 覆盖类别（`category`）与 `notCovered`
 
@@ -531,4 +565,4 @@ test-report/
 `notCovered[].what` **写中文也认**（`搜索` / `查询` 匹配 `search`，`分页` 匹配 `paging`，以此类推），
 不要求先查英文词表；`plan lint` 的错误提示会列出可选类别。
 
-> 最后核对：v0.9.12 · 2026-12-16 · 对应 aatpy 21 命令 / 787 测试
+> 最后核对：v0.9.12 · 2026-12-16 · 对应 aatpy 22 命令 / 845 测试

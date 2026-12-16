@@ -11,7 +11,7 @@ from io import BytesIO
 from xml.sax.saxutils import escape as _xml_escape
 
 from aatpy.core.redact import redact_label
-from aatpy.core.report import env_summary
+from aatpy.core.report import env_summary, provenance_summary
 
 SHEETS = ("汇总", "用例明细", "失败归因", "覆盖", "证据索引")
 _BAD_XML = re.compile(r"[\x00-\x08\x0b\x0c\x0e-\x1f]")
@@ -92,6 +92,8 @@ def sheets_data(run: dict, triage: dict | None, plan: dict | None, problems: lis
     ]
     for i, p in enumerate(problems, start=1):
         summary_rows.append([f"问题 {i}", S(p)])
+    if isinstance(run.get("provenance"), dict):
+        summary_rows.append(["来源", S(provenance_summary(run["provenance"]))])
 
     detail_rows: list[list] = [["用例", "标题", "状态", "耗时(ms)", "证据数", "错误"]]
     for c in run.get("cases") or []:

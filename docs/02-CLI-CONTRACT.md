@@ -40,7 +40,7 @@ Windows 离线包用 `aatpy.cmd <命令>`，等价于 `python -m aatpy`。
 | `run` | `--smoke` `--run` `--driver` `--headed` `--no-ask` `--workers` `--trace` |
 | `triage` | `--run` `--apply` |
 | `decide` | `--kind` `--file` `--run` |
-| `report` | `--run` `--check` `--html` `--xlsx` `--standalone` |
+| `report` | `--run` `--compare` `--check` `--html` `--xlsx` `--standalone` |
 | `pipeline` | `--smoke` `--check` |
 | `smoke` | `--pages` `--from-facts` `--name` `--smoke` `--headed` |
 | `do` | `<动作> [参数]`；`--session` `--headed` `--url` `--timeout` |
@@ -49,8 +49,9 @@ Windows 离线包用 `aatpy.cmd <命令>`，等价于 `python -m aatpy`。
 | `log` | `--run` `--kind` `--session` |
 | `replay` | `--run` `--case` `--list` `--print` |
 | `init` | `--dir` `--force` `--base-url` |
-| `session` | `new` / `adopt`；`--name` `--dir` `--base-url` |
+| `session` | `new` / `adopt`；`--name` `--dir` `--base-url` `--from-assets` |
 | `install` | `--to` `--name` `--force` `--dsh` `--codebuddy` `--with-venv` |
+| `assets` | `export` / `import` / `verify`；`--to` `--from` `--into` |
 
 ```bash
 $ python3 -m aatpy run --case CASE-02
@@ -117,11 +118,11 @@ $ echo $?
 | `evidence.shotWaitMs` | `run` → 生成的证据层 | `3000` | 截图前等待预算（ms）；0/非法=不等待。透传 `AAT_SHOT_WAIT_MS`；兼容 0.8.1 的别名 `shotReadyTimeoutMs` |
 | `evidence.shotStabilize` | 同上 | `load+frames` | `off` 不等 / `load` 只等 load / `load+frames` 再等 iframe 与 DOM 稳定。透传 `AAT_SHOT_STABILIZE` |
 | `evidence.shotFullPage` | 同上 | `true` | 是否整页截图；iframe 页面整页效果不好可设 `false`。透传 `AAT_SHOT_FULL_PAGE` |
-| `sources.columns` | `ingest` | 无 | 列名同义词覆盖 |
+| `sources.columns` | `ingest` / `assets` | 无 | 列名同义词覆盖（`assets` 整棵子树放行；值仍做凭据扫描；列名键 `token`/`password` 等按凭据拒） |
 
 `browser.driver` 与 `runner.kind` 都已真实生效（`driver=cli` 走 `@playwright/cli`，`runner.kind=playwright-node` 走 Node 执行器，新建工程默认就是这套组合）。`schemaVersion` / `report.kind` 仍只是声明，换栈要改代码，见 [`docs/05-ADAPTERS.md`](05-ADAPTERS.md)。
 
-## 命令清单（21 个）
+## 命令清单（22 个）
 
 | 命令 | 一句话 | 退出码语义 |
 |---|---|---|
@@ -134,13 +135,14 @@ $ echo $?
 | `run` | 执行用例并归一结果 | 1 = 有用例失败或没跑成；3 = 环境 |
 | `triage` | 失败归因：规则初判 + 合并决策 | 1 = `--apply` 后仍有未定性 |
 | `decide` | 落一条决策（唯一写入口） | 2 = 决策不合法 |
-| `report` | 渲染报告 + 交付闸门 | 1 = `--check` 有 `problems` |
+| `report` | 渲染报告 + 交付闸门 + `--compare` 独立 compare.md | 1 = `--check` 有 `problems` / compare 的 base/current 缺或坏（content 1）；2 = `--compare` 用法 |
 | `pipeline` | gen → verify → run → [triage] → report | 1 = 停下或有失败/闸门问题 |
 | `recon` | 探查页面 → 锚点事实卡（单 URL 或 `--from-pages` 批量） | 3 = 缺驱动 / 打不开页面 / 登录态缺失 / 批量有失败页；2 = 用法/页清单/URL/重名/`--only-text` |
 | `log` | `list` / `show` / `decisions` | 1 = run-id 不存在 |
 | `replay` | 回放 trace | 1 = 没有 run / 没有 trace |
 | `init` | 初始化测试工程 | 1 = 目标已有工程；2 = 传了位置参数 |
-| `session` | `new` 建工作目录会话 / `adopt` 规整已有目录 | 1 = 目录已存在 |
+| `session` | `new` 建工作目录会话（`--from-assets` 从资产包建）/ `adopt` 规整已有目录 | 1 = 目录已存在 / 资产错误；2 = 用法/`--base-url` 冲突 |
+| `assets` | 用例资产目录：export / import / verify（第 22 命令；白名单，不含登录态/运行产物） | 1 = 资产/摘要/锚点/lock/目标/凭据错误；2 = 用法/子命令 |
 | `install` | 装到 skills 目录 | 1 = 已存在且没 `--force` |
 | `do` | 探索动作（9 个动作，跨命令续用会话） | 2 = 用法；3 = 动作/会话失败 |
 | `login` | 登录（验证码续跑 / 密码来源 / --save-only） | 4 = 待验证码 / 登录超时；3 = 会话/CLI 失败 |
@@ -374,7 +376,7 @@ aatpy decide --kind <scope|case|triage|patch|stop> --file <json> [--run <run-id>
 ## report
 
 ```bash
-aatpy report [--run <run-id>] [--html] [--xlsx] [--standalone] [--check] [--json]
+aatpy report [--run <run-id>] [--compare <baseRunId>] [--html] [--xlsx] [--standalone] [--check] [--json]
 ```
 
 - 写 `<report.outDir>/summary.md`（默认 `test-report/summary.md`）；`--html` 额外写 `report.html`（自包含、零外链）
@@ -384,6 +386,7 @@ aatpy report [--run <run-id>] [--html] [--xlsx] [--standalone] [--check] [--json
 - **准备步骤**：`results.json` 带 `setup` 时，报告在「结果」之后、「失败归因」之前渲染 `## 准备步骤（setup）`（HTML 为 `<h2>准备步骤</h2>`），列出 login / recon 的 run-id 与 browserSessionId，并在列表后附说明：准备步骤是最近准备步骤引用，`setup.login` 取最近一次成功 login 的 `.aat/login/state.json`，不校验本轮 `browser.authState`；页面事实卡只列被 plan 引用到锚点且有 `runId` 的项；不代表本轮实际使用；无 `setup` 时输出与旧版一致（无说明/无空节）
 - 证据跟着报告走：`.aat/runs/<id>/shots/`（PNG 原样；`index.jsonl` 归档副本逐行清洗 `label`，旧 run 再洗；**坏行（JSON 语法坏行、非对象行、`label` 非字符串/缺失行）跳过**，合法 object+字符串 label 行保留其余字段；当前 run 无源 `shots/index.jsonl` 时上一轮归档 index 不会被清理（既有不批量删除行为；外发前重新生成报告或清理旧 `test-report/`））、`events/`（复制前再脱敏一次：**old-main 绝对 URL 凭据**（userinfo / 凭据 query / fragment）；**相对/嵌套 URL 为 N8 ①/③ accepted residual**（不自动结构遮罩/不递归）；非 URL 页面/console 文本保留）、`test-results/**/trace.zip`（原样）→ `<outDir>/evidence/{shots,events,traces}/`；源 `.aat/runs/<id>/shots/` 不改
 - 不写 `--html` 时会删掉上一轮遗留的 `report.html`，并在 `htmlNotice` 里说明
+- **`--compare <baseRunId>`（v0.9.12 / #146）**：current=`--run` 或最近一次运行；读 base/current 的 `.aat/runs/<id>/results.json`，写独立 `<outDir>/compare.md`（默认 `test-report/compare.md`）；`--json` 增 `comparePath` 与 `compare`；文本 render 增 `对比：<comparePath>`；**默认 `summary.md`/`report.html`/`report.xlsx`/`report-share.html` 与不传 `--compare` 时逐字节相同**；差异不失败（exit 0；有 `--check` 仍只看当前 report `problems`）；不传 `--compare` 不写/不删旧 compare.md；`--compare` 每次覆盖 compare.md。`compare` schema：`{schemaVersion:1, baseRunId, currentRunId, sameRun, summary:{base,current,delta}, cases:{baseTotal,currentTotal,fixed,regressed,new,removed,unchanged,changed}, provenance:{base,current,sameAssetDigest,changed}, collectError:{base,current}, warnings}`；`summary` 取各 run `summary` 的 total/passed/failed/skipped（缺省 0，不按 cases 重算）；case 按 `id` 聚合（重复 id 取首次 + `warnings:["duplicate-case-id"]`）；仅 base→`removed`、仅 current→`new`、failed→passed→`fixed`、passed→failed→`regressed`、相同→`unchanged`、其余状态迁移→`changed`（各列表按 id 升序，项 `{id,base,current}`）；provenance 缺失/旧 run → `{mode:"unknown",assetDigest:null,freshReconPages:[]}`；`sameAssetDigest` 仅两侧 digest 均非 null 时比较；`changed` 任一侧 unknown → null，否则比较 `(mode,assetDigest,freshReconPages)`；`collectError` 仅布尔；compare.md 只含 run-id/状态/汇总/来源/collectError 布尔/声明“差异仅描述两次运行，不构成质量结论；独立文件不改变默认报告”，**不含原始 error/stderr/title/凭据**，文本经 `scrub_text` + base secrets 清洗。
 - `--check`：有 `problems` → exit 1；不加 `--check` 时只渲染，不拦
 
 ```json
@@ -396,7 +399,7 @@ aatpy report [--run <run-id>] [--html] [--xlsx] [--standalone] [--check] [--json
 
 `problems` 的九条来源见 [`docs/01-WORKFLOW.md`](01-WORKFLOW.md) 阶段 8；`setup` 不增减 `problems`。`path` 跟着 `report.outDir` 走（配了根外绝对路径时返回绝对路径）。
 
-错误码：`content.no-run`（一次运行都没有）、`content.run-not-found`（`--run` 指的 run-id 不存在）。
+错误码：`content.no-run`（一次运行都没有）、`content.run-not-found`（`--run`/`--compare` 指的 run-id 不存在）、`content.run-bad-json`（`--compare` 的 base/current results 坏 JSON/根非对象/`cases` 非 list；exit 1）、`usage.bad-value`（`--compare` 无值/空/非字符串；exit 2）。
 
 ## pipeline
 
@@ -533,14 +536,55 @@ aatpy init [--dir <目录>] [--force] [--base-url <url>] [--json]
  "support/__init__.py", "support/evidence.py", ".aat/config.json", "plan.example.json", ".gitignore"]}
 ```
 
+## assets
+
+```bash
+aatpy assets export --to <dir> [--json]
+aatpy assets import --from <dir> [--into <dir>] [--json]
+aatpy assets verify --from <dir> [--json]
+```
+
+第 22 命令（v0.9.12 / #146）；三个子命令，无位置参数、无 `--force`、无 `plan export/import/verify` 双入口。`--to/--from/--into` **均非 bool**；缺值/空/纯空白/非字符串 → `usage.bad-value`（`assets export` 缺 `--to`、`import`/`verify` 缺 `--from` → `usage.missing-arg`）；缺子命令 → `usage.missing-arg`；未知子命令 → `usage.unknown-subcommand`；不适用 flag（如 `export --from`、`import --to`）→ `usage.bad-value`；未知 flag → `usage.unknown-flag`。
+
+**资产布局（唯一允许形状）**：
+
+```text
+<assetDir>/
+├── README.md                       # 生成；不参与 digest
+├── _meta.json                      # 生成；不参与 digest
+├── plan.json                       # 已 lock 的 plan；原样字节
+└── .aat/
+    ├── config.json                 # 导出时按白名单规范化；不含 browser.authState
+    ├── plan.lock.json              # 原样带入（保留 lockedAt）
+    ├── decisions/<scope>.json      # 最新 kind=scope；原样字节
+    ├── sources/<cases|manual|index>.json  # 可选；仅这三类
+    └── facts/<page>.json           # 0+；仅 JSON，不含 PNG
+```
+
+- **正向白名单**：导出只读取上述文件；源项目里 `auth-state.json`、`.aat/login/`、`.aat/runs/`、`.aat/logs/`、`.aat/explore/`、`.aat/questions/`、`.aat/evidence/`、`test-report/`、`evidence/`、`node_modules/`、`tests/`、`support/`、`conftest.py`、`pytest.ini`、`.aat/gen.json`、`.aat/triage.json`、`plan.draft.json`、PNG/截图、旧结果/未知文件等**只跳过**（存在登录/运行产物时成功 + warning `login-or-run-artifacts-skipped`；白名单目录内非白名单普通文件先做凭据/文件名扫描，非凭据 → 跳过 + `unknown-source-entry-skipped`；facts 内非 JSON → 跳过 + `facts-non-json-skipped`）；源项目白名单**根路径**（`.aat`、`plan.json`、`.aat/config.json`、`.aat/plan.lock.json`）为符号链接也一律拒（`content.asset-invalid`，不跟随）；资产/白名单目录内符号链接：凭据文件名 → `content.asset-credential`，其余 → `content.asset-invalid`。**源项目 `.aat/decisions/` 只导出文件名字典序最后的 `kind=scope` 一个**（其它决策不导出 + `unknown-source-entry-skipped`）；**资产侧 `.aat/decisions/` 只允许 `_meta.scopeDecision` 指定一个文件**，多出文件即便重算 digest 也 `content.asset-invalid`。
+- **凭据硬门禁（导出/verify/import/session --from-assets/gen 校验均执行）**：允许内容/白名单目录/资产目录含凭据 → `content.asset-credential`（消息只给相对路径 + 字段/参数/文件名，不回显值）；覆盖 JSON 递归凭据键（`token`/`password`/`passwd`/`pwd`/`secret`/`authorization`/`cookie`/`cookies`/`authState`/`storageState`/`sessionStorage`/`localStorage`/`credential(s)`/`apiKey`/`accessKey`/`privateKey`；`passwordPolicy`/`tokenCount` 等自然词放行）、`cookies+origins` 结构、绝对 URL userinfo/敏感 query/fragment（`token`/`password`/`passwd`/`pwd`/`secret`/`authorization`/`cookie`/`access_token`/`refresh_token`/`id_token`/`api_key`/`apikey`/`credential`；允许 `***@`/`***:***@`/`token=***`/`phone=`/`account=` 等）、凭据文件名（`auth-state`/`cookie`/`credential`/`secret`/`token`/`password` 等，小写子串匹配**相对路径**：`facts/token.json`、`facts/auth-state.json`、`decisions/cookie-x.json` 均拒；page/scope 名含这些词时请改名）。**误报边界**：凭据键/文件名按设计命中——`sources.columns` 的**键**（如列名 `password`/`token`）或 `cases.json` 的键 `Token`/`Password` 会拒；列名/业务文本等**值**（`Token`/`Password`/`密码错误`/`phone=`/`account`）不拒；`passwordPolicy`/`tokenCount`/`cookiePolicy` 等自然词不拒。`browser.authState` 是导出特例：**剔除 + warning `browser-authState-stripped`**（不算失败）；资产内 config 若仍含 `browser.authState` 或任何凭据键 → `content.asset-credential`。
+- **config 白名单/规范 JSON**：导出取有效配置（`DEFAULTS` 合并）按白名单：`schemaVersion`、`baseUrl`、`browser.{driver,channel,cli,cliSession,timeout}`、`runner.{kind,testDir,options.{tracing,workers,trace,headed}}`、`report.{kind,outDir}`、`guards.{maxP0,redactLogs,forbidPatterns}`、`evidence.{shotWaitMs,shotStabilize,shotFullPage,shotReadyTimeoutMs}`、`sources.columns`（**整棵子树**合法：`expected`/`steps` 及任意列名键均放行，不再误报 `config-unknown-key-stripped`；值仍做凭据键/URL 扫描）；写 `sort_keys=True, indent=2, ensure_ascii=False` + 末尾换行；白名单外非凭据键剔除 + warning `config-unknown-key-stripped`；`browser.cli` 原样保留（若含凭据 → 拒）；资产内 config 必须为对象、仅白名单键（**`sources.columns.*` 子树允许**；其他未知 → `content.asset-invalid`）、不含凭据/authState（→ `content.asset-credential`）。误报负例（`密码错误`/`phone=`/`account`/`custom`/`passwordPolicy`/`tokenCount`/`token=***`/scope `account`/`url`/`acceptance`/sources `path`）允许通过。
+- **sha256-manifest-v1**：内容文件 = 白名单内容文件（排除 `README.md`/`_meta.json`/`.aat/assets-meta.json`），按 POSIX 路径升序；`files=[{path,bytes,sha256:"sha256:<hex>"}]`；`manifest=json.dumps(files, ensure_ascii=False, sort_keys=True, separators=(",",":"))`；`assetDigest="sha256:"+sha256(manifest)`；`_meta.digestAlgorithm=sha256-manifest-v1`、`_meta.files`、`_meta.assetDigest`、`_meta.createdAt`（不计入）。同内容同 hash；只改 README/`createdAt` 不变；改内容/增删文件变；重 lock（含 `lockedAt`）变。
+- **source sha256**：若 `.aat/sources/index.json` 存在，`_meta.sources` 绑定 `inputs[]` 的 `{path,sha256,bytes,kind}`（路径必须相对/无 `..`）；源 Excel/Word 二进制不入包；无 index → `sources=[]`；verify/import 校验 meta.sources 与 index 一致；README 列出来源路径/sha256/大小。
+- **anchor digest**：每页 facts 校验对象/`schemaVersion==1`/`page` 非空且等于文件名 stem/`anchors` 列表/每个 anchor `id`+`locator` 非空且 id 唯一；`{id: locator}` 规范 JSON（`sort_keys=True, separators=(",",":"), ensure_ascii=False`）sha256 → `_meta.pages` 按 page 升序 `{page,file,anchors,anchorDigest}`；导出时计算（不改 recon/008；过滤 facts 按保留锚点、原字节不变）。verify/import/from-assets：`_meta.pages` 与当前 facts 缺页/多页/摘要不符 → `content.asset-anchor-mismatch`（消息含 page + 摘要短前缀 + fix；不自动重绑）；`gen` 对 `.aat/assets-meta.json` 中**已有页**缺失/摘要不符 → `content.asset-anchor-mismatch`（写生成物前阻断），不在 meta 的新页允许 fresh，旧会话无 meta 行为不变。
+- **lock**：导出要求 `.aat/plan.lock.json` 存在且 `schemaVersion==1`/`hash`/`cases`/`lockedAt` 合法、`lock.hash==plan_hash(plan)`、`lock.cases==len(plan.cases)`，且存在 `kind=scope` 决策（无 lock/不符 → `content.asset-lock-mismatch`；无 scope → `content.scope-missing`）；lock **原样带入**、保留 `lockedAt`、不重算/不自动 lock；`_meta.lock={hash,lockedAt,cases}`、`_meta.planHash=lock.hash`；资产侧缺/不符/scope 缺失 → `content.asset-lock-mismatch`（缺 scope 也映射本条）；导入后 `gen.assert_lock_matches` 通过；三次 `session new --from-assets` 的 plan/lock 字节、lockedAt、assetDigest 相同。
+- **目标/原子性**：`--to`/`--from`/`--into`/`--from-assets` 相对项目根解析（绝对允许）；`export --to` 必须不存在或空目录；非空 → `content.asset-target-not-empty`；文件/符号链接/root/root 内 `.aat` 或 `test-report`/包含 root → `content.asset-target-invalid`；先完整校验/构建再在目标同父临时目录落盘后 rename，失败清理临时/不产生半成品，不覆盖/不删除；`import` 目标默认 root；`--into` 必须不存在/空目录；root 特例：仅允许已有 `.aat/logs`（保留 logs、不删/不改其他文件），其他内容 → `content.asset-target-not-empty`；非目录/符号链接/与资产重叠 → `content.asset-target-invalid`；不写 session.json/scaffold/tests（**`assets import` 只落资产；完整可跑会话请用 `session new --from-assets`**；`--no-from-assets` 的 pytest 栈项目若缺 `pytest.ini`/`conftest.py`/`support`，跑 pytest 证据安装可能不完整，见 O4 边界）；失败不留资产文件；重复导入拒绝。`verify` 只读（除命令日志）。**路径口径（B3 明确）**：`assets` 的 `assetDir`/`into`/`files`/`pages`/`sources`/`lock`/README/`_meta`/`.aat/assets-meta.json`/资产错误，以及 `session --from-assets` 的 `assetInfo`/`session.assetSource`/错误文本只用相对 POSIX 路径或基名（root 外输入用基名）；**例外（既有 `session new` 兼容字段）**：`session new --from-assets` 成功 JSON 的 `path`/`sessionsRoot` 仍为绝对路径（`relativePath` 为既有 `_rel` 结果，跨盘符/符号链接根可能退化为绝对）；`command.start.argv` 的 `--cwd` 值与 `cwd` 字段是既有全局审计行为。`assets --to/--from/--into` 与 `session --from-assets`/`--dir` 在 `command.start.argv` 打码为 `***`。
+- **`export --json`**：`{assetDir, assetDigest, digestAlgorithm, files, pages, sources, lock, warnings}`；文本 `资产已导出：<assetDir>` + digest/文件/页/来源/锁/警告摘要；退出 0/1/2。
+- **`verify --json`**：`{ok:true, assetDir, assetDigest, digestAlgorithm, files, pages, sources, lock, warnings}`；文本 `资产校验通过：<assetDir>（digest …；N 文件 / P 页 / S 来源）`；失败 `content.asset-*`；退出 0/1/2。
+- **`import --json`**：`{into, assetDigest, files, pages, sources, importedAt, lock, warnings}`；写资产内容 + `README.md` + `.aat/assets-meta.json`（`_meta` 副本 + `importedAt` + `assetDir` 相对/基名）；文本 `资产已导入：<into>（digest …；建议 aatpy gen / aatpy run）`；退出 0/1/2。
+- **`gen` 资产绑定**：有 `.aat/assets-meta.json` 时已有页失配/缺失拦；新页 fresh 允许；meta 坏 → `content.asset-invalid`；旧会话无 meta 不变。
+- **来源（`run` → results → report）**：见 [`docs/03-DATA-MODEL.md`](03-DATA-MODEL.md)；`results.provenance{mode,assetDigest,importedAt,freshReconPages}` additive；旧 results 无 provenance 不改写，旧报告输出逐字节不变。
+
 ## session
 
 ```bash
-aatpy session new --name <任务> [--dir <sessions 根>] [--base-url <url>] [--json]
+aatpy session new [--name <任务>] [--dir <sessions 根>] [--base-url <url>] [--json]
+aatpy session new --from-assets <dir> [--name <任务>] [--dir <sessions 根>] [--json]
 aatpy session adopt --name <任务> [--json]
 ```
 
 - `--base-url <url>`（v0.9.5）：建会话时直接写好 `.aat/config.json` 的 `baseUrl`（不用再手改模板默认的 `127.0.0.1:4173`）；非法值在 `mkdir` 之前就报 `usage.bad-value`（不留空目录）
+- **`--from-assets <dir>`（v0.9.12 / #146）**：先完整校验资产（同 `assets verify`：白名单/凭据/digest/anchor/lock/scope/sources/README）→ 解析 `--name` → 校验 `--dir`/目标 → 建目录 → scaffold（`with_example=False`）→ 资产覆盖（plan/config/lock/decisions/sources/facts/README）→ `.aat/assets-meta.json` → **最后**原子写 `.aat/session.json`；任一步失败清理整个新会话目录（不触碰既有会话）。`--name` 可省：默认资产目录名去 `.assets` 后 sanitize，空则 `from-assets`；`--dir` 可配；**`--base-url` 与 `--from-assets` 互斥 → `usage.bad-value`**（baseUrl 从资产 config 来，要改导入后改 config）；`--dir`/目标与资产目录**重叠**（`sessions_root` 等于或在资产目录内、或目标在资产目录内）→ 在 `mkdir`/任何写入**之前** `content.asset-target-invalid`（不在资产目录内建会话/不污染资产）；目标已存在 → `content.session-exists`；`--from-assets` 的 `content.session-exists`/`--dir 不是目录` 错误用**相对路径**（不打印绝对 home）。`session.json` 增 additive `assetSource{assetDir(相对/基名),assetDigest,importedAt,pages}`；data 增 `assetInfo{assetDigest,pages,files}`；render 增资产摘要与“仍需 `aatpy login`”提示；**资产不含登录态/凭据，登录仍走既有 `login`**。`--from-assets` 无值/空/非字符串 → `usage.bad-value`；**`session adopt` 不支持 `--from-assets`**（传了 → `usage.bad-value`；adopt 只规整已有目录）；无 `--from-assets` 的既有 `session new` 行为/输出/错误（含绝对 `path`/`sessionsRoot`/错误）不变。
 - **只做工作目录会话**（`session new` / `session adopt`，见 [`docs/10-PARALLEL.md`](10-PARALLEL.md)）；浏览器会话用 `--session` / `browser.cliSession` + `do attach` / `do close`，不新增 `session attach`
 - 目录名 `<YYYYMMDD-HHMMSS>-<任务名>`；任务名里 `<>:"/\|?*` 与控制符换成 `_`，合并重复 `_`，截 40 字符
 - `--dir` 相对项目根解析，默认 `./sessions`
@@ -552,7 +596,7 @@ aatpy session adopt --name <任务> [--json]
  "sessionsRoot": "/…/sessions", "written": ["…", ".aat/session.json"]}
 ```
 
-错误码：`usage.session-subcommand`（缺/错子命令）、`usage.name-required`、`usage.name-invalid`（名字归一后为空）、`usage.dir-not-directory`、`content.session-exists`（exit 1，不覆盖）。
+错误码：`usage.session-subcommand`（缺/错子命令）、`usage.name-required`、`usage.name-invalid`（名字归一后为空）、`usage.dir-not-directory`、`content.session-exists`（exit 1，不覆盖）；`--from-assets` 还复用 `content.asset-*`/`content.digest-*` 等（见 `## assets` 与错误表），`--base-url` 冲突 → `usage.bad-value`。
 
 ## install
 
@@ -683,23 +727,32 @@ aatpy status [--json]
 |---|---|---|
 | `usage.unknown-command` | 2 | `main`（未知命令） |
 | `usage.unknown-flag` | 2 | `main`（不在白名单的参数，`fix` 列出可用参数；含 `ingest --file`、`smoke --session`/`--report`） |
-| `usage.missing-arg` | 2 | `ingest` / `decide` / `recon` / `login` / `do` / `log show` / `smoke` |
-| `usage.bad-value` | 2 | `--session` / `--save` / `--captcha` 无值或非法；多密码来源；`do dialog` 非法模式；`--save-only` 混用（含 `--password-selector`）；`log list --session` 无值；`run --driver` / `run --run` 无值或非法；`recon --auth-state` 无值/空/纯空白 |
+| `usage.missing-arg` | 2 | `ingest` / `decide` / `recon` / `login` / `do` / `log show` / `smoke`；`assets` 缺子命令/缺 `--to`/`--from`；`report --compare` 缺值 |
+| `usage.bad-value` | 2 | `--session` / `--save` / `--captcha` 无值或非法；多密码来源；`do dialog` 非法模式；`--save-only` 混用（含 `--password-selector`）；`log list --session` 无值；`run --driver` / `run --run` 无值或非法；`recon --auth-state` 无值/空/纯空白；`assets` 的 `--to`/`--from`/`--into` 空/纯空白/非字符串、不适用 flag；`session --from-assets` 空/纯空白/非字符串、`--base-url`+`--from-assets`；`report --compare` 空/非字符串 |
 | `usage.password-env-missing` | 2 | `login --password-env` 对应环境变量未设置/为空 |
 | `usage.password-stdin-empty` | 2 | `login --password-stdin` 读到空/EOF |
 | `usage.bad-path` | 2 | `ingest --source` 不存在 |
 | `usage.bad-file` / `usage.bad-json` | 2 | `decide --file` 不存在/不是合法 JSON/顶层不是对象 |
 | `usage.unexpected-arg` | 2 | `init` 传位置参数 |
-| `usage.unknown-subcommand` | 2 | `plan` / `log` |
+| `usage.unknown-subcommand` | 2 | `plan` / `log` / `assets` |
 | `usage.session-subcommand` | 2 | `session` |
 | `usage.name-required` / `usage.name-invalid` | 2 | `session new/adopt` |
-| `usage.dir-not-directory` | 2 | `session new --dir` 指向文件 |
+| `usage.dir-not-directory` | 2 | `session new --dir` 指向文件（无 `--from-assets` 沿用既有绝对路径；`--from-assets` 用相对路径） |
 | `usage.target-required` | 2 | `install` 没给安装位置 |
 | `usage.bad-decision` / `evidence-required` / `evidence-bad` / `evidence-missing` | 2 | `decide` |
 | `usage.case-no-trace` | 2 | `replay --case` 没有该用例的 trace |
 | `usage.no-python` | 2 | `replay` 找不到 python |
 | `usage.generic` | 2 | `usage()` 的默认码 |
 | `content.config-bad` | 1 | 任何读配置的命令（`.aat/config.json` 坏 / 顶层不是对象 / `browser.cliSession` 非法）；`recon` 的 `browser.authState` 非字符串 |
+| `content.asset-missing` | 1 | `assets verify/import` / `session --from-assets` 的 `--from` 目录不存在/非目录；资产缺 `_meta.json` |
+| `content.asset-invalid` | 1 | 资产结构/未知/禁物/symlink/越界/坏 JSON/坏 plan/facts/sources/`_meta`/未知 config 键/README 不一致；`gen` 的 `.aat/assets-meta.json` 坏 |
+| `content.asset-credential` | 1 | 允许内容/白名单目录/资产目录出现凭据键、auth-state 结构、URL 凭据、凭据文件名、资产 config 含 `browser.authState`（只报相对路径/字段名，不回显值） |
+| `content.asset-digest-mismatch` | 1 | `_meta.files`/sha256/assetDigest/增删文件不符；`run` 的 `session.assetSource` 与 `.aat/assets-meta.json` digest 不一致 |
+| `content.asset-anchor-mismatch` | 1 | 资产 `_meta.pages` 与 facts 缺页/多页/摘要不符；`gen` 的 meta 已有页缺失/摘要不符（page+fix；不自动重绑） |
+| `content.asset-lock-mismatch` | 1 | 导出/资产侧 lock 缺失/坏/plan hash/cases/lockedAt/scope 不符（不自动重算/不自动 lock） |
+| `content.asset-target-invalid` | 1 | 资产目标非目录/symlink/root/root 内 `.aat`/`test-report`/包含 root/与资产重叠；`session new --from-assets` 的 `--dir`/目标位于资产目录内（mkdir 前拒） |
+| `content.asset-target-not-empty` | 1 | 导出/导入目标已存在非空；导入 root 含 `.aat/logs` 之外内容 |
+| `content.run-bad-json` | 1 | `report --compare` 的 base/current results 坏 JSON/根非对象/cases 非 list |
 | `content.facts-bad` | 1 | 读 `.aat/facts/*.json` 的命令（有坏文件） |
 | `content.plan-missing` / `plan-bad-json` / `plan-changed` / `scope-missing` | 1 | `plan` / `gen` |
 | `content.sources-missing` / `draft-missing` | 1 | `plan draft` / `plan fill` |
@@ -707,7 +760,7 @@ aatpy status [--json]
 | `content.captcha-not-found` | 1 | `login` 找不到验证码元素 |
 | `content.not-generated` | 1 | `verify`（没有/空的/坏掉的 `.aat/gen.json`） |
 | `content.run-failed` | 1 | `run`（没跑成） |
-| `content.no-run` / `run-not-found` / `no-trace` | 1 | `triage` / `report` / `replay` / `log show` |
+| `content.no-run` / `run-not-found` / `no-trace` | 1 | `triage` / `report` / `replay` / `log show`；`report --compare` 缺 base → `run-not-found`、无 current → `no-run` |
 | `content.no-cases` / `source-bad` | 1 | `ingest`（0 条用例 / 输入源读不出来） |
 | `content.session-exists` | 1 | `session new` |
 | `content.already-initialized` / `already-installed` / `source-missing` | 1 | `init` / `install` |
@@ -744,4 +797,4 @@ aatpy status [--json]
 9. **页面文本与执行期原始证据边界（N7 已收窄：N7-A 已修 + N7-B 保留；Owner-Agent 已接受，不豁免 R10）**：**N7-A 已洗**新 run `results.json` 的 `cases[].shotIndex[].label`（`run` 写盘前）、`report` 的 `summary.md`/`report.html` 标签（旧 dirty results 也覆盖）、复制后的 `test-report/evidence/shots/index.jsonl` 标签（旧 run 再洗；**JSON 语法坏行/非对象行/`label` 非字符串或缺失行跳过（B2）**；合法行保留其余字段；当前 run 无源 index 时旧归档 index 不自动清理（O3））；N7-A 的 URL/已知凭据清洗遵循 old-main（完整/绝对 URL 与 fill/已知值整段；相对/嵌套 URL 片段按 N8 ①/③ residual）。**N7-B 仍保留原文**：页面正文、path 段、`raw/`、`test-results/`、`trace.zip`、PNG、源 `shots/index.jsonl`、旧 `results.json`/旧 `.aat`、Node 原始 events、plan/smoke 输入及生成 `tests/` 标签；`report` 只再洗复制 events（old-main URL 规则）、summary/HTML、labels/evidence index；不迁移旧 `.aat`；`.aat/` 与 `test-report/` 外发前自审
 10. **安全扫尾（N8；final fallback：①/③ 降级 accepted residual；②/④/⑤ 保留 accepted residual）**：**① residual（old-main）**：自由文本/相对 URL（`/path?token=...`、`?token=...`、`#/route?...`、`//u:p@host/...`、裸 `path?token=...`）不自动结构遮罩（`redact_text` 仅 `https?://`；`do` click/fill/press 仅 `"://"` 提取 `url_secrets`）；**③ residual（old-main）**：嵌套 `next=`/`redirect=` 内层 userinfo/token 不递归；嵌套 scheme-less/裸 userinfo、混合编码内层 path、顶层 percent-encoded userinfo、`goto alice:secret@host/...` username 部分保留（O7）。**R1–R10 old-main 恢复**：fill/结构 known 值整段 `***`、完整/绝对 URL known 整段、R7 host/phone、R1–R9 保持；**不宣称 ①/③ 已修/“任意 URL 形态”/“应洗面 0”**。② `<3` 短值不全局替换（完整 URL 敏感参数仍结构遮罩）；④ 旧 `.aat/logs`/旧 run 不迁移（读取/复制再脱敏）；⑤ `baseUrl` 运行期透传（输出/audit/report/doctor 脱敏保持）；详见 [`docs/06-ROADMAP.md`](06-ROADMAP.md) N8；N9 不重开
 
-> 最后核对：v0.9.12 · 2026-12-16 · 对应 aatpy 21 命令 / 787 测试
+> 最后核对：v0.9.12 · 2026-12-16 · 对应 aatpy 22 命令 / 845 测试

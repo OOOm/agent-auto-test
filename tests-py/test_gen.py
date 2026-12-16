@@ -288,5 +288,127 @@ class DryRunTest(unittest.TestCase):
             self.assertEqual({s["reason"] for s in again["data"]["skipped"]}, {"已存在且内容一致"})
 
 
+
+
+class AssetMetaGenTest(unittest.TestCase):
+    """#146：gen 对 .aat/assets-meta.json 的绑定校验（已有页失配拦、新页 fresh 允许、旧会话不变）。"""
+
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.root = Path(self.tmp.name)
+        self.plan = json.loads(json.dumps(PLAN))
+        self.facts = json.loads(json.dumps(FACTS))
+
+    def tearDown(self):
+        self.tmp.cleanup()
+
+    def bind(self, root=None, plan=None, facts=None):
+        from aatpy.core.assets import export_asset
+        import shutil
+        root = Path(root or self.root)
+        plan = plan if plan is not None else self.plan
+        facts = facts if facts is not None else self.facts
+        facts = [{**f, "schemaVersion": 1, "page": f.get("page", "index")} for f in facts]
+        (root / ".aat" / "decisions").mkdir(parents=True, exist_ok=True)
+        (root / ".aat" / "facts").mkdir(parents=True, exist_ok=True)
+        (root / "plan.json").write_text(json.dumps(plan, ensure_ascii=False) + "\n", encoding="utf-8")
+        (root / ".aat" / "plan.lock.json").write_text(json.dumps({
+            "schemaVersion": 1, "hash": plan_hash(plan), "cases": len(plan["cases"]),
+            "lockedAt": "2026-12-16T20:00:00+08:00"}) + "\n", encoding="utf-8")
+        (root / ".aat/decisions/scope-x.json").write_text(json.dumps({
+            "kind": "scope", "decisionId": "scope-x", "payload": {"url": "http://x/"}, "rationale": "r"}) + "\n",
+            encoding="utf-8")
+        (root / ".aat/config.json").write_text(json.dumps({"runner": {"kind": "pytest"}}) + "\n", encoding="utf-8")
+        for f in facts:
+            (root / ".aat/facts" / f"{f['page']}.json").write_text(
+                json.dumps(f, ensure_ascii=False) + "\n", encoding="utf-8")
+        res = export_asset(root, "bound.assets")
+        meta = json.loads((root / "bound.assets" / "_meta.json").read_text(encoding="utf-8"))
+        meta["importedAt"] = "2026-12-16T20:00:00+08:00"
+        meta["assetDir"] = "bound.assets"
+        (root / ".aat" / "assets-meta.json").write_text(json.dumps(meta, ensure_ascii=False) + "\n", encoding="utf-8")
+        shutil.rmtree(root / "bound.assets")
+        return res["assetDigest"]
+
+    def test_clean_meta_gen_passes(self):
+        self.bind()
+        r = gen_cmd.run(gen_ctx(self.root))
+        self.assertEqual(r["exitCode"], 0)
+        self.assertTrue((self.root / "tests").is_dir())
+
+    def test_changed_existing_page_blocks_before_writes(self):
+        self.bind()
+        changed = json.loads(json.dumps(self.facts))
+        for f in changed:
+            f["schemaVersion"] = 1
+        changed[0]["anchors"][0]["locator"] = "getByRole('button', { name: '改了' })"
+        (self.root / ".aat/facts/index.json").write_text(json.dumps(changed, ensure_ascii=False), encoding="utf-8")
+        with self.assertRaises(AatError) as caught:
+            gen_cmd.run(gen_ctx(self.root))
+        self.assertEqual(caught.exception.code, "content.asset-anchor-mismatch")
+        self.assertIn("page=index", caught.exception.message)
+        self.assertIn("不自动重绑", caught.exception.fix)
+        self.assertFalse((self.root / "tests").exists(), "失配不得写生成物")
+
+    def test_missing_existing_page_blocks(self):
+        self.bind()
+        (self.root / ".aat/facts/index.json").unlink()
+        with self.assertRaises(AatError) as caught:
+            gen_cmd.run(gen_ctx(self.root))
+        self.assertEqual(caught.exception.code, "content.asset-anchor-mismatch")
+        self.assertIn("page=index", caught.exception.message)
+
+    def test_new_page_is_allowed_fresh(self):
+        self.bind()
+        new_facts = {"schemaVersion": 1, "page": "new", "url": "http://x/new",
+                     "anchors": [{"id": "anchor-new-1", "locator": "getByLabel('新页')"}]}
+        (self.root / ".aat/facts/new.json").write_text(json.dumps(new_facts, ensure_ascii=False), encoding="utf-8")
+        r = gen_cmd.run(gen_ctx(self.root))
+        self.assertEqual(r["exitCode"], 0, "不在 meta 的新页允许 fresh")
+
+    def test_old_session_without_meta_unchanged(self):
+        make_project(self.root, self.plan, self.facts)
+        changed = json.loads(json.dumps(self.facts))
+        changed[0]["anchors"][0]["locator"] = "getByRole('button', { name: '旧会话改锚点' })"
+        (self.root / ".aat/facts/index.json").write_text(json.dumps(changed, ensure_ascii=False), encoding="utf-8")
+        r = gen_cmd.run(gen_ctx(self.root))
+        self.assertEqual(r["exitCode"], 0, "旧会话无 assets-meta.json 行为不变")
+
+    def test_bad_meta_json_is_content_invalid(self):
+        self.bind()
+        (self.root / ".aat/assets-meta.json").write_text("{bad", encoding="utf-8")
+        with self.assertRaises(AatError) as caught:
+            gen_cmd.run(gen_ctx(self.root))
+        self.assertEqual(caught.exception.code, "content.asset-invalid")
+
+    def test_filtered_facts_anchor_digest_binds_kept_anchors(self):
+        from aatpy.core.assets import export_asset
+        self.plan = {"schemaVersion": 1, "feature": "过滤", "notCovered": [{"what": "x", "reason": "y"}],
+                     "cases": [{"id": "CASE-01", "title": "可用", "priority": "P0", "category": "render",
+                                "steps": [{"action": "goto", "value": "/"}],
+                                "assert": {"type": "visible", "anchorId": "anchor-1"}}]}
+        self.facts = new_facts = [{"schemaVersion": 1, "page": "index", "url": "http://x/index.html",
+                                   "anchors": [{"id": "anchor-1", "locator": "getByRole('button', { name: '登录' })"}]}]
+        self.bind()
+        r = gen_cmd.run(gen_ctx(self.root))
+        self.assertEqual(r["exitCode"], 0)
+        # 改被保留锚点 → 拦（meta 按过滤后 facts 计算）
+        changed = json.loads(json.dumps(new_facts))
+        changed[0]["anchors"][0]["locator"] = "getByRole('button', { name: '注册' })"
+        (self.root / ".aat/facts/index.json").write_text(json.dumps(changed, ensure_ascii=False), encoding="utf-8")
+        with self.assertRaises(AatError) as caught:
+            gen_cmd.run(gen_ctx(self.root))
+        self.assertEqual(caught.exception.code, "content.asset-anchor-mismatch")
+
+    def test_lock_guard_still_applies_with_meta(self):
+        self.bind()
+        plan = json.loads(json.dumps(self.plan))
+        plan["feature"] = "改了 plan 没 lock"
+        (self.root / "plan.json").write_text(json.dumps(plan, ensure_ascii=False), encoding="utf-8")
+        with self.assertRaises(AatError) as caught:
+            gen_cmd.run(gen_ctx(self.root))
+        self.assertEqual(caught.exception.code, "content.plan-changed")
+
+
 if __name__ == "__main__":
     unittest.main()

@@ -29,6 +29,8 @@ COMMANDS = {
     "recon": "aatpy.cli.commands.recon",
 
     "plan": "aatpy.cli.commands.plan",
+
+    "assets": "aatpy.cli.commands.assets",
 }
 
 def load(name: str):

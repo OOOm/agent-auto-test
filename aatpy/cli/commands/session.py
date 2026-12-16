@@ -11,8 +11,8 @@ from pathlib import Path
 from aatpy.cli.commands.init import _base_url_flag, write_scaffold
 from aatpy.core.errors import EXIT, content, usage
 
-meta = {"name": "session", "summary": "新建会话目录（多会话并行）",
-        "usage": "aatpy session new --name <任务> [--dir <sessions 根>] [--json]"}
+meta = {"name": "session", "summary": "新建会话目录（多会话并行；--from-assets 从资产包建会话）",
+        "usage": "aatpy session new [--name <任务>] [--dir <sessions 根>] [--base-url <url> | --from-assets <dir>] [--json]"}
 
 # 非会话目录的唯一提示文案（doctor / pipeline 共用）
 SESSION_HINT = "提示：当前目录不是会话目录；多会话并行时可能互相覆盖。aatpy session new --name <任务>"
@@ -109,12 +109,18 @@ def run(ctx):
     flags = ctx["flags"]
 
     if ctx.get("sub") == "adopt":
+        if flags.get("from-assets") is not None:
+            raise usage("session adopt 不支持 --from-assets", code="usage.bad-value",
+                        fix="用 session new --from-assets <dir> 从资产包新建会话；adopt 只规整已有目录")
         return _adopt(root, flags)
 
     if ctx.get("sub") != "new":
         raise usage(f"未知 session 子命令：{ctx.get('sub') or '(缺)'}", code="usage.session-subcommand",
                     fix="只有 new / adopt：aatpy session new --name <任务>（或 session adopt 规整已有目录）")
 
+    from_assets_flag = flags.get("from-assets")
+    if from_assets_flag is not None:
+        return _run_from_assets(ctx)
     raw_name = flags.get("name")
     if not isinstance(raw_name, str):
         raise usage("缺 --name <任务>", code="usage.name-required",
@@ -166,6 +172,99 @@ def run(ctx):
             "exitCode": EXIT["OK"]}
 
 
+def _run_from_assets(ctx) -> dict:
+    """session new --from-assets：先完整校验资产 → 名称/目录/目标 → scaffold+overlay → session.json 最后写。"""
+    import shutil
+    from aatpy.core.assets import asset_overlay, inspect_asset, _display_path, _validate_asset_dir_input
+    root = Path(ctx["root"])
+    flags = ctx["flags"]
+    raw = flags.get("from-assets")
+    if isinstance(raw, bool) or not isinstance(raw, str) or not raw.strip():
+        raise usage("--from-assets 需要一个资产目录路径", code="usage.bad-value",
+                    fix="aatpy session new --from-assets order.assets（省略 --name；不用 --base-url）")
+    if "base-url" in flags:
+        raise usage("--base-url 不能与 --from-assets 同时使用", code="usage.bad-value",
+                    fix="baseUrl 从资产 .aat/config.json 来；要改请导入后改 .aat/config.json")
+    # 1) 资产完整校验（含凭据/digest/anchor/lock/scope）；失败不建目录
+    asset_dir = _validate_asset_dir_input(root, raw, "--from-assets")
+    rec = inspect_asset(root, asset_dir)
+    # 2) 名称：给则 sanitize；缺省从资产目录名去 .assets；空 → from-assets
+    raw_name = flags.get("name")
+    if raw_name is None:
+        base = asset_dir.name
+        if base.endswith(".assets"):
+            base = base[:-len(".assets")]
+        name = sanitize(base) or "from-assets"
+    else:
+        if isinstance(raw_name, bool) or not isinstance(raw_name, str):
+            raise usage("--name 需要一个任务名", code="usage.name-required",
+                        fix="省略 --name 从资产目录名派生；或写 --name 订单冒烟")
+        name = sanitize(raw_name)
+        if not name:
+            raise usage(f"任务名不能为空：{raw_name!r}", code="usage.name-invalid",
+                        fix="给一个人能看懂的任务名，比如：订单冒烟")
+    # 3) --dir / 目标校验（既有规则）
+    raw_dir = flags.get("dir")
+    if raw_dir is not None and (isinstance(raw_dir, bool) or not isinstance(raw_dir, str) or not raw_dir.strip()):
+        raise usage("--dir 需要一个目录路径", code="usage.dir-not-directory",
+                    fix="aatpy session new --from-assets order.assets --dir ./sessions")
+    if raw_dir:
+        dir_path = Path(raw_dir).expanduser()
+        sessions_root = (root / dir_path if not dir_path.is_absolute() else dir_path).resolve()
+    else:
+        sessions_root = (root / "sessions").resolve()
+    if sessions_root.exists() and not sessions_root.is_dir():
+        # B3：错误只用相对路径/基名（不打印绝对 home）
+        raise usage(f"--dir 不是目录：{_display_path(root, sessions_root)}", code="usage.dir-not-directory",
+                    fix="换一个目录，或先删掉同名的文件")
+    now = _now(ctx)
+    session_id = f"{now.strftime('%Y%m%d-%H%M%S')}-{name}"
+    target = sessions_root / session_id
+    imported_at = now.isoformat(timespec="seconds")
+    # B2：目标/--dir 与资产目录重叠 → 在 mkdir 之前拒绝（不在资产目录内建会话/污染资产）
+    asset_r, sess_r, target_r = asset_dir.resolve(), sessions_root.resolve(), target.resolve()
+    if sess_r == asset_r or asset_r in sess_r.parents or target_r == asset_r or asset_r in target_r.parents:
+        raise content(f"--dir/目标与资产目录重叠，不能在资产目录内创建会话：{_display_path(root, sessions_root)}",
+                      code="content.asset-target-invalid",
+                      fix="换一个资产目录之外的 --dir（如 ./sessions）；资产目录必须保持不变")
+    sessions_root.mkdir(parents=True, exist_ok=True)
+    try:
+        target.mkdir(exist_ok=False)
+    except FileExistsError:
+        raise content(f"会话目录已存在：{_display_path(root, target)}", code="content.session-exists",
+                      fix="同一秒同名会冲突：换一个任务名，或等一秒再试（现有会话不会被覆盖）")
+    try:
+        written = write_scaffold(target, with_example=False, base_url=None)
+        overlay, assets_meta, rel_display = asset_overlay(rec, root, asset_dir, imported_at)
+        for rel, data in sorted(overlay.items()):
+            dest = target / rel
+            dest.parent.mkdir(parents=True, exist_ok=True)
+            dest.write_bytes(data)
+            if rel not in written:
+                written.append(rel)
+        payload = {"schemaVersion": 1, "sessionId": session_id,
+                   "createdAt": now.isoformat(timespec="seconds"),
+                   "assetSource": {"assetDir": rel_display, "assetDigest": rec["meta"]["assetDigest"],
+                                   "importedAt": imported_at,
+                                   "pages": [p["page"] for p in rec["pages"]]}}
+        marker = target / ".aat" / "session.json"
+        tmp = marker.with_suffix(".json.tmp")
+        tmp.write_text(json.dumps(payload, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
+        os.replace(tmp, marker)
+        written.append(".aat/session.json")
+    except BaseException:
+        shutil.rmtree(target, ignore_errors=True)
+        raise
+    relative = _rel(root, target)
+    data = {"sessionId": session_id, "path": str(target), "relativePath": relative,
+            "name": name, "renamedFrom": raw_name if (isinstance(raw_name, str) and raw_name != name) else None,
+            "sessionsRoot": str(sessions_root), "written": written,
+            "assetInfo": {"assetDigest": rec["meta"]["assetDigest"],
+                          "pages": [p["page"] for p in rec["pages"]],
+                          "files": sorted(overlay)}}
+    return {"data": data, "exitCode": EXIT["OK"]}
+
+
 def render(d):
     if d.get("adopted") is not None:
         if not d.get("adopted"):
@@ -177,6 +276,11 @@ def render(d):
     if d.get("renamedFrom"):
         lines.append(f"任务名已规范化：{d['renamedFrom']} → {d['name']}")
     lines += [f"已创建会话：{d['relativePath']}",
-              f"  会话标记：.aat/session.json（sessionId={d['sessionId']}）", "",
-              f"接下来：cd \"{d['relativePath']}\" && aatpy doctor"]
+              f"  会话标记：.aat/session.json（sessionId={d['sessionId']}）"]
+    if d.get("assetInfo"):
+        ai = d["assetInfo"]
+        lines.append(f"  资产：{ai['assetDigest']}（{len(ai['pages'])} 页 / {len(ai['files'])} 文件）")
+    lines += ["", f"接下来：cd \"{d['relativePath']}\" && aatpy doctor"]
+    if d.get("assetInfo"):
+        lines.append("提示：资产不含登录态；如目标站点需要登录，先按既有流程 aatpy login（再 recon/gen/run）。")
     return "\n".join(lines)

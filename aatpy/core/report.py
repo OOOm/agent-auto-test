@@ -73,6 +73,22 @@ def render_setup_markdown(run: dict) -> list[str]:
     return lines
 
 
+def provenance_summary(p: dict) -> str:
+    """报告来源行唯一文案（md/html/xlsx/json/standalone 共用；覆盖范围声明非质量标签）。"""
+    mode = p.get("mode")
+    tail = "（覆盖范围声明，非质量标签）"
+    if mode == "fresh":
+        return f"fresh{tail}"
+    digest = p.get("assetDigest")
+    ref = f"资产 {digest}" if isinstance(digest, str) and digest.startswith("sha256:") else f"资产 sha256:{digest}"
+    if mode == "from-assets":
+        return f"from-assets · {ref}{tail}"
+    if mode == "mixed":
+        pages = "、".join(str(x) for x in (p.get("freshReconPages") or []))
+        return f"mixed · {ref} · 新增/变化页：{pages}{tail}"
+    return f"{mode or 'unknown'}{tail}"
+
+
 def render_markdown(run: dict, triage: dict | None, plan: dict | None, trace_ids=None) -> str:
     """trace_ids：report 实际归档到 evidence/traces/<CASE>/trace.zip 的用例。
 
@@ -89,6 +105,10 @@ def render_markdown(run: dict, triage: dict | None, plan: dict | None, trace_ids
         f"- 环境：{env_summary(run)}",
         f"- 开始时间：{run.get('startedAt', '-')}",
         f"- 结果：{s.get('total', 0)} 条，{s.get('passed', 0)} 通过 / {s.get('failed', 0)} 失败 / {s.get('skipped', 0)} 跳过",
+    ]
+    if isinstance(run.get("provenance"), dict):
+        lines.append(f"- 来源：{provenance_summary(run['provenance'])}")
+    lines += [
         "",
         "## 结果",
         "",
