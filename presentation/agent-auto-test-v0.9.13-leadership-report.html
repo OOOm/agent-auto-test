@@ -6,118 +6,121 @@
 <title>agent-auto-test · 项目汇报 · v0.9.13</title>
 <style>
 :root{
-  --ink:#0f172a; --muted:#64748b; --line:#e2e8f0; --soft:#f8fafc;
-  --blue:#1d4ed8; --blue2:#3b82f6; --teal:#0f766e; --teal2:#14b8a6;
-  --amber:#b45309; --amber2:#f59e0b; --red:#b91c1c; --dark:#0b1220;
+  --ink:#e6eefb; --muted:#94a3b8; --line:rgba(148,163,184,.22); --soft:rgba(255,255,255,.045);
+  --blue:#60a5fa; --blue2:#3b82f6; --teal:#2dd4bf; --teal2:#14b8a6;
+  --amber:#fbbf24; --amber2:#f59e0b; --red:#f87171; --dark:#0b1220;
 }
 *{box-sizing:border-box}
-html,body{margin:0;height:100%;overflow:hidden;background:#080d17;color:var(--ink);
+html,body{margin:0;height:100%;overflow:hidden;background:#070c15;color:var(--ink);
   font-family:-apple-system,BlinkMacSystemFont,"PingFang SC","Hiragino Sans GB","Microsoft YaHei","Noto Sans SC",sans-serif;
   -webkit-font-smoothing:antialiased}
 #viewport{position:fixed;inset:0;display:flex;align-items:center;justify-content:center}
-#stage{width:1280px;height:720px;position:relative;transform-origin:center center;background:#fff;
-  box-shadow:0 30px 90px rgba(0,0,0,.55);overflow:hidden}
-.slide{position:absolute;inset:0;padding:52px 64px 58px;display:none;flex-direction:column;background:#fff;color:var(--ink)}
+#stage{width:1280px;height:720px;position:relative;transform-origin:center center;background:#0b1220;
+  box-shadow:0 30px 90px rgba(0,0,0,.6);overflow:hidden}
+.slide{position:absolute;inset:0;padding:52px 64px 58px;display:none;flex-direction:column;color:var(--ink);
+  background:radial-gradient(980px 560px at 84% -14%,rgba(30,58,138,.62) 0%,#0b1220 58%,#070b14 100%)}
 .slide.active{display:flex;animation:enter .32s ease both}
 @keyframes enter{from{transform:translateY(6px)}to{transform:none}}
-.slide.dark{background-color:#0b1220;background-image:radial-gradient(circle at 78% 0%,#1e3a8a 0%,#0b1220 58%,#070b14 100%);color:#fff}
-.slide.dark .muted{color:#94a3b8}.slide.dark .lead{color:#dbeafe}
-.kicker{font-size:14px;font-weight:700;letter-spacing:.14em;text-transform:uppercase;color:var(--blue);margin-bottom:12px}
-.slide.dark .kicker{color:#93c5fd}
-h1{font-size:78px;line-height:1.05;letter-spacing:-.03em;margin:0 0 18px;font-weight:800}
-h2{font-size:41px;line-height:1.16;letter-spacing:-.02em;margin:0 0 10px;font-weight:800}
-h3{font-size:21px;margin:0 0 8px;font-weight:750}
-p{margin:0;line-height:1.55}
-.lead{font-size:22px;line-height:1.55;color:#334155;max-width:980px}
+.slide.dark{background:radial-gradient(900px 520px at 78% -10%,#1e3a8a 0%,#0b1220 58%,#070b14 100%);color:#fff}
+.kicker{font-size:14px;font-weight:700;letter-spacing:.14em;text-transform:uppercase;color:#93c5fd;margin-bottom:12px}
+h1{font-size:78px;line-height:1.05;letter-spacing:-.03em;margin:0 0 18px;font-weight:800;color:#f8fafc}
+h2{font-size:41px;line-height:1.16;letter-spacing:-.02em;margin:0 0 10px;font-weight:800;color:#f8fafc}
+h3{font-size:21px;margin:0 0 8px;font-weight:750;color:#f1f5f9}
+p{margin:0;line-height:1.55;color:#cbd5e1}
+.lead{font-size:22px;line-height:1.55;color:#dbeafe;max-width:980px}
 .muted{color:var(--muted)}.small{font-size:13px;line-height:1.5}
 .mono{font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace}
 .accent{color:var(--blue)}.teal{color:var(--teal)}.amber{color:var(--amber)}.red{color:var(--red)}
-.rule{width:64px;height:5px;border-radius:99px;background:var(--blue);margin:14px 0 22px}
-.slide.dark .rule{background:#60a5fa}
+.rule{width:64px;height:5px;border-radius:99px;background:#60a5fa;margin:14px 0 22px}
 .topline{display:flex;justify-content:space-between;align-items:center;margin-bottom:18px}
-.brand{font-size:14px;font-weight:750;color:var(--muted);letter-spacing:.02em}
-.slide.dark .brand{color:#94a3b8}
-.chapter{font-size:13px;font-weight:700;color:var(--blue);background:#eff6ff;border:1px solid #bfdbfe;border-radius:999px;padding:5px 12px}
-.slide.dark .chapter{background:rgba(96,165,250,.12);border-color:rgba(147,197,253,.35);color:#bfdbfe}
+.brand{font-size:14px;font-weight:750;color:#94a3b8;letter-spacing:.02em}
+.chapter{font-size:13px;font-weight:700;color:#bfdbfe;background:rgba(59,130,246,.16);border:1px solid rgba(147,197,253,.35);border-radius:999px;padding:5px 12px}
 .bodyarea{flex:1;display:flex;flex-direction:column;min-height:0}
 .grid2{display:grid;grid-template-columns:1fr 1fr;gap:20px}
 .grid3{display:grid;grid-template-columns:repeat(3,1fr);gap:18px}
 .grid4{display:grid;grid-template-columns:repeat(4,1fr);gap:16px}
-.card{background:#fff;border:1px solid var(--line);border-radius:16px;padding:20px 22px;box-shadow:0 2px 10px rgba(15,23,42,.04)}
-.card.soft{background:var(--soft)}
-.card.blue{background:#eff6ff;border-color:#bfdbfe}
-.card.teal{background:#f0fdfa;border-color:#99f6e4}
-.card.amber{background:#fffbeb;border-color:#fde68a}
-.card.red{background:#fef2f2;border-color:#fecaca}
-.card .num{font-size:13px;font-weight:800;color:var(--blue);letter-spacing:.08em;margin-bottom:8px}
-.card p{font-size:16px;line-height:1.55;color:#334155}
-.card p b{color:var(--ink)}
-.stat{background:var(--soft);border:1px solid var(--line);border-radius:18px;padding:22px 24px}
-.stat .big{font-size:52px;font-weight:850;letter-spacing:-.03em;line-height:1;color:var(--blue)}
-.stat .lbl{font-size:15px;color:#475569;margin-top:8px;font-weight:650}
-.stat .sub{font-size:12px;color:var(--muted);margin-top:7px}
-.pill{display:inline-flex;align-items:center;gap:6px;border:1px solid var(--line);background:#fff;border-radius:999px;padding:7px 12px;font-size:13px;font-weight:650;color:#334155}
-.pill.blue{background:#eff6ff;border-color:#bfdbfe;color:#1e40af}
-.pill.teal{background:#f0fdfa;border-color:#99f6e4;color:#115e59}
-.pill.amber{background:#fffbeb;border-color:#fde68a;color:#92400e}
-.pill.red{background:#fef2f2;border-color:#fecaca;color:#991b1b}
+.card{background:rgba(255,255,255,.05);border:1px solid rgba(148,163,184,.2);border-radius:16px;padding:20px 22px;box-shadow:0 8px 26px rgba(0,0,0,.18)}
+.card.soft{background:rgba(255,255,255,.038);border-color:rgba(148,163,184,.17)}
+.card.blue{background:rgba(59,130,246,.14);border-color:rgba(96,165,250,.38)}
+.card.teal{background:rgba(20,184,166,.12);border-color:rgba(45,212,191,.34)}
+.card.amber{background:rgba(245,158,11,.11);border-color:rgba(251,191,36,.34)}
+.card.red{background:rgba(248,113,113,.11);border-color:rgba(248,113,113,.34)}
+.card .num{font-size:13px;font-weight:800;color:#93c5fd;letter-spacing:.08em;margin-bottom:8px}
+.card p{font-size:16px;line-height:1.55;color:#cbd5e1}
+.card p b{color:#fff}
+.card h3{color:#f8fafc}
+.stat{background:rgba(255,255,255,.045);border:1px solid rgba(148,163,184,.2);border-radius:18px;padding:22px 24px}
+.stat .big{font-size:52px;font-weight:850;letter-spacing:-.03em;line-height:1;color:#60a5fa}
+.stat .lbl{font-size:15px;color:#e2e8f0;margin-top:8px;font-weight:650}
+.stat .sub{font-size:12px;color:#94a3b8;margin-top:7px}
+.pill{display:inline-flex;align-items:center;gap:6px;border:1px solid rgba(148,163,184,.3);background:rgba(255,255,255,.06);border-radius:999px;padding:7px 12px;font-size:13px;font-weight:650;color:#e2e8f0}
+.pill.blue{background:rgba(59,130,246,.18);border-color:rgba(96,165,250,.45);color:#bfdbfe}
+.pill.teal{background:rgba(20,184,166,.16);border-color:rgba(45,212,191,.42);color:#99f6e4}
+.pill.amber{background:rgba(245,158,11,.14);border-color:rgba(251,191,36,.42);color:#fde68a}
+.pill.red{background:rgba(248,113,113,.14);border-color:rgba(248,113,113,.42);color:#fecaca}
 .pills{display:flex;flex-wrap:wrap;gap:9px}
-.quote{border-left:5px solid var(--blue);padding:10px 0 10px 18px;font-size:22px;line-height:1.5;color:#1e293b;font-weight:650}
-.slide.dark .quote{border-color:#60a5fa;color:#eff6ff}
-.footnote{font-size:12.5px;color:var(--muted);line-height:1.45;margin-top:auto;padding-top:10px}
-.slide.dark .footnote{color:#94a3b8}
+.quote{border-left:5px solid #60a5fa;padding:10px 0 10px 18px;font-size:22px;line-height:1.5;color:#e2e8f0;font-weight:650}
+.footnote{font-size:12.5px;color:#94a3b8;line-height:1.45;margin-top:auto;padding-top:10px}
 .diagram-wrap{background:#fff;border:1px solid var(--line);border-radius:16px;padding:10px;display:flex;align-items:center;justify-content:center;overflow:hidden}
 .diagram-wrap img{width:100%;height:auto;display:block}
-.tree{font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;font-size:14px;line-height:1.65;background:#0f172a;color:#e2e8f0;border-radius:14px;padding:16px 18px;white-space:pre}
+.tree{font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;font-size:14px;line-height:1.65;background:#060b14;color:#e2e8f0;border:1px solid rgba(148,163,184,.2);border-radius:14px;padding:16px 18px;white-space:pre}
 .tree .g{color:#86efac}.tree .b{color:#93c5fd}.tree .dim{color:#94a3b8}
-.code{font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;font-size:14px;line-height:1.6;background:#0f172a;color:#e2e8f0;border-radius:14px;padding:14px 16px;white-space:pre-wrap}
+.code{font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;font-size:14px;line-height:1.6;background:#060b14;color:#e2e8f0;border:1px solid rgba(148,163,184,.2);border-radius:14px;padding:14px 16px;white-space:pre-wrap}
 .code .b{color:#93c5fd}.code .g{color:#86efac}.code .dim{color:#94a3b8}
 .flowline{display:flex;align-items:center;gap:10px;flex-wrap:wrap}
-.flowline .node{background:#fff;border:1px solid #cbd5e1;border-radius:10px;padding:9px 12px;font-size:13.5px;font-weight:650}
-.flowline .arr{color:#94a3b8;font-weight:800}
+.flowline .node{background:rgba(255,255,255,.06);border:1px solid rgba(148,163,184,.28);border-radius:10px;padding:9px 12px;font-size:13.5px;font-weight:650;color:#e2e8f0}
+.flowline .arr{color:#64748b;font-weight:800}
 .stages{display:flex;flex-wrap:wrap;gap:8px}
-.stage{flex:1 1 17%;min-width:150px;background:#f8fafc;border:1px solid #e2e8f0;border-radius:10px;padding:7px 9px;font-size:12.5px;line-height:1.35;color:#334155}
-.stage b{display:block;font-size:11px;color:var(--blue);letter-spacing:.05em}
-.stage strong{display:block;font-size:14px;color:#0f172a;margin:1px 0}
-.stage span{color:var(--muted);font-size:11px}
-.stage.hl{background:#eff6ff;border-color:#bfdbfe}
-.arch img{max-height:408px;width:auto;max-width:100%}
+.stage{flex:1 1 17%;min-width:150px;background:rgba(255,255,255,.045);border:1px solid rgba(148,163,184,.2);border-radius:10px;padding:7px 9px;font-size:12.5px;line-height:1.35;color:#cbd5e1}
+.stage b{display:block;font-size:11px;color:#93c5fd;letter-spacing:.05em}
+.stage strong{display:block;font-size:14px;color:#f8fafc;margin:1px 0}
+.stage span{color:#94a3b8;font-size:11px}
+.stage.hl{background:rgba(59,130,246,.16);border-color:rgba(96,165,250,.42)}
+.archstack{display:flex;flex-direction:column;gap:9px}
+.archlayer{background:rgba(255,255,255,.045);border:1px solid rgba(148,163,184,.2);border-left:4px solid #60a5fa;border-radius:11px;padding:10px 14px}
+.archlayer:nth-child(2){border-left-color:#34d399}
+.archlayer:nth-child(3){border-left-color:#fbbf24}
+.archlayer:nth-child(4){border-left-color:#a78bfa}
+.archlayer:nth-child(5){border-left-color:#f472b6}
+.al-label{font-size:11px;letter-spacing:.08em;color:#94a3b8;text-transform:uppercase;font-weight:750;margin-bottom:3px}
+.al-main{font-size:13.5px;line-height:1.5;color:#e2e8f0}
+.archnote{font-size:11.5px;color:#94a3b8;margin-top:2px}
 .chart{display:flex;align-items:flex-end;gap:12px;height:230px;padding:14px 6px 0}
 .bar{flex:1;display:flex;flex-direction:column;justify-content:flex-end;align-items:center;gap:6px;height:100%}
 .bar .col{width:100%;border-radius:8px 8px 4px 4px;background:linear-gradient(180deg,#60a5fa,#1d4ed8);min-height:6px}
-.bar .v{font-size:12px;font-weight:750;color:#1e3a8a}
-.bar .l{font-size:10.5px;color:var(--muted)}
-.legend{font-size:11.5px;color:var(--muted)}
+.bar .v{font-size:12px;font-weight:750;color:#93c5fd}
+.bar .l{font-size:10.5px;color:#94a3b8}
+.legend{font-size:11.5px;color:#94a3b8}
 .kv{display:grid;grid-template-columns:1fr auto;gap:9px 18px;font-size:15px;line-height:1.45}
-.kv .k{color:#475569}.kv .v{font-weight:750;text-align:right}
+.kv .k{color:#94a3b8}.kv .v{font-weight:750;text-align:right;color:#f8fafc}
 .divider{height:1px;background:var(--line);margin:14px 0}
-.tag{display:inline-block;font-size:11.5px;font-weight:750;letter-spacing:.06em;text-transform:uppercase;color:var(--muted);margin-bottom:6px}
+.tag{display:inline-block;font-size:11.5px;font-weight:750;letter-spacing:.06em;text-transform:uppercase;color:#94a3b8;margin-bottom:6px}
 .table{width:100%;border-collapse:collapse;font-size:14px;line-height:1.45}
-.table th{text-align:left;color:var(--muted);font-size:12px;letter-spacing:.04em;text-transform:uppercase;padding:8px 10px;border-bottom:1px solid var(--line)}
-.table td{padding:9px 10px;border-bottom:1px solid #eef2f7;vertical-align:top}
-.table td:first-child{font-weight:700;color:#1e293b;width:140px}
-.table .down{color:#b91c1c;font-weight:700}.table .good{color:#0f766e;font-weight:700}
+.table th{text-align:left;color:#94a3b8;font-size:12px;letter-spacing:.04em;text-transform:uppercase;padding:8px 10px;border-bottom:1px solid rgba(148,163,184,.3)}
+.table td{padding:9px 10px;border-bottom:1px solid rgba(148,163,184,.15);vertical-align:top;color:#e2e8f0}
+.table td:first-child{font-weight:700;color:#f8fafc;width:140px}
+.table .down{color:#f87171;font-weight:700}.table .good{color:#34d399;font-weight:700}
 .cmdgrid{display:grid;grid-template-columns:repeat(4,1fr);gap:8px 12px;font-size:12.5px;line-height:1.4}
-.cmdgrid div{background:#f8fafc;border:1px solid #e2e8f0;border-radius:8px;padding:7px 8px}
-.cmdgrid b{font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;font-size:12px;color:#1d4ed8}
+.cmdgrid div{background:rgba(255,255,255,.045);border:1px solid rgba(148,163,184,.18);border-radius:8px;padding:7px 8px;color:#cbd5e1}
+.cmdgrid b{font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;font-size:12px;color:#93c5fd}
 /* HUD */
 #hud{position:fixed;left:0;right:0;bottom:14px;display:flex;justify-content:center;gap:10px;z-index:20;pointer-events:none}
-#hud .inner{display:flex;align-items:center;gap:10px;background:rgba(8,13,23,.82);color:#cbd5e1;border:1px solid rgba(148,163,184,.28);border-radius:999px;padding:7px 12px;font-size:12px;backdrop-filter:blur(8px);pointer-events:auto}
+#hud .inner{display:flex;align-items:center;gap:10px;background:rgba(8,13,23,.85);color:#cbd5e1;border:1px solid rgba(148,163,184,.28);border-radius:999px;padding:7px 12px;font-size:12px;backdrop-filter:blur(8px);pointer-events:auto}
 #hud button{background:none;border:1px solid rgba(148,163,184,.35);color:#e2e8f0;border-radius:8px;padding:5px 9px;font-size:12px;cursor:pointer}
 #hud button:hover{background:rgba(148,163,184,.18)}
 #counter{font-variant-numeric:tabular-nums;font-weight:700;color:#fff}
 #progress{position:fixed;top:0;left:0;right:0;height:3px;background:rgba(148,163,184,.16);z-index:30}
 #bar{height:100%;width:0;background:linear-gradient(90deg,#60a5fa,#34d399);transition:width .25s ease}
-#notes{position:fixed;left:50%;transform:translateX(-50%);bottom:64px;width:min(1040px,92vw);max-height:36vh;overflow:auto;background:rgba(8,13,23,.95);color:#e2e8f0;border:1px solid rgba(148,163,184,.3);border-radius:14px;padding:14px 18px;z-index:25;display:none;box-shadow:0 18px 50px rgba(0,0,0,.5)}
+#notes{position:fixed;left:50%;transform:translateX(-50%);bottom:64px;width:min(1040px,92vw);max-height:36vh;overflow:auto;background:rgba(8,13,23,.96);color:#e2e8f0;border:1px solid rgba(148,163,184,.3);border-radius:14px;padding:14px 18px;z-index:25;display:none;box-shadow:0 18px 50px rgba(0,0,0,.5)}
 #notes.open{display:block}
 #notes h4{margin:0 0 6px;font-size:12px;letter-spacing:.1em;color:#93c5fd;text-transform:uppercase}
 #notes p{font-size:14px;line-height:1.65;color:#e2e8f0;margin:0}
 .notes-data{display:none}
 @media print{
   @page{size:1280px 720px;margin:0}
-  html,body{overflow:visible;background:#fff;height:auto}
+  html,body{overflow:visible;background:#0b1220;height:auto;-webkit-print-color-adjust:exact;print-color-adjust:exact}
   #viewport{position:static;display:block}
-  #stage{width:1280px;height:auto;transform:none!important;box-shadow:none;overflow:visible}
+  #stage{width:1280px;height:auto;transform:none!important;box-shadow:none;overflow:visible;background:#0b1220}
   .slide{display:flex!important;position:relative;width:1280px;height:720px;page-break-after:always;break-after:page;animation:none}
   #hud,#progress,#notes{display:none!important}
 }
@@ -131,7 +134,7 @@ p{margin:0;line-height:1.55}
 <section class="slide dark active">
   <div class="topline"><div class="brand">agent-auto-test · 项目汇报</div><div class="chapter">AI 辅助 Web E2E 测试 Skill</div></div>
   <div class="bodyarea" style="justify-content:center">
-    <div class="kicker">项目汇报 · 2026-12-17</div>
+    <div class="kicker">项目汇报</div>
     <h1 style="font-size:96px">agent-auto-test</h1>
     <p class="lead" style="font-size:30px;max-width:1040px;color:#e0f2fe">让 AI 把测试用例，变成<strong style="color:#fff">可执行、可验证、可交付</strong>的资产。</p>
     <div class="pills" style="margin-top:26px">
@@ -141,7 +144,7 @@ p{margin:0;line-height:1.55}
       <span class="pill" style="background:rgba(255,255,255,.08);border-color:rgba(255,255,255,.2);color:#e2e8f0">离线可用 · 证据可追溯</span>
     </div>
   </div>
-  <div class="footnote" style="color:#94a3b8">模型做决策，命令负责执行与留痕 · github.com/OOOm/agent-auto-test</div>
+  <div class="footnote" style="color:#94a3b8">模型做决策，命令负责执行与留痕 · </div>
   <aside class="notes-data">开场先用一句话定位：agent-auto-test 不是“再做一个测试工具”，而是给 AI agent 一套有约束、有证据、可交付的 Web E2E 测试工作流。今晚 0.9.13 已发布；0.9.10 里程碑的稳定性是今天汇报的基线。所有数字来自仓库与 CI；真实 Windows/Chrome/性能收益等未验证项会在最后如实说明。</aside>
 </section>
 
@@ -182,7 +185,7 @@ p{margin:0;line-height:1.55}
       <div class="quote">模型决定：测什么、用哪个锚点、期望什么、红了算谁的问题、这轮没测什么。</div>
       <div class="quote" style="border-color:var(--teal)">命令负责：登录与会话、探查、渲染用例、执行、归因初判、出报告、记日志。</div>
     </div>
-    <div class="footnote">数据来自 2026-12-16 的 0.9.6/0.9.10 真实复跑反馈（docs/12）：0.9.10 复跑命令耗时 287 s，其中 recon 13 次 143 s ≈ 50%，run 86 s。</div>
+    <div class="footnote">数据来自 0.9.6/0.9.10 的真实复跑反馈（docs/12）：0.9.10 复跑命令耗时 287 s，其中 recon 13 次 143 s ≈ 50%，run 86 s。</div>
   </div>
   <aside class="notes-data">痛点分四类：探索贵（量化：13 次 recon 143 秒约占命令耗时一半）、复跑难（手工拷贝、资产/产物/凭据混放）、信任（需要证据链和闸门）、落地约束（离线/登录/安全）。核心分工是模型做判断、命令做执行和留痕。</aside>
 </section>
@@ -255,18 +258,25 @@ p{margin:0;line-height:1.55}
   <h2>确定性放在命令里，判断放在<strong class="accent">模型与计划</strong>里</h2>
   <div class="rule"></div>
   <div class="bodyarea">
-    <div class="grid2" style="grid-template-columns:1.25fr .75fr;gap:22px;align-items:start">
-      <div class="diagram-wrap arch" style="padding:8px"><img src="data:image/svg+xml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHdpZHRoPSIxMjQwIiBoZWlnaHQ9IjgyNiIgdmlld0JveD0iMCAwIDEyNDAgODI2IiBmb250LWZhbWlseT0nLWFwcGxlLXN5c3RlbSwgQmxpbmtNYWNTeXN0ZW1Gb250LCAiUGluZ0ZhbmcgU0MiLCAiSGlyYWdpbm8gU2FucyBHQiIsICJNaWNyb3NvZnQgWWFIZWkiLCBzYW5zLXNlcmlmJz4KCiAgPGRlZnM+CiAgICA8bWFya2VyIGlkPSJhcnJvdyIgdmlld0JveD0iMCAwIDEwIDEwIiByZWZYPSI5IiByZWZZPSI1IiBtYXJrZXJXaWR0aD0iNyIgbWFya2VySGVpZ2h0PSI3IiBvcmllbnQ9ImF1dG8tc3RhcnQtcmV2ZXJzZSI+CiAgICAgIDxwYXRoIGQ9Ik0gMCAwIEwgMTAgNSBMIDAgMTAgeiIgZmlsbD0iIzhiOTQ5ZSIvPgogICAgPC9tYXJrZXI+CiAgICA8bWFya2VyIGlkPSJhcnJvd1JlZCIgdmlld0JveD0iMCAwIDEwIDEwIiByZWZYPSI5IiByZWZZPSI1IiBtYXJrZXJXaWR0aD0iNyIgbWFya2VySGVpZ2h0PSI3IiBvcmllbnQ9ImF1dG8tc3RhcnQtcmV2ZXJzZSI+CiAgICAgIDxwYXRoIGQ9Ik0gMCAwIEwgMTAgNSBMIDAgMTAgeiIgZmlsbD0iI2NmMjIyZSIvPgogICAgPC9tYXJrZXI+CiAgPC9kZWZzPgo8cmVjdCB3aWR0aD0iMTI0MCIgaGVpZ2h0PSI4MjYiIGZpbGw9IiNmZmZmZmYiLz4KPHRleHQgeD0iNjAiIHk9IjQ0IiBmb250LXNpemU9IjEzIiBmaWxsPSIjOGI5NDllIiB0ZXh0LWFuY2hvcj0ic3RhcnQiIGZvbnQtd2VpZ2h0PSI3MDAiPjAxPC90ZXh0Pjx0ZXh0IHg9Ijg2IiB5PSI0NCIgZm9udC1zaXplPSIxNiIgZmlsbD0iIzFmMjMyOCIgdGV4dC1hbmNob3I9InN0YXJ0IiBmb250LXdlaWdodD0iNjAwIj7kupTlsYLlrp7pmYXnu5PmnoTvvJrkvp3otZblj6rog73lkJHkuIvvvIzmqKHlnovlj6rlgZrlhrPnrZY8L3RleHQ+CgogIDxnPgogICAgPHJlY3QgeD0iNjAiIHk9IjYyIiB3aWR0aD0iMTEyMCIgaGVpZ2h0PSI3MCIgcng9IjgiIGZpbGw9IiNmNmY4ZmEiIHN0cm9rZT0iI2M5ZDFkOSIgc3Ryb2tlLXdpZHRoPSIxLjMiLz4KICAgIDx0ZXh0IHg9IjYyMC4wIiB5PSI4OC4wIiB0ZXh0LWFuY2hvcj0ibWlkZGxlIiBmb250LXNpemU9IjE1IiBmb250LXdlaWdodD0iNjAwIiBmaWxsPSIjMWYyMzI4Ij7mqKHlnovvvIhDb2RlQnVkZHkg6YeM55qEIEFJ77yJ4oCU4oCUIOWPquWBmuWGs+etlu+8jOS4jeWGmSBsb2NhdG9y44CB5LiN5pS555Sf5oiQ54mpPC90ZXh0PgogICAgPHRleHQgeD0iNjIwLjAiIHk9IjEwNi4wIiB0ZXh0LWFuY2hvcj0ibWlkZGxlIiBmb250LXNpemU9IjEyLjUiIGZpbGw9IiM1NzYwNmEiPuWGheW1jCBTS0lMTF9NRCDCtyBwbGFuLmpzb27vvIjkurrnoa7orqTnmoTmuIXljZXvvInCtyAuYWF0L2RlY2lzaW9ucy/vvIjlhrPnrZborrDlvZXvvIk8L3RleHQ+CiAgPC9nPgoKICA8bGluZSB4MT0iNjIwIiB5MT0iMTM0IiB4Mj0iNjIwIiB5Mj0iMTQ4IiBzdHJva2U9IiM4Yjk0OWUiIHN0cm9rZS13aWR0aD0iMS40IiAgbWFya2VyLWVuZD0idXJsKCNhcnJvdykiLz4KCiAgPGc+CiAgICA8cmVjdCB4PSI2MCIgeT0iMTUwIiB3aWR0aD0iMTEyMCIgaGVpZ2h0PSI3NiIgcng9IjgiIGZpbGw9IiNmZmZmZmYiIHN0cm9rZT0iI2M5ZDFkOSIgc3Ryb2tlLXdpZHRoPSIxLjMiLz4KICAgIDx0ZXh0IHg9IjYyMC4wIiB5PSIxNzAuNSIgdGV4dC1hbmNob3I9Im1pZGRsZSIgZm9udC1zaXplPSIxNSIgZm9udC13ZWlnaHQ9IjYwMCIgZmlsbD0iIzFmNmZlYiI+4pGgIGNsaSDCtyBhYXRweS9fX21haW5fXy5weSDCtyBhYXRweS9jbGkvPC90ZXh0PgogICAgPHRleHQgeD0iNjIwLjAiIHk9IjE4OC41IiB0ZXh0LWFuY2hvcj0ibWlkZGxlIiBmb250LXNpemU9IjEyLjUiIGZpbGw9IiM1NzYwNmEiPm1haW4ucHnvvJrop6PmnpAg4oaSIOW7uiBsb2dnZXIg4oaSIOiwg+WRveS7pCDihpIg5riy5p+TIOKGkiDmlLblj6PpgIDlh7rnoIHvvIjlhajku5PllK/kuIDlh7rlj6PvvInvvJthcmdzLnB577yaYXJndiAvIOeZveWQjeWNlTwvdGV4dD4KICAgIDx0ZXh0IHg9IjYyMC4wIiB5PSIyMDUuNSIgdGV4dC1hbmNob3I9Im1pZGRsZSIgZm9udC1zaXplPSIxMi41IiBmaWxsPSIjNTc2MDZhIj5yZWdpc3RyeS5wee+8mjIyIOWRveS7pOihqCArIGxvYWQoKSAvIGltcGxlbWVudGVkKCnvvJtjb21tYW5kcy/vvJrkuIDlkb3ku6TkuIDmlofku7bvvIgyMiDkuKrlkb3ku6TvvIk8L3RleHQ+CiAgPC9nPgoKICA8bGluZSB4MT0iNjIwIiB5MT0iMjI4IiB4Mj0iNjIwIiB5Mj0iMjM4IiBzdHJva2U9IiM4Yjk0OWUiIHN0cm9rZS13aWR0aD0iMS40IiAgbWFya2VyLWVuZD0idXJsKCNhcnJvdykiLz4KCiAgPGc+CiAgICA8cmVjdCB4PSI2MCIgeT0iMjQwIiB3aWR0aD0iMTEyMCIgaGVpZ2h0PSIxMjIiIHJ4PSI4IiBmaWxsPSIjZmZmZmZmIiBzdHJva2U9IiNjOWQxZDkiIHN0cm9rZS13aWR0aD0iMS4zIi8+CiAgICA8dGV4dCB4PSI2MjAuMCIgeT0iMjY3LjUiIHRleHQtYW5jaG9yPSJtaWRkbGUiIGZvbnQtc2l6ZT0iMTUiIGZvbnQtd2VpZ2h0PSI2MDAiIGZpbGw9IiMxZjZmZWIiPuKRoSBjb3JlIMK3IGFhdHB5L2NvcmUvICsgYWF0cHkvaW5nZXN0LyDovpPlhaXop6PmnpA8L3RleHQ+CiAgICA8dGV4dCB4PSI2MjAuMCIgeT0iMjg1LjUiIHRleHQtYW5jaG9yPSJtaWRkbGUiIGZvbnQtc2l6ZT0iMTIiIGZpbGw9IiM1NzYwNmEiPnBsYW4gwrcgZ2VuIMK3IGdlbl9ub2RlIMK3IHJ1bm5lciDCtyBub2RlX3J1bm5lciDCtyB0cmlhZ2UgwrcgcmVwb3J0IMK3IGF1ZGl0IMK3IGFuY2hvcnMgwrcgY2xpZHJpdmVyIMK3IGJyb3dzZXJfc2Vzc2lvbiDCtyBzZXR1cF9yZWZzIMK3IHJlZGFjdCDCtyBuZXQgwrcgYW5ub3RhdGUg4oCmPC90ZXh0PgogICAgPHRleHQgeD0iNjIwLjAiIHk9IjMwMi4wIiB0ZXh0LWFuY2hvcj0ibWlkZGxlIiBmb250LXNpemU9IjEyIiBmaWxsPSIjNTc2MDZhIj5pbmdlc3Qv77yaeGxzeCDCtyBkb2N4IMK3IGNvbHVtbnMgwrcgaW5kZXjvvIjpm7bkvp3otZYgemlwL1hNTCDovpPlhaXop6PmnpDvvInvvJt0ZW1wbGF0ZXMvIOivgeaNruWxguWcqOS4i+S4gOWxgjwvdGV4dD4KICAgIDx0ZXh0IHg9IjYyMC4wIiB5PSIzMTguNSIgdGV4dC1hbmNob3I9Im1pZGRsZSIgZm9udC1zaXplPSIxMiIgZmlsbD0iIzU3NjA2YSI+5b2T5YmN55yf5a6e6L6555WM77yaY29yZS9jbGkg5LuN55u05o6l5L2/55SoIHBsYXl3cmlnaHQgLyBuZXQgLyBzdWJwcm9jZXNz77yIY29yZe+8mmFubm90YXRlIMK3IGNsaWRyaXZlciDCtyBuZXQgwrcgbm9kZV9ydW5uZXLvvJtjbGnvvJpyZWNvbiDCtyBydW4gwrcgZG9jdG9y77yJ77ybPC90ZXh0PgogICAgPHRleHQgeD0iNjIwLjAiIHk9IjMzNS4wIiB0ZXh0LWFuY2hvcj0ibWlkZGxlIiBmb250LXNpemU9IjEyIiBmaWxsPSIjNTc2MDZhIj7ml6Dni6znq4vpgILphY3lmajlsYLvvJvkuKTmnaHmiafooYzlmaggcHl0ZXN0IC8gTm9kZSDkuI7kuKTnp43mtY/op4jlmajpqbHliqggQ0xJIC8gcHl0ZXN0IOaMiemFjee9ruWIhuaUr++8m3ZlcmlmeSDmmK8gY2xpIOWRveS7pOOAgeS4jeWcqCBjb3JlPC90ZXh0PgogIDwvZz4KCiAgPGxpbmUgeDE9IjYyMCIgeTE9IjM2NCIgeDI9IjYyMCIgeTI9IjM3NCIgc3Ryb2tlPSIjOGI5NDllIiBzdHJva2Utd2lkdGg9IjEuNCIgIG1hcmtlci1lbmQ9InVybCgjYXJyb3cpIi8+CgogIDxnPgogICAgPHJlY3QgeD0iNjAiIHk9IjM3NiIgd2lkdGg9IjExMjAiIGhlaWdodD0iNjIiIHJ4PSI4IiBmaWxsPSIjZmZmZmZmIiBzdHJva2U9IiNjOWQxZDkiIHN0cm9rZS13aWR0aD0iMS4zIi8+CiAgICA8dGV4dCB4PSI2MjAuMCIgeT0iMzk4LjAiIHRleHQtYW5jaG9yPSJtaWRkbGUiIGZvbnQtc2l6ZT0iMTUiIGZvbnQtd2VpZ2h0PSI2MDAiIGZpbGw9IiMxZjZmZWIiPuKRoiB0ZW1wbGF0ZXMgwrcgYWF0cHkvdGVtcGxhdGVzLzwvdGV4dD4KICAgIDx0ZXh0IHg9IjYyMC4wIiB5PSI0MTYuMCIgdGV4dC1hbmNob3I9Im1pZGRsZSIgZm9udC1zaXplPSIxMi41IiBmaWxsPSIjNTc2MDZhIj5ldmlkZW5jZS5weSDCtyBldmlkZW5jZS50c++8mmdlbiDljp/moLfmi7fov5vpobnnm67nmoTor4Hmja7lsYLvvIjlhpnnm5jliY3ohLHmlY/vvJtOb2RlIOWOn+Wni+S6i+S7tui+ueeVjOingSBON++8iTwvdGV4dD4KICA8L2c+CgogIDxsaW5lIHgxPSI2MjAiIHkxPSI0NDAiIHgyPSI2MjAiIHkyPSI0NTAiIHN0cm9rZT0iIzhiOTQ5ZSIgc3Ryb2tlLXdpZHRoPSIxLjQiICBtYXJrZXItZW5kPSJ1cmwoI2Fycm93KSIvPgoKICA8Zz4KICAgIDxyZWN0IHg9IjYwIiB5PSI0NTIiIHdpZHRoPSIxMTIwIiBoZWlnaHQ9IjYyIiByeD0iOCIgZmlsbD0iI2ZmZmZmZiIgc3Ryb2tlPSIjYzlkMWQ5IiBzdHJva2Utd2lkdGg9IjEuMyIvPgogICAgPHRleHQgeD0iNjIwLjAiIHk9IjQ3NC4wIiB0ZXh0LWFuY2hvcj0ibWlkZGxlIiBmb250LXNpemU9IjE1IiBmb250LXdlaWdodD0iNjAwIiBmaWxsPSIjMWY2ZmViIj7ikaMgc2NhZmZvbGQgwrcgaW5pdC5weSDlhoXogZTmqKHmnb8gKyDku5PlupPmoLkgc2NhZmZvbGQvPC90ZXh0PgogICAgPHRleHQgeD0iNjIwLjAiIHk9IjQ5Mi4wIiB0ZXh0LWFuY2hvcj0ibWlkZGxlIiBmb250LXNpemU9IjEyLjUiIGZpbGw9IiM1NzYwNmEiPuWPr+i3kSBkZW1vIOW3peeoi++8jOmqjOaUtueUqO+8m+S4jemaj+WuieijheS6p+eJqeWIhuWPkTwvdGV4dD4KICA8L2c+CgogIDxsaW5lIHgxPSI2MjAiIHkxPSI1MTYiIHgyPSI2MjAiIHkyPSI1MjYiIHN0cm9rZT0iIzhiOTQ5ZSIgc3Ryb2tlLXdpZHRoPSIxLjQiICBtYXJrZXItZW5kPSJ1cmwoI2Fycm93KSIvPgoKICA8Zz4KICAgIDxyZWN0IHg9IjYwIiB5PSI1MjgiIHdpZHRoPSIxMTIwIiBoZWlnaHQ9IjYyIiByeD0iOCIgZmlsbD0iI2ZmZmZmZiIgc3Ryb2tlPSIjYzlkMWQ5IiBzdHJva2Utd2lkdGg9IjEuMyIvPgogICAgPHRleHQgeD0iNjIwLjAiIHk9IjU1MC4wIiB0ZXh0LWFuY2hvcj0ibWlkZGxlIiBmb250LXNpemU9IjE1IiBmb250LXdlaWdodD0iNjAwIiBmaWxsPSIjMWY2ZmViIj7ikaQgdGVzdHMtcHkgwrcg56a757q/5rWL6K+VPC90ZXh0PgogICAgPHRleHQgeD0iNjIwLjAiIHk9IjU2OC4wIiB0ZXh0LWFuY2hvcj0ibWlkZGxlIiBmb250LXNpemU9IjEyLjUiIGZpbGw9IiM1NzYwNmEiPjI2IOS4qua1i+ivleaWh+S7tiAvIDg0NSDpobkgdW5pdHRlc3TvvIjku47ku5PlupPmtL7nlJ/vvInvvJvkuI3norDnvZHnu5zkuI7mtY/op4jlmag8L3RleHQ+CiAgPC9nPgo8dGV4dCB4PSI2MCIgeT0iNjIyIiBmb250LXNpemU9IjEzIiBmaWxsPSIjNTc2MDZhIiB0ZXh0LWFuY2hvcj0ic3RhcnQiIGZvbnQtd2VpZ2h0PSI2MDAiPuS6p+eJqe+8iOiwgeWGmeiwgei0n+i0o++8my5hYXQvIOS4jiB0ZXN0LXJlcG9ydC8g5LiN6L+b54mI5pys5bqT77yJPC90ZXh0PgoKICA8Zz4KICAgIDxyZWN0IHg9IjYwIiB5PSI2MzYiIHdpZHRoPSIyNzEiIGhlaWdodD0iNjQiIHJ4PSI4IiBmaWxsPSIjZjZmOGZhIiBzdHJva2U9IiNjOWQxZDkiIHN0cm9rZS13aWR0aD0iMS4zIi8+CiAgICA8dGV4dCB4PSIxOTUuNSIgeT0iNjU4LjgiIHRleHQtYW5jaG9yPSJtaWRkbGUiIGZvbnQtc2l6ZT0iMTQiIGZvbnQtd2VpZ2h0PSI2MDAiIGZpbGw9IiMxZjIzMjgiPi5hYXQvZmFjdHMvKi5qc29uPC90ZXh0PgogICAgPHRleHQgeD0iMTk1LjUiIHk9IjY3Ni44IiB0ZXh0LWFuY2hvcj0ibWlkZGxlIiBmb250LXNpemU9IjEyIiBmaWxsPSIjNTc2MDZhIj5yZWNvbu+8muW4pue8luWPt+eahOmUmueCue+8iGZhY3Rz77yJPC90ZXh0PgogIDwvZz4KCiAgPGc+CiAgICA8cmVjdCB4PSIzNDMiIHk9IjYzNiIgd2lkdGg9IjI3MSIgaGVpZ2h0PSI2NCIgcng9IjgiIGZpbGw9IiNmNmY4ZmEiIHN0cm9rZT0iI2M5ZDFkOSIgc3Ryb2tlLXdpZHRoPSIxLjMiLz4KICAgIDx0ZXh0IHg9IjQ3OC41IiB5PSI2NTguOCIgdGV4dC1hbmNob3I9Im1pZGRsZSIgZm9udC1zaXplPSIxNCIgZm9udC13ZWlnaHQ9IjYwMCIgZmlsbD0iIzFmMjMyOCI+cGxhbi5qc29uPC90ZXh0PgogICAgPHRleHQgeD0iNDc4LjUiIHk9IjY3Ni44IiB0ZXh0LWFuY2hvcj0ibWlkZGxlIiBmb250LXNpemU9IjEyIiBmaWxsPSIjNTc2MDZhIj7kurrnoa7orqTvvJrmtYvku4DkuYjvvIjllK/kuIDnnJ/nm7jvvIk8L3RleHQ+CiAgPC9nPgoKICA8Zz4KICAgIDxyZWN0IHg9IjYyNiIgeT0iNjM2IiB3aWR0aD0iMjcxIiBoZWlnaHQ9IjY0IiByeD0iOCIgZmlsbD0iI2Y2ZjhmYSIgc3Ryb2tlPSIjYzlkMWQ5IiBzdHJva2Utd2lkdGg9IjEuMyIvPgogICAgPHRleHQgeD0iNzYxLjUiIHk9IjY1OC44IiB0ZXh0LWFuY2hvcj0ibWlkZGxlIiBmb250LXNpemU9IjE0IiBmb250LXdlaWdodD0iNjAwIiBmaWxsPSIjMWYyMzI4Ij50ZXN0cy8gwrcgc3VwcG9ydC88L3RleHQ+CiAgICA8dGV4dCB4PSI3NjEuNSIgeT0iNjc2LjgiIHRleHQtYW5jaG9yPSJtaWRkbGUiIGZvbnQtc2l6ZT0iMTIiIGZpbGw9IiM1NzYwNmEiPmdlbu+8mueUn+aIkOeJqe+8jOS4jeiuuOaJi+aUuTwvdGV4dD4KICA8L2c+CgogIDxnPgogICAgPHJlY3QgeD0iOTA5IiB5PSI2MzYiIHdpZHRoPSIyNzEiIGhlaWdodD0iNjQiIHJ4PSI4IiBmaWxsPSIjZjZmOGZhIiBzdHJva2U9IiNjOWQxZDkiIHN0cm9rZS13aWR0aD0iMS4zIi8+CiAgICA8dGV4dCB4PSIxMDQ0LjUiIHk9IjY1OC44IiB0ZXh0LWFuY2hvcj0ibWlkZGxlIiBmb250LXNpemU9IjE0IiBmb250LXdlaWdodD0iNjAwIiBmaWxsPSIjMWYyMzI4Ij50ZXN0LXJlcG9ydC88L3RleHQ+CiAgICA8dGV4dCB4PSIxMDQ0LjUiIHk9IjY3Ni44IiB0ZXh0LWFuY2hvcj0ibWlkZGxlIiBmb250LXNpemU9IjEyIiBmaWxsPSIjNTc2MDZhIj5yZXBvcnTvvJrkuInmrrXlvI/miqXlkYogKyDor4Hmja48L3RleHQ+CiAgPC9nPgo8dGV4dCB4PSI2MCIgeT0iNzMwIiBmb250LXNpemU9IjEyLjUiIGZpbGw9IiM1NzYwNmEiIHRleHQtYW5jaG9yPSJzdGFydCIgZm9udC13ZWlnaHQ9IjQwMCI+5Lik5p2h5omn6KGM6Lev5b6E77yacnVubmVyLmtpbmQ9cGxheXdyaWdodC1ub2Rl77yI6buY6K6k77yJLyBweXRlc3TvvJvkuKTnp43mtY/op4jlmajpqbHliqjvvJpicm93c2VyLmRyaXZlcj1jbGnvvIjpu5jorqTvvIkvIHB5dGVzdOOAgjwvdGV4dD4KPHRleHQgeD0iNjAiIHk9Ijc1NCIgZm9udC1zaXplPSIxMi41IiBmaWxsPSIjNTc2MDZhIiB0ZXh0LWFuY2hvcj0ic3RhcnQiIGZvbnQtd2VpZ2h0PSI0MDAiPuW9k+WJjeWunueOsO+8muWNleagiOaMiemFjee9ruWIhuaUr++8m2NvcmUvY2xpIOS7jeebtOaOpeS9v+eUqCBwbGF5d3JpZ2h0IC8gbmV0IC8gc3VicHJvY2Vzc++8iGNvcmXvvJphbm5vdGF0ZSDCtyBjbGlkcml2ZXIgwrcgbmV0IMK3IG5vZGVfcnVubmVy77ybY2xp77yacmVjb24gwrcgcnVuIMK3IGRvY3Rvcu+8ie+8m+aXoOeLrOeri+mAgumFjeWZqOWxgu+8m+aXoOWklumDqOe7k+aehOaWh+S7tuOAgjwvdGV4dD4KPHRleHQgeD0iNjAiIHk9Ijc3OCIgZm9udC1zaXplPSIxMiIgZmlsbD0iIzU3NjA2YSIgdGV4dC1hbmNob3I9InN0YXJ0IiBmb250LXdlaWdodD0iNDAwIj7kuovlrp7mupDvvJpkb2NzLzAwLUFSQ0hJVEVDVFVSRS5tZO+8iOS6lOWxgiAvIOecn+Wunui+ueeVjO+8icK3IGRvY3MvMDgtSU1QTEVNRU5UQVRJT04ubWTvvIjnm67lvZUgLyDmqKHlnZcgLyDmlbDmja7mtYHvvInCtyBkb2NzLzA1LUFEQVBURVJTLm1k77yI5o2i5qCI5riF5Y2V77yJPC90ZXh0Pgo8dGV4dCB4PSI2MCIgeT0iODA2IiBmb250LXNpemU9IjEyIiBmaWxsPSIjNTc2MDZhIiB0ZXh0LWFuY2hvcj0ic3RhcnQiIGZvbnQtd2VpZ2h0PSI0MDAiPnYwLjkuMTIgwrcgMjIg5ZG95LukIMK3IDg0NSDmtYvor5UgwrcgMjYg5Liq5rWL6K+V5paH5Lu2IMK3IOWbvua6kCB0b29scy9yZW5kZXJfYXJjaC5weTwvdGV4dD4KPC9zdmc+" alt="分层架构图"></div>
+    <div class="grid2" style="grid-template-columns:1.18fr .82fr;gap:20px;align-items:start">
+      <div class="archstack" style="gap:7px">
+        <div class="archlayer" style="padding:8px 12px"><div class="al-label">模型 / 人与计划</div><div class="al-main" style="font-size:13px">AI agent + 人：决定测什么、用哪个锚点、期望什么；<b style="color:#fff">plan.json</b> 与 <b style="color:#fff">decisions</b> 留痕；不手写 locator。</div></div>
+        <div class="archlayer" style="padding:8px 12px"><div class="al-label">CLI 命令层</div><div class="al-main" style="font-size:13px"><b style="color:#fff">22 个命令</b>：session / init / doctor / install / ingest / login / recon / do / plan / decide / gen / verify / run / smoke / pipeline / triage / report / replay / log / assets / status / version；参数白名单。</div></div>
+        <div class="archlayer" style="padding:8px 12px"><div class="al-label">核心引擎</div><div class="al-main" style="font-size:13px">config / facts / anchors / plan / ingest / gen / run / report / assets / compare / audit / redact；确定性逻辑与契约都在这里。</div></div>
+        <div class="archlayer" style="padding:8px 12px"><div class="al-label">执行与证据</div><div class="al-main" style="font-size:13px">Node（默认）或 Python pytest 执行器；系统 Chrome / Edge；截图 / console / XHR / trace；审计日志；results.json。</div></div>
+        <div class="archlayer" style="padding:8px 12px"><div class="al-label">交付与资产</div><div class="al-main" style="font-size:13px">md / html / xlsx / standalone 报告；白名单资产目录；离线 Windows 包（Node 依赖 + 13 个 Python 栈 wheels）。</div></div>
+        <div class="archnote">五层实际结构；依赖只能向下；模型只做决策，命令负责执行与留痕；唯一实现 aatpy/（Python 3.10+），核心零依赖。</div>
+      </div>
       <div>
-        <div class="card soft" style="margin-bottom:7px;padding:13px 16px"><div class="num">输入 / 会话</div><p style="font-size:14px">Excel/Word、配置、会话、登录态；<b>凭据与运行产物不进资产</b>。</p></div>
-        <div class="card soft" style="margin-bottom:7px;padding:13px 16px"><div class="num">计划与事实</div><p style="font-size:14px">plan/decisions/facts/anchors：可读、可 diff、可审计；anchor 摘要用于防漂移。</p></div>
-        <div class="card soft" style="margin-bottom:7px;padding:13px 16px"><div class="num">生成与执行</div><p style="font-size:14px">gen/verify/run/smoke/pipeline：两执行器、同一套断言与退出码语义。</p></div>
-        <div class="card soft" style="padding:13px 16px"><div class="num">证据与报告</div><p style="font-size:14px">截图/事件流/trace → 归因 → md/html/xlsx/standalone；来源标记与 compare。</p></div>
+        <div class="card soft" style="margin-bottom:8px;padding:13px 16px"><div class="num">输入 / 会话</div><p style="font-size:14px">Excel/Word、配置、会话、登录态；<b>凭据与运行产物不进资产</b>。</p></div>
+        <div class="card soft" style="margin-bottom:8px;padding:13px 16px"><div class="num">计划与事实</div><p style="font-size:14px">plan/decisions/facts/anchors：可读、可 diff、可审计；anchor 摘要用于防漂移。</p></div>
+        <div class="card soft" style="margin-bottom:8px;padding:13px 16px"><div class="num">生成与执行</div><p style="font-size:14px">gen/verify/run/smoke/pipeline：两执行器、同一套断言与退出码语义。</p></div>
+        <div class="card soft" style="margin-bottom:8px;padding:13px 16px"><div class="num">证据与报告</div><p style="font-size:14px">截图/事件流/trace → 归因 → md/html/xlsx/standalone；来源标记与 compare。</p></div>
       </div>
     </div>
     <div class="footnote">唯一实现 aatpy/（Python 3.10+）；核心零依赖；Node 默认栈与可选 Python 栈；docs/00、docs/08、G5 架构图同源。</div>
   </div>
-  <aside class="notes-data">架构一句话：确定性都在命令层，模型只在计划/决策点提供判断。这张分层图说明输入、计划与事实、生成执行、证据报告之间的边界；安全上，凭据与运行产物永远不进入资产。</aside>
+  <aside class="notes-data">架构一句话：确定性都在命令层，模型只在计划/决策点提供判断。五层从上到下：模型/计划、CLI、核心引擎、执行与证据、交付与资产；依赖只能向下。安全上，凭据与运行产物永远不进入资产。</aside>
 </section>
 
 <!-- 7 -->
@@ -377,7 +387,7 @@ order.assets/
     <div class="grid2" style="grid-template-columns:1.05fr .95fr;gap:22px">
       <div class="card soft">
         <h3>自动化测试规模：567 → 845</h3>
-        <div class="chart" style="height:190px">
+        <div class="chart" style="height:168px">
           <div class="bar"><div class="v">567</div><div class="col" style="height:32%"></div><div class="l">12/14</div></div>
           <div class="bar"><div class="v">592</div><div class="col" style="height:36%"></div><div class="l">003</div></div>
           <div class="bar"><div class="v">618</div><div class="col" style="height:41%"></div><div class="l">005</div></div>
@@ -391,9 +401,9 @@ order.assets/
         <div class="legend">单位：unittest 数量；26 个测试文件；离线可跑，不依赖真实浏览器/Node。</div>
       </div>
       <div>
-        <div class="card" style="margin-bottom:7px;padding:13px 16px"><div class="num">流程闸门</div><p style="font-size:14px">每个 Mission：DEDUP → 产品简报 → Packet/DECISION/VERIFY-PLAN → Code Review → CI → DOC-SYNC → FINAL-REVIEW → 合并 → FLOW-REVIEW；今晚 008/009 全部走完（007 为前夜）。</p></div>
-        <div class="card" style="margin-bottom:7px;padding:13px 16px"><div class="num">安全闸门</div><p style="font-size:14px">002 泄漏矩阵（canary / 误报负例 / 正常登录）；凭据拒绝与脱敏；006/007 门禁按适用性执行；0.9.13 的 002 scan 0 canary。</p></div>
-        <div class="card" style="margin-bottom:7px;padding:13px 16px"><div class="num">一致性闸门</div><p style="font-size:14px">check.py / check_docs / check_drift / check_labels；G5 架构图与 22 命令/845 测试/26 文件同源；008 DECISION-002 单源对账（版本、计数、错误码、profile）。</p></div>
+        <div class="card" style="margin-bottom:6px;padding:11px 15px"><div class="num">流程闸门</div><p style="font-size:13.2px">每个 Mission：DEDUP → 产品简报 → Packet/DECISION/VERIFY-PLAN → Code Review → CI → DOC-SYNC → FINAL-REVIEW → 合并 → FLOW-REVIEW；今晚 008/009 全部走完（007 为前夜）。</p></div>
+        <div class="card" style="margin-bottom:6px;padding:11px 15px"><div class="num">安全闸门</div><p style="font-size:13.2px">002 泄漏矩阵（canary / 误报负例 / 正常登录）；凭据拒绝与脱敏；006/007 门禁按适用性执行；0.9.13 的 002 scan 0 canary。</p></div>
+        <div class="card" style="margin-bottom:6px;padding:11px 15px"><div class="num">一致性闸门</div><p style="font-size:13.2px">check.py / check_docs / check_drift / check_labels；G5 架构图与 22 命令/845 测试/26 文件同源；008 DECISION-002 单源对账（版本、计数、错误码、profile）。</p></div>
         <div class="pills"><span class="pill teal">CI 离线 checks</span><span class="pill teal">0.9.10/0.9.12 回归</span><span class="pill teal">008/009 回归</span><span class="pill teal">G5 视觉复核</span></div>
       </div>
     </div>
@@ -425,10 +435,10 @@ order.assets/
     <div class="grid4" style="margin-top:18px">
       <div class="stat"><div class="big" style="font-size:34px;color:var(--teal)">13</div><div class="lbl">Python 栈 wheels</div><div class="sub">win_amd64；默认 Node 不变</div></div>
       <div class="stat"><div class="big" style="font-size:34px;color:var(--teal)">0</div><div class="lbl">资产导出 canary 命中</div><div class="sub">正常登录可导出；夹带凭据拒绝</div></div>
-      <div class="stat"><div class="big" style="font-size:34px;color:var(--teal)">36</div><div class="lbl">个已发布版本</div><div class="sub">最新 0.9.13；离线包随 Release</div></div>
+      <div class="stat"><div class="big" style="font-size:34px;color:var(--teal)">36</div><div class="lbl">个已发布版本</div><div class="sub">最新 0.9.13；离线包随发布资产</div></div>
       <div class="stat"><div class="big" style="font-size:34px;color:var(--amber)">T14</div><div class="lbl">真机/环境残差</div><div class="sub">Windows / 真 Chrome / 真实耗时</div></div>
     </div>
-    <div class="footnote">仓库无凭据与历史改写；离线包资产在 GitHub Release；本地构建/检查用 nvm Node v20（系统 Homebrew node 26 损坏为环境问题）。</div>
+    <div class="footnote">仓库无凭据与历史改写；离线包资产在 发布资产；本地构建/检查用 nvm Node v20（系统 Homebrew node 26 损坏为环境问题）。</div>
   </div>
   <aside class="notes-data">企业落地两块：安全（凭据不落盘、资产白名单/硬拒、脱敏、泄漏矩阵；边界如实，raw/trace等 residual 不宣称全自动脱敏）；离线交付（默认 Node 栈不变，内置 13 个 Python wheels + 可选 install-python，check_dist/check_install 挡缺件）。真机/Windows/真实耗时是 T14，需要目标机复跑。</aside>
 </section>
@@ -447,7 +457,7 @@ order.assets/
       <tr><td>防错</td><td>页面改版后旧锚点可能静默错位</td><td>anchor 摘要失配<span class="good">直接拦</span>；lock 校验计划 hash</td></tr>
       <tr><td>仍需人工</td><td>登录验证码；首轮探索</td><td><b>仍需 login + 验证码</b>；真实耗时收益待 T14 目标机验证（不编造）</td></tr>
     </table>
-    <div class="footnote">基线数据来自 2026-12-16 真实反馈（docs/12）；0.9.13 的收益只列“已可测/已实现”的改进，真实性能收益与真机结果留给 T14 验收。</div>
+    <div class="footnote">基线数据来自真实复跑反馈（docs/12）；0.9.13 的收益只列“已可测/已实现”的改进，真实性能收益与真机结果留给 T14 验收。</div>
   </div>
   <aside class="notes-data">用真实案例讲价值：过去探索 13 页 4–5 分钟、每页 66–68 锚点、recon 占命令耗时约一半；复跑靠手工拷贝；报告说不清来源。0.9.13 后批量+过滤、资产目录、来源/compare、锚点守卫；但登录验证码仍需人工，真实耗时收益等 T14 验证，不编造。</aside>
 </section>
@@ -485,7 +495,7 @@ order.assets/
     </div>
     <div class="quote" style="margin-top:28px;border-color:#34d399;color:#ecfdf5;font-size:26px">模型做决策，命令负责执行与留痕。</div>
   </div>
-  <div class="footnote" style="color:#94a3b8">谢谢 · 附件：22 命令一览、仓库与 Release 链接在下一页 · 汇报日期 2026-12-17</div>
+  <div class="footnote" style="color:#94a3b8">谢谢 · 附件：22 命令一览与发布信息见下一页</div>
   <aside class="notes-data">收尾要三个支持：认可 0.9.13 作为当前稳定版本；安排一个真实试点和 Windows/Chrome 目标机完成 T14；批准 #141 进入下一迭代。最后强调分工：模型做决策，命令负责执行与留痕。</aside>
 </section>
 
@@ -501,10 +511,10 @@ order.assets/
       <div><b>plan</b> draft/fill/lint/lock</div><div><b>decide</b> 决策留痕</div><div><b>gen</b> 生成用例</div><div><b>verify</b> 生成物校验</div>
       <div><b>run</b> 执行并归一结果</div><div><b>smoke</b> 页面清单冒烟</div><div><b>pipeline</b> 一条命令编排</div><div><b>triage</b> 失败归因</div>
       <div><b>report</b> 报告/闸门/compare</div><div><b>replay</b> trace 回放</div><div><b>log</b> 审计日志</div><div><b>assets</b> 导出/导入/校验</div>
-      <div><b>status</b> 进度/下一步</div><div><b>version</b> 版本/命令</div><div style="background:#eff6ff;border-color:#bfdbfe"><b>22 命令</b> · 81 参数</div><div style="background:#f0fdfa;border-color:#99f6e4"><b>845 tests</b> · 26 文件</div>
+      <div><b>status</b> 进度/下一步</div><div><b>version</b> 版本/命令</div><div style="background:rgba(59,130,246,.18);border-color:rgba(96,165,250,.45)"><b>22 命令</b> · 81 参数</div><div style="background:rgba(20,184,166,.16);border-color:rgba(45,212,191,.42)"><b>845 tests</b> · 26 文件</div>
     </div>
     <div class="grid2" style="margin-top:18px">
-      <div class="card soft"><h3>仓库与发布</h3><p>github.com/OOOm/agent-auto-test<br>当前版本 0.9.13（tag + GitHub Release + 离线包）；文档入口：README、docs/09-USAGE、docs/02-CLI-CONTRACT。</p></div>
+      <div class="card soft"><h3>仓库与发布</h3><p><br>当前版本 0.9.13（tag + 内部发布 + 离线包）；文档入口：README、docs/09-USAGE、docs/02-CLI-CONTRACT。</p></div>
       <div class="card soft"><h3>一眼记住的三件事</h3><p>① plan 先行、hash 冻结；② 锚点制 + 证据链；③ 探索加速 + 资产复用；<b>未验证项不写成已验证</b>。</p></div>
     </div>
     <div class="footnote">命令参数与退出码以 docs/02 为准；本页用于汇报索引，不替代契约文档。</div>
