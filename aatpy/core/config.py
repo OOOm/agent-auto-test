@@ -11,22 +11,49 @@ DEFAULTS = {
     "runner": {"kind": "playwright-node", "testDir": "tests", "options": {}},
     "report": {"kind": "markdown", "outDir": "test-report"},
     "guards": {"maxP0": 8},
-    "evidence": {"shotWaitMs": 3000},
+    "evidence": {"shotWaitMs": 3000, "shotStabilize": "load+frames", "shotFullPage": True},
 }
+
+
+def _evidence_cfg(config: dict | None) -> dict:
+    ev = (config or {}).get("evidence") if isinstance(config, dict) else None
+    return ev if isinstance(ev, dict) else {}
 
 
 def shot_wait_ms(config: dict | None) -> int:
     """截图前等待预算（ms）：`evidence.shotWaitMs`，旧配置缺该键时回退 3000。
 
     0 或非法值归一成 0（跳过等待）；由执行器透传成 `AAT_SHOT_WAIT_MS`。
+    兼容 `shotReadyTimeoutMs`（0.8.1 变更说明里的键名）作别名。
     """
-    evidence = (config or {}).get("evidence") if isinstance(config, dict) else None
+    ev = _evidence_cfg(config)
     default = DEFAULTS["evidence"]["shotWaitMs"]
-    raw = evidence.get("shotWaitMs", default) if isinstance(evidence, dict) else default
+    raw = ev.get("shotWaitMs", ev.get("shotReadyTimeoutMs", default))
     try:
         return max(0, int(raw))
     except (TypeError, ValueError):
         return 0
+
+
+def shot_stabilize(config: dict | None) -> str:
+    """截图前稳定等待策略：`off` / `load` / `load+frames`（默认）。非法值回退默认。"""
+    raw = _evidence_cfg(config).get("shotStabilize", DEFAULTS["evidence"]["shotStabilize"])
+    return raw if raw in ("off", "load", "load+frames") else DEFAULTS["evidence"]["shotStabilize"]
+
+
+def shot_full_page(config: dict | None) -> bool:
+    """是否整页截图（`evidence.shotFullPage`，默认 true；iframe 页面整页效果不好时可 false）。"""
+    raw = _evidence_cfg(config).get("shotFullPage", DEFAULTS["evidence"]["shotFullPage"])
+    if isinstance(raw, str):
+        return raw.strip().lower() not in ("false", "0", "no", "off")
+    return bool(raw)
+
+
+def shot_env(config: dict | None) -> dict:
+    """evidence 配置 → 截图层环境变量（pytest / Node 两套执行器共用同一份，不各写一套）。"""
+    return {"AAT_SHOT_WAIT_MS": str(shot_wait_ms(config)),
+            "AAT_SHOT_STABILIZE": shot_stabilize(config),
+            "AAT_SHOT_FULL_PAGE": "true" if shot_full_page(config) else "false"}
 
 
 def _merge(base: dict, over: dict) -> dict:

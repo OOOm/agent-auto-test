@@ -12,7 +12,7 @@ import sys
 import time
 from pathlib import Path
 
-from aatpy.core.config import shot_wait_ms
+from aatpy.core.config import shot_env
 from aatpy.core.errors import env
 from aatpy.core.runner import collect_traces
 from aatpy.core.triage import strip_ansi
@@ -139,7 +139,7 @@ def run_node(root: Path, run_dir: Path, config: dict, timeout: int = 1800,
         "AAT_SHOTS_DIR": str(shots),
         "AAT_EVIDENCE_DIR": str(events),
         "AAT_BROWSER_CHANNEL": (config.get("browser") or {}).get("channel", "chrome"),
-        "AAT_SHOT_WAIT_MS": str(shot_wait_ms(config)),
+        **shot_env(config),
     }
     _ensure_node_modules(root)
     test_cli = root / "node_modules" / "@playwright" / "test" / "cli.js"

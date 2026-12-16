@@ -45,6 +45,8 @@ class ShotWaitTest(unittest.TestCase):
         self.assertEqual(shot_wait_ms({"evidence": {"shotWaitMs": 1500}}), 1500)
         self.assertEqual(shot_wait_ms({"evidence": {"shotWaitMs": 0}}), 0)
         self.assertEqual(shot_wait_ms({"evidence": {"shotWaitMs": "abc"}}), 0)
+        self.assertEqual(shot_wait_ms({"evidence": {"shotReadyTimeoutMs": 1500}}), 1500,
+                         "兼容 0.8.1 的 shotReadyTimeoutMs 别名")
         with tempfile.TemporaryDirectory() as d:
             root = Path(d)
             (root / ".aat").mkdir()
@@ -52,14 +54,33 @@ class ShotWaitTest(unittest.TestCase):
                 json.dumps({"evidence": {"shotWaitMs": 2500}}), encoding="utf-8")
             self.assertEqual(shot_wait_ms(load_config(root)), 2500)
 
+    def test_shot_stabilize_fullpage_and_env(self):
+        from aatpy.core.config import DEFAULTS, shot_env, shot_stabilize, shot_full_page
+        self.assertEqual(DEFAULTS["evidence"]["shotStabilize"], "load+frames")
+        self.assertIs(DEFAULTS["evidence"]["shotFullPage"], True)
+        self.assertEqual(shot_stabilize({}), "load+frames")
+        self.assertEqual(shot_stabilize({"evidence": {"shotStabilize": "off"}}), "off")
+        self.assertEqual(shot_stabilize({"evidence": {"shotStabilize": "load"}}), "load")
+        self.assertEqual(shot_stabilize({"evidence": {"shotStabilize": "bogus"}}), "load+frames")
+        self.assertTrue(shot_full_page({}))
+        self.assertFalse(shot_full_page({"evidence": {"shotFullPage": False}}))
+        self.assertFalse(shot_full_page({"evidence": {"shotFullPage": "false"}}))
+        env = shot_env({"evidence": {"shotWaitMs": 1200, "shotStabilize": "off", "shotFullPage": False}})
+        self.assertEqual(env, {"AAT_SHOT_WAIT_MS": "1200", "AAT_SHOT_STABILIZE": "off",
+                               "AAT_SHOT_FULL_PAGE": "false"})
+
     def test_templates_wait_before_screenshot(self):
         base = Path(__file__).resolve().parents[1] / "aatpy" / "templates"
         py = (base / "evidence.py").read_text(encoding="utf-8")
         ts = (base / "evidence.ts").read_text(encoding="utf-8")
-        for token in ("AAT_SHOT_WAIT_MS", "wait_for_load_state", "innerText", "_wait_page_ready"):
+        for token in ("AAT_SHOT_WAIT_MS", "AAT_SHOT_STABILIZE", "AAT_SHOT_FULL_PAGE",
+                      "wait_for_load_state", "innerText", "_wait_page_ready"):
             self.assertIn(token, py)
-        for token in ("AAT_SHOT_WAIT_MS", "waitForLoadState", "innerText", "waitPageReady"):
+        for token in ("AAT_SHOT_WAIT_MS", "AAT_SHOT_STABILIZE", "AAT_SHOT_FULL_PAGE",
+                      "waitForLoadState", "innerText", "waitPageReady"):
             self.assertIn(token, ts)
+        self.assertIn('full_page=os.environ.get("AAT_SHOT_FULL_PAGE", "true") != "false"', py)
+        self.assertIn("fullPage: process.env.AAT_SHOT_FULL_PAGE !== 'false'", ts)
         self.assertNotIn("networkidle", py, "verify 禁用词 networkidle 不能出现在生成物里")
         self.assertNotIn("networkidle", ts)
         self.assertLess(py.index("_wait_page_ready(page, _shot_wait_ms())"),

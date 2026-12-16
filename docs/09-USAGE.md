@@ -248,6 +248,25 @@ aatpy.cmd login --url <登录页> --session login \
 > Windows OCR 实测直接返回空。多模态模型读图更准，也少一个依赖。
 > 读不清时再问用户。
 
+## 截图稳定性（v0.9.5 起）
+
+每一步 `shot()` 截图前会先做一次轻量等待（默认最多 3 秒，**超时照常截图、不打断用例**）：
+
+1. 等 `load`；
+2. 再等非主 iframe 的 `load`；
+3. 等 DOM 稳定（body 有可见文本、且「文本长度 + 节点数」连续几次不变）—— SPA 首屏 / iframe 页面常在这一步补齐，避免截到白屏。
+
+在项目 `.aat/config.json` 里可调：
+
+| 键 | 默认 | 说明 |
+|---|---|---|
+| `evidence.shotWaitMs` | `3000` | 等待预算（ms）；0 = 不等待。兼容 0.8.1 的别名 `shotReadyTimeoutMs` |
+| `evidence.shotStabilize` | `load+frames` | `off` 不等待 / `load` 只等 load / `load+frames` 再等 iframe 与 DOM 稳定 |
+| `evidence.shotFullPage` | `true` | 整页截图；iframe 页整页效果不好时可设 `false` |
+
+`run` 把这三个值透传成 `AAT_SHOT_WAIT_MS` / `AAT_SHOT_STABILIZE` / `AAT_SHOT_FULL_PAGE` 给 Python / Node 两套执行器（行为一致）。
+注意：生成物里不能出现 `wait_for_timeout` / `networkidle` / `.catch(`（`verify` 会拦）；改模板后要 `aatpy gen --force` 重新生成。
+
 ## 浏览器会话与弹窗：跨命令续用（不用手工 CLI）
 
 `do` / `login` / `recon` 默认共用命名会话 `default`（`--session <名>` 或 `.aat/config.json` 的 `browser.cliSession` 可改）。同一 `--session` 的命令接同一个浏览器；**成功与失败都不隐式关闭**，所以出错后下一步还能继续。
@@ -397,4 +416,4 @@ aatpy.cmd pipeline --check                :: 一条命令：gen → verify → r
 
 退出码：`0` 通过 · `1` 内容不达标 · `2` 用法错 · `3` 环境问题 · `4` 需要人工（`login` 的待验证码 `human.captcha-required` / 登录超时 `human.login-timeout`）。
 
-> 最后核对：v0.9.5 · 2026-12-16 · 对应 aatpy 21 命令 / 699 测试
+> 最后核对：v0.9.6 · 2026-12-16 · 对应 aatpy 21 命令 / 700 测试

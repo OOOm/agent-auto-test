@@ -37,7 +37,8 @@ function shotWaitMs(): number {
  * 立刻截图会得到白屏（v0.9.3 实测 CASE-01「断言前」截图）。
  */
 async function waitPageReady(page: Page, budgetMs: number): Promise<void> {
-  if (budgetMs <= 0) return;
+  const stabilize = process.env.AAT_SHOT_STABILIZE ?? 'load+frames';
+  if (budgetMs <= 0 || stabilize === 'off') return;
   const deadline = Date.now() + budgetMs;
   const left = (): number => Math.max(0, deadline - Date.now());
   try {
@@ -45,6 +46,7 @@ async function waitPageReady(page: Page, budgetMs: number): Promise<void> {
   } catch {
     // 等不到就算了
   }
+  if (stabilize === 'load') return;
   try {
     for (const frame of page.frames()) {
       if (frame === page.mainFrame()) continue;
@@ -92,7 +94,8 @@ export async function shot(page: Page, caseId: string, step: number, label: stri
     seq += 1;
     const file = `${caseId}-${String(step).padStart(2, '0')}-${String(seq).padStart(3, '0')}.png`;
     await waitPageReady(page, shotWaitMs());
-    await page.screenshot({ path: join(SHOT_DIR, file), fullPage: true });
+    await page.screenshot({ path: join(SHOT_DIR, file),
+      fullPage: process.env.AAT_SHOT_FULL_PAGE !== 'false' });
     appendFileSync(join(SHOT_DIR, 'index.jsonl'),
       JSON.stringify({ schemaVersion: EVIDENCE_VERSION, caseId, step, label, file, ts: new Date().toISOString() }) + '\n');
   } catch {

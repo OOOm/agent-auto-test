@@ -116,6 +116,8 @@ class NodeFingerprintEnvTest(unittest.TestCase):
             self.assertIn("os", fp)
             self.assertNotIn("python", fp, "Node 结果不写 python")
             self.assertEqual(seen["env"].get("AAT_SHOT_WAIT_MS"), "1200")
+            self.assertEqual(seen["env"].get("AAT_SHOT_STABILIZE"), "load+frames")
+            self.assertEqual(seen["env"].get("AAT_SHOT_FULL_PAGE"), "true")
 
 
 class NodeTraceArtifactsTest(unittest.TestCase):

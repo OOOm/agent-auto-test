@@ -90,6 +90,7 @@ $ echo $?
   "runner": { "kind": "playwright-node", "testDir": "tests", "options": { "tracing": "retain-on-failure" } },
   "report": { "kind": "markdown", "outDir": "test-report" },
   "guards": { "maxP0": 8, "redactLogs": false, "forbidPatterns": ["waitForTimeout", "networkidle"] },
+  "evidence": { "shotWaitMs": 3000, "shotStabilize": "load+frames", "shotFullPage": true },
   "sources": { "columns": { "expected": ["实际结果"], "steps": ["复现步骤"] } }
 }
 ```
@@ -111,6 +112,9 @@ $ echo $?
 | `guards.maxP0` | `plan lint` | 8 | 冒烟上限 |
 | `guards.redactLogs` | `main`（建 logger 前） | `false` | `true` = 日志整体裁剪（见 [`docs/04-AUDIT-LOG.md`](04-AUDIT-LOG.md)） |
 | `guards.forbidPatterns` | `verify` | 无 | 项目自定义禁用写法，出现在生成物里 → `spec.forbidden` |
+| `evidence.shotWaitMs` | `run` → 生成的证据层 | `3000` | 截图前等待预算（ms）；0/非法=不等待。透传 `AAT_SHOT_WAIT_MS`；兼容 0.8.1 的别名 `shotReadyTimeoutMs` |
+| `evidence.shotStabilize` | 同上 | `load+frames` | `off` 不等 / `load` 只等 load / `load+frames` 再等 iframe 与 DOM 稳定。透传 `AAT_SHOT_STABILIZE` |
+| `evidence.shotFullPage` | 同上 | `true` | 是否整页截图；iframe 页面整页效果不好可设 `false`。透传 `AAT_SHOT_FULL_PAGE` |
 | `sources.columns` | `ingest` | 无 | 列名同义词覆盖 |
 
 `browser.driver` 与 `runner.kind` 都已真实生效（`driver=cli` 走 `@playwright/cli`，`runner.kind=playwright-node` 走 Node 执行器，新建工程默认就是这套组合）。`schemaVersion` / `report.kind` 仍只是声明，换栈要改代码，见 [`docs/05-ADAPTERS.md`](05-ADAPTERS.md)。
@@ -688,4 +692,4 @@ aatpy status [--json]
 9. **页面文本与执行期原始证据边界（N7 已收窄：N7-A 已修 + N7-B 保留；Owner-Agent 已接受，不豁免 R10）**：**N7-A 已洗**新 run `results.json` 的 `cases[].shotIndex[].label`（`run` 写盘前）、`report` 的 `summary.md`/`report.html` 标签（旧 dirty results 也覆盖）、复制后的 `test-report/evidence/shots/index.jsonl` 标签（旧 run 再洗；**JSON 语法坏行/非对象行/`label` 非字符串或缺失行跳过（B2）**；合法行保留其余字段；当前 run 无源 index 时旧归档 index 不自动清理（O3））；N7-A 的 URL/已知凭据清洗遵循 old-main（完整/绝对 URL 与 fill/已知值整段；相对/嵌套 URL 片段按 N8 ①/③ residual）。**N7-B 仍保留原文**：页面正文、path 段、`raw/`、`test-results/`、`trace.zip`、PNG、源 `shots/index.jsonl`、旧 `results.json`/旧 `.aat`、Node 原始 events、plan/smoke 输入及生成 `tests/` 标签；`report` 只再洗复制 events（old-main URL 规则）、summary/HTML、labels/evidence index；不迁移旧 `.aat`；`.aat/` 与 `test-report/` 外发前自审
 10. **安全扫尾（N8；final fallback：①/③ 降级 accepted residual；②/④/⑤ 保留 accepted residual）**：**① residual（old-main）**：自由文本/相对 URL（`/path?token=...`、`?token=...`、`#/route?...`、`//u:p@host/...`、裸 `path?token=...`）不自动结构遮罩（`redact_text` 仅 `https?://`；`do` click/fill/press 仅 `"://"` 提取 `url_secrets`）；**③ residual（old-main）**：嵌套 `next=`/`redirect=` 内层 userinfo/token 不递归；嵌套 scheme-less/裸 userinfo、混合编码内层 path、顶层 percent-encoded userinfo、`goto alice:secret@host/...` username 部分保留（O7）。**R1–R10 old-main 恢复**：fill/结构 known 值整段 `***`、完整/绝对 URL known 整段、R7 host/phone、R1–R9 保持；**不宣称 ①/③ 已修/“任意 URL 形态”/“应洗面 0”**。② `<3` 短值不全局替换（完整 URL 敏感参数仍结构遮罩）；④ 旧 `.aat/logs`/旧 run 不迁移（读取/复制再脱敏）；⑤ `baseUrl` 运行期透传（输出/audit/report/doctor 脱敏保持）；详见 [`docs/06-ROADMAP.md`](06-ROADMAP.md) N8；N9 不重开
 
-> 最后核对：v0.9.5 · 2026-12-16 · 对应 aatpy 21 命令 / 699 测试
+> 最后核对：v0.9.6 · 2026-12-16 · 对应 aatpy 21 命令 / 700 测试

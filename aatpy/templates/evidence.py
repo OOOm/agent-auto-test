@@ -98,10 +98,12 @@ def _shot_wait_ms() -> int:
 def _wait_page_ready(page, budget_ms: int) -> None:
     """截图前给页面一点时间：等 load → iframe load → DOM 稳定（总预算 budget_ms）。
 
+    `AAT_SHOT_STABILIZE`：`off` 不等待 / `load` 只等 load / `load+frames`（默认）再等 iframe 与 DOM 稳定。
     超时/异常一律吞掉（证据是记录不是断言）。SPA 首屏常常在 load 之后才渲染完，
-    立刻截图会得到白屏（v0.9.3 实测 CASE-01「断言前」截图）。
+    立刻截图会得到白屏（v0.9.3 实测 CASE-01「断言前」截图）；iframe 页面同理。
     """
-    if budget_ms <= 0:
+    stabilize = os.environ.get("AAT_SHOT_STABILIZE", "load+frames")
+    if budget_ms <= 0 or stabilize == "off":
         return
     deadline = time.monotonic() + budget_ms / 1000.0
 
@@ -112,6 +114,8 @@ def _wait_page_ready(page, budget_ms: int) -> None:
         page.wait_for_load_state("load", timeout=max(1, left()))
     except Exception:
         pass
+    if stabilize == "load":
+        return
     try:
         for frame in page.frames:
             if frame == page.main_frame:
@@ -155,7 +159,8 @@ def shot(page, case_id: str, step: int, label: str) -> None:
         seq = len([p for p in shots.glob(f"{case_id}-*.png")]) + 1
         name = f"{case_id}-{int(step):02d}-{seq:03d}.png"
         _wait_page_ready(page, _shot_wait_ms())
-        page.screenshot(path=str(shots / name), full_page=True)
+        page.screenshot(path=str(shots / name),
+                        full_page=os.environ.get("AAT_SHOT_FULL_PAGE", "true") != "false")
         with (shots / "index.jsonl").open("a", encoding="utf-8") as fh:
             fh.write(json.dumps({
                 "schemaVersion": EVIDENCE_VERSION, "caseId": case_id,
