@@ -10,7 +10,7 @@ from datetime import datetime
 from pathlib import Path
 
 from aatpy.core import runner
-from aatpy.core.config import load_config
+from aatpy.core.config import load_config, shot_wait_ms
 from aatpy.core.errors import EXIT, content, env, usage
 from aatpy.core.facts import load_facts
 from aatpy.core.plan import PlanError, load_plan
@@ -46,6 +46,9 @@ def _scrub_run_doc(doc: dict, secrets: list[str]) -> dict:
             for key, value in list(err.items()):
                 if isinstance(value, str):
                     err[key] = scrub_text(value, secrets)
+    fp = doc.get("fingerprint")
+    if isinstance(fp, dict) and isinstance(fp.get("baseUrl"), str):
+        fp["baseUrl"] = scrub_text(fp["baseUrl"], secrets)
     ce = doc.get("collectError")
     if isinstance(ce, dict):
         for key in ("message", "stderr"):
@@ -213,7 +216,8 @@ def run(ctx):
     proc = subprocess.run(cmd, cwd=root, capture_output=True, text=True, encoding="utf-8", errors="replace",
                           env={**os.environ,
                                "AAT_SHOTS_DIR": str(run_dir / "shots"),
-                               "AAT_EVIDENCE_DIR": str(run_dir / "events")})
+                               "AAT_EVIDENCE_DIR": str(run_dir / "events"),
+                               "AAT_SHOT_WAIT_MS": str(shot_wait_ms(config))})
     duration_ms = int((time.time() - started) * 1000)
     # R7：pytest 的 stderr 可能回显 URL/凭据片段；先清洗，再写 results / detail / 报错
     safe_stderr = scrub_text(proc.stderr or "", base_secrets)

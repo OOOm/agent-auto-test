@@ -81,6 +81,72 @@ def case_id_of(node_name: str) -> str:
     return re.sub(r"[^A-Za-z0-9_-]+", "-", str(node_name or "")).strip("-")[:40] or "case"
 
 
+SHOT_WAIT_DEFAULT_MS = 3000
+
+
+def _shot_wait_ms() -> int:
+    """截图前等待预算（ms）：AAT_SHOT_WAIT_MS；缺省 3000，非法/<=0 → 0（跳过等待）。"""
+    raw = os.environ.get("AAT_SHOT_WAIT_MS")
+    if raw is None or str(raw).strip() == "":
+        return SHOT_WAIT_DEFAULT_MS
+    try:
+        return max(0, int(raw))
+    except (TypeError, ValueError):
+        return 0
+
+
+def _wait_page_ready(page, budget_ms: int) -> None:
+    """截图前给页面一点时间：等 load → iframe load → DOM 稳定（总预算 budget_ms）。
+
+    超时/异常一律吞掉（证据是记录不是断言）。SPA 首屏常常在 load 之后才渲染完，
+    立刻截图会得到白屏（v0.9.3 实测 CASE-01「断言前」截图）。
+    """
+    if budget_ms <= 0:
+        return
+    deadline = time.monotonic() + budget_ms / 1000.0
+
+    def left() -> int:
+        return max(0, int((deadline - time.monotonic()) * 1000))
+
+    try:
+        page.wait_for_load_state("load", timeout=max(1, left()))
+    except Exception:
+        pass
+    try:
+        for frame in page.frames:
+            if frame == page.main_frame:
+                continue
+            ms = min(500, left())
+            if ms <= 0:
+                break
+            try:
+                frame.wait_for_load_state("load", timeout=ms)
+            except Exception:
+                pass
+    except Exception:
+        pass
+    # DOM 稳定：等 body 有文本、且「文本长度 + 节点数」连续几次不变（SPA 首屏异步渲染）。
+    # 不用网络空闲等待（verify 有禁用写法）；这里只是证据截图前的就绪等待。
+    last = None
+    same = 0
+    while left() > 0:
+        try:
+            sig = page.evaluate(
+                "() => [document.body ? document.body.innerText.trim().length : 0,"
+                " document.querySelectorAll('*').length]")
+        except Exception:
+            break
+        text_len = sig[0] if isinstance(sig, (list, tuple)) and sig else 0
+        if sig == last and text_len > 0:
+            same += 1
+        else:
+            same = 0
+            last = sig
+        if same >= 3:
+            break
+        time.sleep(0.1)
+
+
 def shot(page, case_id: str, step: int, label: str) -> None:
     """截一张图并记进索引；失败不影响用例。"""
     try:
@@ -88,6 +154,7 @@ def shot(page, case_id: str, step: int, label: str) -> None:
         shots.mkdir(parents=True, exist_ok=True)
         seq = len([p for p in shots.glob(f"{case_id}-*.png")]) + 1
         name = f"{case_id}-{int(step):02d}-{seq:03d}.png"
+        _wait_page_ready(page, _shot_wait_ms())
         page.screenshot(path=str(shots / name), full_page=True)
         with (shots / "index.jsonl").open("a", encoding="utf-8") as fh:
             fh.write(json.dumps({

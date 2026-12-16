@@ -65,6 +65,23 @@ def _role(node: dict) -> str:
     return ""
 
 
+def _css_selector(node: dict) -> str:
+    """给一个「建议的 CSS 选择器」（hint）：id → testid → name → placeholder → aria-label → tag。
+
+    只给 `login --*-selector` / 手工排查参考；不保证唯一（同名元素要自己加限定）。
+    """
+    tag = str(node.get("tag") or "input")
+    nid = str(node.get("id") or "").strip()
+    if nid:
+        return f"#{nid}" if re.match(r"^[A-Za-z_][A-Za-z0-9_-]*$", nid) else f'[id="{nid}"]'
+    for key, attr in (("testid", "data-testid"), ("nameAttr", "name"),
+                      ("placeholder", "placeholder"), ("ariaLabel", "aria-label")):
+        value = str(node.get(key) or "").strip()
+        if value:
+            return f'{tag}[{attr}="{value.replace(chr(34), chr(92) + chr(34))}"]'
+    return tag or ""
+
+
 def to_anchor(node: dict, index: int, page: str) -> dict:
     name = _display_name(node)
     role = _role(node)
@@ -99,6 +116,9 @@ def to_anchor(node: dict, index: int, page: str) -> dict:
         anchor["name"] = name
     if node.get("tag"):
         anchor["tag"] = node["tag"]
+    css = _css_selector(node)
+    if css:
+        anchor["css"] = css
     if node.get("rect"):
         anchor["rect"] = node["rect"]
     return anchor

@@ -88,6 +88,36 @@ class GenNodeTest(unittest.TestCase):
             self.assertIn('language: "js"', caught.exception.fix)
 
 
+class NodeFingerprintEnvTest(unittest.TestCase):
+    """v0.9.3 实测：报告头 ``环境：- · chrome · playwright-node · Python -`` → Node fingerprint 补 os/baseUrl + 透传截图等待。"""
+
+    def test_node_runner_fingerprint_and_shot_wait_env(self):
+        import tempfile
+        from unittest import mock
+        from aatpy.core import node_runner
+        with tempfile.TemporaryDirectory() as d:
+            root = Path(d)
+            (root / "tests").mkdir()
+            seen = {}
+            report = {"suites": [{"specs": [{"title": "CASE-01 查询", "tests": [
+                {"results": [{"status": "passed", "duration": 10}]}]}]}]}
+
+            def fake(cmd, **kw):
+                seen["env"] = kw.get("env") or {}
+                return mock.Mock(returncode=0, stdout=__import__("json").dumps(report), stderr="")
+
+            with mock.patch.object(node_runner.subprocess, "run", side_effect=fake):
+                res, code = node_runner.run_node(root, root / ".aat" / "runs" / "R-N",
+                                                 {"baseUrl": "http://test-vclmop-www.dev.veh",
+                                                  "evidence": {"shotWaitMs": 1200}})
+            self.assertEqual(code, 0)
+            fp = res["fingerprint"]
+            self.assertEqual(fp.get("baseUrl"), "http://test-vclmop-www.dev.veh")
+            self.assertIn("os", fp)
+            self.assertNotIn("python", fp, "Node 结果不写 python")
+            self.assertEqual(seen["env"].get("AAT_SHOT_WAIT_MS"), "1200")
+
+
 class NodeTraceArtifactsTest(unittest.TestCase):
     """Node 执行器的 trace.zip 要挂回 cases[].artifacts.trace（报告 trace 列 + 闸门证据）。"""
 

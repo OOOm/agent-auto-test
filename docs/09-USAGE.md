@@ -232,7 +232,7 @@ aatpy.cmd login --url <登录页> --session login \
 2. **AI 自己读那张图**（多模态能力，不需要 OCR），读出后回填（同一条 `--session`，**不会重新 open**，所以验证码不会变）：
    `aatpy.cmd login --session login --captcha 1870 --save auth-state.json`
 3. 续跑默认参数从 `question.json` 取；若页面清空了账号/密码，再加 `--user <账号> --password-env <VAR>`（或 `--password-stdin`）补填
-4. 成功后写 `.aat/login/state.json` 并删除 `question.json`；**日志、状态、`question.json` 里都没有密码与验证码答案**
+4. 成功后写 `.aat/login/state.json` 并删除 `question.json`；**日志、状态、`question.json` 里都没有密码与验证码答案**；同时把 `browser.authState`（这次 `--save` 的路径）和空/默认时的 `baseUrl` 写回 `.aat/config.json` —— 之后 `gen` 会生成 `support/auth.ts`、`run`/`recon` 直接带登录态，不用手改配置
 
 **密码来源**（三选一，校验在打开浏览器之前完成）：
 
@@ -397,4 +397,4 @@ aatpy.cmd pipeline --check                :: 一条命令：gen → verify → r
 
 退出码：`0` 通过 · `1` 内容不达标 · `2` 用法错 · `3` 环境问题 · `4` 需要人工（`login` 的待验证码 `human.captcha-required` / 登录超时 `human.login-timeout`）。
 
-> 最后核对：v0.9.4 · 2026-12-16 · 对应 aatpy 21 命令 / 684 测试
+> 最后核对：v0.9.5 · 2026-12-16 · 对应 aatpy 21 命令 / 699 测试

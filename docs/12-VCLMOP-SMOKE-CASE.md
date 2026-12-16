@@ -59,6 +59,26 @@
   （报价单号/投保人/保费/状态…），且列表有数据（或明确允许为空但表头存在）”）；并写明条件分支/豁免
   （“如果没有可『继续支付』的数据忽略，没数据不代表错误”）。可作为写 plan / Excel 用例的参考。
 
+## 六、0.9.3 复测反馈（2026-12-16 第二轮 vclmop 查询冒烟）
+
+> 来源：用户发来的 `测试过程-卡点慢点Bug总结.md`（会话 `20261216-131840-vclmop查询冒烟`，run-id `20261216-132634-2615`，aatpy 0.9.3）。
+> 结论：8 条导航/断言都执行完成、**无断言失败**，但全部记为失败（0/8）——原因是本机 safe-delete 钩子让 context teardown 超时（环境问题），已按 C 类归因、闸门通过。
+
+| # | 反馈 | 处置 |
+|---|---|---|
+| 1 | 卡点：`session new` 建出的 config `baseUrl` 是模板默认 `127.0.0.1:4173`，要手改 | **v0.9.5**：`session new` / `init` 支持 `--base-url <url>`（直接写好 config） |
+| 2 | 卡点：login 要 CSS 选择器，`recon`/`do snapshot` 只给 role，验证码图不在快照里 | **v0.9.4 已修**（login 自动识别登录表单，5 个 selector 可省略）；**v0.9.5** 给 recon 锚点加 `css` 建议字段 |
+| 3 | 卡点：login 成功后要手改 config 加 `browser.authState`（否则 gen 不生成 `support/auth.ts`） | **v0.9.5**：登录成功自动把 `browser.authState`（+ 空/演示默认时的 `baseUrl`）写回 `.aat/config.json` |
+| 4 | 慢点/Bug：8 条每条 30–110 s；error 是 `Tearing down "context" exceeded the test timeout of 30000ms` / `[safe-delete] … ETIMEDOUT`；断言已过 | 定性本机环境（IDE safe-delete 钩子拦 context 关闭）。**v0.9.5**：`triage` 新增规则 `teardown-timeout` → C 候选（0.8）——不用再人工硬判；根因仍在本机环境（关钩子/换环境） |
+| 5 | Bug：CASE-01「断言前」截图白屏（SPA 渲染时序，断言阶段才等到「派工人员」） | **v0.9.5**：`shot()` 截图前等页面就绪（load → iframe → DOM 稳定；预算 `evidence.shotWaitMs` 默认 3000 ms，`AAT_SHOT_WAIT_MS` 透传；超时兜底不打断用例） |
+| 6 | Bug：报告头 `环境：- · chrome · playwright-node · Python -`（环境缺、执行器与 Python 标识矛盾） | **v0.9.5**：Node fingerprint 补 `os` + `baseUrl`；`report` 用 `env_summary()`：`baseUrl · os · browser · runner [· Python x]`，无 Python 信息时不写 `Python -`（Markdown/HTML 同源） |
+| 7 | 从 skill 掉出去：失败诊断直接读 `results.json`，`log show` 只有审计事件 | **v0.9.5**：`log show <run-id>` 附带 `results`（summary + `cases[].error` + `collectError`）并渲染「运行结果」，每条 error 直接可见 |
+| 8 | 从 skill 掉出去：改 config 无命令可替 | 见 #1、#3（`--base-url` + 登录后自动写回 authState/baseUrl） |
+| 9 | 从 skill 掉出去：`chrome-devtools` 的 `new_page` 10 s 超时、`list_pages` 列出用户其它标签 | 外部工具行为；**v0.9.4 起登录不再需要它**（自动识别）；SKILL 已写「不许用 chrome-devtools 等外部浏览器 MCP」 |
+| 10 | 从 skill 掉出去：`plan lock` 没停下来要人签字（按预授权）；PowerShell `Set-Content` 被本机编码策略拦 | 流程判断 / 本机限制，非工具缺陷（按技能：`plan` 唯一必须人确认；批量决策可用文件写入工具逐个写再 `decide`） |
+
+**未验证**：0.9.5 的 `shot()` 等待、`log show` 扩充、config 自动写回均只做离线测试，未在真实站点复跑。
+
 ## 五、v0.9.3 验证范围
 
 - 新增回归测试覆盖：Node error 形状/ANSI、旧字符串 error triage、`triage --apply` 兼容嵌套 payload、
@@ -67,4 +87,4 @@
 - 本地用真 `@playwright/cli` 0.1.26 + Chrome（系统 Chrome）复现并验证了 #3、#4 的真实 CLI 行为；#8 仅静态/模板验证（无 Windows 机器）。
 - **没有**在用户的测试环境真机复跑；**没有**验证修复后 8 条是否变绿 —— 这需要用户侧网络。
 
-> 最后核对：v0.9.4 · 2026-12-16 · 对应 aatpy 21 命令 / 684 测试
+> 最后核对：v0.9.5 · 2026-12-16 · 对应 aatpy 21 命令 / 699 测试

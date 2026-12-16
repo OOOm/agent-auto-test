@@ -8,7 +8,7 @@ import unittest
 from pathlib import Path
 
 from aatpy.core import runner as core_runner
-from aatpy.core.report import check, python_version, render_markdown
+from aatpy.core.report import check, env_summary, python_version, render_markdown
 from aatpy.core.report_html import render as render_html
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -256,7 +256,30 @@ class FingerprintTest(unittest.TestCase):
         self.assertIn("Python 3.13.0", render_markdown(both, triage(), PLAN))
         none = json.loads(json.dumps(RUN))
         none["fingerprint"] = {"os": "x", "browser": "chrome", "runner": "r"}
-        self.assertIn("Python -", render_markdown(none, triage(), PLAN))
+        text = render_markdown(none, triage(), PLAN)
+        self.assertNotIn("Python -", text, "没有 Python 信息时不再显示自相矛盾的 Python -")
+
+    def test_env_summary_shows_baseurl_and_omits_missing_python(self):
+        run = {"fingerprint": {"baseUrl": "http://test-vclmop-www.dev.veh", "os": "windows-amd64",
+                               "browser": "chrome", "runner": "playwright-node"}}
+        self.assertEqual(env_summary(run),
+                         "http://test-vclmop-www.dev.veh · windows-amd64 · chrome · playwright-node")
+        self.assertNotIn("Python", env_summary(run))
+        creds = {"fingerprint": {"baseUrl": "https://alice:secret@site.example/path?token=TOK"}}
+        shown = env_summary(creds)
+        self.assertNotIn("secret", shown)
+        self.assertNotIn("TOK", shown)
+        self.assertIn("https://site.example/path?token=***", shown)
+        self.assertEqual(env_summary({}), "-")
+
+    def test_node_run_header_has_baseurl_no_python(self):
+        run = json.loads(json.dumps(RUN))
+        run["fingerprint"] = {"runner": "playwright-node", "browser": "chrome",
+                              "os": "windows-amd64", "baseUrl": "http://test-vclmop-www.dev.veh"}
+        line = [l for l in render_markdown(run, triage(), PLAN).splitlines() if l.startswith("- 环境：")][0]
+        self.assertIn("http://test-vclmop-www.dev.veh", line)
+        self.assertIn("playwright-node", line)
+        self.assertNotIn("Python", line)
 
     def test_html_shows_python_and_legacy_node(self):
         self.assertIn("Python 3.12.14", render_html(RUN, triage(), PLAN, [], True))
@@ -269,7 +292,7 @@ class FingerprintTest(unittest.TestCase):
         self.assertIn("Python 3.13.0", html)
         none = json.loads(json.dumps(RUN))
         none["fingerprint"] = {"os": "x", "browser": "chrome", "runner": "r"}
-        self.assertIn("Python -", render_html(none, triage(), PLAN, [], True))
+        self.assertNotIn("Python -", render_html(none, triage(), PLAN, [], True))
 
 
 class SetupNoticeTest(unittest.TestCase):

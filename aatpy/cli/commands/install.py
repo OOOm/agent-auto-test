@@ -112,6 +112,7 @@ PYTHONPATH=<本 skill 目录> python3 -m aatpy <command>
    - 识别不到时再补 `--user-selector '#user' --password-selector '#pwd' --captcha-selector '#captchaImg' --captcha-input '#captcha' --submit '#loginBtn'`（CSS 选择器，显式永远优先）
    - 无答案时 **exit 4 `human.captcha-required`**：验证码截图在 `.aat/login/captcha.png`，续跑参数写在 `.aat/login/question.json`（不含密码/答案；识别出的选择器也记在这里）
    - **你是多模态模型：直接读那张图**；读不清再问用户
+   - 成功后会自动把 `browser.authState`（这次 `--save` 的路径）和空/默认时的 `baseUrl` 写回 `.aat/config.json` —— gen 才会生成 `support/auth.ts`、run/recon 才会带登录态（不用手改 config）
 2. 续跑（同一 `--session`，**不重新 open**，验证码不会变）：
    `aatpy login --session login --captcha <答案> --save auth-state.json`
    - 从 `question.json` 取默认 url / selectors / save；若页面清空了账号/密码，再加 `--user <账号> --password-env <VAR>`（或 `--password-stdin`）补填
@@ -133,7 +134,7 @@ PYTHONPATH=<本 skill 目录> python3 -m aatpy <command>
 - 每条命令写 `command.start` / `command.end`；浏览器命令开头写 `browser.session`，每个语义动作写 `browser.action`
 - 动作词表：`open` `goto` `attach` `close` `click` `fill` `press` `shot` `snapshot` `dialog-dismiss` `dialog-accept` `state-apply` `state-save` `captcha-shot` `login-fill` `login-submit` `collect`
 - 人工节点写 `human.intervention`（`captcha requested|resolved|timeout`、`manual-login completed|timeout`）
-- `browserSessionId` = `bs-` + sha256(会话名)[:12]，同名跨命令一致；`aatpy log list --session <名|id>` 可按会话过滤；`log show <runId>` 可还原动作与介入
+- `browserSessionId` = `bs-` + sha256(会话名)[:12]，同名跨命令一致；`aatpy log list --session <名|id>` 可按会话过滤；`log show <runId>` 可还原动作与介入；对 `run` 的 runId 还会带 `results` 摘要（summary + 每条 `cases[].error` + `collectError`）→ 失败诊断先看它，不用手扒 `results.json`
 - `browser.action` **不记**填充值/密码/验证码答案/页面全文；`--no-log` 完全不碰 `.aat/logs/`（`.aat/explore/` 证据照写，`runId:null`）
 - 错误文本回显 CLI 输出前先清洗：`login` 清洗密码/验证码答案/账号（含 JSON/JS 转义）与 URL 凭据，且 `is not open` 分类用原始 CLI 文本；`do fill` 的值在 `command.start.argv`、audit、explore、stderr、`--json` 里一律 `***`；`recon --auth-state`（CLI + pytest）的 `state-apply` 不记内容：CLI 的 `addCookies`/`addInitScript` 只回显步骤摘要（不回显 JS/CLI 原文）、`open`/`goto` 只留清洗后的 URL/错误、超时只报子命令名；pytest 的 `new_context(storage_state)` 失败给 `env.auth-state-bad` 固定安全摘要、`add_init_script(sessionStorage)` 失败给 `env.browser-launch` 固定安全摘要（均 `原文已隐去`），`launch`/`new_page`/`goto`/`collect`/`shot`/`close` 用 auth-state 值 + 完整 URL 凭据清洗（非注入步骤不剥离脚本结构，可能保留静态 JS 关键字/URL 形态值裸片段；无已知值/完整 URL 凭据，见 docs/06 N9）；任何失败都不写/不覆盖 `.aat/facts/<page>.json`（facts JSON）；`shot` 已成功而随后 `close` 失败时 `<page>.png` 可能已写入/覆盖（无 `.json`），`shot` 自身失败也可能留下部分 PNG（未实测）；成功才写 `.json + .png`；`question.json`/`state.json`/facts/explore 里的 URL 也脱敏
 - URL 凭据（userinfo / 凭据 query / **fragment/hash 路由 query**，以及 CLI/urllib 只回显的无 scheme 片段 `secret@host`、`token=...`）在输出（`--json`、stderr、audit、explore 的绝对 URL、facts、`question.json`/`state.json`、`run` 的 results 错误、`report` 的 summary/HTML、doctor/run 的 URL 消息）一律打码为 `***`；非凭据参数（如 `phone=`）保留；**fill 值/已知敏感值在独立/fill 上下文整段 `***`（含 `#secret`、`//secret`、`?secret`、`https://`、`x?secret`、`/p?token=SECRET99` 等）；完整/绝对 URL known 值整段 `***`（R10，含句末/中文标点/`:`/`/more`/`.&phone`）**；**N8 ①/③ 为 accepted residual（final fallback，old-main）：自由文本/相对 URL（`/path?token=...`、`?token=...`、`#/route?...`、`//u:p@host/...`）与嵌套 `next=`/`redirect=` 不自动结构遮罩/不递归**；`--no-log` 下 explore/facts 也按同规则脱敏
@@ -195,9 +196,11 @@ PYTHONPATH=<本 skill 目录> python3 -m aatpy doctor   # 核心零依赖，默�
 **每个任务一个会话目录**，名字必须是 `<YYYYMMDD-HHMMSS>-<任务名>`，放在 `sessions/` 下：
 
 ```bash
-aatpy session new --name 查询冒烟     # → sessions/20261214-161530-查询冒烟
+aatpy session new --name 查询冒烟 --base-url http://test-vclmop-www.dev.veh   # → sessions/20261214-161530-查询冒烟
 cd sessions/20261214-161530-查询冒烟
 ```
+
+`--base-url` 会把 `.aat/config.json` 的 `baseUrl` 直接写好（不给就是模板默认 `127.0.0.1:4173`，记得改）。
 
 **不要**自己 `mkdir vclmop-smoke-20261214` 然后在里面 `init`——名字不符合约定、也不在
 `sessions/` 下，之后分不清是哪次会话。

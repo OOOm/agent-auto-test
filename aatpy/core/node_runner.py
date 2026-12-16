@@ -4,6 +4,7 @@
 """
 import json
 import os
+import platform
 import shutil
 import re
 import subprocess
@@ -11,6 +12,7 @@ import sys
 import time
 from pathlib import Path
 
+from aatpy.core.config import shot_wait_ms
 from aatpy.core.errors import env
 from aatpy.core.runner import collect_traces
 from aatpy.core.triage import strip_ansi
@@ -137,6 +139,7 @@ def run_node(root: Path, run_dir: Path, config: dict, timeout: int = 1800,
         "AAT_SHOTS_DIR": str(shots),
         "AAT_EVIDENCE_DIR": str(events),
         "AAT_BROWSER_CHANNEL": (config.get("browser") or {}).get("channel", "chrome"),
+        "AAT_SHOT_WAIT_MS": str(shot_wait_ms(config)),
     }
     _ensure_node_modules(root)
     test_cli = root / "node_modules" / "@playwright" / "test" / "cli.js"
@@ -199,7 +202,10 @@ def run_node(root: Path, run_dir: Path, config: dict, timeout: int = 1800,
         "startedAt": time.strftime("%Y-%m-%dT%H:%M:%S%z", time.localtime(started)),
         "durationMs": int((time.time() - started) * 1000),
         "command": {"kind": "playwright-node", "argv": cmd},
-        "fingerprint": {"runner": "playwright-node", "browser": env_vars["AAT_BROWSER_CHANNEL"]},
+        "fingerprint": {"runner": "playwright-node", "browser": env_vars["AAT_BROWSER_CHANNEL"],
+                        "os": f"{platform.system().lower()}-{platform.machine()}",
+                        **({"baseUrl": config["baseUrl"]} if isinstance(config.get("baseUrl"), str)
+                           and config["baseUrl"].strip() else {})},
         "evidence": {"enabled": True, "source": "runner"},
         "summary": summary,
         "cases": [{"id": c["id"], "title": c["title"], "status": c["status"],

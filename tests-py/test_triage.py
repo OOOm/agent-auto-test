@@ -42,6 +42,13 @@ class ClassifyTest(unittest.TestCase):
         top = classify("Timeout 7000ms exceeded")[0]
         self.assertEqual((top["rule"], top["class"]), ("timeout-no-network", "C"))
 
+    def test_teardown_timeout_is_C(self):
+        """v0.9.3 实测：断言已过、卡在 context teardown（safe-delete 钩子）→ 候选 C。"""
+        top = classify('Tearing down "context" exceeded the test timeout of 30000ms.')[0]
+        self.assertEqual((top["rule"], top["class"]), ("teardown-timeout", "C"))
+        top2 = classify("Error: browserContext.close: [safe-delete] 操作失败: spawnSync genie-trash.exe ETIMEDOUT")[0]
+        self.assertEqual((top2["rule"], top2["class"]), ("teardown-timeout", "C"))
+
     def test_no_rule_hit_means_no_candidate(self):
         # 规则判不了就空着 —— 编一个原因比说不知道更糟
         self.assertEqual(classify("something weird happened"), [])

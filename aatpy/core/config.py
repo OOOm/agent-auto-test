@@ -11,7 +11,22 @@ DEFAULTS = {
     "runner": {"kind": "playwright-node", "testDir": "tests", "options": {}},
     "report": {"kind": "markdown", "outDir": "test-report"},
     "guards": {"maxP0": 8},
+    "evidence": {"shotWaitMs": 3000},
 }
+
+
+def shot_wait_ms(config: dict | None) -> int:
+    """截图前等待预算（ms）：`evidence.shotWaitMs`，旧配置缺该键时回退 3000。
+
+    0 或非法值归一成 0（跳过等待）；由执行器透传成 `AAT_SHOT_WAIT_MS`。
+    """
+    evidence = (config or {}).get("evidence") if isinstance(config, dict) else None
+    default = DEFAULTS["evidence"]["shotWaitMs"]
+    raw = evidence.get("shotWaitMs", default) if isinstance(evidence, dict) else default
+    try:
+        return max(0, int(raw))
+    except (TypeError, ValueError):
+        return 0
 
 
 def _merge(base: dict, over: dict) -> dict:

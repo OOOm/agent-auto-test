@@ -92,13 +92,26 @@ def scaffold_files() -> dict:
     }
 
 
-def write_scaffold(target: Path, with_example: bool = True) -> list:
+def _config_with_base_url(base_url: str | None) -> str:
+    """模板 config 里写进 --base-url（没给就保持模板默认 127.0.0.1:4173）。"""
+    if not base_url:
+        return CONFIG
+    import json as _json
+    doc = _json.loads(CONFIG)
+    doc["baseUrl"] = base_url
+    return _json.dumps(doc, ensure_ascii=False, indent=2) + "\n"
+
+
+def write_scaffold(target: Path, with_example: bool = True, base_url: str | None = None) -> list:
     """把模板写进 target（已存在文件会被覆盖；是否允许覆盖由调用方判断）。
 
     with_example=False：不写 tests/test_example.py（会话目录用，避免占位用例混进真实统计）。
+    base_url：写进 .aat/config.json 的 baseUrl（session new --base-url / init --base-url）。
     """
     target = Path(target)
     files = scaffold_files()
+    if base_url:
+        files[".aat/config.json"] = _config_with_base_url(base_url)
     if not with_example:
         files.pop("tests/test_example.py", None)
     written = []
@@ -108,6 +121,21 @@ def write_scaffold(target: Path, with_example: bool = True) -> list:
         p.write_text(text, encoding="utf-8")
         written.append(rel)
     return written
+
+
+def _base_url_flag(flags: dict) -> str | None:
+    """--base-url：可选，写进 .aat/config.json 的 baseUrl；必须是 http(s) 地址。"""
+    if "base-url" not in flags or flags.get("base-url") is None:
+        return None
+    value = flags["base-url"]
+    if isinstance(value, bool) or not isinstance(value, str) or not value.strip():
+        raise usage("--base-url 需要一个地址", code="usage.bad-value",
+                    fix="如 --base-url http://test-vclmop-www.dev.veh")
+    value = value.strip()
+    if not value.lower().startswith(("http://", "https://")):
+        raise usage(f"--base-url 要是 http(s) 地址：{value}", code="usage.bad-value",
+                    fix="如 --base-url http://test-vclmop-www.dev.veh")
+    return value.rstrip("/")
 
 
 def run(ctx):
@@ -120,12 +148,13 @@ def run(ctx):
                     fix="用 aatpy init --dir my-e2e 指定目标目录（不会在当前目录初始化）")
     target = Path(ctx["flags"].get("dir") or root).resolve()
     force = bool(ctx["flags"].get("force"))
+    base_url = _base_url_flag(ctx["flags"])
 
     if (target / "pytest.ini").exists() and not force:
         raise content(f"目标目录已有测试工程（pytest.ini）：{target}", code="content.already-initialized",
                       fix="换一个空目录，或加 --force 覆盖")
 
-    written = write_scaffold(target)
+    written = write_scaffold(target, base_url=base_url)
     import re as _re
     name_ok = bool(_re.match(r"^\d{8}-\d{6}-", target.name))
     hint = ("" if name_ok else

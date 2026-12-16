@@ -177,6 +177,7 @@
       "role": "button",
       "name": "新建订单",
       "tag": "button",
+      "css": "button",
       "rect": { "x": 1200, "y": 96, "w": 96, "h": 32 }
     }
   ],
@@ -194,6 +195,8 @@
 |---|---|
 | placeholder / id | `medium` |
 | 只能退到 `locator('<tag>')` | `low` |
+
+`css`（additive，v0.9.5）：从采到的 DOM 属性给的**建议 CSS 选择器**（`#id` → `[data-testid=…]` → `tag[name=…]` → `tag[placeholder=…]` → `tag[aria-label=…]` → `tag`）——给 `login --*-selector` 或手工排查参考，不保证唯一；同名元素要自己加限定。`recon` 的 `COLLECT_JS` 已经采了这些属性，`to_anchor` 之前丢掉了。
 
 没有 `unstable` / `async` / `texts` / `requests` / `completeness` 这些字段——`recon` 不产出它们。
 
@@ -357,6 +360,7 @@
 
 要点：
 
+- `fingerprint`（v0.9.5 起）：Node 结果也写 `os`（`platform.system().lower() + "-" + platform.machine()`）与 `baseUrl`（配置里配了才有）；pytest 结果同样带 `baseUrl`；`report` 的「环境」行用 `env_summary()` 渲染 `baseUrl · os · browser · runner [· Python x]`，**没有 python/node 字段时不再写 `Python -`**（Node 结果本来是 `playwright-node · Python -` 自相矛盾）
 - `fingerprint.python` 是 **Python 版本**（键名 `node` → `python` 是键名修正、值语义不变）；旧结果可能只有 `fingerprint.node`，`report` / `report_html` 按 `python → 旧 node → -` 回退读取；`report` 文案写 `Python {python}`；新结果不写 `node`；Node 执行器结果无 Python 字段，显示 `Python -`；外部消费者应优先 `python`、缺省回退 `node`
 - `cases[].error` 与 `collectError.stderr` 在 `run` 写盘前经 `scrub_text`（old-main：绝对 URL userinfo/凭据 query/fragment 与 baseUrl 凭据片段 → `***`；相对/嵌套 URL 为 N8 ①/③ residual）；`report` 复制 events 时再脱敏一次（old-main 规则）。**N7 边界（N7-A 已修 + N7-B 保留；B2/O3 收口）**：新 run `cases[].shotIndex[].label` 写盘前经 `redact_label` 清洗（pytest/Node；URL/已知凭据清洗遵循 old-main；相对/嵌套 URL 片段按 N8 ①/③ residual）；`report` summary/HTML 渲染时清洗 labels（旧 dirty results 也覆盖）；归档 `evidence/shots/index.jsonl` 再洗（旧 run；**语法坏行/非对象行/`label` 非字符串或缺失行跳过（B2）**；合法行保留其余字段）；**N7-B 保留**：`raw/report.json`、`raw/playwright-report.json`、`test-results/`、`trace.zip`、PNG、源 `shots/index.jsonl`、旧 `results.json`/旧 `.aat`、Node 原始 events、生成 `tests/` 标签；不迁移旧 `.aat`。
 - `setup`（可选，additive）：准备步骤（`setup`）是“最近准备步骤引用”：`setup.login` 取项目最近一次成功 `login`（含 `login --save-only`）写入的 `.aat/login/state.json`，不校验本轮 `browser.authState` 或登录态是否仍有效；`setup.recon` 只收录被 plan 引用到锚点且有 `runId` 的事实卡。它不代表本轮实际使用了这些登录态/事实卡。两类都没有时**不写该键**（旧形状不变）；`report` 据此渲染「准备步骤」并在有 setup 时附说明，`triage` / `replay` 不读它；加字段不升 `schemaVersion`（仍为 1）
@@ -510,7 +514,7 @@ test-report/
 - **键名修正（`fingerprint.node` → `fingerprint.python`）**：值语义不变（都是 Python 版本），读取端兼容旧 `node`；**不升 `schemaVersion`**（`results.json` / `plan` 仍为 1）、不双写、不迁移旧 run；外部消费者优先 `python`、缺省回退旧 `node`（仅当未来改值语义/结构时才评估升版）
 - **没有 `migrate` 命令**，也没有证据格式迁移逻辑：升级工具后重跑 `aatpy gen` 刷新 `support/evidence.py` 即可
 
-> 最后核对：v0.9.4 · 2026-12-16 · 对应 aatpy 21 命令 / 684 测试
+> 最后核对：v0.9.5 · 2026-12-16 · 对应 aatpy 21 命令 / 699 测试
 
 ## 覆盖类别（`category`）与 `notCovered`
 
@@ -520,4 +524,4 @@ test-report/
 `notCovered[].what` **写中文也认**（`搜索` / `查询` 匹配 `search`，`分页` 匹配 `paging`，以此类推），
 不要求先查英文词表；`plan lint` 的错误提示会列出可选类别。
 
-> 最后核对：v0.9.4 · 2026-12-16 · 对应 aatpy 21 命令 / 684 测试
+> 最后核对：v0.9.5 · 2026-12-16 · 对应 aatpy 21 命令 / 699 测试

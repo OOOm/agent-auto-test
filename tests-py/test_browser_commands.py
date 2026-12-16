@@ -1187,6 +1187,37 @@ class LoginCommandTest(FakeCliBase):
                 self.assertIn(hint, err)
         self.assertEqual(self.state().get("open_count"), 2, "这两条要开页面自动识别后才判缺")
 
+    def test_login_success_remembers_auth_state_and_base_url_in_config(self):
+        """v0.9.3 实测：要手改 config 加 authState/baseUrl 才 gen 得出登录态注入 → 登录成功自动写回。"""
+        self.patch_state(open=False, pwd=1, keys=0, login_on_fill=True)
+        rc, out, err = self.invoke(
+            "login", "--url", LOGIN_URL, "--user-selector", "#u", "--user", "010400",
+            "--password-selector", "#p", "--password-env", "AAT_FAKE_PW",
+            "--save", "auth-state.json", "--json", env={"AAT_FAKE_PW": SECRET})
+        self.assertEqual(rc, 0, err)
+        data = json.loads(out)
+        self.assertEqual(data["config"], {"browser.authState": "auth-state.json",
+                                          "baseUrl": "http://fake"})
+        cfg = self.read_json(self.root / ".aat" / "config.json")
+        self.assertEqual(cfg["browser"]["authState"], "auth-state.json")
+        self.assertEqual(cfg["baseUrl"], "http://fake")
+        self.assertEqual(cfg["browser"]["driver"], "cli", "其余 config 原样保留")
+
+    def test_login_keeps_explicit_base_url(self):
+        cfg_path = self.root / ".aat" / "config.json"
+        cfg = self.read_json(cfg_path)
+        cfg["baseUrl"] = "http://configured.example"
+        self.write_json(cfg_path, cfg)
+        self.patch_state(open=False, pwd=1, keys=0, login_on_fill=True)
+        rc, out, err = self.invoke(
+            "login", "--url", LOGIN_URL, "--user-selector", "#u", "--user", "010400",
+            "--password-selector", "#p", "--password-env", "AAT_FAKE_PW",
+            "--save", "auth-state.json", "--json", env={"AAT_FAKE_PW": SECRET})
+        self.assertEqual(rc, 0, err)
+        cfg = self.read_json(cfg_path)
+        self.assertEqual(cfg["baseUrl"], "http://configured.example", "已配的 baseUrl 不覆盖")
+        self.assertEqual(cfg["browser"]["authState"], "auth-state.json")
+
     def test_password_argv_warns_and_is_masked(self):
         self.patch_state(open=False, pwd=1, keys=0, login_on_fill=True)
         rc, out, err = self.invoke(
@@ -2008,8 +2039,9 @@ class AuditChainTest(FakeCliBase):
                         self.assertEqual(e["browserSession"], "login")
         self.assertEqual(self.session_event(runs["login_first"])["source"], "flag")
         self.assertEqual(self.session_event(runs["login_resume"])["source"], "question")
+        # 登录成功后 _remember_config 会把 browser.authState 写回 config → recon 走 state-apply
         self.assertEqual([a["action"] for a in self.actions(runs["recon"])],
-                         ["goto", "collect", "shot"])
+                         ["state-apply", "collect", "shot"])
         self.assertEqual([a["action"] for a in self.actions(runs["attach"])], ["attach"])
         self.assertEqual([a["action"] for a in self.actions(runs["dialog"])], ["dialog-dismiss"])
         self.assertEqual([a["action"] for a in self.actions(runs["close"])], ["close"])
@@ -2053,7 +2085,7 @@ class AuditChainTest(FakeCliBase):
         rc, out, err = self.invoke("log", "show", runs["recon"], "--no-log")
         self.assertEqual(rc, 0, err)
         self.assertIn("browser.action", out)
-        self.assertIn("action=goto", out)
+        self.assertIn("action=state-apply", out)   # 登录后 config.authState 已写回 → recon 注入登录态
         self.assertIn("browserSessionId=bs-", out)
         rc, out, err = self.invoke("log", "show", runs["login_resume"], "--no-log")
         self.assertEqual(rc, 0, err)
