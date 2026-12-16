@@ -3,106 +3,69 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>agent-auto-test · 项目汇报 · v0.9.13</title>
+<title>agent-auto-test · 项目介绍</title>
 <style>
-:root{
-  --ink:#e6eefb; --muted:#94a3b8; --line:rgba(148,163,184,.22); --soft:rgba(255,255,255,.045);
-  --blue:#60a5fa; --blue2:#3b82f6; --teal:#2dd4bf; --teal2:#14b8a6;
-  --amber:#fbbf24; --amber2:#f59e0b; --red:#f87171; --dark:#0b1220;
-}
+:root{--ink:#e6eefb;--muted:#94a3b8;--line:rgba(148,163,184,.22);--blue:#60a5fa;--teal:#2dd4bf;--amber:#fbbf24;--red:#f87171}
 *{box-sizing:border-box}
-html,body{margin:0;height:100%;overflow:hidden;background:#070c15;color:var(--ink);
-  font-family:-apple-system,BlinkMacSystemFont,"PingFang SC","Hiragino Sans GB","Microsoft YaHei","Noto Sans SC",sans-serif;
-  -webkit-font-smoothing:antialiased}
+html,body{margin:0;height:100%;overflow:hidden;background:#070c15;color:var(--ink);font-family:-apple-system,BlinkMacSystemFont,"PingFang SC","Hiragino Sans GB","Microsoft YaHei","Noto Sans SC",sans-serif;-webkit-font-smoothing:antialiased}
 #viewport{position:fixed;inset:0;display:flex;align-items:center;justify-content:center}
-#stage{width:1280px;height:720px;position:relative;transform-origin:center center;background:#0b1220;
-  box-shadow:0 30px 90px rgba(0,0,0,.6);overflow:hidden}
-.slide{position:absolute;inset:0;padding:52px 64px 58px;display:none;flex-direction:column;color:var(--ink);
-  background:radial-gradient(980px 560px at 84% -14%,rgba(30,58,138,.62) 0%,#0b1220 58%,#070b14 100%)}
-.slide.active{display:flex;animation:enter .32s ease both}
+#stage{width:1280px;height:720px;position:relative;transform-origin:center center;background:#0b1220;box-shadow:0 30px 90px rgba(0,0,0,.6);overflow:hidden}
+.slide{position:absolute;inset:0;padding:46px 64px 58px;display:none;flex-direction:column;color:var(--ink);background:radial-gradient(980px 560px at 84% -14%,rgba(30,58,138,.62) 0%,#0b1220 58%,#070b14 100%)}
+.slide.active{display:flex;animation:enter .3s ease both}
 @keyframes enter{from{transform:translateY(6px)}to{transform:none}}
 .slide.dark{background:radial-gradient(900px 520px at 78% -10%,#1e3a8a 0%,#0b1220 58%,#070b14 100%);color:#fff}
-.kicker{font-size:14px;font-weight:700;letter-spacing:.14em;text-transform:uppercase;color:#93c5fd;margin-bottom:12px}
-h1{font-size:78px;line-height:1.05;letter-spacing:-.03em;margin:0 0 18px;font-weight:800;color:#f8fafc}
-h2{font-size:41px;line-height:1.16;letter-spacing:-.02em;margin:0 0 10px;font-weight:800;color:#f8fafc}
-h3{font-size:21px;margin:0 0 8px;font-weight:750;color:#f1f5f9}
-p{margin:0;line-height:1.55;color:#cbd5e1}
-.lead{font-size:22px;line-height:1.55;color:#dbeafe;max-width:980px}
-.muted{color:var(--muted)}.small{font-size:13px;line-height:1.5}
-.mono{font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace}
-.accent{color:var(--blue)}.teal{color:var(--teal)}.amber{color:var(--amber)}.red{color:var(--red)}
-.rule{width:64px;height:5px;border-radius:99px;background:#60a5fa;margin:14px 0 22px}
-.topline{display:flex;justify-content:space-between;align-items:center;margin-bottom:18px}
+.topline{display:flex;justify-content:space-between;align-items:center;margin-bottom:12px}
 .brand{font-size:14px;font-weight:750;color:#94a3b8;letter-spacing:.02em}
 .chapter{font-size:13px;font-weight:700;color:#bfdbfe;background:rgba(59,130,246,.16);border:1px solid rgba(147,197,253,.35);border-radius:999px;padding:5px 12px}
+.kicker{font-size:14px;font-weight:700;letter-spacing:.14em;text-transform:uppercase;color:#93c5fd;margin-bottom:12px}
+h1{font-size:80px;line-height:1.04;letter-spacing:-.03em;margin:0 0 16px;font-weight:850;color:#f8fafc}
+h2{font-size:38px;line-height:1.18;letter-spacing:-.02em;margin:0 0 8px;font-weight:800;color:#f8fafc}
+h3{font-size:20px;margin:0 0 8px;font-weight:750;color:#f1f5f9}
+p{margin:0;line-height:1.56;color:#cbd5e1}
+.lead{font-size:22px;line-height:1.5;color:#dbeafe}
+.rule{width:64px;height:4px;border-radius:99px;background:#60a5fa;margin:12px 0 16px}
 .bodyarea{flex:1;display:flex;flex-direction:column;min-height:0}
-.grid2{display:grid;grid-template-columns:1fr 1fr;gap:20px}
-.grid3{display:grid;grid-template-columns:repeat(3,1fr);gap:18px}
-.grid4{display:grid;grid-template-columns:repeat(4,1fr);gap:16px}
-.card{background:rgba(255,255,255,.05);border:1px solid rgba(148,163,184,.2);border-radius:16px;padding:20px 22px;box-shadow:0 8px 26px rgba(0,0,0,.18)}
+.footnote{font-size:12.5px;color:#94a3b8;line-height:1.45;margin-top:auto;padding-top:8px}
+.card{background:rgba(255,255,255,.05);border:1px solid rgba(148,163,184,.2);border-radius:15px;padding:18px 20px}
 .card.soft{background:rgba(255,255,255,.038);border-color:rgba(148,163,184,.17)}
 .card.blue{background:rgba(59,130,246,.14);border-color:rgba(96,165,250,.38)}
 .card.teal{background:rgba(20,184,166,.12);border-color:rgba(45,212,191,.34)}
 .card.amber{background:rgba(245,158,11,.11);border-color:rgba(251,191,36,.34)}
 .card.red{background:rgba(248,113,113,.11);border-color:rgba(248,113,113,.34)}
-.card .num{font-size:13px;font-weight:800;color:#93c5fd;letter-spacing:.08em;margin-bottom:8px}
-.card p{font-size:16px;line-height:1.55;color:#cbd5e1}
-.card p b{color:#fff}
+.card .num{font-size:12.5px;font-weight:800;color:#93c5fd;letter-spacing:.08em;margin-bottom:7px}
 .card h3{color:#f8fafc}
-.stat{background:rgba(255,255,255,.045);border:1px solid rgba(148,163,184,.2);border-radius:18px;padding:22px 24px}
-.stat .big{font-size:52px;font-weight:850;letter-spacing:-.03em;line-height:1;color:#60a5fa}
-.stat .lbl{font-size:15px;color:#e2e8f0;margin-top:8px;font-weight:650}
-.stat .sub{font-size:12px;color:#94a3b8;margin-top:7px}
-.pill{display:inline-flex;align-items:center;gap:6px;border:1px solid rgba(148,163,184,.3);background:rgba(255,255,255,.06);border-radius:999px;padding:7px 12px;font-size:13px;font-weight:650;color:#e2e8f0}
+.card p{font-size:15px;line-height:1.58;color:#cbd5e1}
+.card p b{color:#fff}
+.grid2{display:grid;grid-template-columns:1fr 1fr;gap:18px}
+.grid3{display:grid;grid-template-columns:repeat(3,1fr);gap:16px}
+.grid4{display:grid;grid-template-columns:repeat(4,1fr);gap:14px}
+.pill{display:inline-flex;align-items:center;border:1px solid rgba(148,163,184,.3);background:rgba(255,255,255,.06);border-radius:999px;padding:7px 12px;font-size:13px;font-weight:650;color:#e2e8f0}
 .pill.blue{background:rgba(59,130,246,.18);border-color:rgba(96,165,250,.45);color:#bfdbfe}
 .pill.teal{background:rgba(20,184,166,.16);border-color:rgba(45,212,191,.42);color:#99f6e4}
 .pill.amber{background:rgba(245,158,11,.14);border-color:rgba(251,191,36,.42);color:#fde68a}
-.pill.red{background:rgba(248,113,113,.14);border-color:rgba(248,113,113,.42);color:#fecaca}
 .pills{display:flex;flex-wrap:wrap;gap:9px}
-.quote{border-left:5px solid #60a5fa;padding:10px 0 10px 18px;font-size:22px;line-height:1.5;color:#e2e8f0;font-weight:650}
-.footnote{font-size:12.5px;color:#94a3b8;line-height:1.45;margin-top:auto;padding-top:10px}
-.diagram-wrap{background:#fff;border:1px solid var(--line);border-radius:16px;padding:10px;display:flex;align-items:center;justify-content:center;overflow:hidden}
-.diagram-wrap img{width:100%;height:auto;display:block}
-.tree{font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;font-size:14px;line-height:1.65;background:#060b14;color:#e2e8f0;border:1px solid rgba(148,163,184,.2);border-radius:14px;padding:16px 18px;white-space:pre}
-.tree .g{color:#86efac}.tree .b{color:#93c5fd}.tree .dim{color:#94a3b8}
-.code{font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;font-size:14px;line-height:1.6;background:#060b14;color:#e2e8f0;border:1px solid rgba(148,163,184,.2);border-radius:14px;padding:14px 16px;white-space:pre-wrap}
-.code .b{color:#93c5fd}.code .g{color:#86efac}.code .dim{color:#94a3b8}
-.flowline{display:flex;align-items:center;gap:10px;flex-wrap:wrap}
-.flowline .node{background:rgba(255,255,255,.06);border:1px solid rgba(148,163,184,.28);border-radius:10px;padding:9px 12px;font-size:13.5px;font-weight:650;color:#e2e8f0}
-.flowline .arr{color:#64748b;font-weight:800}
-.stages{display:flex;flex-wrap:wrap;gap:8px}
-.stage{flex:1 1 17%;min-width:150px;background:rgba(255,255,255,.045);border:1px solid rgba(148,163,184,.2);border-radius:10px;padding:7px 9px;font-size:12.5px;line-height:1.35;color:#cbd5e1}
-.stage b{display:block;font-size:11px;color:#93c5fd;letter-spacing:.05em}
-.stage strong{display:block;font-size:14px;color:#f8fafc;margin:1px 0}
-.stage span{color:#94a3b8;font-size:11px}
-.stage.hl{background:rgba(59,130,246,.16);border-color:rgba(96,165,250,.42)}
-.archstack{display:flex;flex-direction:column;gap:9px}
-.archlayer{background:rgba(255,255,255,.045);border:1px solid rgba(148,163,184,.2);border-left:4px solid #60a5fa;border-radius:11px;padding:10px 14px}
-.archlayer:nth-child(2){border-left-color:#34d399}
-.archlayer:nth-child(3){border-left-color:#fbbf24}
-.archlayer:nth-child(4){border-left-color:#a78bfa}
-.archlayer:nth-child(5){border-left-color:#f472b6}
-.al-label{font-size:11px;letter-spacing:.08em;color:#94a3b8;text-transform:uppercase;font-weight:750;margin-bottom:3px}
-.al-main{font-size:13.5px;line-height:1.5;color:#e2e8f0}
-.archnote{font-size:11.5px;color:#94a3b8;margin-top:2px}
-.chart{display:flex;align-items:flex-end;gap:12px;height:230px;padding:14px 6px 0}
-.bar{flex:1;display:flex;flex-direction:column;justify-content:flex-end;align-items:center;gap:6px;height:100%}
-.bar .col{width:100%;border-radius:8px 8px 4px 4px;background:linear-gradient(180deg,#60a5fa,#1d4ed8);min-height:6px}
-.bar .v{font-size:12px;font-weight:750;color:#93c5fd}
-.bar .l{font-size:10.5px;color:#94a3b8}
-.legend{font-size:11.5px;color:#94a3b8}
-.kv{display:grid;grid-template-columns:1fr auto;gap:9px 18px;font-size:15px;line-height:1.45}
-.kv .k{color:#94a3b8}.kv .v{font-weight:750;text-align:right;color:#f8fafc}
-.divider{height:1px;background:var(--line);margin:14px 0}
-.tag{display:inline-block;font-size:11.5px;font-weight:750;letter-spacing:.06em;text-transform:uppercase;color:#94a3b8;margin-bottom:6px}
-.table{width:100%;border-collapse:collapse;font-size:14px;line-height:1.45}
-.table th{text-align:left;color:#94a3b8;font-size:12px;letter-spacing:.04em;text-transform:uppercase;padding:8px 10px;border-bottom:1px solid rgba(148,163,184,.3)}
-.table td{padding:9px 10px;border-bottom:1px solid rgba(148,163,184,.15);vertical-align:top;color:#e2e8f0}
-.table td:first-child{font-weight:700;color:#f8fafc;width:140px}
-.table .down{color:#f87171;font-weight:700}.table .good{color:#34d399;font-weight:700}
-.cmdgrid{display:grid;grid-template-columns:repeat(4,1fr);gap:8px 12px;font-size:12.5px;line-height:1.4}
-.cmdgrid div{background:rgba(255,255,255,.045);border:1px solid rgba(148,163,184,.18);border-radius:8px;padding:7px 8px;color:#cbd5e1}
-.cmdgrid b{font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;font-size:12px;color:#93c5fd}
+.table{width:100%;border-collapse:collapse;font-size:14.5px;line-height:1.5}
+.table th{text-align:left;color:#94a3b8;font-size:12px;letter-spacing:.05em;text-transform:uppercase;padding:8px 10px;border-bottom:1px solid rgba(148,163,184,.3)}
+.table td{padding:10px 10px;border-bottom:1px solid rgba(148,163,184,.15);vertical-align:top;color:#e2e8f0}
+.table td:first-child{font-weight:700;color:#f8fafc;width:120px}
+.table .good{color:#34d399;font-weight:700}
+.note{background:rgba(251,191,36,.08);border:1px solid rgba(251,191,36,.3);border-radius:12px;padding:11px 14px;font-size:13px;line-height:1.55;color:#fde68a}
+.note b{color:#fff}
+.diagram{background:rgba(255,255,255,.018);border:1px solid rgba(148,163,184,.16);border-radius:16px;padding:12px 12px 8px}
+.footnote .dim{color:#64748b}
+.mono{font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace}
+.cover-main{margin-top:118px}
+.cover-meta{margin-top:26px;display:flex;gap:10px;align-items:center}
+.cover-foot{font-size:13px;color:#64748b}
+.step{display:flex;align-items:center;gap:10px}
+.step .n{width:28px;height:28px;border-radius:50%;background:rgba(59,130,246,.18);border:1px solid rgba(96,165,250,.4);display:flex;align-items:center;justify-content:center;font-size:12px;font-weight:800;color:#bfdbfe;flex:none}
+.step .t{font-size:14px;color:#e2e8f0;line-height:1.45}
+.vflow{display:flex;flex-direction:column;gap:0}
+.vstep{display:flex;align-items:flex-start;gap:10px}
+.vstep .n{width:24px;height:24px;border-radius:7px;background:rgba(59,130,246,.16);border:1px solid rgba(96,165,250,.38);color:#bfdbfe;font-size:11px;font-weight:800;display:flex;align-items:center;justify-content:center;flex:none;margin-top:1px}
+.vstep .t{font-size:13.5px;color:#cbd5e1;line-height:1.5}
+.vstep .t b{color:#fff}
+.vline{width:1px;height:14px;background:rgba(148,163,184,.35);margin:3px 0 3px 11px}
 /* HUD */
 #hud{position:fixed;left:0;right:0;bottom:14px;display:flex;justify-content:center;gap:10px;z-index:20;pointer-events:none}
 #hud .inner{display:flex;align-items:center;gap:10px;background:rgba(8,13,23,.85);color:#cbd5e1;border:1px solid rgba(148,163,184,.28);border-radius:999px;padding:7px 12px;font-size:12px;backdrop-filter:blur(8px);pointer-events:auto}
@@ -127,437 +90,360 @@ p{margin:0;line-height:1.55;color:#cbd5e1}
 </style>
 </head>
 <body>
-<div id="progress"><div id="bar"></div></div>
 <div id="viewport"><div id="stage">
-
-<!-- 1 -->
-<section class="slide dark active">
-  <div class="topline"><div class="brand">agent-auto-test · 项目汇报</div><div class="chapter">AI 辅助 Web E2E 测试 Skill</div></div>
-  <div class="bodyarea" style="justify-content:center">
-    <div class="kicker">项目汇报</div>
-    <h1 style="font-size:96px">agent-auto-test</h1>
-    <p class="lead" style="font-size:30px;max-width:1040px;color:#e0f2fe">让 AI 把测试用例，变成<strong style="color:#fff">可执行、可验证、可交付</strong>的资产。</p>
-    <div class="pills" style="margin-top:26px">
-      <span class="pill" style="background:rgba(255,255,255,.08);border-color:rgba(255,255,255,.2);color:#e2e8f0">0.9.13 已发布</span>
-      <span class="pill" style="background:rgba(255,255,255,.08);border-color:rgba(255,255,255,.2);color:#e2e8f0">22 个命令</span>
-      <span class="pill" style="background:rgba(255,255,255,.08);border-color:rgba(255,255,255,.2);color:#e2e8f0">845 项自动化测试</span>
-      <span class="pill" style="background:rgba(255,255,255,.08);border-color:rgba(255,255,255,.2);color:#e2e8f0">离线可用 · 证据可追溯</span>
-    </div>
-  </div>
-  <div class="footnote" style="color:#94a3b8">模型做决策，命令负责执行与留痕。</div>
-  <aside class="notes-data">开场先用一句话定位：agent-auto-test 不是“再做一个测试工具”，而是给 AI agent 一套有约束、有证据、可交付的 Web E2E 测试工作流。0.9.13 已发布；0.9.10 里程碑的稳定性是本次汇报的基线。所有数字来自仓库与 CI；真实 Windows/Chrome/性能收益等未验证项会在最后如实说明。</aside>
-</section>
-
-<!-- 2 -->
-<section class="slide">
-  <div class="topline"><div class="brand">agent-auto-test · 0.9.13</div><div class="chapter">执行摘要</div></div>
-  <h2>一页看懂：从“能跑”到<strong class="accent">稳定、快速、可用</strong></h2>
-  <div class="rule"></div>
-  <div class="bodyarea">
-    <div class="grid3" style="margin-bottom:18px">
-      <div class="stat"><div class="big">845</div><div class="lbl">项自动化测试全绿</div><div class="sub">26 个测试文件；CI 离线门禁</div></div>
-      <div class="stat"><div class="big">22</div><div class="lbl">个命令全链路</div><div class="sub">81 参数 · 11 断言 · 9 动作 · 6 事件</div></div>
-      <div class="stat"><div class="big">36</div><div class="lbl">个版本已发布</div><div class="sub">0.9.10 里程碑 → 0.9.12 → 0.9.13</div></div>
-    </div>
-    <div class="grid3">
-      <div class="card blue"><div class="num">01 · 确定性</div><h3>计划先行，闸门说话</h3><p>Excel/需求 → <b>可读 plan.json</b> → hash 冻结 → 生成 → 执行 → 证据与报告。关键判断留痕，不靠“自觉”。</p></div>
-      <div class="card teal"><div class="num">02 · 探索提效</div><h3>从逐页探索到批量 + 过滤</h3><p>0.9.13 的 #140：一次批量 recon、按文案过滤锚点、无锚点快路径、pytest <b>--headed</b>，直击探索最大耗时点。</p></div>
-      <div class="card amber"><div class="num">03 · 资产复用</div><h3>从手工拷贝到资产目录</h3><p>0.9.13 的 #146：白名单资产、sha256/digest、anchor 摘要守卫、来源标记与 <b>report --compare</b>，让复跑可交接。</p></div>
-    </div>
-    <div class="footnote">边界：离线包、真实 Windows/Chrome、真实性能收益与 pytest 桌面窗口等仍属 T14，已登记未验证，不在本页“已证明”之列。</div>
-  </div>
-  <aside class="notes-data">这是给领导的总览：三组数字说明规模和成熟度（845 测试、22 命令、36 个版本）；三件事说明价值（确定性、探索提效、资产复用）。注意最后一行边界：我们只把已验证的事说成已验证，T14 真机/性能另行验收。</aside>
-</section>
-
-<!-- 3 -->
-<section class="slide">
-  <div class="topline"><div class="brand">agent-auto-test · 为什么</div><div class="chapter">痛点</div></div>
-  <h2>AI 会写测试，难在<strong class="red">“跑得稳、说得清、接得住”</strong></h2>
-  <div class="rule"></div>
-  <div class="bodyarea">
-    <div class="grid4">
-      <div class="card"><div class="num">探索贵</div><h3>13 页逐页探索 4–5 分钟</h3><p>每页 <b>66–68 个锚点</b>；探索常比执行还贵。13 条有效 run 仅 85 秒，探索却是最大头。</p></div>
-      <div class="card"><div class="num">复跑难</div><h3>换人/换会话就失效</h3><p>复跑靠手工 <b>Copy-Item</b> 旧 plan/scope；会话目录混放用例资产、运行产物、凭据，交接成本高。</p></div>
-      <div class="card"><div class="num">信任缺口</div><h3>绿了，但不知道测了什么</h3><p>需要证据链、失败归因、覆盖声明和闸门；不能只给一句“通过”。</p></div>
-      <div class="card"><div class="num">落地约束</div><h3>公司机 / 离线 / 安全红线</h3><p>Windows 离线、Chrome/Edge、登录验证码、凭据不落盘、资产可进受控仓库——都要提前设计。</p></div>
-    </div>
-    <div class="grid2" style="margin-top:22px">
-      <div class="quote">模型决定：测什么、用哪个锚点、期望什么、红了算谁的问题、这轮没测什么。</div>
-      <div class="quote" style="border-color:var(--teal)">命令负责：登录与会话、探查、渲染用例、执行、归因初判、出报告、记日志。</div>
-    </div>
-    <div class="footnote">数据来自 0.9.6/0.9.10 的真实复跑反馈（docs/12）：0.9.10 复跑命令耗时 287 s，其中 recon 13 次 143 s ≈ 50%，run 86 s。</div>
-  </div>
-  <aside class="notes-data">痛点分四类：探索贵（量化：13 次 recon 143 秒约占命令耗时一半）、复跑难（手工拷贝、资产/产物/凭据混放）、信任（需要证据链和闸门）、落地约束（离线/登录/安全）。核心分工是模型做判断、命令做执行和留痕。</aside>
-</section>
-
-<!-- 4 -->
-<section class="slide">
-  <div class="topline"><div class="brand">agent-auto-test · 产品</div><div class="chapter">是什么</div></div>
-  <h2>一个 skill，把测试流程做成<strong class="accent">可调用的命令链</strong></h2>
-  <div class="rule"></div>
-  <div class="bodyarea">
-    <div class="grid2" style="grid-template-columns:1.05fr .95fr;gap:22px">
-      <div>
-        <div class="card soft" style="margin-bottom:12px"><div class="tag">产品形态</div><p style="font-size:17px"><b>一个 Python 实现（aatpy）+ 一个 AI skill</b>：AI agent 按 SKILL 指引调用命令；人只看可读的 plan、决策与报告。双执行器：Node（默认）与 Python pytest；浏览器用系统 Chrome/Edge。</p></div>
-        <div class="pills" style="margin:12px 0">
-          <span class="pill blue">22 个命令</span><span class="pill blue">11 种断言</span><span class="pill blue">9 种 do 动作</span>
-          <span class="pill teal">md / html / xlsx / standalone</span><span class="pill amber">离线 Windows 包</span>
-        </div>
-        <div class="kv" style="margin-top:14px">
-          <div class="k">计划</div><div class="v">plan.json 可读、可 diff、hash 冻结</div>
-          <div class="k">锚点</div><div class="v">只能引用 recon 产出的 anchor，杜绝猜选择器</div>
-          <div class="k">证据</div><div class="v">截图 / console / XHR / 失败 trace / 审计日志</div>
-          <div class="k">交付</div><div class="v">report --check 闸门；fresh/from-assets 来源标记</div>
-        </div>
-      </div>
-      <div class="grid2" style="grid-template-columns:1fr 1fr;gap:10px">
-        <div class="card"><div class="num">准备</div><p><b>session / init / doctor / install</b><br><span class="muted">会话、环境自检、安装</span></p></div>
-        <div class="card"><div class="num">输入与探索</div><p><b>ingest / login / recon / do</b><br><span class="muted">Excel/Word、登录、锚点、探索</span></p></div>
-        <div class="card"><div class="num">计划</div><p><b>plan / decide</b><br><span class="muted">draft/fill/lint/lock、决策留痕</span></p></div>
-        <div class="card"><div class="num">生成与执行</div><p><b>gen / verify / run / smoke / pipeline</b><br><span class="muted">渲染、防改、执行、编排</span></p></div>
-        <div class="card"><div class="num">归因与报告</div><p><b>triage / report / replay / log</b><br><span class="muted">归因、报告、回放、审计</span></p></div>
-        <div class="card"><div class="num">资产与维护</div><p><b>assets / status / version</b><br><span class="muted">资产目录、进度、版本</span></p></div>
-      </div>
-    </div>
-    <div class="footnote">命令清单与参数以 docs/02 为准；所有命令只接受白名单参数，未知参数直接报错，不会静默忽略。</div>
-  </div>
-  <aside class="notes-data">产品不是“一键生成测试”的黑盒，而是 22 个可组合命令：准备、输入探索、计划、生成执行、归因报告、资产维护。重点讲三个特性：plan 可读、锚点制、证据链；这些让 AI 的执行可被检查和接手。</aside>
-</section>
-
-<!-- 5 -->
-<section class="slide">
-  <div class="topline"><div class="brand">agent-auto-test · 工作流</div><div class="chapter">主链路</div></div>
-  <h2>一条主链路：<strong class="accent">计划先行</strong>、锚点制、证据闭环</h2>
-  <div class="rule"></div>
-  <div class="bodyarea">
-    <div class="stages">
-      <div class="stage"><b>0</b><strong>准备</strong><span>session / doctor</span></div>
-      <div class="stage"><b>1</b><strong>ingest</strong><span>Excel/Word → 用例</span></div>
-      <div class="stage hl"><b>2.5</b><strong>login（可选）</strong><span>验证码续跑</span></div>
-      <div class="stage"><b>3</b><strong>recon</strong><span>锚点事实卡</span></div>
-      <div class="stage hl"><b>4</b><strong>plan</strong><span>lint / lock（人确认）</span></div>
-      <div class="stage"><b>5</b><strong>gen + verify</strong><span>渲染用例 + 防改</span></div>
-      <div class="stage"><b>6</b><strong>run</strong><span>执行 + 证据</span></div>
-      <div class="stage"><b>7</b><strong>triage</strong><span>失败归因</span></div>
-      <div class="stage"><b>8</b><strong>report</strong><span>闸门 + 交付</span></div>
-    </div>
-    <div class="pills" style="margin-top:10px"><span class="pill red">硬停：doctor exit 3</span><span class="pill red">plan lint/lock</span><span class="pill red">login exit 4</span><span class="pill red">report --check</span></div>
-    <div class="grid3" style="margin-top:14px">
-      <div class="card soft"><h3>唯一必须人确认的关</h3><p><b>plan.json</b> 是范围/期望的唯一来源；<b>plan lock</b> 冻结 hash，改一个字都要重新确认。</p></div>
-      <div class="card soft"><h3>不用 recon 的快路径</h3><p>纯 <b>goto + url/contains/notContains</b> 用例可以 0 次 recon：<b>lint → lock → gen → run</b>；需要锚点的动作/断言才必须 recon。</p></div>
-      <div class="card soft"><h3>硬停与证据</h3><p>doctor / plan lint / plan lock / report --check 四处硬停；失败截图、trace、归因决策都留档。</p></div>
-    </div>
-    <div class="footnote">阶段顺序与 docs/01、G5 架构图同源：阶段 0 → 八阶段 + 可选 login 2.5；login 的验证码由人读图回填，不重新开页。</div>
-  </div>
-  <aside class="notes-data">主链路：session/doctor 起步，有 Excel 就 ingest，需要就 login，再 recon、plan、gen、run、triage、report。最重要的一句话：plan 是唯一必须人确认的关，之后由命令保证执行一致。纯无锚点用例可以走 0 次 recon 快路径；有锚点的仍必须 recon，不做“自动跳过”的黑魔法。</aside>
-</section>
-
-<!-- 6 -->
-<section class="slide">
-  <div class="topline"><div class="brand">agent-auto-test · 架构</div><div class="chapter">架构</div></div>
-  <h2>确定性放在命令里，判断放在<strong class="accent">模型与计划</strong>里</h2>
-  <div class="rule"></div>
-  <div class="bodyarea">
-    <div class="grid2" style="grid-template-columns:1.18fr .82fr;gap:20px;align-items:start">
-      <div class="archstack" style="gap:7px">
-        <div class="archlayer" style="padding:8px 12px"><div class="al-label">模型 / 人与计划</div><div class="al-main" style="font-size:13px">AI agent + 人：决定测什么、用哪个锚点、期望什么；<b style="color:#fff">plan.json</b> 与 <b style="color:#fff">decisions</b> 留痕；不手写 locator。</div></div>
-        <div class="archlayer" style="padding:8px 12px"><div class="al-label">CLI 命令层</div><div class="al-main" style="font-size:13px"><b style="color:#fff">22 个命令</b>：session / init / doctor / install / ingest / login / recon / do / plan / decide / gen / verify / run / smoke / pipeline / triage / report / replay / log / assets / status / version；参数白名单。</div></div>
-        <div class="archlayer" style="padding:8px 12px"><div class="al-label">核心引擎</div><div class="al-main" style="font-size:13px">config / facts / anchors / plan / ingest / gen / run / report / assets / compare / audit / redact；确定性逻辑与契约都在这里。</div></div>
-        <div class="archlayer" style="padding:8px 12px"><div class="al-label">执行与证据</div><div class="al-main" style="font-size:13px">Node（默认）或 Python pytest 执行器；系统 Chrome / Edge；截图 / console / XHR / trace；审计日志；results.json。</div></div>
-        <div class="archlayer" style="padding:8px 12px"><div class="al-label">交付与资产</div><div class="al-main" style="font-size:13px">md / html / xlsx / standalone 报告；白名单资产目录；离线 Windows 包（Node 依赖 + 13 个 Python 栈 wheels）。</div></div>
-        <div class="archnote">五层实际结构；依赖只能向下；模型只做决策，命令负责执行与留痕；唯一实现 aatpy/（Python 3.10+），核心零依赖。</div>
-      </div>
-      <div>
-        <div class="card soft" style="margin-bottom:8px;padding:13px 16px"><div class="num">输入 / 会话</div><p style="font-size:14px">Excel/Word、配置、会话、登录态；<b>凭据与运行产物不进资产</b>。</p></div>
-        <div class="card soft" style="margin-bottom:8px;padding:13px 16px"><div class="num">计划与事实</div><p style="font-size:14px">plan/decisions/facts/anchors：可读、可 diff、可审计；anchor 摘要用于防漂移。</p></div>
-        <div class="card soft" style="margin-bottom:8px;padding:13px 16px"><div class="num">生成与执行</div><p style="font-size:14px">gen/verify/run/smoke/pipeline：两执行器、同一套断言与退出码语义。</p></div>
-        <div class="card soft" style="margin-bottom:8px;padding:13px 16px"><div class="num">证据与报告</div><p style="font-size:14px">截图/事件流/trace → 归因 → md/html/xlsx/standalone；来源标记与 compare。</p></div>
-      </div>
-    </div>
-    <div class="footnote">唯一实现 aatpy/（Python 3.10+）；核心零依赖；Node 默认栈与可选 Python 栈；docs/00、docs/08、G5 架构图同源。</div>
-  </div>
-  <aside class="notes-data">架构一句话：确定性都在命令层，模型只在计划/决策点提供判断。五层从上到下：模型/计划、CLI、核心引擎、执行与证据、交付与资产；依赖只能向下。安全上，凭据与运行产物永远不进入资产。</aside>
-</section>
-
-<!-- 7 -->
-<section class="slide">
-  <div class="topline"><div class="brand">agent-auto-test · 里程碑</div><div class="chapter">0.9.10</div></div>
-  <h2>0.9.10 里程碑：把 <strong class="accent">13 条真实反馈</strong>收口成稳定基线</h2>
-  <div class="rule"></div>
-  <div class="bodyarea">
-    <div class="grid2" style="grid-template-columns:1.1fr .9fr;gap:22px">
-      <div>
-        <table class="table">
-          <tr><th>反馈主题</th><th>0.9.10 收口结果</th></tr>
-          <tr><td>定位可靠性</td><td>锚点 role+name 默认 <b>exact</b>；do click/fill 精确+可见优先、失败给候选清单；<b>--timeout</b> 可控</td></tr>
-          <tr><td>批量冒烟</td><td>workers / trace 参数；批量 smoke 路径更顺；失败不再盲等</td></tr>
-          <tr><td>输入与计划</td><td>ingest 同义词；plan draft 断言草案；<b>minRows</b>；断言顺序约定</td></tr>
-          <tr><td>报告与证据</td><td>失败路径兜底截图；HTML 报告灯箱 / xlsx / standalone（0.9.12）</td></tr>
-        </table>
-      </div>
-      <div>
-        <div class="stat" style="margin-bottom:10px"><div class="big">13 → 0</div><div class="lbl">条报告反馈全部收口</div><div class="sub">0.9.10 复跑反馈问题清单</div></div>
-        <div class="grid2" style="gap:10px">
-          <div class="stat"><div class="big" style="font-size:38px">728</div><div class="lbl">0.9.10 测试</div></div>
-          <div class="stat"><div class="big" style="font-size:38px">756</div><div class="lbl">0.9.12 测试</div></div>
-        </div>
-        <div class="pills" style="margin-top:10px"><span class="pill teal">0.9.10 已发布</span><span class="pill teal">含于 0.9.12</span><span class="pill teal">含于 0.9.13</span></div>
-      </div>
-    </div>
-    <div class="footnote">0.9.10 是“从能跑到好用”的分水岭：定位可靠 + 批量冒烟 + 输入/计划/报告闭环；0.9.12 继续补齐 HTML 报告升级；0.9.13 在其上做探索加速与资产复用。</div>
-  </div>
-  <aside class="notes-data">0.9.10 是本次汇报的基线：来自辅助人管理查询 13 条反馈，全部收口，测试 728 项；随后 0.9.12 加上 HTML 报告升级（灯箱、xlsx、单文件分享），756 项。亮点是定位可靠性、批量冒烟、输入/计划/报告闭环，形成稳定基线。</aside>
-</section>
-
-<!-- 8 -->
-<section class="slide">
-  <div class="topline"><div class="brand">agent-auto-test · 0.9.13</div><div class="chapter">新能力 ① 探索加速</div></div>
-  <h2>#140 探索加速：把“逐页点”变成<strong class="accent">一次批量 + 按需过滤</strong></h2>
-  <div class="rule"></div>
-  <div class="bodyarea">
-    <div class="grid2" style="grid-template-columns:1.05fr .95fr;gap:20px">
-      <div>
-        <div class="flowline" style="margin-bottom:12px"><span class="node">pages.json</span><span class="arr">→</span><span class="node">1 次 <b>recon --from-pages</b></span><span class="arr">→</span><span class="node">--only-text 过滤</span><span class="arr">→</span><span class="node">facts</span></div>
-        <div class="code"><span class="dim"># 一次调用跑多页；按目标文案过滤锚点</span>
-python3 -m aatpy recon --from-pages pages.json \
-  --only-text "查询,新增,派工人员"
-
-<span class="dim"># 纯无锚点断言：0 次 recon 也能直接走</span>
-plan lint → plan lock → gen → run</div>
-        <div class="pills" style="margin-top:12px"><span class="pill blue">O1 批量</span><span class="pill blue">O2 锚点过滤</span><span class="pill blue">O3 无锚点快路径</span><span class="pill blue">O5 pytest --headed</span></div>
-      </div>
-      <div>
-        <div class="kv">
-          <div class="k">命令数（13 页）</div><div class="v"><span class="red">13 次</span> → <span class="teal">1 次</span></div>
-          <div class="k">每页锚点</div><div class="v"><span class="red">66–68</span> → 目标 <span class="teal">≤10</span></div>
-          <div class="k">纯 url/contains 用例</div><div class="v"><span class="teal">0 次 recon</span></div>
-          <div class="k">失败隔离</div><div class="v">成功页写 facts；失败/跳过不覆盖旧 facts</div>
-          <div class="k">兼容性</div><div class="v">单 URL / 默认无头 / Node 旧行为不变</div>
-        </div>
-        <div class="card amber" style="margin-top:12px"><h3>诚实边界</h3><p>“13 页 4–5 分钟 → 约 1 分钟”是目标，不是已实测结论；真实耗时收益与 pytest 桌面窗口属 T14，仍待目标机验证。已可测的是：命令数 N→1、过滤计数/锚点保留、0 次 recon 文档路径。</p></div>
-      </div>
-    </div>
-    <div class="footnote">0.9.13 的 #140：新增 2 个 recon 参数（--from-pages / --only-text），flags 74→76；测试 756→787；保留 008 全部兼容与回归。</div>
-  </div>
-  <aside class="notes-data">#140 是回应“探索比执行还贵”：13 次逐页 recon 变成 1 次批量，锚点可以按文案过滤，纯无锚点用例走 0 次 recon 快路径，pytest 也接上了 --headed。注意不要说“已经 1 分钟”：真实耗时收益待 T14 目标机验证；可测的改进是命令数、过滤计数和无锚点路径。</aside>
-</section>
-
-<!-- 9 -->
-<section class="slide">
-  <div class="topline"><div class="brand">agent-auto-test · 0.9.13</div><div class="chapter">新能力 ② 用例资产</div></div>
-  <h2>#146 用例资产：把复跑从<strong class="accent">手工拷贝</strong>变成<strong class="accent">可校验资产</strong></h2>
-  <div class="rule"></div>
-  <div class="bodyarea">
-    <div class="grid2" style="grid-template-columns:1fr .98fr;gap:20px">
-      <div>
-        <div class="flowline" style="margin-bottom:10px;gap:8px"><span class="node" style="font-size:12.5px;padding:7px 10px">assets export</span><span class="arr">→</span><span class="node" style="font-size:12.5px;padding:7px 10px">session new --from-assets</span><span class="arr">→</span><span class="node" style="font-size:12.5px;padding:7px 10px">login → run</span></div>
-        <div class="tree" style="font-size:12.5px;line-height:1.52;padding:12px 14px"><span class="dim"># 白名单资产目录（可进受控仓库；不含凭据/运行产物）</span>
-order.assets/
-├── README.md              <span class="dim">源 sha256 / 覆盖范围 / digest</span>
-├── _meta.json             <span class="dim">digest、源绑定、anchor 摘要</span>
-├── plan.json              <span class="dim">已 lock 的冻结计划</span>
-└── .aat/
-    ├── config.json        <span class="dim">字段白名单；authState 剔除</span>
-    ├── plan.lock.json     <span class="dim">原样带入并校验</span>
-    ├── decisions/         <span class="dim">scope 决策</span>
-    ├── sources/           <span class="dim">cases / manual / index（源 sha256）</span>
-    └── facts/*.json       <span class="dim">仅 JSON；不带 PNG/证据</span></div>
-      </div>
-      <div>
-        <div class="grid2" style="gap:8px">
-          <div class="card teal" style="padding:13px 15px"><h3 style="font-size:17px">白名单 + 凭据拒绝</h3><p style="font-size:13.5px">auth-state / login / runs / logs / 截图不进资产；夹带凭据<b>直接拒绝</b>，错误不回显值/绝对路径。</p></div>
-          <div class="card teal" style="padding:13px 15px"><h3 style="font-size:17px">sha256 + digest</h3><p style="font-size:13.5px">源 Excel 绑定；资产内容清单 <b>sha256-manifest-v1</b>；同内容同 hash，改内容即变。</p></div>
-          <div class="card teal" style="padding:13px 15px"><h3 style="font-size:17px">anchor 摘要 + lock</h3><p style="font-size:13.5px">页面锚点摘要失配会<b>拦下</b>；lock 原样带入校验，三次 from-assets 计划/锁/资产 hash 一致。</p></div>
-          <div class="card teal" style="padding:13px 15px"><h3 style="font-size:17px">来源 + compare</h3><p style="font-size:13.5px">报告标 <b>fresh / from-assets / mixed</b> + 资产 sha；旧结果输出不变；<b>report --compare</b> 独立 <span class="mono">compare.md</span>。</p></div>
-        </div>
-        <div class="pills" style="margin-top:12px"><span class="pill blue">assets export/import/verify</span><span class="pill blue">session --from-assets</span><span class="pill blue">report --compare</span><span class="pill amber">22 命令 / 81 参数</span></div>
-      </div>
-    </div>
-    <div class="footnote">0.9.13 的 #146：845 项测试（+11 条修复后回归），新增 3 个源码模块；008/0.9.10/0.9.12 回归全绿；安全矩阵 canary=0。延后：多环境 --env、页面指纹/过期提示、压缩/截图入资产、稳定派生 ID、compare 进 HTML/xlsx；真实 Excel/登录/Windows 属 T14。</div>
-  </div>
-  <aside class="notes-data">#146 解决“复跑靠手工 Copy-Item”：导出的白名单资产可进受控 Git；凭据/运行产物/截图不进；源文件 sha256 绑定；anchor 摘要和 lock 防静默错位；报告能说明 fresh/from-assets，能对比两次运行。注意 still 要 login（验证码），不是全自动；多环境/过期提示暂缓。</aside>
-</section>
-
-<!-- 10 -->
-<section class="slide">
-  <div class="topline"><div class="brand">agent-auto-test · 质量</div><div class="chapter">质量与证据</div></div>
-  <h2>质量怎么保证：<strong class="accent">测试、流程、证据</strong>三层闸门</h2>
-  <div class="rule"></div>
-  <div class="bodyarea">
-    <div class="grid2" style="grid-template-columns:1.05fr .95fr;gap:22px">
-      <div class="card soft">
-        <h3>自动化测试规模：567 → 845</h3>
-        <div class="chart" style="height:168px">
-          <div class="bar"><div class="v">567</div><div class="col" style="height:32%"></div><div class="l">基线</div></div>
-          <div class="bar"><div class="v">592</div><div class="col" style="height:36%"></div><div class="l">003</div></div>
-          <div class="bar"><div class="v">618</div><div class="col" style="height:41%"></div><div class="l">005</div></div>
-          <div class="bar"><div class="v">649</div><div class="col" style="height:46%"></div><div class="l">006</div></div>
-          <div class="bar"><div class="v">660</div><div class="col" style="height:48%"></div><div class="l">007</div></div>
-          <div class="bar"><div class="v">728</div><div class="col" style="height:59%"></div><div class="l">0.9.10</div></div>
-          <div class="bar"><div class="v">756</div><div class="col" style="height:64%"></div><div class="l">0.9.12</div></div>
-          <div class="bar"><div class="v">787</div><div class="col" style="height:71%"></div><div class="l">#140</div></div>
-          <div class="bar"><div class="v">845</div><div class="col" style="height:86%;background:linear-gradient(180deg,#34d399,#0f766e)"></div><div class="l">0.9.13</div></div>
-        </div>
-        <div class="legend">单位：unittest 数量；26 个测试文件；离线可跑，不依赖真实浏览器/Node。</div>
-      </div>
-      <div>
-        <div class="card" style="margin-bottom:6px;padding:11px 15px"><div class="num">流程闸门</div><p style="font-size:13.2px">每个 Mission：DEDUP → 产品简报 → Packet/DECISION/VERIFY-PLAN → Code Review → CI → DOC-SYNC → FINAL-REVIEW → 合并 → FLOW-REVIEW；008/009 全部走完（007 更早）。</p></div>
-        <div class="card" style="margin-bottom:6px;padding:11px 15px"><div class="num">安全闸门</div><p style="font-size:13.2px">002 泄漏矩阵（canary / 误报负例 / 正常登录）；凭据拒绝与脱敏；006/007 门禁按适用性执行；0.9.13 的 002 scan 0 canary。</p></div>
-        <div class="card" style="margin-bottom:6px;padding:11px 15px"><div class="num">一致性闸门</div><p style="font-size:13.2px">check.py / check_docs / check_drift / check_labels；G5 架构图与 22 命令/845 测试/26 文件同源；008 DECISION-002 单源对账（版本、计数、错误码、profile）。</p></div>
-        <div class="pills"><span class="pill teal">CI 离线 checks</span><span class="pill teal">0.9.10/0.9.12 回归</span><span class="pill teal">008/009 回归</span><span class="pill teal">G5 视觉复核</span></div>
-      </div>
-    </div>
-    <div class="footnote">文档/计数/版本/错误码/profile 单源对账；发布前 CI 与 5 项本地门禁全绿；历史记录保留，未验证项单列。</div>
-  </div>
-  <aside class="notes-data">质量不是只说“测试多”：三层闸门——测试从 567 涨到 845；流程上每个 Mission 都有审查/DOC-SYNC/最终审查；安全上做泄漏矩阵和凭据拒绝；一致性上 G5/文档/计数同源。强调 CI 全绿和 0.9.10/0.9.12 回归。</aside>
-</section>
-
-<!-- 11 -->
-<section class="slide">
-  <div class="topline"><div class="brand">agent-auto-test · 安全与交付</div><div class="chapter">企业落地</div></div>
-  <h2>安全与离线交付：<strong class="accent">能进公司机</strong>的自动化测试</h2>
-  <div class="rule"></div>
-  <div class="bodyarea">
-    <div class="grid2">
-      <div class="card red">
-        <div class="tag">安全红线</div>
-        <h3>凭据不落盘、不进资产、不回显</h3>
-        <p style="margin-bottom:8px">密码走 <span class="mono">--password-env / --password-stdin</span>；验证码与密码不进日志；资产导出白名单 + 凭据硬拒；<b>auth-state / login / runs / 截图永不进资产</b>；报告/JSON/错误/argv 脱敏。</p>
-        <p>边界如实：N7-B（raw/trace/证据保留原文）、N8 ①/③等为已登记 residual；<b>不宣称“全自动脱敏”</b>。</p>
-      </div>
-      <div class="card teal">
-        <div class="tag">离线交付</div>
-        <h3>Windows 离线包：默认 Node 栈 + 可选 Python 栈</h3>
-        <p style="margin-bottom:8px">离线包内置 Node 依赖 + 13 个 Python 栈 wheels 与可选 <span class="mono">install-python.cmd</span>；v0.9.13 包 <b>51.1 MB</b>，完整构建 + <span class="mono">check_dist / check_install</span> 通过；默认 <span class="mono">install.cmd</span> 仍只装 Node 栈。</p>
-        <p>真机边界：Windows 10/11、真实 Chrome、真实安装（full 构建已通过）、Device Guard、pytest 桌面窗口等 T14 尚未验证，已清单化交目标机复跑。</p>
-      </div>
-    </div>
-    <div class="grid4" style="margin-top:18px">
-      <div class="stat"><div class="big" style="font-size:34px;color:var(--teal)">13</div><div class="lbl">Python 栈 wheels</div><div class="sub">win_amd64；默认 Node 不变</div></div>
-      <div class="stat"><div class="big" style="font-size:34px;color:var(--teal)">0</div><div class="lbl">资产导出 canary 命中</div><div class="sub">正常登录可导出；夹带凭据拒绝</div></div>
-      <div class="stat"><div class="big" style="font-size:34px;color:var(--teal)">36</div><div class="lbl">个已发布版本</div><div class="sub">最新 0.9.13；离线包随发布资产</div></div>
-      <div class="stat"><div class="big" style="font-size:34px;color:var(--amber)">T14</div><div class="lbl">真机/环境残差</div><div class="sub">Windows / 真 Chrome / 真实耗时</div></div>
-    </div>
-    <div class="footnote">仓库无凭据与历史改写；离线包资产在 发布资产；本地构建/检查用 nvm Node v20（系统 Homebrew node 26 损坏为环境问题）。</div>
-  </div>
-  <aside class="notes-data">企业落地两块：安全（凭据不落盘、资产白名单/硬拒、脱敏、泄漏矩阵；边界如实，raw/trace等 residual 不宣称全自动脱敏）；离线交付（默认 Node 栈不变，内置 13 个 Python wheels + 可选 install-python，check_dist/check_install 挡缺件）。真机/Windows/真实耗时是 T14，需要目标机复跑。</aside>
-</section>
-
-<!-- 12 -->
-<section class="slide">
-  <div class="topline"><div class="brand">agent-auto-test · 场景</div><div class="chapter">案例与收益</div></div>
-  <h2>落地场景：<strong class="accent">辅助人管理查询冒烟（13 条）</strong></h2>
-  <div class="rule"></div>
-  <div class="bodyarea">
-    <table class="table">
-      <tr><th>环节</th><th>过去（0.9.6/0.9.10 反馈）</th><th>0.9.13 后</th></tr>
-      <tr><td>探索</td><td>13 页逐页 recon + 菜单导航 <span class="down">4–5 分钟</span>；每页 66–68 锚点；recon 13 次 143 s ≈ 50% 命令耗时</td><td><span class="good">1 次批量</span> + 按文案过滤（目标 ≤10 锚点/页）；纯无锚点用例 0 次 recon</td></tr>
-      <tr><td>复跑/交接</td><td>手工 Copy-Item 旧 plan/scope；换人/换会话失效；资产/运行产物/凭据混放</td><td>白名单资产目录 + <span class="good">session new --from-assets</span>；sha256/digest/anchor 摘要/lock 守卫</td></tr>
-      <tr><td>结果可信</td><td>不知道 fresh 还是复用；无法对比两次运行</td><td><span class="good">fresh / from-assets / mixed</span> + 资产 sha；<span class="good">report --compare</span></td></tr>
-      <tr><td>防错</td><td>页面改版后旧锚点可能静默错位</td><td>anchor 摘要失配<span class="good">直接拦</span>；lock 校验计划 hash</td></tr>
-      <tr><td>仍需人工</td><td>登录验证码；首轮探索</td><td><b>仍需 login + 验证码</b>；真实耗时收益待 T14 目标机验证（不编造）</td></tr>
-    </table>
-    <div class="footnote">基线数据来自真实复跑反馈（docs/12）；0.9.13 的收益只列“已可测/已实现”的改进，真实性能收益与真机结果留给 T14 验收。</div>
-  </div>
-  <aside class="notes-data">用真实案例讲价值：过去探索 13 页 4–5 分钟、每页 66–68 锚点、recon 占命令耗时约一半；复跑靠手工拷贝；报告说不清来源。0.9.13 后批量+过滤、资产目录、来源/compare、锚点守卫；但登录验证码仍需人工，真实耗时收益等 T14 验证，不编造。</aside>
-</section>
-
-<!-- 13 -->
-<section class="slide">
-  <div class="topline"><div class="brand">agent-auto-test · 路线图</div><div class="chapter">下一步</div></div>
-  <h2>下一步：从“可用”走向<strong class="accent">可规模化复用</strong></h2>
-  <div class="rule"></div>
-  <div class="bodyarea">
-    <div class="grid3">
-      <div class="card blue" style="padding:16px 18px"><div class="num">近期 · 下一版本</div><h3>#141 prepare-lite</h3><p style="font-size:14px">从 Excel 抽取“探索清单 + targets”，先产出无锚点断言与 needsRecon，喂给批量 recon 与锚点过滤，进一步减少补 plan 的时间。</p></div>
-      <div class="card teal" style="padding:16px 18px"><div class="num">近期 · 真机验收</div><h3>把 T14 清单跑完</h3><p style="font-size:14px">Windows 10/11、真实 Chrome/Edge、真实 Excel/登录/验证码、pytest 桌面窗口、真实复用耗时；用目标机数据回答“到底快了多少”。</p></div>
-      <div class="card amber" style="padding:16px 18px"><div class="num">中期 · 平台化</div><h3>多环境与资产治理</h3><p style="font-size:14px">多环境 <span class="mono">--env</span>、页面指纹/过期提示、稳定派生 anchor ID、截图归档、compare 进 HTML/xlsx；跨团队资产库与版本化。</p></div>
-    </div>
-    <div class="grid2" style="margin-top:18px">
-      <div class="card soft"><h3>发布节奏</h3><p>小步快跑、每个版本有可验证的收口：0.9.10 稳定基线 → 0.9.12 报告升级 → 0.9.13 探索加速 + 资产 MVP；每步严格回归 0.9.10/0.9.12。</p></div>
-      <div class="card soft"><h3>风险与边界</h3><p>真实性能收益、Windows 真机、pytest 桌面窗口、多环境资产尚未验证；N7-B/N8/N9 等残差已登记，不把未验证项写成结论。</p></div>
-    </div>
-    <div class="footnote">路线图以 docs/06 与 issue #141 为准；0.9.13 的延后项已在 docs/06 登记 owner + trigger。</div>
-  </div>
-  <aside class="notes-data">下一步：近期做 #141 prepare-lite（探索清单/targets），并把 T14 真机验收跑完；中期做多环境、页面指纹/过期提示、稳定 anchor ID、截图归档、compare 进报告。发布节奏是 0.9.10 → 0.9.12 → 0.9.13，每步都保 0.9.10/0.9.12 回归。</aside>
-</section>
-
-<!-- 14 -->
 <section class="slide dark">
-  <div class="topline"><div class="brand" style="color:#94a3b8">agent-auto-test · 汇报</div><div class="chapter">需要的支持</div></div>
-  <div class="bodyarea" style="justify-content:center">
-    <div class="kicker">下一步 · 建议</div>
-    <h2 style="font-size:46px;color:#fff;max-width:1060px">让 0.9.13 先跑起来，再把真机数据补上</h2>
-    <div class="grid3" style="margin-top:24px">
-      <div class="card" style="background:rgba(255,255,255,.08);border-color:rgba(255,255,255,.18)"><div class="num" style="color:#93c5fd">建议 1</div><h3 style="color:#fff">认可 0.9.13 为当前稳定版本</h3><p style="color:#cbd5e1">0.9.10 基线不回退；探索加速 + 资产 MVP 已通过 CI/回归，可先用于试点。</p></div>
-      <div class="card" style="background:rgba(255,255,255,.08);border-color:rgba(255,255,255,.18)"><div class="num" style="color:#93c5fd">建议 2</div><h3 style="color:#fff">安排 1 个试点 + 目标机</h3><p style="color:#cbd5e1">选一个真实业务流（如辅助人管理查询），提供 Windows/Chrome 目标机，复跑 T14 并回收真实耗时。</p></div>
-      <div class="card" style="background:rgba(255,255,255,.08);border-color:rgba(255,255,255,.18)"><div class="num" style="color:#93c5fd">建议 3</div><h3 style="color:#fff">批准 #141 进入下一迭代</h3><p style="color:#cbd5e1">prepare-lite 承接“探索清单 + targets”，把探索与补 plan 的时间继续压下来。</p></div>
-    </div>
-    <div class="quote" style="margin-top:28px;border-color:#34d399;color:#ecfdf5;font-size:26px">模型做决策，命令负责执行与留痕。</div>
-  </div>
-  <div class="footnote" style="color:#94a3b8">谢谢 · 附件：22 命令一览与发布信息见下一页</div>
-  <aside class="notes-data">收尾要三个支持：认可 0.9.13 作为当前稳定版本；安排一个真实试点和 Windows/Chrome 目标机完成 T14；批准 #141 进入下一迭代。最后强调分工：模型做决策，命令负责执行与留痕。</aside>
-</section>
 
-<!-- 15 -->
-<section class="slide">
-  <div class="topline"><div class="brand">agent-auto-test · 附录</div><div class="chapter">22 命令</div></div>
-  <h2>附：22 个命令一览</h2>
-  <div class="rule"></div>
-  <div class="bodyarea">
-    <div class="cmdgrid">
-      <div><b>session</b> 会话</div><div><b>init</b> 初始化</div><div><b>doctor</b> 环境自检</div><div><b>install</b> 安装 skill</div>
-      <div><b>ingest</b> Excel/Word → 用例</div><div><b>login</b> 登录/验证码续跑</div><div><b>recon</b> 探查 / 批量 / 过滤</div><div><b>do</b> 探索动作（9 种）</div>
-      <div><b>plan</b> draft/fill/lint/lock</div><div><b>decide</b> 决策留痕</div><div><b>gen</b> 生成用例</div><div><b>verify</b> 生成物校验</div>
-      <div><b>run</b> 执行并归一结果</div><div><b>smoke</b> 页面清单冒烟</div><div><b>pipeline</b> 一条命令编排</div><div><b>triage</b> 失败归因</div>
-      <div><b>report</b> 报告/闸门/compare</div><div><b>replay</b> trace 回放</div><div><b>log</b> 审计日志</div><div><b>assets</b> 导出/导入/校验</div>
-      <div><b>status</b> 进度/下一步</div><div><b>version</b> 版本/命令</div><div style="background:rgba(59,130,246,.18);border-color:rgba(96,165,250,.45)"><b>22 命令</b> · 81 参数</div><div style="background:rgba(20,184,166,.16);border-color:rgba(45,212,191,.42)"><b>845 tests</b> · 26 文件</div>
-    </div>
-    <div class="grid2" style="margin-top:18px">
-      <div class="card soft"><h3>仓库与发布</h3><p><br>当前版本 0.9.13（tag + 内部发布 + 离线包）；文档入口：README、docs/09-USAGE、docs/02-CLI-CONTRACT。</p></div>
-      <div class="card soft"><h3>一眼记住的三件事</h3><p>① plan 先行、hash 冻结；② 锚点制 + 证据链；③ 探索加速 + 资产复用；<b>未验证项不写成已验证</b>。</p></div>
-    </div>
-    <div class="footnote">命令参数与退出码以 docs/02 为准；本页用于汇报索引，不替代契约文档。</div>
+<div class="topline"><div class="brand">agent-auto-test</div><div class="chapter">AI 辅助 Web E2E 测试 Skill</div></div>
+<div class="cover-main">
+  <div class="kicker">项目介绍</div>
+  <h1>agent-auto-test</h1>
+  <div class="lead">AI 辅助的 Web E2E 自动化测试工具链</div>
+  <div class="cover-meta"><span class="pill blue">v0.9.13</span><span class="pill">Excel / Word 用例输入</span><span class="pill">离线部署</span></div>
+</div>
+<div class="footnote cover-foot">内部项目</div>
+
+<aside class="notes-data">开场：先介绍项目定位——把测试过程拆成可检查的步骤。整份材料按“问题 → 结构 → 流程 → 架构 → 版本演进 → 下一步”展开。</aside>
+</section>
+<section class="slide ">
+<div class="topline"><div class="brand">agent-auto-test · 背景</div><div class="chapter">问题</div></div>
+<h2>AI 写测试，落地还差什么？</h2>
+<div class="rule"></div>
+
+<div class="bodyarea">
+  <div class="grid4" style="margin-top:4px">
+    <div class="card blue" style="min-height:176px"><div class="num">01 · 探索成本高</div><h3>逐页探查耗时间</h3><p>逐页打开页面、找锚点、记录页面事实；页面一多，探索往往比执行更耗时。</p></div>
+    <div class="card teal" style="min-height:176px"><div class="num">02 · 复跑与交接难</div><h3>换环境就重新摸索</h3><p>换会话、换人后要重新摸索；旧 plan、运行产物和资产混在一起，难以稳定复用。</p></div>
+    <div class="card amber" style="min-height:176px"><div class="num">03 · 结果难信任</div><h3>只看到“通过/失败”</h3><p>缺少证据链、失败归因、环境说明和发布前门禁，很难判断这次结果是否可信。</p></div>
+    <div class="card red" style="min-height:176px"><div class="num">04 · 落地约束</div><h3>公司机与内网环境</h3><p>Windows、离线、内网；登录验证码；凭据不能落盘；资产要能进受控仓库。</p></div>
   </div>
-  <aside class="notes-data">附录：22 个命令速查；领导不需要记全，重点记住 plan 先行、锚点制、证据链，以及 0.9.13 的探索加速和资产复用。发布信息见本页。</aside>
+  <div style="margin-top:20px;display:grid;grid-template-columns:repeat(4,1fr);gap:14px">
+    <div class="card soft" style="padding:12px 14px"><div class="num" style="margin-bottom:4px">对应一</div><p style="font-size:13.5px">批量探查、文案过滤、无锚点快路径</p></div>
+    <div class="card soft" style="padding:12px 14px"><div class="num" style="margin-bottom:4px">对应二</div><p style="font-size:13.5px">白名单资产、摘要、锚点与 lock</p></div>
+    <div class="card soft" style="padding:12px 14px"><div class="num" style="margin-bottom:4px">对应三</div><p style="font-size:13.5px">证据链、失败归因、报告与来源标记</p></div>
+    <div class="card soft" style="padding:12px 14px"><div class="num" style="margin-bottom:4px">对应四</div><p style="font-size:13.5px">离线包、凭据边界、审计与脱敏</p></div>
+  </div>
+  <div class="card soft" style="margin-top:16px;padding:12px 16px;display:flex;gap:18px;align-items:center">
+    <div class="num" style="margin:0;flex:none">核心思路</div>
+    <p style="font-size:14px">先把流程拆成可检查的阶段，再用命令把阶段串起来；AI 在计划与决策点参与，确定性逻辑留在命令与核心层；关键节点保留人确认。</p>
+  </div>
+  <div class="footnote">设计目标：探索可批量、计划可审查、执行可复现、结果可追溯；不追求“全自动”，关键节点保留人确认。</div>
+</div>
+
+<aside class="notes-data">先讲问题：探索、复跑/交接、结果可信、企业落地四项约束。对应的四类能力，后面按结构、流程、架构依次展开。注意强调设计目标不是全自动，关键节点有人确认。</aside>
+</section>
+<section class="slide ">
+<div class="topline"><div class="brand">agent-auto-test · 结构</div><div class="chapter">结构图</div></div>
+<h2>产品结构：Skill、命令、核心、产物与门禁</h2>
+<div class="rule"></div>
+
+<div class="bodyarea">
+  <div class="diagram"><svg viewBox="0 0 1120 276" style="width:100%;height:auto;display:block"><defs>
+      <marker id="arr" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="#64748b"/></marker>
+      <marker id="arrBlue" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="#60a5fa"/></marker>
+      <marker id="arrAmber" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="#fbbf24"/></marker>
+    </defs><rect x="410" y="8" width="300" height="64" rx="14" fill="#1e293b" stroke="#64748b" stroke-width="1.4"/><text x="560" y="37" font-size="19" fill="#f8fafc" font-weight="800" text-anchor="middle">agent-auto-test</text><text x="560" y="58" font-size="12.5" fill="#cbd5e1" font-weight="500" text-anchor="middle">AI 辅助 Web E2E 测试工具链</text><line x1="560" y1="72" x2="560" y2="92" stroke="#64748b" stroke-width="1.4"/><line x1="115.0" y1="92" x2="1003.0" y2="92" stroke="#64748b" stroke-width="1.4"/><line x1="115.0" y1="92" x2="115.0" y2="116" stroke="#64748b" stroke-width="1.4" marker-end="url(#arr)"/><line x1="337.0" y1="92" x2="337.0" y2="116" stroke="#64748b" stroke-width="1.4" marker-end="url(#arr)"/><line x1="559.0" y1="92" x2="559.0" y2="116" stroke="#64748b" stroke-width="1.4" marker-end="url(#arr)"/><line x1="781.0" y1="92" x2="781.0" y2="116" stroke="#64748b" stroke-width="1.4" marker-end="url(#arr)"/><line x1="1003.0" y1="92" x2="1003.0" y2="116" stroke="#64748b" stroke-width="1.4" marker-end="url(#arr)"/><rect x="10" y="118" width="210" height="150" rx="12" fill="#0f1b2d" stroke="#60a5fa" stroke-width="1.25"/><text x="24" y="142" font-size="15.5" fill="#f8fafc" font-weight="750" text-anchor="start">AI Skill</text><text x="24" y="162.5" font-size="13" fill="#cbd5e1" font-weight="400" text-anchor="start">SKILL.md：操作指引</text><text x="24" y="180.5" font-size="13" fill="#cbd5e1" font-weight="400" text-anchor="start">何时用哪个命令</text><text x="24" y="198.5" font-size="13" fill="#cbd5e1" font-weight="400" text-anchor="start">硬停与人确认点</text><text x="24" y="216.5" font-size="13" fill="#cbd5e1" font-weight="400" text-anchor="start">两执行器与退出码</text><rect x="232" y="118" width="210" height="150" rx="12" fill="#0f1b2d" stroke="#2dd4bf" stroke-width="1.25"/><text x="246" y="142" font-size="15.5" fill="#f8fafc" font-weight="750" text-anchor="start">CLI 命令层</text><text x="246" y="162.5" font-size="13" fill="#cbd5e1" font-weight="400" text-anchor="start">会话 / 输入 / 登录</text><text x="246" y="180.5" font-size="13" fill="#cbd5e1" font-weight="400" text-anchor="start">探索 / 计划 / 生成</text><text x="246" y="198.5" font-size="13" fill="#cbd5e1" font-weight="400" text-anchor="start">执行 / 归因 / 报告</text><text x="246" y="216.5" font-size="13" fill="#cbd5e1" font-weight="400" text-anchor="start">资产 / 对比 / 运维</text><rect x="454" y="118" width="210" height="150" rx="12" fill="#0f1b2d" stroke="#fbbf24" stroke-width="1.25"/><text x="468" y="142" font-size="15.5" fill="#f8fafc" font-weight="750" text-anchor="start">核心引擎 aatpy</text><text x="468" y="162.5" font-size="13" fill="#cbd5e1" font-weight="400" text-anchor="start">config / facts / anchors</text><text x="468" y="180.5" font-size="13" fill="#cbd5e1" font-weight="400" text-anchor="start">plan / ingest / gen</text><text x="468" y="198.5" font-size="13" fill="#cbd5e1" font-weight="400" text-anchor="start">run / report / compare</text><text x="468" y="216.5" font-size="13" fill="#cbd5e1" font-weight="400" text-anchor="start">assets / audit / redact</text><rect x="676" y="118" width="210" height="150" rx="12" fill="#0f1b2d" stroke="#a78bfa" stroke-width="1.25"/><text x="690" y="142" font-size="15.5" fill="#f8fafc" font-weight="750" text-anchor="start">项目产物</text><text x="690" y="162.5" font-size="13" fill="#cbd5e1" font-weight="400" text-anchor="start">plan.json / facts</text><text x="690" y="180.5" font-size="13" fill="#cbd5e1" font-weight="400" text-anchor="start">results.json / 证据</text><text x="690" y="198.5" font-size="13" fill="#cbd5e1" font-weight="400" text-anchor="start">test-report 报告</text><text x="690" y="216.5" font-size="13" fill="#cbd5e1" font-weight="400" text-anchor="start">白名单资产目录</text><rect x="898" y="118" width="210" height="150" rx="12" fill="#0f1b2d" stroke="#f472b6" stroke-width="1.25"/><text x="912" y="142" font-size="15.5" fill="#f8fafc" font-weight="750" text-anchor="start">工程与门禁</text><text x="912" y="162.5" font-size="13" fill="#cbd5e1" font-weight="400" text-anchor="start">docs：架构 / 契约 / 流程</text><text x="912" y="180.5" font-size="13" fill="#cbd5e1" font-weight="400" text-anchor="start">tests：离线夹具</text><text x="912" y="198.5" font-size="13" fill="#cbd5e1" font-weight="400" text-anchor="start">CI：离线检查</text><text x="912" y="216.5" font-size="13" fill="#cbd5e1" font-weight="400" text-anchor="start">版本 / 计数 / 文档对账</text></svg></div>
+  <div class="grid3" style="margin-top:10px">
+    <div class="card soft" style="padding:11px 14px"><div class="num">Skill 的作用</div><p style="font-size:13.5px">给 AI 操作顺序、硬停点与人确认点；不直接改页面。</p></div>
+    <div class="card soft" style="padding:11px 14px"><div class="num">命令层的作用</div><p style="font-size:13.5px">统一入口、参数白名单、JSON 输出与退出码；AI 按 SKILL 调用。</p></div>
+    <div class="card soft" style="padding:11px 14px"><div class="num">门禁的作用</div><p style="font-size:13.5px">文档、测试、架构图与计数互相校验；历史记录保留。</p></div>
+  </div>
+  <div class="footnote">唯一实现 aatpy/（Python 3.10+）；默认 Node 执行器，可选 Python pytest；架构图由同一份脚本生成，并与 docs/00、docs/08 同源。</div>
+</div>
+
+<aside class="notes-data">这页讲“产品由什么组成”。从上到下：AI Skill 是操作指引；CLI 是命令入口；aatpy 是核心实现；项目产物是运行后留下的文件；工程与门禁保证文档、测试和架构图不漂移。强调：Skill 不替代命令，AI 按 SKILL 指引调用命令。</aside>
+</section>
+<section class="slide ">
+<div class="topline"><div class="brand">agent-auto-test · 流程</div><div class="chapter">流程图</div></div>
+<h2>主流程：从用例输入到报告交付</h2>
+<div class="rule"></div>
+
+<div class="bodyarea">
+  <div class="diagram"><svg viewBox="0 0 1120 292" style="width:100%;height:auto;display:block"><defs>
+      <marker id="arr" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="#64748b"/></marker>
+      <marker id="arrBlue" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="#60a5fa"/></marker>
+      <marker id="arrAmber" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="#fbbf24"/></marker>
+    </defs><path d="M 188.0 108 C 188.0 36, 557.0 36, 557.0 108" fill="none" stroke="#60a5fa" stroke-width="1.6" stroke-dasharray="6 5" marker-end="url(#arrBlue)"/><text x="372.5" y="32" font-size="12" fill="#93c5fd" font-weight="600" text-anchor="middle">无锚点断言：跳过 recon（login 仍按需）</text><rect x="12" y="112" width="106" height="100" rx="11" fill="#0f1b2d" stroke="#60a5fa" stroke-width="1.3"/><text x="24" y="133" font-size="10.5" fill="#93c5fd" font-weight="750" text-anchor="start">0</text><text x="24" y="153" font-size="14.5" fill="#f8fafc" font-weight="750" text-anchor="start">准备</text><text x="24" y="173" font-size="11.5" fill="#cbd5e1" font-weight="400" text-anchor="start">session</text><text x="24" y="189" font-size="11.5" fill="#cbd5e1" font-weight="400" text-anchor="start">doctor</text><circle cx="107" cy="123" r="4" fill="#f87171"/><line x1="120" y1="162.0" x2="132" y2="162.0" stroke="#64748b" stroke-width="1.6" marker-end="url(#arr)"/><rect x="135" y="112" width="106" height="100" rx="11" fill="#0f1b2d" stroke="#60a5fa" stroke-width="1.3"/><text x="147" y="133" font-size="10.5" fill="#93c5fd" font-weight="750" text-anchor="start">1</text><text x="147" y="153" font-size="14.5" fill="#f8fafc" font-weight="750" text-anchor="start">ingest</text><text x="147" y="173" font-size="11.5" fill="#cbd5e1" font-weight="400" text-anchor="start">Excel/Word</text><text x="147" y="189" font-size="11.5" fill="#cbd5e1" font-weight="400" text-anchor="start">→ 用例</text><line x1="243" y1="162.0" x2="255" y2="162.0" stroke="#64748b" stroke-width="1.6" marker-end="url(#arr)"/><rect x="258" y="112" width="106" height="100" rx="11" fill="#0f1b2d" stroke="#60a5fa" stroke-width="1.3" stroke-dasharray="5 4"/><text x="270" y="133" font-size="10.5" fill="#93c5fd" font-weight="750" text-anchor="start">2.5</text><text x="270" y="153" font-size="14.5" fill="#f8fafc" font-weight="750" text-anchor="start">login</text><text x="270" y="173" font-size="11.5" fill="#cbd5e1" font-weight="400" text-anchor="start">可选阶段</text><text x="270" y="189" font-size="11.5" fill="#cbd5e1" font-weight="400" text-anchor="start">验证码续跑</text><circle cx="353" cy="123" r="4" fill="#60a5fa"/><line x1="366" y1="162.0" x2="378" y2="162.0" stroke="#64748b" stroke-width="1.6" marker-end="url(#arr)"/><rect x="381" y="112" width="106" height="100" rx="11" fill="#0f1b2d" stroke="#60a5fa" stroke-width="1.3"/><text x="393" y="133" font-size="10.5" fill="#93c5fd" font-weight="750" text-anchor="start">3</text><text x="393" y="153" font-size="14.5" fill="#f8fafc" font-weight="750" text-anchor="start">recon</text><text x="393" y="173" font-size="11.5" fill="#cbd5e1" font-weight="400" text-anchor="start">页面探查</text><text x="393" y="189" font-size="11.5" fill="#cbd5e1" font-weight="400" text-anchor="start">锚点事实</text><line x1="489" y1="162.0" x2="501" y2="162.0" stroke="#64748b" stroke-width="1.6" marker-end="url(#arr)"/><rect x="504" y="112" width="106" height="100" rx="11" fill="#0f1b2d" stroke="#fbbf24" stroke-width="1.3"/><text x="516" y="133" font-size="10.5" fill="#93c5fd" font-weight="750" text-anchor="start">4</text><text x="516" y="153" font-size="14.5" fill="#f8fafc" font-weight="750" text-anchor="start">plan</text><text x="516" y="173" font-size="11.5" fill="#cbd5e1" font-weight="400" text-anchor="start">lint / lock</text><text x="516" y="189" font-size="11.5" fill="#cbd5e1" font-weight="400" text-anchor="start">人确认范围</text><circle cx="599" cy="123" r="4" fill="#fbbf24"/><line x1="612" y1="162.0" x2="624" y2="162.0" stroke="#64748b" stroke-width="1.6" marker-end="url(#arr)"/><rect x="627" y="112" width="106" height="100" rx="11" fill="#0f1b2d" stroke="#60a5fa" stroke-width="1.3"/><text x="639" y="133" font-size="10.5" fill="#93c5fd" font-weight="750" text-anchor="start">5</text><text x="639" y="153" font-size="14.5" fill="#f8fafc" font-weight="750" text-anchor="start">gen</text><text x="639" y="173" font-size="11.5" fill="#cbd5e1" font-weight="400" text-anchor="start">渲染用例</text><text x="639" y="189" font-size="11.5" fill="#cbd5e1" font-weight="400" text-anchor="start">+ verify</text><line x1="735" y1="162.0" x2="747" y2="162.0" stroke="#64748b" stroke-width="1.6" marker-end="url(#arr)"/><rect x="750" y="112" width="106" height="100" rx="11" fill="#0f1b2d" stroke="#60a5fa" stroke-width="1.3"/><text x="762" y="133" font-size="10.5" fill="#93c5fd" font-weight="750" text-anchor="start">6</text><text x="762" y="153" font-size="14.5" fill="#f8fafc" font-weight="750" text-anchor="start">run</text><text x="762" y="173" font-size="11.5" fill="#cbd5e1" font-weight="400" text-anchor="start">执行</text><text x="762" y="189" font-size="11.5" fill="#cbd5e1" font-weight="400" text-anchor="start">+ 证据</text><line x1="858" y1="162.0" x2="870" y2="162.0" stroke="#64748b" stroke-width="1.6" marker-end="url(#arr)"/><rect x="873" y="112" width="106" height="100" rx="11" fill="#0f1b2d" stroke="#60a5fa" stroke-width="1.3"/><text x="885" y="133" font-size="10.5" fill="#93c5fd" font-weight="750" text-anchor="start">7</text><text x="885" y="153" font-size="14.5" fill="#f8fafc" font-weight="750" text-anchor="start">triage</text><text x="885" y="173" font-size="11.5" fill="#cbd5e1" font-weight="400" text-anchor="start">失败归因</text><line x1="981" y1="162.0" x2="993" y2="162.0" stroke="#64748b" stroke-width="1.6" marker-end="url(#arr)"/><rect x="996" y="112" width="106" height="100" rx="11" fill="#0f1b2d" stroke="#60a5fa" stroke-width="1.3"/><text x="1008" y="133" font-size="10.5" fill="#93c5fd" font-weight="750" text-anchor="start">8</text><text x="1008" y="153" font-size="14.5" fill="#f8fafc" font-weight="750" text-anchor="start">report</text><text x="1008" y="173" font-size="11.5" fill="#cbd5e1" font-weight="400" text-anchor="start">--check</text><text x="1008" y="189" font-size="11.5" fill="#cbd5e1" font-weight="400" text-anchor="start">交付</text><circle cx="1091" cy="123" r="4" fill="#f87171"/><circle cx="26" cy="262" r="4" fill="#f87171"/><text x="38" y="266" font-size="12" fill="#cbd5e1" font-weight="400" text-anchor="start">硬停：doctor / login 超时 / report --check</text><circle cx="356" cy="262" r="4" fill="#fbbf24"/><text x="368" y="266" font-size="12" fill="#cbd5e1" font-weight="400" text-anchor="start">人确认：plan lint · lock</text><line x1="580" y1="262" x2="612" y2="262" stroke="#60a5fa" stroke-dasharray="5 4" stroke-width="1.6"/><text x="622" y="266" font-size="12" fill="#cbd5e1" font-weight="400" text-anchor="start">可选阶段 / 无锚点快路径</text></svg></div>
+  <div class="grid3" style="margin-top:12px">
+    <div class="card soft" style="padding:12px 14px"><div class="num">人确认点</div><p style="font-size:13.5px">plan 的范围与期望冻结后才生成/执行；plan lock 锁定 hash，改一个字都要重新确认。</p></div>
+    <div class="card soft" style="padding:12px 14px"><div class="num">无锚点快路径</div><p style="font-size:13.5px">只用 goto + url/contains/notContains/minRows/custom 的用例，可跳过 recon 直接 plan → gen → run。</p></div>
+    <div class="card soft" style="padding:12px 14px"><div class="num">硬停与证据</div><p style="font-size:13.5px">doctor、plan lint/lock、login 超时、report --check 四处硬停；失败截图、trace、归因与日志留档。</p></div>
+  </div>
+  <div class="footnote">阶段顺序与 docs/01、架构图同源；login 为可选阶段（2.5），不是第 9 个主阶段；硬停时停止并把原文转述给人，不猜测、不绕过。</div>
+</div>
+
+<aside class="notes-data">这页讲主流程。重点：0 准备 → 1 ingest →（2.5 login 可选）→ 3 recon → 4 plan（人确认）→ 5 gen → 6 run → 7 triage → 8 report。上方虚线是无锚点快路径：可跳过 recon，但 login 仍按需。红点是硬停，黄点是人确认。</aside>
+</section>
+<section class="slide ">
+<div class="topline"><div class="brand">agent-auto-test · 架构</div><div class="chapter">架构图</div></div>
+<h2>架构：分层职责与执行边界</h2>
+<div class="rule"></div>
+
+<div class="bodyarea">
+  <div class="diagram"><svg viewBox="0 0 1120 426" style="width:100%;height:auto;display:block"><defs>
+      <marker id="arr" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="#64748b"/></marker>
+      <marker id="arrBlue" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="#60a5fa"/></marker>
+      <marker id="arrAmber" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="#fbbf24"/></marker>
+    </defs><rect x="10" y="8" width="830" height="62" rx="12" fill="#0f1b2d" stroke="#60a5fa" stroke-width="1.25"/><text x="24" y="32" font-size="15" fill="#f8fafc" font-weight="750" text-anchor="start">模型 / 人</text><text x="24" y="52" font-size="12.5" fill="#cbd5e1" font-weight="400" text-anchor="start">决定测什么、用哪个锚点、期望什么</text><text x="24" y="69.5" font-size="12.5" fill="#cbd5e1" font-weight="400" text-anchor="start">产出 plan.json 与 decisions；不写 locator</text><text x="826" y="30" font-size="10.5" fill="#64748b" font-weight="750" text-anchor="end">L1</text><rect x="10" y="86" width="830" height="62" rx="12" fill="#0f1b2d" stroke="#2dd4bf" stroke-width="1.25"/><text x="24" y="110" font-size="15" fill="#f8fafc" font-weight="750" text-anchor="start">AI Skill + CLI 命令层</text><text x="24" y="130" font-size="12.5" fill="#cbd5e1" font-weight="400" text-anchor="start">SKILL.md 操作指引；命令与参数白名单</text><text x="24" y="147.5" font-size="12.5" fill="#cbd5e1" font-weight="400" text-anchor="start">统一 JSON 输出、退出码与硬停语义</text><text x="826" y="108" font-size="10.5" fill="#64748b" font-weight="750" text-anchor="end">L2</text><line x1="425.0" y1="72" x2="425.0" y2="84" stroke="#64748b" stroke-width="1.6" marker-end="url(#arr)"/><rect x="10" y="164" width="830" height="96" rx="12" fill="#0f1b2d" stroke="#fbbf24" stroke-width="1.25"/><text x="24" y="188" font-size="15" fill="#f8fafc" font-weight="750" text-anchor="start">核心引擎（aatpy）</text><text x="826" y="186" font-size="10.5" fill="#64748b" font-weight="750" text-anchor="end">L3</text><rect x="26" y="198" width="122" height="23" rx="7" fill="rgba(251,191,36,.10)" stroke="#fbbf24" stroke-width="0.9"/><text x="87.0" y="213.5" font-size="11.5" fill="#fde68a" font-weight="600" text-anchor="middle" font-family="ui-monospace,SFMono-Regular,Menlo,Consolas,monospace">config</text><rect x="159" y="198" width="122" height="23" rx="7" fill="rgba(251,191,36,.10)" stroke="#fbbf24" stroke-width="0.9"/><text x="220.0" y="213.5" font-size="11.5" fill="#fde68a" font-weight="600" text-anchor="middle" font-family="ui-monospace,SFMono-Regular,Menlo,Consolas,monospace">plan</text><rect x="292" y="198" width="122" height="23" rx="7" fill="rgba(251,191,36,.10)" stroke="#fbbf24" stroke-width="0.9"/><text x="353.0" y="213.5" font-size="11.5" fill="#fde68a" font-weight="600" text-anchor="middle" font-family="ui-monospace,SFMono-Regular,Menlo,Consolas,monospace">facts</text><rect x="425" y="198" width="122" height="23" rx="7" fill="rgba(251,191,36,.10)" stroke="#fbbf24" stroke-width="0.9"/><text x="486.0" y="213.5" font-size="11.5" fill="#fde68a" font-weight="600" text-anchor="middle" font-family="ui-monospace,SFMono-Regular,Menlo,Consolas,monospace">anchors</text><rect x="558" y="198" width="122" height="23" rx="7" fill="rgba(251,191,36,.10)" stroke="#fbbf24" stroke-width="0.9"/><text x="619.0" y="213.5" font-size="11.5" fill="#fde68a" font-weight="600" text-anchor="middle" font-family="ui-monospace,SFMono-Regular,Menlo,Consolas,monospace">ingest</text><rect x="691" y="198" width="122" height="23" rx="7" fill="rgba(251,191,36,.10)" stroke="#fbbf24" stroke-width="0.9"/><text x="752.0" y="213.5" font-size="11.5" fill="#fde68a" font-weight="600" text-anchor="middle" font-family="ui-monospace,SFMono-Regular,Menlo,Consolas,monospace">gen</text><rect x="26" y="227" width="122" height="23" rx="7" fill="rgba(251,191,36,.10)" stroke="#fbbf24" stroke-width="0.9"/><text x="87.0" y="242.5" font-size="11.5" fill="#fde68a" font-weight="600" text-anchor="middle" font-family="ui-monospace,SFMono-Regular,Menlo,Consolas,monospace">run</text><rect x="159" y="227" width="122" height="23" rx="7" fill="rgba(251,191,36,.10)" stroke="#fbbf24" stroke-width="0.9"/><text x="220.0" y="242.5" font-size="11.5" fill="#fde68a" font-weight="600" text-anchor="middle" font-family="ui-monospace,SFMono-Regular,Menlo,Consolas,monospace">report</text><rect x="292" y="227" width="122" height="23" rx="7" fill="rgba(251,191,36,.10)" stroke="#fbbf24" stroke-width="0.9"/><text x="353.0" y="242.5" font-size="11.5" fill="#fde68a" font-weight="600" text-anchor="middle" font-family="ui-monospace,SFMono-Regular,Menlo,Consolas,monospace">assets</text><rect x="425" y="227" width="122" height="23" rx="7" fill="rgba(251,191,36,.10)" stroke="#fbbf24" stroke-width="0.9"/><text x="486.0" y="242.5" font-size="11.5" fill="#fde68a" font-weight="600" text-anchor="middle" font-family="ui-monospace,SFMono-Regular,Menlo,Consolas,monospace">compare</text><rect x="558" y="227" width="122" height="23" rx="7" fill="rgba(251,191,36,.10)" stroke="#fbbf24" stroke-width="0.9"/><text x="619.0" y="242.5" font-size="11.5" fill="#fde68a" font-weight="600" text-anchor="middle" font-family="ui-monospace,SFMono-Regular,Menlo,Consolas,monospace">audit</text><rect x="691" y="227" width="122" height="23" rx="7" fill="rgba(251,191,36,.10)" stroke="#fbbf24" stroke-width="0.9"/><text x="752.0" y="242.5" font-size="11.5" fill="#fde68a" font-weight="600" text-anchor="middle" font-family="ui-monospace,SFMono-Regular,Menlo,Consolas,monospace">redact</text><line x1="425.0" y1="148" x2="425.0" y2="162" stroke="#64748b" stroke-width="1.6" marker-end="url(#arr)"/><line x1="425.0" y1="262" x2="425.0" y2="272" stroke="#64748b" stroke-width="1.6" marker-end="url(#arr)"/><rect x="10" y="272" width="830" height="62" rx="12" fill="#0f1b2d" stroke="#a78bfa" stroke-width="1.25"/><text x="24" y="296" font-size="15" fill="#f8fafc" font-weight="750" text-anchor="start">执行与驱动</text><text x="24" y="316" font-size="12.5" fill="#cbd5e1" font-weight="400" text-anchor="start">Node CLI（默认） / pytest（可选）</text><text x="24" y="333.5" font-size="12.5" fill="#cbd5e1" font-weight="400" text-anchor="start">系统 Chrome / Edge；无额外浏览器驱动</text><text x="826" y="294" font-size="10.5" fill="#64748b" font-weight="750" text-anchor="end">L4</text><line x1="425.0" y1="336" x2="425.0" y2="350" stroke="#64748b" stroke-width="1.6" marker-end="url(#arr)"/><rect x="10" y="350" width="830" height="66" rx="12" fill="#0f1b2d" stroke="#34d399" stroke-width="1.25"/><text x="24" y="374" font-size="15" fill="#f8fafc" font-weight="750" text-anchor="start">证据、报告与资产</text><text x="24" y="394" font-size="12.5" fill="#cbd5e1" font-weight="400" text-anchor="start">results.json · 截图 / console / XHR / trace · 审计日志</text><text x="24" y="411.5" font-size="12.5" fill="#cbd5e1" font-weight="400" text-anchor="start">md / html / xlsx / standalone 报告 · 白名单资产 · 离线包</text><text x="826" y="372" font-size="10.5" fill="#64748b" font-weight="750" text-anchor="end">L5</text><rect x="860" y="8" width="250" height="408" rx="12" fill="rgba(248,113,113,.06)" stroke="#f87171" stroke-width="1.25" stroke-dasharray="7 5"/><text x="876" y="34" font-size="14.5" fill="#fecaca" font-weight="750" text-anchor="start">安全与交付边界</text><circle cx="878" cy="62" r="2.6" fill="#f87171"/><text x="888" y="66" font-size="12.3" fill="#e2e8f0" font-weight="400" text-anchor="start">凭据不落盘、不进资产、不回显</text><line x1="876" y1="82" x2="1094" y2="82" stroke="rgba(248,113,113,.18)" stroke-width="1"/><circle cx="878" cy="114" r="2.6" fill="#f87171"/><text x="888" y="118" font-size="12.3" fill="#e2e8f0" font-weight="400" text-anchor="start">运行产物 / 截图不进入资产</text><line x1="876" y1="134" x2="1094" y2="134" stroke="rgba(248,113,113,.18)" stroke-width="1"/><circle cx="878" cy="166" r="2.6" fill="#f87171"/><text x="888" y="170" font-size="12.3" fill="#e2e8f0" font-weight="400" text-anchor="start">报告 / JSON / 错误 / argv 脱敏</text><line x1="876" y1="186" x2="1094" y2="186" stroke="rgba(248,113,113,.18)" stroke-width="1"/><circle cx="878" cy="218" r="2.6" fill="#f87171"/><text x="888" y="222" font-size="12.3" fill="#e2e8f0" font-weight="400" text-anchor="start">资产白名单 + 摘要 / lock 校验</text><line x1="876" y1="238" x2="1094" y2="238" stroke="rgba(248,113,113,.18)" stroke-width="1"/><circle cx="878" cy="270" r="2.6" fill="#f87171"/><text x="888" y="274" font-size="12.3" fill="#e2e8f0" font-weight="400" text-anchor="start">离线包：默认 Node，Python 可选</text><line x1="876" y1="290" x2="1094" y2="290" stroke="rgba(248,113,113,.18)" stroke-width="1"/><circle cx="878" cy="322" r="2.6" fill="#f87171"/><text x="888" y="326" font-size="12.3" fill="#e2e8f0" font-weight="400" text-anchor="start">原始 trace / 证据按边界保留原文</text></svg></div>
+  <div class="footnote">依赖方向自上而下：模型/人只产出计划与决策；命令层负责参数白名单与退出码；核心层承载确定性逻辑；执行器与浏览器可替换；证据、报告与资产由核心层统一生成；右侧为安全与交付边界。</div>
+</div>
+
+<aside class="notes-data">这页讲分层。最上面是模型/人，只做计划与决策；第二层是 SKILL 和 CLI，负责操作指引、参数与退出码；第三层是 aatpy 核心，确定性逻辑都在这里；第四层是执行器和浏览器；第五层是证据、报告和资产。右边虚线框是安全边界：凭据与运行产物不进入资产，报告与日志要脱敏。</aside>
+</section>
+<section class="slide ">
+<div class="topline"><div class="brand">agent-auto-test · 演进</div><div class="chapter">版本演进</div></div>
+<h2>版本演进：0.9.10 → 0.9.12 → 0.9.13</h2>
+<div class="rule"></div>
+
+<div class="bodyarea">
+  <div class="grid3" style="margin-top:4px;align-items:stretch">
+    <div class="card blue">
+      <div class="num">0.9.10 · 稳定基线</div>
+      <h3>定位、批量冒烟、输入与计划</h3>
+      <p style="font-size:14px">定位可靠性：role+name、do/click/fill 精确优先与可见优先；批量冒烟：workers / trace；输入与计划：ingest 同义词、plan lint、minRows；失败兜底截图与报告基础。</p>
+    </div>
+    <div class="card teal">
+      <div class="num">0.9.12 · 报告升级</div>
+      <h3>灯箱预览、Excel 导出、单文件分享</h3>
+      <p style="font-size:14px">HTML 报告灯箱预览：缩略图可放大、键盘切换；导出 Excel：汇总/用例/失败归因/覆盖/证据索引；单文件可分享 HTML：CSS/JS 与截图内嵌，便于转发。</p>
+    </div>
+    <div class="card amber">
+      <div class="num">0.9.13 · 效率与复用</div>
+      <h3>探索加速与用例资产</h3>
+      <p style="font-size:14px">探索加速：批量 recon、按文案过滤锚点、无锚点快路径、pytest --headed；用例资产：白名单导出/校验/导入、来源标记、独立 compare；真实测试在 0.9.13 中回归。</p>
+    </div>
+  </div>
+  <div class="note" style="margin-top:16px"><b>关系说明：</b>0.9.10 建立稳定基线；0.9.12 在其上补报告与证据表达；0.9.13 补探索效率与资产复用。0.9.10 与 0.9.12 的能力都包含在 0.9.13 中，不存在绕过基线另起一套的情况。</div>
+  <div class="grid3" style="margin-top:12px">
+    <div class="card soft" style="padding:11px 14px"><div class="num">兼容性</div><p style="font-size:13.5px">0.9.10 与 0.9.12 的能力在 0.9.13 中回归通过；不要求迁移旧数据。</p></div>
+    <div class="card soft" style="padding:11px 14px"><div class="num">历史记录</div><p style="font-size:13.5px">旧 results 与旧报告输出不变；旧 CHANGELOG 与历史验收记录不改写。</p></div>
+    <div class="card soft" style="padding:11px 14px"><div class="num">延后项</div><p style="font-size:13.5px">多环境、页面指纹、过期提示、压缩与截图入资产等留待后续版本。</p></div>
+  </div>
+  <div class="footnote">详细变更与兼容边界见 CHANGELOG.md；各版本的历史验收记录见 docs/06-ROADMAP.md 与 DELIVERY-PROFILE.md。</div>
+</div>
+
+<aside class="notes-data">这页讲演进逻辑：0.9.10 先把稳定基线打牢；0.9.12 解决报告和证据表达；0.9.13 解决探索效率和资产复用。强调 0.9.13 是在 0.9.10/0.9.12 之上的增量，旧能力回归通过。不要逐个念功能清单，抓“稳定→报告→效率/复用”的主线。</aside>
+</section>
+<section class="slide ">
+<div class="topline"><div class="brand">agent-auto-test · 探索加速</div><div class="chapter">0.9.13</div></div>
+<h2>探索加速：批量探查、按文案过滤、按需跳过</h2>
+<div class="rule"></div>
+
+<div class="bodyarea">
+  <div class="grid2" style="grid-template-columns:1.02fr .98fr;gap:18px;align-items:start">
+    <div>
+      <div class="card soft" style="padding:14px 16px">
+        <div class="num">探查路径对比</div>
+        <div class="vflow" style="margin-top:4px">
+          <div class="vstep"><div class="n">旧</div><div class="t">逐页打开页面 → 菜单导航 → <b>逐页记录锚点</b> → 再写 plan</div></div>
+          <div class="vline"></div>
+          <div class="vstep"><div class="n">新</div><div class="t">读取页面清单 → <b>一次批量 recon</b> → 按文案/目标过滤 → 输出锚点事实</div></div>
+          <div class="vline"></div>
+          <div class="vstep"><div class="n">快</div><div class="t">纯 <span class="mono">goto + url/contains/notContains</span> 断言：可跳过 recon，直接 plan → gen → run</div></div>
+        </div>
+      </div>
+      <div class="note" style="margin-top:12px"><b>诚实边界：</b>真实站点上的耗时收益、真实桌面窗口、Windows 下的表现待目标机验收。当前确认的是命令契约、过滤结果与回归测试，不把预期写成性能结论。</div>
+    </div>
+    <div class="grid2" style="gap:12px">
+      <div class="card blue"><div class="num">批量探查</div><h3>一次探查多页</h3><p style="font-size:13.5px">读取页面清单，串行探查；成功页写 facts，失败/跳过不覆盖旧 facts；重名 fail-fast。</p></div>
+      <div class="card teal"><div class="num">文案过滤</div><h3>按文案保留锚点</h3><p style="font-size:13.5px">--only-text 或页面 targets；按锚点名称归一化匹配；保留原 ID、顺序与空号；无匹配时明确警告。</p></div>
+      <div class="card amber"><div class="num">无锚点快路径</div><h3>无锚点断言</h3><p style="font-size:13.5px">只依赖 URL/文本/行数/自定义断言的用例，不必为“找锚点”再开页面探查。</p></div>
+      <div class="card soft"><div class="num">观看执行过程</div><h3>pytest --headed</h3><p style="font-size:13.5px">需要看桌面执行过程时可选；默认仍 headless，非 headed 行为保持不变。</p></div>
+    </div>
+  </div>
+  <div class="footnote">兼容性：单 --url、默认无头、Node 执行器与既有 plan/gen/run/smoke 行为保留；0.9.10 / 0.9.12 回归通过。</div>
+</div>
+
+<aside class="notes-data">这页讲探索为什么快：第一，批量探查多页；第二，按文案过滤只保留需要的锚点；第三，纯 URL/文本断言的用例跳过 recon；第四，需要看桌面过程时可用 pytest --headed。诚实边界要讲：性能收益和真机结果还没验收，不能写成已经提升。</aside>
+</section>
+<section class="slide ">
+<div class="topline"><div class="brand">agent-auto-test · 用例资产</div><div class="chapter">0.9.13</div></div>
+<h2>用例资产：导出、校验、导入与来源标记</h2>
+<div class="rule"></div>
+
+<div class="bodyarea">
+  <div class="diagram" style="padding:10px 12px 6px"><svg viewBox="0 0 1120 206" style="width:100%;height:auto;display:block"><defs>
+      <marker id="arr" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="#64748b"/></marker>
+      <marker id="arrBlue" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="#60a5fa"/></marker>
+      <marker id="arrAmber" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="#fbbf24"/></marker>
+    </defs><rect x="10" y="22" width="250" height="68" rx="12" fill="#0f1b2d" stroke="#60a5fa" stroke-width="1.25"/><text x="24" y="46" font-size="13.2" fill="#f8fafc" font-weight="750" text-anchor="start">assets export --to &lt;dir&gt;</text><text x="24" y="64.2" font-size="11.6" fill="#cbd5e1" font-weight="400" text-anchor="start">按白名单导出资产目录</text><rect x="288" y="22" width="250" height="68" rx="12" fill="#0f1b2d" stroke="#60a5fa" stroke-width="1.25"/><text x="302" y="46" font-size="13.2" fill="#f8fafc" font-weight="750" text-anchor="start">assets verify --from &lt;dir&gt;</text><text x="302" y="64.2" font-size="11.6" fill="#cbd5e1" font-weight="400" text-anchor="start">校验白名单 / 摘要 / 锚点 / lock</text><rect x="566" y="22" width="250" height="68" rx="12" fill="#0f1b2d" stroke="#2dd4bf" stroke-width="1.25"/><text x="580" y="46" font-size="13.2" fill="#f8fafc" font-weight="750" text-anchor="start">session new --from-assets</text><text x="580" y="64.2" font-size="11.6" fill="#cbd5e1" font-weight="400" text-anchor="start">从资产创建会话并校验</text><rect x="844" y="22" width="250" height="68" rx="12" fill="#0f1b2d" stroke="#34d399" stroke-width="1.25"/><text x="858" y="46" font-size="13.2" fill="#f8fafc" font-weight="750" text-anchor="start">run → report</text><text x="858" y="64.2" font-size="11.6" fill="#cbd5e1" font-weight="400" text-anchor="start">执行、证据与报告</text><line x1="262" y1="56" x2="284" y2="56" stroke="#64748b" stroke-width="1.6" marker-end="url(#arr)"/><line x1="540" y1="56" x2="562" y2="56" stroke="#64748b" stroke-width="1.6" marker-end="url(#arr)"/><line x1="818" y1="56" x2="840" y2="56" stroke="#64748b" stroke-width="1.6" marker-end="url(#arr)"/><path d="M 969 90 L 969 122 L 760 122 L 760 140" fill="none" stroke="#fbbf24" stroke-width="1.6" stroke-dasharray="6 5" marker-end="url(#arrAmber)"/><rect x="620" y="142" width="490" height="50" rx="10" fill="rgba(251,191,36,.08)" stroke="#fbbf24" stroke-width="1.1" stroke-dasharray="6 4"/><text x="636" y="163" font-size="12.8" fill="#fde68a" font-weight="750" text-anchor="start" font-family="ui-monospace,SFMono-Regular,Menlo,Consolas,monospace">report --compare &lt;baseRunId&gt;</text><text x="636" y="181" font-size="11.5" fill="#e2e8f0" font-weight="400" text-anchor="start">写独立 compare.md：对比两次运行；不改默认报告，差异不使命令失败</text></svg></div>
+  <div class="grid3" style="margin-top:12px">
+    <div class="card teal"><div class="num">白名单</div><h3>只带需要的文件</h3><p style="font-size:13.5px">README、_meta、plan、config、lock、decisions、可选 sources 与 facts；auth-state、login、runs、日志、截图不进资产；凭据硬拒；browser.authState 剔除并 warning。</p></div>
+    <div class="card blue"><div class="num">摘要与锁</div><h3>防漂移、防错配</h3><p style="font-size:13.5px">sha256-manifest-v1 内容清单；源 Excel 绑定；anchor 摘要；lock 原样带入并校验；verify/import/from-assets/gen 失配拦截。</p></div>
+    <div class="card amber"><div class="num">来源与对比</div><h3>说清结果来自哪</h3><p style="font-size:13.5px">results 增加 provenance：fresh / from-assets / mixed；报告写来源行；旧结果与旧报告输出不变；report --compare 写独立 compare.md。</p></div>
+  </div>
+  <div class="footnote">延后：多环境 --env、页面指纹/过期提示、压缩/截图入资产、稳定派生 anchor ID、compare 进 HTML/xlsx；真实 Excel/登录/Windows 链路待目标机验收。</div>
+</div>
+
+<aside class="notes-data">这页讲资产复用。流程是 export → verify → session new --from-assets → run/report；另有 report --compare 做两次运行对比。三个边界：白名单（只带允许的文件）、摘要与锁（防漂移和错配）、来源与对比（说清这次结果来自新跑还是复用）。真实 Excel/登录/Windows 链路还没在目标机验证，要说明。</aside>
+</section>
+<section class="slide ">
+<div class="topline"><div class="brand">agent-auto-test · 质量</div><div class="chapter">门禁</div></div>
+<h2>质量与交付：每个改动走同一套门禁</h2>
+<div class="rule"></div>
+
+<div class="bodyarea">
+  <div class="diagram" style="padding:10px 12px 6px"><svg viewBox="0 0 1120 136" style="width:100%;height:auto;display:block"><defs>
+      <marker id="arr" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="#64748b"/></marker>
+      <marker id="arrBlue" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="#60a5fa"/></marker>
+      <marker id="arrAmber" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="#fbbf24"/></marker>
+    </defs><rect x="8" y="22" width="126" height="96" rx="11" fill="#0f1b2d" stroke="#60a5fa" stroke-width="1.2"/><text x="20" y="42" font-size="10" fill="#93c5fd" font-weight="750" text-anchor="start">01</text><text x="20" y="63" font-size="13.2" fill="#f8fafc" font-weight="750" text-anchor="start">需求去重</text><text x="20" y="83" font-size="11.2" fill="#cbd5e1" font-weight="400" text-anchor="start">DEDUP</text><text x="20" y="99" font-size="11.2" fill="#cbd5e1" font-weight="400" text-anchor="start">是否已有实现</text><line x1="136" y1="70.0" x2="145" y2="70.0" stroke="#64748b" stroke-width="1.6" marker-end="url(#arr)"/><rect x="148" y="22" width="126" height="96" rx="11" fill="#0f1b2d" stroke="#60a5fa" stroke-width="1.2"/><text x="160" y="42" font-size="10" fill="#93c5fd" font-weight="750" text-anchor="start">02</text><text x="160" y="63" font-size="13.2" fill="#f8fafc" font-weight="750" text-anchor="start">方案与验收</text><text x="160" y="83" font-size="11.2" fill="#cbd5e1" font-weight="400" text-anchor="start">简报 / 决策</text><text x="160" y="99" font-size="11.2" fill="#cbd5e1" font-weight="400" text-anchor="start">验收计划</text><line x1="276" y1="70.0" x2="285" y2="70.0" stroke="#64748b" stroke-width="1.6" marker-end="url(#arr)"/><rect x="288" y="22" width="126" height="96" rx="11" fill="#0f1b2d" stroke="#60a5fa" stroke-width="1.2"/><text x="300" y="42" font-size="10" fill="#93c5fd" font-weight="750" text-anchor="start">03</text><text x="300" y="63" font-size="13.2" fill="#f8fafc" font-weight="750" text-anchor="start">实现与自测</text><text x="300" y="83" font-size="11.2" fill="#cbd5e1" font-weight="400" text-anchor="start">两执行器</text><text x="300" y="99" font-size="11.2" fill="#cbd5e1" font-weight="400" text-anchor="start">离线夹具</text><line x1="416" y1="70.0" x2="425" y2="70.0" stroke="#64748b" stroke-width="1.6" marker-end="url(#arr)"/><rect x="428" y="22" width="126" height="96" rx="11" fill="#0f1b2d" stroke="#60a5fa" stroke-width="1.2"/><text x="440" y="42" font-size="10" fill="#93c5fd" font-weight="750" text-anchor="start">04</text><text x="440" y="63" font-size="13.2" fill="#f8fafc" font-weight="750" text-anchor="start">Code Review</text><text x="440" y="83" font-size="11.2" fill="#cbd5e1" font-weight="400" text-anchor="start">缺陷 / 边界</text><text x="440" y="99" font-size="11.2" fill="#cbd5e1" font-weight="400" text-anchor="start">风险复核</text><line x1="556" y1="70.0" x2="565" y2="70.0" stroke="#64748b" stroke-width="1.6" marker-end="url(#arr)"/><rect x="568" y="22" width="126" height="96" rx="11" fill="#0f1b2d" stroke="#60a5fa" stroke-width="1.2"/><text x="580" y="42" font-size="10" fill="#93c5fd" font-weight="750" text-anchor="start">05</text><text x="580" y="63" font-size="13.2" fill="#f8fafc" font-weight="750" text-anchor="start">CI 门禁</text><text x="580" y="83" font-size="11.2" fill="#cbd5e1" font-weight="400" text-anchor="start">全量检查</text><text x="580" y="99" font-size="11.2" fill="#cbd5e1" font-weight="400" text-anchor="start">离线通过</text><line x1="696" y1="70.0" x2="705" y2="70.0" stroke="#64748b" stroke-width="1.6" marker-end="url(#arr)"/><rect x="708" y="22" width="126" height="96" rx="11" fill="#0f1b2d" stroke="#2dd4bf" stroke-width="1.2"/><text x="720" y="42" font-size="10" fill="#93c5fd" font-weight="750" text-anchor="start">06</text><text x="720" y="63" font-size="13.2" fill="#f8fafc" font-weight="750" text-anchor="start">文档对账</text><text x="720" y="83" font-size="11.2" fill="#cbd5e1" font-weight="400" text-anchor="start">版本 / 计数</text><text x="720" y="99" font-size="11.2" fill="#cbd5e1" font-weight="400" text-anchor="start">文档与图同源</text><line x1="836" y1="70.0" x2="845" y2="70.0" stroke="#64748b" stroke-width="1.6" marker-end="url(#arr)"/><rect x="848" y="22" width="126" height="96" rx="11" fill="#0f1b2d" stroke="#2dd4bf" stroke-width="1.2"/><text x="860" y="42" font-size="10" fill="#93c5fd" font-weight="750" text-anchor="start">07</text><text x="860" y="63" font-size="13.2" fill="#f8fafc" font-weight="750" text-anchor="start">最终审查</text><text x="860" y="83" font-size="11.2" fill="#cbd5e1" font-weight="400" text-anchor="start">独立复核</text><text x="860" y="99" font-size="11.2" fill="#cbd5e1" font-weight="400" text-anchor="start">合并条件</text><line x1="976" y1="70.0" x2="985" y2="70.0" stroke="#64748b" stroke-width="1.6" marker-end="url(#arr)"/><rect x="988" y="22" width="126" height="96" rx="11" fill="#0f1b2d" stroke="#2dd4bf" stroke-width="1.2"/><text x="1000" y="42" font-size="10" fill="#93c5fd" font-weight="750" text-anchor="start">08</text><text x="1000" y="63" font-size="13.2" fill="#f8fafc" font-weight="750" text-anchor="start">合并与复盘</text><text x="1000" y="83" font-size="11.2" fill="#cbd5e1" font-weight="400" text-anchor="start">记录 / 观察项</text><text x="1000" y="99" font-size="11.2" fill="#cbd5e1" font-weight="400" text-anchor="start">关闭与交接</text></svg></div>
+  <div class="grid3" style="margin-top:12px">
+    <div class="card soft"><div class="num">自动化测试</div><h3>离线可跑</h3><p style="font-size:13.5px">单元与离线 E2E 夹具覆盖命令、计划、生成、执行、报告与资产；真实浏览器/真机单列，不伪造通过。</p></div>
+    <div class="card soft"><div class="num">安全矩阵</div><h3>正例与误报一起测</h3><p style="font-size:13.5px">凭据 canary 正例、误报负例、正常登录流程、脱敏边界一起验证；资产导出与报告/日志/错误路径都覆盖。</p></div>
+    <div class="card soft"><div class="num">一致性对账</div><h3>版本与文档同源</h3><p style="font-size:13.5px">命令、参数、断言、动作、事件、文档计数与架构图由检查脚本互相校验；历史记录保留，旧条目不改写。</p></div>
+  </div>
+  <div class="note" style="margin-top:14px"><b>门禁的目的：</b>不是增加流程，而是让每次合并都有可复核的证据；未验证项、观察项与残余项都单独列出，不混进结论。</div>
+  <div class="footnote">同一套门禁用于每个功能任务与发布：需求去重 → 方案/验收 → 实现自测 → Code Review → CI → 文档对账 → 最终审查 → 合并/复盘。</div>
+</div>
+
+<aside class="notes-data">这页讲质量怎么保证，不再堆测试数字。上面是流程门禁：去重、方案与验收、实现自测、Review、CI、文档对账、最终审查、合并复盘。下面三块是自动化测试、安全矩阵、一致性对账。重点：不是只看测试数量，而是每个环节都有可检查的证据，未验证项单独列。</aside>
+</section>
+<section class="slide ">
+<div class="topline"><div class="brand">agent-auto-test · 安全与离线</div><div class="chapter">交付</div></div>
+<h2>安全与离线交付</h2>
+<div class="rule"></div>
+
+<div class="bodyarea">
+  <div class="grid2" style="gap:16px">
+    <div class="card red">
+      <div class="num">安全边界</div>
+      <h3>凭据不落盘、不进资产、不回显</h3>
+      <p style="font-size:14px">密码走 --password-env / --password-stdin；验证码与密码不写日志；auth-state / login / runs / 截图不进入资产；资产内夹带凭据直接拒绝。</p>
+      <p style="font-size:14px;margin-top:10px">报告 / JSON / 错误 / argv 脱敏；来源标记只说明数据来源，不等于质量结论。</p>
+      <p style="font-size:13.5px;margin-top:10px;color:#fecaca">边界如实：原始 trace / 证据按安全边界保留原文；已登记的残余项不宣称“全部脱敏”。</p>
+    </div>
+    <div class="card teal">
+      <div class="num">离线交付</div>
+      <h3>Windows 离线包：默认 Node + 可选 Python</h3>
+      <p style="font-size:14px">默认 install.cmd 只装 Node 栈；需要 Python 栈时再运行 install-python.cmd（内置 wheels）；check_dist / check_install 把缺件挡在包里。</p>
+      <p style="font-size:14px;margin-top:10px">v0.9.13 离线包已随发布提供；包内为 Node 依赖、可选 Python 栈与启动/安装脚本。</p>
+      <p style="font-size:13.5px;margin-top:10px;color:#99f6e4">真机边界：Windows 10/11、真实 Chrome/Edge、真实安装、Device Guard、pytest 桌面窗口待目标机验收；未验证前不写成已验证。</p>
+    </div>
+  </div>
+  <div class="grid4" style="margin-top:12px">
+    <div class="card soft" style="padding:10px 12px"><div class="num" style="margin-bottom:4px">凭据入口</div><p style="font-size:12.8px">只从环境变量或标准输入进入，不落盘。</p></div>
+    <div class="card soft" style="padding:10px 12px"><div class="num" style="margin-bottom:4px">日志与报告</div><p style="font-size:12.8px">错误、argv、JSON 与报告统一脱敏。</p></div>
+    <div class="card soft" style="padding:10px 12px"><div class="num" style="margin-bottom:4px">资产导出</div><p style="font-size:12.8px">凭据硬拒；authState 剔除；运行产物不进资产。</p></div>
+    <div class="card soft" style="padding:10px 12px"><div class="num" style="margin-bottom:4px">离线包</div><p style="font-size:12.8px">构建与安装自检拦截缺件；真机待验收。</p></div>
+  </div>
+  <div class="footnote">仓库不提交 dist/ 与凭据；历史未被改写；发布资产单独归档；本地构建/检查使用固定 Node 版本，避免机器环境差异。</div>
+</div>
+
+<aside class="notes-data">这页两句话：安全上，凭据不落盘、不进资产、不回显；报告和日志脱敏；同时如实说原始 trace 按边界保留、残余项已登记。离线交付上，Windows 离线包默认 Node，Python 栈可选；构建和安装自检查过，但 Windows 真机、真实安装、真实 Chrome 等还没有验证，不能写成已验证。</aside>
+</section>
+<section class="slide ">
+<div class="topline"><div class="brand">agent-auto-test · 场景</div><div class="chapter">案例</div></div>
+<h2>落地场景：辅助人管理查询冒烟</h2>
+<div class="rule"></div>
+
+<div class="bodyarea">
+  <table class="table">
+    <thead><tr><th>环节</th><th>过去</th><th>0.9.13 之后</th></tr></thead>
+    <tbody>
+      <tr><td>探索</td><td>逐页 recon、菜单导航、人工记录锚点；页面一多，时间主要花在探索。</td><td class="good">读取页面清单，批量探查；按文案/目标过滤锚点；纯 URL/文本断言可跳过探查。</td></tr>
+      <tr><td>复跑 / 交接</td><td>手工 Copy-Item 旧 plan/scope；换人、换会话后容易失效；产物与资产混放。</td><td class="good">白名单资产目录 + session new --from-assets；摘要、锚点、lock 校验后才进入执行。</td></tr>
+      <tr><td>结果可信</td><td>不清楚结果是新跑还是复用；两次运行难以对比。</td><td class="good">来源标记 fresh / from-assets / mixed；report --compare 写独立对比；旧报告输出不变。</td></tr>
+      <tr><td>防错</td><td>页面改版后，旧锚点可能静默错位，直到执行失败才发现。</td><td class="good">anchor 摘要失配直接拦下；lock 校验计划 hash；需要重绑时明确提示。</td></tr>
+      <tr><td>仍需人工</td><td>登录验证码；首轮探索。</td><td>仍需登录与验证码、首轮探索；真实耗时收益待目标机验收（不编造）。</td></tr>
+    </tbody>
+  </table>
+  <div class="footnote">场景来自 0.9.6 / 0.9.10 的真实复跑反馈（docs/12）；表中“之后”为 0.9.13 已实现的能力，真实性能收益与真机结果由目标机验收。</div>
+</div>
+
+<aside class="notes-data">用一个真实场景说明变化：探索从逐页变成批量+过滤；交接从手工拷贝变成资产目录和校验；结果来源能说清，还能对比两次运行；旧锚点错位会直接拦。同时最后一列“仍需人工”要讲：登录验证码、首轮探索还在，真实耗时收益没验收。</aside>
+</section>
+<section class="slide ">
+<div class="topline"><div class="brand">agent-auto-test · 下一步</div><div class="chapter">计划</div></div>
+<h2>下一步与需要的支持</h2>
+<div class="rule"></div>
+
+<div class="bodyarea">
+  <div class="grid2" style="grid-template-columns:1.18fr .82fr;gap:18px;align-items:start">
+    <div class="grid3" style="gap:12px">
+      <div class="card blue"><div class="num">近期 · 下一版本</div><h3>#141 prepare-lite</h3><p style="font-size:13.5px">从 Excel 提取探索清单与 targets，减少补 plan 的时间；不新增整套 prepared 模型，命令与范围由下个任务评审确定。</p></div>
+      <div class="card teal"><div class="num">近期 · 真机验收</div><h3>完成真机验收</h3><p style="font-size:13.5px">Windows 10/11、真实 Chrome/Edge、真实 Excel/登录、pytest 桌面窗口、真实复用耗时；用目标机数据回答真实收益。</p></div>
+      <div class="card amber"><div class="num">中期 · 平台化</div><h3>多环境与资产治理</h3><p style="font-size:13.5px">多环境 --env、页面指纹/过期提示、稳定派生 ID、compare 进 HTML/xlsx；跨团队资产库与版本化。</p></div>
+    </div>
+    <div class="card soft">
+      <div class="num">需要的支持</div>
+      <div class="step" style="margin-top:8px"><div class="n">1</div><div class="t">认可 <b>0.9.13</b> 为当前稳定版本，安排 1 个真实业务流试点。</div></div>
+      <div style="height:12px"></div>
+      <div class="step"><div class="n">2</div><div class="t">提供 Windows / Chrome 目标机，补真机数据与真实耗时。</div></div>
+      <div style="height:12px"></div>
+      <div class="step"><div class="n">3</div><div class="t">批准 <b>#141</b> 进入下一迭代，按 prepare-lite 范围推进。</div></div>
+      <div style="height:16px"></div>
+      <div class="note" style="font-size:12.5px">未验证项与延后项已登记在 docs/06 与 DELIVERY-PROFILE；不把未验证项写成结论。</div>
+    </div>
+  </div>
+  <div class="grid3" style="margin-top:14px">
+    <div class="card soft" style="padding:10px 14px"><div class="num" style="margin-bottom:4px">讨论 1</div><p style="font-size:13.5px">试点选哪个真实业务流？</p></div>
+    <div class="card soft" style="padding:10px 14px"><div class="num" style="margin-bottom:4px">讨论 2</div><p style="font-size:13.5px">Windows / Chrome 目标机什么时候可用？</p></div>
+    <div class="card soft" style="padding:10px 14px"><div class="num" style="margin-bottom:4px">讨论 3</div><p style="font-size:13.5px">#141 是否进入下一迭代？</p></div>
+  </div>
+  <div class="footnote" style="display:flex;justify-content:space-between;align-items:end"><span>路线与延期项以 docs/06、#141 为准；发布说明见 CHANGELOG.md。</span><span style="font-size:15px;color:#cbd5e1">谢谢 · 欢迎讨论</span></div>
+</div>
+
+<aside class="notes-data">最后讲下一步和需要的支持：近期做 #141 prepare-lite 和 真机验收 真机验收；中期做多环境与资产治理。需要三点支持：认可 0.9.13 并安排试点、提供 Windows/Chrome 目标机、批准 #141 进入下一迭代。结尾留时间讨论。</aside>
 </section>
 
 </div></div>
+<div id="progress"><div id="bar"></div></div>
 <div id="hud"><div class="inner">
-  <button id="prev" title="上一页">←</button><span id="counter">1 / 15</span><button id="next" title="下一页">→</button>
-  <button id="notesBtn" title="讲稿 (N)">讲稿</button><button id="fsBtn" title="全屏 (F)">全屏</button>
+  <button id="prev" title="上一页">←</button>
+  <span id="counter">1 / 12</span>
+  <button id="next" title="下一页">→</button>
+  <button id="notes-btn" title="讲稿 (N)">讲稿</button>
+  <button id="fs-btn" title="全屏 (F)">全屏</button>
 </div></div>
-<div id="notes"><h4>讲稿备注 <span id="notesHint" style="color:#94a3b8;font-weight:400;text-transform:none;letter-spacing:0">（N 切换）</span></h4><p id="notesBody"></p></div>
+<div id="notes"><h4>讲稿备注 · N 关闭</h4><p id="notes-body"></p></div>
 <script>
 (function(){
   const slides=[...document.querySelectorAll('.slide')];
-  let idx=0;
-  const counter=document.getElementById('counter'), bar=document.getElementById('bar'), notes=document.getElementById('notes'), notesBody=document.getElementById('notesBody');
-  function show(i){
-    idx=Math.max(0,Math.min(slides.length-1,i));
-    slides.forEach((s,j)=>s.classList.toggle('active',j===idx));
-    counter.textContent=(idx+1)+' / '+slides.length;
-    bar.style.width=((idx+1)/slides.length*100)+'%';
-    const n=slides[idx].querySelector('.notes-data');
-    notesBody.textContent=n?n.textContent.trim():'';
-    if(location.hash!==('#'+(idx+1))) history.replaceState(null,'','#'+(idx+1));
+  let i=0, scale=1;
+  const stage=document.getElementById('stage');
+  const counter=document.getElementById('counter');
+  const bar=document.getElementById('bar');
+  const notes=document.getElementById('notes');
+  const notesBody=document.getElementById('notes-body');
+  function fit(){
+    const w=window.innerWidth, h=window.innerHeight;
+    scale=Math.min((w-20)/1280,(h-20)/720);
+    stage.style.transform='scale('+Math.max(.2,scale)+')';
   }
-  document.getElementById('prev').onclick=()=>show(idx-1);
-  document.getElementById('next').onclick=()=>show(idx+1);
-  document.getElementById('notesBtn').onclick=()=>notes.classList.toggle('open');
-  document.getElementById('fsBtn').onclick=()=>{ if(!document.fullscreenElement){document.documentElement.requestFullscreen&&document.documentElement.requestFullscreen();}else{document.exitFullscreen&&document.exitFullscreen();} };
-  addEventListener('keydown',e=>{
-    if(e.key==='ArrowRight'||e.key==='PageDown'||e.key===' '){e.preventDefault();show(idx+1);}
-    else if(e.key==='ArrowLeft'||e.key==='PageUp'){e.preventDefault();show(idx-1);}
-    else if(e.key==='Home'){e.preventDefault();show(0);}
-    else if(e.key==='End'){e.preventDefault();show(slides.length-1);}
-    else if(e.key==='f'||e.key==='F'){document.getElementById('fsBtn').click();}
-    else if(e.key==='n'||e.key==='N'){notes.classList.toggle('open');}
-    else if(e.key==='Escape'){notes.classList.remove('open');}
+  function show(n, push){
+    n=Math.max(0,Math.min(slides.length-1,n));
+    slides.forEach((s,k)=>s.classList.toggle('active',k===n));
+    i=n;
+    counter.textContent=(i+1)+' / '+slides.length;
+    bar.style.width=((i+1)/slides.length*100)+'%';
+    const nd=slides[i].querySelector('.notes-data');
+    notesBody.textContent=nd?nd.textContent:'';
+    if(push!==false){ history.replaceState(null,'','#'+(i+1)); }
+  }
+  function next(){ show(i+1); }
+  function prev(){ show(i-1); }
+  document.getElementById('prev').onclick=prev;
+  document.getElementById('next').onclick=next;
+  document.getElementById('notes-btn').onclick=()=>{
+    if(!notes.classList.contains('open')){ notesBody.textContent=(slides[i].querySelector('.notes-data')||{}).textContent||'（本页无讲稿）'; notes.classList.add('open'); }
+    else notes.classList.remove('open');
+  };
+  document.getElementById('fs-btn').onclick=()=>{
+    if(document.fullscreenElement) document.exitFullscreen();
+    else document.documentElement.requestFullscreen&&document.documentElement.requestFullscreen();
+  };
+  document.addEventListener('keydown',e=>{
+    if(e.key==='ArrowRight'||e.key==='PageDown'||e.key===' '||e.key==='Enter'){ e.preventDefault(); next(); }
+    else if(e.key==='ArrowLeft'||e.key==='PageUp'||e.key==='Backspace'){ e.preventDefault(); prev(); }
+    else if(e.key==='Home'){ show(0); } else if(e.key==='End'){ show(slides.length-1); }
+    else if(e.key==='f'||e.key==='F'){ document.getElementById('fs-btn').click(); }
+    else if(e.key==='n'||e.key==='N'){ document.getElementById('notes-btn').click(); }
+    else if(e.key==='Escape'){ notes.classList.remove('open'); }
   });
-  function fit(){ const s=Math.min(innerWidth/1280,innerHeight/720); document.getElementById('stage').style.transform='scale('+s+')'; }
-  addEventListener('resize',fit); fit();
-  const h=parseInt((location.hash||'#1').slice(1),10); if(h>=1&&h<=slides.length) show(h-1); else show(0);
+  window.addEventListener('resize',fit);
+  fit();
+  const h=parseInt((location.hash||'#1').slice(1),10);
+  show(isNaN(h)?0:h-1,false);
 })();
 </script>
 </body>
