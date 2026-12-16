@@ -2,6 +2,31 @@
 
 本项目按 [SemVer](https://semver.org/lang/zh-CN/) 打 tag：`0.x` 阶段 **次版本号**用于新能力，**修订号**用于修 bug。
 
+## v0.9.5（2026-12-16）· 0.9.3 实测反馈：报告头 / 截图时机 / 诊断 / 配置
+
+来源：用户 `测试过程-卡点慢点Bug总结.md`（会话 `20261216-131840-vclmop查询冒烟`，aatpy 0.9.3）。
+8 条断言都过了但全被判失败——本机 IDE safe-delete 钩子让 context teardown 超时（环境问题）；另有一批工具能力缺口。
+
+- **报告头（展示 bug）**：`环境：- · chrome · playwright-node · Python -` → Node fingerprint 补 `os` + `baseUrl`；
+  `report` / `report_html` 共用 `env_summary()`：`baseUrl · os · browser · runner [· Python x]`，无 Python 信息不再写 `Python -`；
+  `fingerprint.baseUrl` 写盘前脱敏。
+- **截图时机**：`shot()` 截图前等页面就绪（load → iframe load → DOM 稳定 = body 有文本且文本长度/节点数连续不变；
+  总预算 `evidence.shotWaitMs` 默认 3000ms，由 `AAT_SHOT_WAIT_MS` 透传给 pytest / Node 两套执行器；超时兜底不打断用例）。
+  未用 `networkidle`（verify 禁用词）。
+- **失败归因**：`triage` 新增规则 `teardown-timeout`（`Tearing down … exceeded` / `browserContext.close` / `safe-delete` /
+  `genie-trash` / `ETIMEDOUT` → C 候选 0.8）——0.9.3 实测的 8 条误红自动有候选，不必人工硬判。
+- **诊断**：`log show <run-id>` 附带 `results`（summary + `cases[].error` + `collectError` + `setup`）并渲染「运行结果」，
+  失败 error 直接可见（此前只有审计事件，模型只能手扒 `results.json`）。
+- **配置落盘**：`session new` / `init` 支持 `--base-url <url>`（写 `.aat/config.json` 的 `baseUrl`，非法值在 mkdir 前报错）；
+  登录成功自动把 `browser.authState`（`--save` 路径）与空/演示默认时的 `baseUrl` 写回 `.aat/config.json`
+  （gen 才会生成 `support/auth.ts`；已配的 `baseUrl` 不覆盖）。
+- **recon 锚点加 `css`**（additive）：`#id` → `[data-testid=…]` → `tag[name=…]` → `tag[placeholder=…]` → `tag[aria-label=…]` → `tag`。
+- docs：docs/01 gate、docs/02（log/init/session/login）、docs/03（fingerprint/anchor css）、docs/09、docs/12 第六节（本轮反馈复盘）。
+- 测试 684 → 699。
+
+未做：teardown 慢的根因在本机 safe-delete 钩子（环境，非 aatpy）；`new_page`/`list_pages` 是 chrome-devtools MCP 行为（0.9.4 起登录不再需要它）；
+`plan lock` 前显式人确认属技能流程（本轮回调记录为流程简化）。
+
 ## v0.9.4（2026-12-16）· login 自动识别登录表单（selector 可省略）
 
 反馈：另一用户用 v0.8.0 时，`login` 的 5 个 CSS 选择器拿不到 —— `recon` facts 只有 `getByRole(...)`，

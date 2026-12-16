@@ -283,6 +283,32 @@ class RunUrlSecretScrubTest(unittest.TestCase):
         self.assertIn("phone=13800138000", text)
 
 
+class ShotWaitEnvTest(unittest.TestCase):
+    def test_pytest_child_gets_shot_wait_ms(self):
+        """evidence.shotWaitMs → AAT_SHOT_WAIT_MS 透传给 pytest 子进程（截图等待预算）。"""
+        with tempfile.TemporaryDirectory() as d:
+            root = Path(d)
+            (root / "tests").mkdir()
+            aat = root / ".aat"
+            aat.mkdir()
+            (aat / "config.json").write_text(json.dumps({
+                "runner": {"kind": "pytest"}, "browser": {"driver": "pytest"},
+                "evidence": {"shotWaitMs": 1200}}), encoding="utf-8")
+            seen = {}
+
+            def fake(cmd, **kwargs):
+                seen["env"] = kwargs.get("env") or {}
+                arg = next(a for a in cmd if a.startswith("--json-report-file="))
+                Path(arg.split("=", 1)[1]).write_text(json.dumps({"tests": [
+                    {"nodeid": "tests/test_x.py::test_case_01_ok", "outcome": "passed",
+                     "duration": 0.1}]}), encoding="utf-8")
+                return _Proc(0)
+
+            with patch.object(run_cmd.subprocess, "run", side_effect=fake):
+                run_cmd.run(_ctx(d))
+            self.assertEqual(seen["env"].get("AAT_SHOT_WAIT_MS"), "1200")
+
+
 class FingerprintWriteTest(unittest.TestCase):
     """D1/D3：真实 run 写 python（不写 node），schemaVersion 保持 1。"""
 

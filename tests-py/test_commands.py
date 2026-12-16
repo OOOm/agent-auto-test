@@ -51,6 +51,34 @@ class LogTest(unittest.TestCase):
         r = log_cmd.run(ctx(self.root, sub="show", positional=["log", "show", "R1"]))
         self.assertEqual(len(r["data"]["events"]), 2)
 
+    def test_show_includes_results_and_case_errors(self):
+        """v0.9.3 实测：失败根因要逐条看 error → log show 附 results 摘要（不用再手扒 JSON）。"""
+        rd = self.root / ".aat/runs/R1"
+        rd.mkdir(parents=True)
+        (rd / "results.json").write_text(json.dumps({
+            "runId": "R1",
+            "summary": {"total": 2, "passed": 1, "failed": 1, "skipped": 0, "flaky": 0},
+            "cases": [
+                {"id": "CASE-01", "title": "a", "status": "passed", "durationMs": 10},
+                {"id": "CASE-02", "title": "b", "status": "failed", "durationMs": 20,
+                 "error": {"message": 'Tearing down "context" exceeded the test timeout of 30000ms.',
+                           "stackFirstLine": "x", "signature": "s"}},
+            ],
+        }), encoding="utf-8")
+        r = log_cmd.run(ctx(self.root, sub="show", positional=["log", "show", "R1"]))
+        res = r["data"]["results"]
+        self.assertEqual(res["summary"]["failed"], 1)
+        self.assertIn("Tearing down", res["cases"][1]["error"])
+        text = log_cmd.render(r["data"])
+        self.assertIn("运行结果：2 条，1 通过 / 1 失败", text)
+        self.assertIn("CASE-02", text)
+        self.assertIn("Tearing down", text)
+        self.assertIn("aatpy replay", text)
+
+    def test_show_without_run_dir_has_no_results_key(self):
+        r = log_cmd.run(ctx(self.root, sub="show", positional=["log", "show", "R1"]))
+        self.assertNotIn("results", r["data"])
+
     def test_show_missing_is_content(self):
         with self.assertRaises(Exception) as e:
             log_cmd.run(ctx(self.root, sub="show", positional=["log", "show", "nope"]))
@@ -280,6 +308,19 @@ class AnchorTest(unittest.TestCase):
     def test_testid_fallback(self):
         a = to_anchor({"tag": "div", "testid": "row"}, 1, "list")
         self.assertIn("getByTestId('row')", a["locator"])
+
+    def test_anchor_css_hint_from_dom_attrs(self):
+        """v0.9.3 实测卡点：锚点只有 getByRole，login 要 CSS → 锚点带一个建议 css。"""
+        a = to_anchor({"tag": "input", "id": "user", "placeholder": "请输入用户名"}, 1, "login")
+        self.assertEqual(a["css"], "#user")
+        b = to_anchor({"tag": "input", "placeholder": "请输入用户名"}, 2, "login")
+        self.assertEqual(b["css"], 'input[placeholder="请输入用户名"]')
+        c = to_anchor({"tag": "img", "src": "/captcha", "ariaLabel": "验证码"}, 3, "login")
+        self.assertEqual(c["css"], 'img[aria-label="验证码"]')
+        d = to_anchor({"tag": "button", "text": "登 录"}, 4, "login")
+        self.assertEqual(d["css"], "button")
+        e = to_anchor({"tag": "input", "nameAttr": "loginName", "id": "x y"}, 5, "login")
+        self.assertEqual(e["css"], '[id="x y"]')
 
     def test_dedupe_same_locator(self):
         a = to_anchor({"tag": "button", "text": "登录"}, 1, "index")

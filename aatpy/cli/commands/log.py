@@ -67,6 +67,39 @@ def _decisions(root: Path) -> list[dict]:
     return out
 
 
+def _run_results(root: Path, run_id: str) -> dict | None:
+    """run 的 results.json 摘要（诊断失败用）：summary + cases[].error + collectError。
+
+    v0.9.3 实测：失败根因要逐条看 error 文本，但 `log show` 只有审计事件（run 的审计只有
+    command.start/end）→ 模型只能直接解析 results.json。这里把结果摘要并进 `log show`。
+    """
+    p = root / ".aat" / "runs" / run_id / "results.json"
+    if not p.is_file():
+        return None
+    try:
+        doc = json.loads(p.read_text(encoding="utf-8"))
+    except (OSError, json.JSONDecodeError):
+        return None
+    if not isinstance(doc, dict):
+        return None
+    cases = []
+    for c in doc.get("cases") or []:
+        if not isinstance(c, dict):
+            continue
+        err = c.get("error")
+        if isinstance(err, dict):
+            err = err.get("message") or err.get("stackFirstLine") or ""
+        cases.append({"id": c.get("id"), "title": c.get("title"), "status": c.get("status"),
+                      "durationMs": c.get("durationMs"),
+                      **({"error": str(err)[:500]} if err else {})})
+    out = {"summary": doc.get("summary") or {}, "cases": cases}
+    if doc.get("collectError"):
+        out["collectError"] = doc["collectError"]
+    if doc.get("setup"):
+        out["setup"] = doc.get("setup")
+    return out
+
+
 def run(ctx):
     root = Path(ctx["root"])
     sub = ctx.get("sub") or "list"
@@ -90,7 +123,11 @@ def run(ctx):
         if not f.exists():
             raise content(f"没有这个 run-id：{run_id}", code="content.run-not-found",
                           fix="aatpy log list 看现有 run-id；日志默认在 .aat/logs/")
-        return {"data": {"runId": run_id, "events": _events(f)}, "exitCode": EXIT["OK"]}
+        data = {"runId": run_id, "events": _events(f)}
+        results = _run_results(root, run_id)
+        if results is not None:
+            data["results"] = results
+        return {"data": data, "exitCode": EXIT["OK"]}
 
     if sub == "decisions":
         items = _decisions(root)
@@ -126,4 +163,19 @@ def render(d):
         if bits:
             extra = (extra + " " if extra else "") + " ".join(bits)
         lines.append(f"  seq={e.get('seq', '-'):<3} {e.get('event', '?'):<16} {extra}")
+    res = d.get("results")
+    if isinstance(res, dict):
+        sm = res.get("summary") or {}
+        lines += ["", f"运行结果：{sm.get('total', 0)} 条，{sm.get('passed', 0)} 通过 / "
+                      f"{sm.get('failed', 0)} 失败 / {sm.get('skipped', 0)} 跳过", ""]
+        for c in res.get("cases") or []:
+            err = str(c.get("error") or "").replace("\n", " ").strip()
+            lines.append(f"  {c.get('id')}  {c.get('status')}  {c.get('durationMs', '-')} ms"
+                         + (f"  {err[:300]}" if err else ""))
+        ce = res.get("collectError")
+        if isinstance(ce, dict):
+            lines.append(f"  collectError: {ce.get('message') or ce.get('exitCode')}")
+        lines.append("")
+        lines.append("  详情：.aat/runs/<run-id>/results.json（cases[].error）/ raw/ / test-results/；"
+                     "看 trace 用 aatpy replay --list")
     return "\n".join(lines)

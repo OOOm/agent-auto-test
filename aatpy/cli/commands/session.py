@@ -8,7 +8,7 @@ import re
 from datetime import datetime
 from pathlib import Path
 
-from aatpy.cli.commands.init import write_scaffold
+from aatpy.cli.commands.init import _base_url_flag, write_scaffold
 from aatpy.core.errors import EXIT, content, usage
 
 meta = {"name": "session", "summary": "新建会话目录（多会话并行）",
@@ -128,6 +128,7 @@ def run(ctx):
     if raw_dir is not None and not isinstance(raw_dir, str):
         raise usage("--dir 需要一个目录路径", code="usage.dir-not-directory",
                     fix="aatpy session new --name 订单冒烟 --dir ./sessions")
+    base_url = _base_url_flag(flags)   # 先校验（在 mkdir 之前，失败不留空目录）
     if raw_dir:
         dir_path = Path(raw_dir).expanduser()
         # 相对 --dir 按 root（即 --cwd）解析，不按进程 cwd：--cwd 换了目录时语义才一致
@@ -148,7 +149,7 @@ def run(ctx):
         raise content(f"会话目录已存在：{target}", code="content.session-exists",
                       fix="同一秒同名会冲突：换一个任务名，或等一秒再试（现有会话不会被覆盖）")
 
-    written = write_scaffold(target, with_example=False)
+    written = write_scaffold(target, with_example=False, base_url=base_url)
     # session.json 最后写：模板全齐才把目录标记成会话目录
     payload = {"schemaVersion": 1, "sessionId": session_id,
                "createdAt": now.isoformat(timespec="seconds")}

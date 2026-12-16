@@ -21,12 +21,77 @@ const MAX_EVENTS = 3000;
 
 let seq = 0;
 
+const SHOT_WAIT_DEFAULT_MS = 3000;
+
+/** 截图前等待预算（ms）：AAT_SHOT_WAIT_MS；缺省 3000，非法/<=0 → 0（跳过等待）。 */
+function shotWaitMs(): number {
+  const raw = process.env.AAT_SHOT_WAIT_MS;
+  if (raw === undefined || raw.trim() === '') return SHOT_WAIT_DEFAULT_MS;
+  const n = Number(raw);
+  return Number.isFinite(n) ? Math.max(0, Math.trunc(n)) : 0;
+}
+
+/**
+ * 截图前给页面一点时间：等 load → iframe load → DOM 稳定（总预算 budgetMs）。
+ * 超时/异常一律吞掉（证据是记录不是断言）。SPA 首屏常常在 load 之后才渲染完，
+ * 立刻截图会得到白屏（v0.9.3 实测 CASE-01「断言前」截图）。
+ */
+async function waitPageReady(page: Page, budgetMs: number): Promise<void> {
+  if (budgetMs <= 0) return;
+  const deadline = Date.now() + budgetMs;
+  const left = (): number => Math.max(0, deadline - Date.now());
+  try {
+    await page.waitForLoadState('load', { timeout: Math.max(1, left()) });
+  } catch {
+    // 等不到就算了
+  }
+  try {
+    for (const frame of page.frames()) {
+      if (frame === page.mainFrame()) continue;
+      const ms = Math.min(500, left());
+      if (ms <= 0) break;
+      try {
+        await frame.waitForLoadState('load', { timeout: ms });
+      } catch {
+        // 单个 iframe 超时不影响
+      }
+    }
+  } catch {
+    // 取 frames 失败也不影响截图
+  }
+  // DOM 稳定：等 body 有文本、且「文本长度 + 节点数」连续几次不变（SPA 首屏异步渲染）。
+  // 不用网络空闲等待（verify 有禁用写法）；这里只是证据截图前的就绪等待。
+  let last: string | null = null;
+  let same = 0;
+  while (left() > 0) {
+    let sig: number[] = [];
+    try {
+      sig = await page.evaluate(() => [
+        document.body ? document.body.innerText.trim().length : 0,
+        document.querySelectorAll('*').length,
+      ]);
+    } catch {
+      break;
+    }
+    const textLen = sig && sig.length ? sig[0] : 0;
+    const key = JSON.stringify(sig);
+    if (key === last && textLen > 0) same += 1;
+    else {
+      same = 0;
+      last = key;
+    }
+    if (same >= 3) break;
+    await new Promise((r) => setTimeout(r, 100));
+  }
+}
+
 /** 每一步动作后调用；索引写到 shots/index.jsonl，report 靠它把图挂到用例上 */
 export async function shot(page: Page, caseId: string, step: number, label: string): Promise<void> {
   try {
     mkdirSync(SHOT_DIR, { recursive: true });
     seq += 1;
     const file = `${caseId}-${String(step).padStart(2, '0')}-${String(seq).padStart(3, '0')}.png`;
+    await waitPageReady(page, shotWaitMs());
     await page.screenshot({ path: join(SHOT_DIR, file), fullPage: true });
     appendFileSync(join(SHOT_DIR, 'index.jsonl'),
       JSON.stringify({ schemaVersion: EVIDENCE_VERSION, caseId, step, label, file, ts: new Date().toISOString() }) + '\n');

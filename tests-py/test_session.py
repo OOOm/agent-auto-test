@@ -53,6 +53,23 @@ class SessionNewTest(unittest.TestCase):
         self.assertIn(".aat/session.json", r["data"]["written"])
         self.assertEqual(r["data"]["sessionsRoot"], str((self.root / "sessions").resolve()))
 
+    def test_base_url_flag_written_to_config(self):
+        """v0.9.3 实测卡点：session new 建出的 config 默认 127.0.0.1:4173 → --base-url 直接写好。"""
+        r = new_session(self.root, **{"base-url": "http://test-vclmop-www.dev.veh/"})
+        self.assertEqual(r["exitCode"], 0)
+        cfg = json.loads((Path(r["data"]["path"]) / ".aat" / "config.json").read_text(encoding="utf-8"))
+        self.assertEqual(cfg["baseUrl"], "http://test-vclmop-www.dev.veh", "末尾斜杠去掉")
+        r2 = new_session(self.root, name="另一个")
+        cfg2 = json.loads((Path(r2["data"]["path"]) / ".aat" / "config.json").read_text(encoding="utf-8"))
+        self.assertEqual(cfg2["baseUrl"], "http://127.0.0.1:4173", "没给 --base-url 仍是模板默认")
+
+    def test_base_url_flag_rejects_non_http(self):
+        for bad in ("not-a-url", "ftp://x", ["x"]):
+            with self.subTest(bad=bad):
+                with self.assertRaises(Exception) as caught:
+                    new_session(self.root, **{"base-url": bad})
+                self.assertIn("base-url", str(caught.exception))
+
     def test_session_json_schema(self):
         r = new_session(self.root)
         target = Path(r["data"]["path"])

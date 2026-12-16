@@ -5,13 +5,34 @@
 有 `setup` 时报告会附“最近准备步骤引用”说明（N2；无 setup 输出与旧版一致）。
 """
 from aatpy.core.plan import PlanError, case_asserts  # noqa: F401
-from aatpy.core.redact import redact_label
+from aatpy.core.redact import redact_label, redact_url
 
 
 def python_version(run: dict) -> str:
     """Python 版本：新写 `fingerprint.python`，兼容旧 `node`，都无则 `-`。"""
     f = run.get("fingerprint") or {}
     return str(f.get("python") or f.get("node") or "-")
+
+
+def env_summary(run: dict) -> str:
+    """报告头「环境」一行：baseUrl · os · browser · runner [· Python x]。
+
+    v0.9.5：Node 执行器不写 python 时不再显示 `Python -`（此前 `playwright-node · Python -`
+    自相矛盾）；有 `fingerprint.baseUrl` 就显示目标环境（凭据经 redact_url 打码）。
+    """
+    f = run.get("fingerprint") or {}
+    parts: list[str] = []
+    base = f.get("baseUrl")
+    if isinstance(base, str) and base.strip():
+        parts.append(redact_url(base.strip()))
+    for key in ("os", "browser", "runner"):
+        value = f.get(key)
+        if value:
+            parts.append(str(value))
+    py = python_version(run) if (f.get("python") or f.get("node")) else ""
+    if py:
+        parts.append(f"Python {py}")
+    return " · ".join(parts) if parts else "-"
 
 
 def _join_setup_tail(parts: list[str]) -> str:
@@ -65,7 +86,7 @@ def render_markdown(run: dict, triage: dict | None, plan: dict | None, trace_ids
         f"# 测试报告 · {(plan or {}).get('feature', run.get('runId', ''))}",
         "",
         f"- run-id：`{run.get('runId')}`",
-        f"- 环境：{f.get('os', '-')} · {f.get('browser', '-')} · {f.get('runner', '-')} · Python {python_version(run)}",
+        f"- 环境：{env_summary(run)}",
         f"- 开始时间：{run.get('startedAt', '-')}",
         f"- 结果：{s.get('total', 0)} 条，{s.get('passed', 0)} 通过 / {s.get('failed', 0)} 失败 / {s.get('skipped', 0)} 跳过",
         "",

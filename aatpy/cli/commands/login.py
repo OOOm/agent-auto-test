@@ -414,18 +414,61 @@ def _poll_login(cli, before: dict, timeout: int):
     return False, now
 
 
+def _remember_config(root: Path, save: Path, url: str) -> dict:
+    """把这次登录的产物记进 .aat/config.json：browser.authState＋baseUrl（空/演示默认时）。
+
+    gen 只有看到 config.browser.authState 才会生成 support/auth.ts 注入登录态、run 也会用它；
+    以前这一步要手改 config（v0.9.3 实测「从 skill 掉出去」的一步）。只改这两个键、其余原样；
+    config 不存在/坏 JSON 就不动（不新增出错路径）。返回实际写入的 {键: 值}。
+    """
+    p = root / ".aat" / "config.json"
+    try:
+        doc = json.loads(p.read_text(encoding="utf-8")) if p.is_file() else None
+    except (OSError, json.JSONDecodeError):
+        return {}
+    if not isinstance(doc, dict):
+        return {}
+    changed = {}
+    browser = doc.get("browser")
+    if not isinstance(browser, dict):
+        browser = {}
+        doc["browser"] = browser
+    save_rel = _rel_or_abs(root, save)
+    if browser.get("authState") != save_rel:
+        browser["authState"] = save_rel
+        changed["browser.authState"] = save_rel
+    current = doc.get("baseUrl")
+    demo_default = isinstance(current, str) and current.rstrip("/") == "http://127.0.0.1:4173"
+    if (not isinstance(current, str) or not current.strip() or demo_default) and isinstance(url, str):
+        from urllib.parse import urlsplit
+        try:
+            parts = urlsplit(url)
+            netloc = parts.netloc.rpartition("@")[2]
+            if parts.scheme in ("http", "https") and netloc:
+                doc["baseUrl"] = f"{parts.scheme}://{netloc}"
+                changed["baseUrl"] = doc["baseUrl"]
+        except ValueError:
+            pass
+    if changed:
+        p.write_text(json.dumps(doc, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
+    return changed
+
+
 def _finish_success(cli, root: Path, save: Path, audit: BrowserAudit, *, url: str, mode: str,
                     run_id, session_id, session_name, values=()) -> dict:
-    """登录/保存成功：存登录态 → 写 state.json → 删 question.json → 返回 data。"""
+    """登录/保存成功：存登录态 → 写 state.json → 删 question.json → 记 config → 返回 data。"""
     _save_state(cli, save, audit, root, values)
     _write_state(root, run_id=run_id, session_id=session_id, session_name=session_name,
                  save_rel=_rel_or_abs(root, save), mode=mode, url=url)
     _remove_question(root)
+    changed = _remember_config(root, save, url)
     shown_url = redact_url(url or "")
-    return {"data": {"saved": str(save), "url": shown_url, "session": session_name,
-                     "browserSessionId": session_id, "runId": run_id,
-                     "captchaImage": None, "saveOnly": mode == "save-only"},
-            "exitCode": EXIT["OK"]}
+    data = {"saved": str(save), "url": shown_url, "session": session_name,
+            "browserSessionId": session_id, "runId": run_id,
+            "captchaImage": None, "saveOnly": mode == "save-only"}
+    if changed:
+        data["config"] = changed
+    return {"data": data, "exitCode": EXIT["OK"]}
 
 
 def run(ctx):
@@ -684,5 +727,8 @@ def render(d):
         lines.append(f"  验证码截图：{d['captchaImage']}")
     if d.get("saveOnly"):
         lines.append("  模式：--save-only（只保存已登录会话，未导航/未填表）")
+    if d.get("config"):
+        bits = "，".join(f"{k}={v}" for k, v in d["config"].items())
+        lines.append(f"  已写入 .aat/config.json：{bits}")
     lines += ["  之后 recon / run / smoke 都会用它，无头跑", "  （文件含凭据，别提交到版本库）"]
     return "\n".join(lines)

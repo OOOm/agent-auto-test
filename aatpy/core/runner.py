@@ -58,12 +58,15 @@ def fingerprint(config: dict) -> dict:
         pw = version("playwright")
     except Exception:
         pw = "unknown"
-    return {
+    fp = {
         "python": sys.version.split()[0],
         "runner": f"pytest-playwright/{pw}",
         "browser": (config.get("browser") or {}).get("channel", "chrome"),
         "os": f"{platform.system().lower()}-{platform.machine()}",
     }
+    if isinstance(config.get("baseUrl"), str) and config["baseUrl"].strip():
+        fp["baseUrl"] = config["baseUrl"].strip()
+    return fp
 
 
 def parse_report(report: dict, plan: dict | None = None) -> dict:

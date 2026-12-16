@@ -2,7 +2,7 @@
 from html import escape
 
 from aatpy.core.redact import redact_label
-from aatpy.core.report import python_version
+from aatpy.core.report import env_summary, python_version
 
 CSS = """
 :root{--fg:#1f2328;--muted:#57606a;--line:#d8dee4;--soft:#f6f8fa;--ok:#1a7f37;--bad:#cf222e}
@@ -83,7 +83,7 @@ def render(run: dict, triage: dict | None, plan: dict | None, problems: list[str
         for k, v in [
             ("run-id", run.get("runId")),
             ("功能", feature),
-            ("环境", f"{f.get('os', '-')} · {f.get('browser', '-')} · {f.get('runner', '-')} · Python {python_version(run)}"),
+            ("环境", env_summary(run)),
             ("开始时间", run.get("startedAt")),
         ]
     )

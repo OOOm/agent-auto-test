@@ -48,8 +48,8 @@ Windows 离线包用 `aatpy.cmd <命令>`，等价于 `python -m aatpy`。
 | `recon` | `--url` `--name` `--headed` `--driver` `--auth-state` `--session` |
 | `log` | `--run` `--kind` `--session` |
 | `replay` | `--run` `--case` `--list` `--print` |
-| `init` | `--dir` `--force` |
-| `session` | `new` / `adopt`；`--name` `--dir` |
+| `init` | `--dir` `--force` `--base-url` |
+| `session` | `new` / `adopt`；`--name` `--dir` `--base-url` |
 | `install` | `--to` `--name` `--force` `--dsh` `--codebuddy` `--with-venv` |
 
 ```bash
@@ -441,6 +441,7 @@ aatpy log decisions [--kind <kind>] [--json]
 - `list`：`{"runs": [{"runId","command","startedAt","exitCode","events","incomplete","browserSessionId","browserSession","browserActions","humanInterventions"}]}`（人读只显示最后 15 条；有浏览器事件的运行在行尾附 `session=<id> actions=N human=M`）
 - `--session <名字|browserSessionId>`：只对 `list` 生效，按 `browserSessionId == 值 or browserSession == 值` 过滤；不给值 → `usage.bad-value`；无匹配 → 空列表（exit 0）；其它子命令忽略 `--session` 不报错
 - `show`：`log show <run-id>` 或 `log show --run <run-id>`；`{"runId","events": [...]}`，事件按 `seq` 顺序；人读渲染补充 `action` / `target` / `kind` / `phase` / `mode` / `browserSessionId` 摘要
+- `show` 对 `run` 的 run-id 还会附带 `"results"`：`{"summary", "cases":[{id,title,status,durationMs,error?}], "collectError"?, "setup"?}`（v0.9.5；读 `.aat/runs/<run-id>/results.json`）。人读渲染在事件后面列「运行结果」+每条用例的 `error` 首行（截 300 字）——失败诊断不必再手工解析 results.json；要看原始报告/事件流/trace 仍去 `raw/`、`test-results/` 与 `aatpy replay --list`
 - `decisions`：读 `.aat/decisions/*.json`，输出 `decisionId/kind/createdAt/payload/rationale`
 - 旧日志（无浏览器字段）仍可读：`browserSessionId` / `browserSession` 为 `null`，计数为 0
 
@@ -463,9 +464,10 @@ aatpy replay [run-id] [--case <CASE-01>] [--list] [--print] [--json]
 ## init
 
 ```bash
-aatpy init [--dir <目录>] [--force] [--json]
+aatpy init [--dir <目录>] [--force] [--base-url <url>] [--json]
 ```
 
+- `--base-url <url>`（v0.9.5）：写进 `.aat/config.json` 的 `baseUrl`（收 `http(s)` 地址、去掉末尾 `/`）；不给则仍是模板默认 `http://127.0.0.1:4173`
 - 目标目录默认当前目录（`--dir` 相对当前目录）；写入模板：`scope.example.json`、`pytest.ini`、`conftest.py`、`tests/test_example.py`、`support/__init__.py`、`support/evidence.py`、`.aat/config.json`、`plan.example.json`、`.gitignore`
 - 默认 `.aat/config.json` 写的是 `browser.driver=cli` + `runner.kind=playwright-node`（Node 栈，不依赖 greenlet）；Python 栈可自己改成 `runner.kind=pytest` + `browser.driver=pytest`
 - **拒绝位置参数**：`aatpy init my-e2e` 会报 `usage.unexpected-arg`（exit 2），要用 `aatpy init --dir my-e2e`
@@ -479,10 +481,11 @@ aatpy init [--dir <目录>] [--force] [--json]
 ## session
 
 ```bash
-aatpy session new --name <任务> [--dir <sessions 根>] [--json]
+aatpy session new --name <任务> [--dir <sessions 根>] [--base-url <url>] [--json]
 aatpy session adopt --name <任务> [--json]
 ```
 
+- `--base-url <url>`（v0.9.5）：建会话时直接写好 `.aat/config.json` 的 `baseUrl`（不用再手改模板默认的 `127.0.0.1:4173`）；非法值在 `mkdir` 之前就报 `usage.bad-value`（不留空目录）
 - **只做工作目录会话**（`session new` / `session adopt`，见 [`docs/10-PARALLEL.md`](10-PARALLEL.md)）；浏览器会话用 `--session` / `browser.cliSession` + `do attach` / `do close`，不新增 `session attach`
 - 目录名 `<YYYYMMDD-HHMMSS>-<任务名>`；任务名里 `<>:"/\|?*` 与控制符换成 `_`，合并重复 `_`，截 40 字符
 - `--dir` 相对项目根解析，默认 `./sessions`
@@ -559,6 +562,7 @@ aatpy login --url <登录页> [--session <名>] [--save <文件>] [--timeout <�
 - **验证码续跑**（带 `--captcha <答案>`）：从 `question.json` 取默认 url/selectors/save/session，**不重新 `open`**（否则验证码会换）；按需补填账号/密码；刷新验证码截图；填验证码 + 点提交；轮询成功 → 存登录态、写 `state.json`、删除 `question.json`。验证码流程要求 `--captcha-selector` + `--captcha-input` + `--submit` 三件套齐全（flag / question 默认 / 自动识别凑齐即可），缺任一 → `usage.missing-arg`
 - **仅保存**（`--save-only`）：不接受登录/验证码类参数；探测会话已开 → `save_state` → 写 `state.json`（`mode:"save-only"`）；不导航、不填表、不轮询、不产生 `human.intervention`；`--url`/`--timeout` 允许但忽略
 
+- **登录成功后的 config 写回（v0.9.5）**：`_remember_config` 把 `browser.authState` 写成这次 `--save` 的路径（相对项目根）；若 `baseUrl` 为空或是模板默认 `http://127.0.0.1:4173`，同时写成登录 URL 的 origin（去 userinfo）。这样 `gen` 会生成 `support/auth.ts` / `storageState`、`run`/`recon` 直接带上登录态，不用再手改 `.aat/config.json`；已配的 `baseUrl` 不覆盖。`--json` 的 `data.config` 列出实际写入的键值。
 密码来源三选一（校验在启动浏览器之前）：`--password-env <VAR>`（`os.environ[VAR]` 缺失/空 → `usage.password-env-missing`）、`--password-stdin`（读一行，空/EOF → `usage.password-stdin-empty`）、`--password <值>`（保留但弃用：stderr 告警，argv 日志打码）。多来源 → `usage.bad-value`。`--save` 默认 `browser.authState` 或 `auth-state.json`。
 
 **登录表单自动识别（selector 可省略）**：`--user-selector` / `--password-selector` / `--captcha-selector` / `--captcha-input` / `--submit` 都可省略——`login` 打开登录页（或续跑时在已开会话的当前页）后会探一遍 `input` / `button` / `img` 的属性与位置，按 placeholder / name / id / aria-label / alt / src 的文案认出用户名、密码、验证码输入框、验证码图片、提交按钮，并把识别出的 CSS 选择器写进 `question.json`。优先级：**显式 flag > `question.json` > 自动识别**。给了 `--user` 或密码来源但没给 selector、页面上又没识别出来 → `usage.missing-arg`；`--captcha*` 相关 flag 或页面上识别到验证码时，三件套凑不齐 → `usage.missing-arg`。`--user-selector` 配 `--user`、`--password-selector` 配密码来源的成对规则仍在（缺值的矛盾在启动浏览器前就拦；仅缺 selector 的等自动识别后再判）。
@@ -684,4 +688,4 @@ aatpy status [--json]
 9. **页面文本与执行期原始证据边界（N7 已收窄：N7-A 已修 + N7-B 保留；Owner-Agent 已接受，不豁免 R10）**：**N7-A 已洗**新 run `results.json` 的 `cases[].shotIndex[].label`（`run` 写盘前）、`report` 的 `summary.md`/`report.html` 标签（旧 dirty results 也覆盖）、复制后的 `test-report/evidence/shots/index.jsonl` 标签（旧 run 再洗；**JSON 语法坏行/非对象行/`label` 非字符串或缺失行跳过（B2）**；合法行保留其余字段；当前 run 无源 index 时旧归档 index 不自动清理（O3））；N7-A 的 URL/已知凭据清洗遵循 old-main（完整/绝对 URL 与 fill/已知值整段；相对/嵌套 URL 片段按 N8 ①/③ residual）。**N7-B 仍保留原文**：页面正文、path 段、`raw/`、`test-results/`、`trace.zip`、PNG、源 `shots/index.jsonl`、旧 `results.json`/旧 `.aat`、Node 原始 events、plan/smoke 输入及生成 `tests/` 标签；`report` 只再洗复制 events（old-main URL 规则）、summary/HTML、labels/evidence index；不迁移旧 `.aat`；`.aat/` 与 `test-report/` 外发前自审
 10. **安全扫尾（N8；final fallback：①/③ 降级 accepted residual；②/④/⑤ 保留 accepted residual）**：**① residual（old-main）**：自由文本/相对 URL（`/path?token=...`、`?token=...`、`#/route?...`、`//u:p@host/...`、裸 `path?token=...`）不自动结构遮罩（`redact_text` 仅 `https?://`；`do` click/fill/press 仅 `"://"` 提取 `url_secrets`）；**③ residual（old-main）**：嵌套 `next=`/`redirect=` 内层 userinfo/token 不递归；嵌套 scheme-less/裸 userinfo、混合编码内层 path、顶层 percent-encoded userinfo、`goto alice:secret@host/...` username 部分保留（O7）。**R1–R10 old-main 恢复**：fill/结构 known 值整段 `***`、完整/绝对 URL known 整段、R7 host/phone、R1–R9 保持；**不宣称 ①/③ 已修/“任意 URL 形态”/“应洗面 0”**。② `<3` 短值不全局替换（完整 URL 敏感参数仍结构遮罩）；④ 旧 `.aat/logs`/旧 run 不迁移（读取/复制再脱敏）；⑤ `baseUrl` 运行期透传（输出/audit/report/doctor 脱敏保持）；详见 [`docs/06-ROADMAP.md`](06-ROADMAP.md) N8；N9 不重开
 
-> 最后核对：v0.9.4 · 2026-12-16 · 对应 aatpy 21 命令 / 684 测试
+> 最后核对：v0.9.5 · 2026-12-16 · 对应 aatpy 21 命令 / 699 测试
