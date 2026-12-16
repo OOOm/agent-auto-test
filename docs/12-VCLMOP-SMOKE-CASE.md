@@ -116,6 +116,21 @@
 
 **未验证**：v0.9.7 的改动都只有离线测试（大 state 走 `--filename`、runId 对齐、`runner.options.tracing`、`exitCode` JSON），未在真实 Windows/测试环境复跑。
 
+## 九、0.9.6 复测反馈（二）：锚点模糊定位（2026-12-16 15:09 轮）
+
+> 来源：用户发来的 0.9.6 另一轮总结（会话 `sessions/20261216-145329-20261216-145321-vclmop-query-smoke-8`，run2 `20261216-150901-dac1`）。
+> 业务结论：8 条 URL hash、功能名、错误文案断言无报错、页面正常，**未发现页面业务 bug**。卡点仍是 safe-delete（trace 清理）+ 大 auth-state（0.9.7 已修）。
+
+**新 bug：锚点定位缺陷** —— recon 把折叠头按钮「查询派工人员信息」与真正的「查询」按钮都收成 `getByRole('button', { name: '查询' })` 这类**子串匹配**；运行时 strict mode 命中 2 个元素（`getByRole` 的 name 默认是子串匹配，不是全等）。该轮用 `exact: true` 的 custom 点击绕过。
+
+- **v0.9.8**：`anchors.disambiguate_exact()`（`recon` 里 dedupe 之后调用）—— 当某锚点 `name` 是另一个锚点 `name` 的子串时，给短的那个加 `exact: true`（`locator` 变 `getByRole('button', { name: '查询', exact: true })`，锚点多一个 `exact: true` 字段）。无冲突的锚点保持原样。
+  - Node `gen`：`anchor["locator"]` 原样 → 带 `exact: true`；Python `gen`：`anchor_expr()` 用 `anchor.exact` → `page.get_by_role("button", name="查询", exact=True)`；`js_locator_to_py` 早已支持 exact 语法。
+  - 残留：两个**同名**锚点（name 完全一样）dedupe 后仍会 strict 命中多个，`exact` 救不了（要手工加限定/换锚点）；已写进 docs/03。
+- 本轮其它反馈均已在 v0.9.7 处理：大 auth-state 注入 → `run-code` 超 6000 字符走 `--filename`；`env.cli-missing` 误报 → `env.cli-too-long`；safe-delete 拦 trace 清理 → `runner.options.tracing: "off"`（写在 config 里，gen/pipeline 不覆盖）；慢点「每动作起 node 进程」是 CLI 架构、「登录两段式」是设计。
+- 该轮「trace 每轮约 3400 个资源文件（js/css/jpeg），写入与清理成本高」——`tracing: "off"` 后不再产生这些文件。
+
+**未验证**：v0.9.8 的 exact 消歧只有离线单测（`disambiguate_exact` / `anchor_expr` / Node 生成物），未在真实页面复跑。
+
 ## 五、v0.9.3 验证范围
 
 - 新增回归测试覆盖：Node error 形状/ANSI、旧字符串 error triage、`triage --apply` 兼容嵌套 payload、
@@ -124,4 +139,4 @@
 - 本地用真 `@playwright/cli` 0.1.26 + Chrome（系统 Chrome）复现并验证了 #3、#4 的真实 CLI 行为；#8 仅静态/模板验证（无 Windows 机器）。
 - **没有**在用户的测试环境真机复跑；**没有**验证修复后 8 条是否变绿 —— 这需要用户侧网络。
 
-> 最后核对：v0.9.7 · 2026-12-16 · 对应 aatpy 21 命令 / 707 测试
+> 最后核对：v0.9.8 · 2026-12-16 · 对应 aatpy 21 命令 / 709 测试

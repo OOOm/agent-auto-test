@@ -85,10 +85,16 @@ def js_locator_to_py(locator: str) -> str:
 
 
 def anchor_expr(anchor: dict) -> str:
-    """优先用结构化的 role+name（最稳），否则回退到 locator 文本转换。"""
+    """优先用结构化的 role+name（最稳），否则回退到 locator 文本转换。
+
+    `exact: True`：短 name 是别的锚点 name 子串时，recon 会标 exact（否则 strict mode 命中多个）。
+    """
     role, name = anchor.get("role"), anchor.get("name")
     if role:
-        return f"page.get_by_role({py_str(role)}, name={py_str(name)})" if name else f"page.get_by_role({py_str(role)})"
+        if name:
+            extra = ", exact=True" if anchor.get("exact") else ""
+            return f"page.get_by_role({py_str(role)}, name={py_str(name)}{extra})"
+        return f"page.get_by_role({py_str(role)})"
     return js_locator_to_py(anchor.get("locator", ""))
 
 

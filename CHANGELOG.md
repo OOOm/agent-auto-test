@@ -2,6 +2,19 @@
 
 本项目按 [SemVer](https://semver.org/lang/zh-CN/) 打 tag：`0.x` 阶段 **次版本号**用于新能力，**修订号**用于修 bug。
 
+## v0.9.8（2026-12-16）· 锚点 exact 消歧（0.9.6 反馈：查询按钮 strict mode 命中 2 个）
+
+0.9.6 另一轮复测：8 条断言无报错、页面正常，未发现业务 bug。新 bug 是**锚点模糊匹配**——
+`recon` 把「查询」按钮和折叠头「查询派工人员信息」都收成 `getByRole('button', { name: '查询' })`；
+`getByRole` 的 name 默认子串匹配 → strict mode 命中 2 个元素（该轮用 `exact: true` 的 custom 点击绕过）。
+
+- `anchors.disambiguate_exact()`：当某锚点 **name 是另一个锚点 name 的子串**时，给短的那个加 `exact: true`
+  （locator 带 `getByRole(..., exact: true)`，锚点多一个 `exact: true` 字段）；无冲突的锚点保持原样。
+- Node gen：`anchor["locator"]` 原样（已带 exact）；Python gen：`anchor_expr()` 读 `anchor.exact` →
+  `page.get_by_role("button", name="查询", exact=True)`。
+- docs/03 加 `exact` 字段说明 + 残留（同名锚点 dedupe 后仍会 strict 命中多个，exact 救不了）；
+  docs/12 §九 记录本轮反馈；测试 707 → 709。
+
 ## v0.9.7（2026-12-16）· 0.9.6 复测反馈：大 auth-state / runId 对齐 / trace 开关 / 退出码
 
 来源：用户 0.9.6 复测截图（工具 bug 3 条 + 环境冲突 + 慢点 + 流程性卡点）。关键实证：**把 trace 设 off → 8/8 全绿、43 s**（此前 451 s、8 条全红，全是 safe-delete 拦 trace 清理导致 teardown 超时）。

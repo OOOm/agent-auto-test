@@ -40,6 +40,15 @@ class GenNodeTest(unittest.TestCase):
             "assert": {"type": "visible", "anchorId": "a1"}}), [{"anchors": list(ANCHORS.values())}], "")
         self.assertIn("@smoke", files[0]["content"])
 
+    def test_exact_anchor_locator_kept(self):
+        """recon 标了 exact: true 的锚点，Node 生成物要原样保留（否则 strict mode 命中多个）。"""
+        files = gen_node.plan_files(self._plan({
+            "id": "CASE-04", "title": "查询", "steps": [{"action": "click", "anchorId": "a1"}],
+            "assert": {"type": "visible", "anchorId": "a1"}}),
+            [{"anchors": [{"id": "a1",
+                           "locator": "getByRole('button', { name: '查询', exact: true })"}]}], "")
+        self.assertIn("getByRole('button', { name: '查询', exact: true })", files[0]["content"])
+
     def test_unknown_assert_raises(self):
         with self.assertRaises(Exception):
             gen_node.plan_files(self._plan({

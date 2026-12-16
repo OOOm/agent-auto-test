@@ -270,6 +270,7 @@ aatpy session adopt --name 查询冒烟    # 把当前目录改名并挪进 sess
 | 页面有弹窗挡住 | `aatpy do dialog dismiss --session <名>`（或 `do dialog accept`） |
 | 会话好像断了（`browser is not open`） | `aatpy do attach --url <url> --session <名>` 重新打开，或 `aatpy do goto <url>`；错误不会丢会话 |
 | 探不到登录后页面 | CLI 驱动：`aatpy recon --url <url> --session <名>`（复用已登录会话）或 `--auth-state auth-state.json`；pytest 驱动：`aatpy recon --url <url> --auth-state auth-state.json`（或 config `browser.authState`；`--session` 仅 CLI；坏/缺文件分别报 `env.auth-state-bad` / `env.auth-state-missing`） |
+| 报 `strict mode violation: locator resolved to N elements` | recon 现会对「name 是别的锚点名子串」的锚点自动加 `exact: true`（v0.9.8，重新 recon 生成事实卡即可）；**同名重复元素**仍会命中多个 → 换更具体的锚点，或用 `exact: true` 的 custom 步骤（写进 plan，别手改生成物） |
 | 8 条全红、error 是 `Tearing down "context" exceeded…` / `[safe-delete] …` | 先看断言前截图（断言其实过了）：本机 safe-delete 钩子在 context 关闭时清 trace 临时文件被拦。在 `.aat/config.json` 设 `"runner": {"options": {"tracing": "off"}}`（gen 写进 `playwright.config.ts` 的 `trace: "off"`，pipeline 也不会覆盖）再跑；**别手改 `playwright.config.ts`**（下次 gen 覆盖） |
 | 只想点一下看看 | `aatpy do click "查询" --session <名>` / `do snapshot` / `do shot`，证据落 `.aat/explore/` |
 | 就是要跑一批页面 | `aatpy smoke --pages pages.json`（`[{"title":"派工人员","url":"/#/personManage"}]`） |
