@@ -209,7 +209,7 @@ cd sessions\20261214-101530-订单冒烟
 - 会话目录不自动清理：要归档就把整个目录打包（含 `test-report/` 和 `.aat/`），要删就整个删
 - 不在会话目录里也能跑（老工程兼容），只是 `doctor` 和 `pipeline` 会多一行提示
 
-## 探索加速（v0.9.12 / #140）：批量 recon / 文案过滤 / 无锚点快路径 / pytest --headed
+## 探索加速（v0.9.13 / #140）：批量 recon / 文案过滤 / 无锚点快路径 / pytest --headed
 
 - **一次 recon 多页（O1）**：把页面写成 `pages.json`（`[{"name":"order-list","url":"https://.../#/order/list"}, {"url":"/#/home"}]` 或 `{"pages":[...]}`；相对 URL 需 `.aat/config.json` 有 `baseUrl`）。`aatpy recon --from-pages pages.json --json` 串行跑完，整批只开一个 `browser.session`、auth 只加载一次；输出 `pages[]` + `summary{total,ok,failed,skipped,anchors,warnings}` + `errors[]`；失败页不写/不覆盖旧 facts，其余页继续；全部成功/全跳过 exit 0，任一失败 exit 3（`--json` 仍给 aggregate）。页名：显式 `name` > URL 末段 > `page-NN`，重名 fail-fast；`needsRecon:false` 的页跳过（全跳过不启浏览器/不加载 auth）。
 - **只留要用的锚点（O2）**：`--only-text "查询,新增"`（逗号/中文逗号；空白归一、拉丁不区分大小写、CJK 原样、OR）或页面 `targets`（只读；CLI 显式覆盖页面 targets，不并集）。在 dedupe 后按锚点 `name`（截 40 字）子串匹配，保留原 ID/顺序/空号；`stats.anchors`=保留数、`stats.nodes` 不变；facts 增加 `filter{targets,before,kept,dropped,source}` 与必要 `warnings`。无匹配时写 0 锚点 facts + `filter-no-match` 警告 + exit 0（不重跑 0 节点）；保留 >10 只 `filter-over-target` 警告不截断。**没有 `--targets` 参数**；targets 脱敏后入库、不进日志（argv `--only-text` 打码）。
@@ -217,7 +217,7 @@ cd sessions\20261214-101530-订单冒烟
 - **pytest `--headed`（O5）**：`runner.kind=pytest` / `--driver pytest` 下 `run --headed`、`runner.options.headed: true` 与 `smoke --headed` 现在都真正把 `--headed` 传给 pytest（追加在命令末尾）；`--no-ask` 优先于 `runner.options.headed`；非 headed 的 pytest 命令逐字节不变，Node 执行器/`--workers`/`--trace`/login/do/recon 不变。真桌面窗口仍属 T14 手工项（无桌面/远程会起不来）。
 - **本轮未做（residual）**：O4（snapshot 与 recon 合并）/探索默认不开窗、#141（prepare-lite）、#146（assets 目录）另行排期；单 URL/默认行为/契约不变；`--from-pages` 不做并行/多页 JS/worker，不读 plan/prepared。详见 [`docs/06-ROADMAP.md`](06-ROADMAP.md)。
 
-## 资产复用与运行对比（v0.9.12 / #146）
+## 资产复用与运行对比（v0.9.13 / #146）
 
 - **导出**：`aatpy assets export --to order.assets`（目标必须不存在或空；无 `--force`）。只带白名单：`plan.json`、`.aat/config.json`、`.aat/plan.lock.json`、`.aat/decisions/<scope>.json`、可选 `.aat/sources/{cases,manual,index}.json`、`.aat/facts/*.json` + 生成的 `README.md`/`_meta.json`；**不带** auth-state/login、runs/logs/explore/questions/evidence/test-report、截图、tests/support/node_modules。`browser.authState` 剔除 + warning；允许内容里的凭据/敏感 URL/凭据键/凭据文件名 → 硬拒（`content.asset-credential`）；错误/日志/README/meta 不回显值/绝对 home。
 - **校验/导入**：`aatpy assets verify --from order.assets` 只读校验白名单/凭据/config/plan/lock/scope/sources/digest（`sha256-manifest-v1`）/anchor（`{id:locator}` 摘要）/README；`aatpy assets import --from order.assets --into 新目录` 导入空目录/不存在目录；root 仅允许已有 `.aat/logs`（保留）；不写 session/scaffold/tests（只落资产；要完整可跑会话用 `session new --from-assets`）；不覆盖已有内容；写 `.aat/assets-meta.json`。
@@ -472,4 +472,4 @@ aatpy.cmd pipeline --check                :: 一条命令：gen → verify → r
 
 退出码：`0` 通过 · `1` 内容不达标 · `2` 用法错 · `3` 环境问题 · `4` 需要人工（`login` 的待验证码 `human.captcha-required` / 登录超时 `human.login-timeout`）。
 
-> 最后核对：v0.9.12 · 2026-12-16 · 对应 aatpy 22 命令 / 845 测试
+> 最后核对：v0.9.13 · 2026-12-16 · 对应 aatpy 22 命令 / 845 测试

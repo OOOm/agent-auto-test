@@ -96,4 +96,4 @@ Node 的 test-results 堆积被 safe-delete 拦 → ✅ v0.8.0 每轮 `--output=
 | 四-1 / 四-4 文档与漂移 | 契约文档 + 内嵌 `SKILL_MD` + README + CHANGELOG 同步；`tools/check_drift.py` 并入 `check_docs.py` | `docs/**`、`install.py`、`tools/check_drift.py`、`tools/check_docs.py` | `test_drift.py` |
 | 五 优先级 2/3/4/5 | 全部落地（P2 的 SKILL 补 GBK 也落地） | 见上 | 845 项 unittest 全绿 |
 
-> 最后核对：v0.9.12 · 2026-12-16 · 对应 aatpy 22 命令 / 845 测试
+> 最后核对：v0.9.13 · 2026-12-16 · 对应 aatpy 22 命令 / 845 测试

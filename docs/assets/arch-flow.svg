@@ -85,5 +85,5 @@
 <text x="60" y="240" font-size="12.5" fill="#57606a" text-anchor="start" font-weight="400">--json 时 stdout 只写一行 JSON（成功 data；失败 {error:{code,message,fix}}）；--no-log 不建 .aat/logs/。</text>
 <text x="60" y="264" font-size="12.5" fill="#57606a" text-anchor="start" font-weight="400">成功路径先输出 data / 渲染文本，再写 command.end；失败路径先写 browser.action / command.end，再输出错误并返回退出码。</text>
 <text x="60" y="288" font-size="12.5" fill="#57606a" text-anchor="start" font-weight="400">当前实现单栈按配置分支：执行器 pytest / Node × 浏览器驱动 CLI / pytest；无独立适配器层；结构校验在 lint / verify 代码内完成；换栈清单见 docs/05-ADAPTERS.md。</text>
-<text x="60" y="322" font-size="12" fill="#57606a" text-anchor="start" font-weight="400">v0.9.12 · 22 命令 · 845 测试 · 26 个测试文件 · 图源 tools/render_arch.py</text>
+<text x="60" y="322" font-size="12" fill="#57606a" text-anchor="start" font-weight="400">v0.9.13 · 22 命令 · 845 测试 · 26 个测试文件 · 图源 tools/render_arch.py</text>
 </svg>

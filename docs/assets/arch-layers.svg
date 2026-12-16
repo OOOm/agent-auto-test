@@ -88,5 +88,5 @@
 <text x="60" y="730" font-size="12.5" fill="#57606a" text-anchor="start" font-weight="400">两条执行路径：runner.kind=playwright-node（默认）/ pytest；两种浏览器驱动：browser.driver=cli（默认）/ pytest。</text>
 <text x="60" y="754" font-size="12.5" fill="#57606a" text-anchor="start" font-weight="400">当前实现：单栈按配置分支；core/cli 仍直接使用 playwright / net / subprocess（core：annotate · clidriver · net · node_runner；cli：recon · run · doctor）；无独立适配器层；无外部结构文件。</text>
 <text x="60" y="778" font-size="12" fill="#57606a" text-anchor="start" font-weight="400">事实源：docs/00-ARCHITECTURE.md（五层 / 真实边界）· docs/08-IMPLEMENTATION.md（目录 / 模块 / 数据流）· docs/05-ADAPTERS.md（换栈清单）</text>
-<text x="60" y="806" font-size="12" fill="#57606a" text-anchor="start" font-weight="400">v0.9.12 · 22 命令 · 845 测试 · 26 个测试文件 · 图源 tools/render_arch.py</text>
+<text x="60" y="806" font-size="12" fill="#57606a" text-anchor="start" font-weight="400">v0.9.13 · 22 命令 · 845 测试 · 26 个测试文件 · 图源 tools/render_arch.py</text>
 </svg>

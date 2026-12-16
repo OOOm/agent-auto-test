@@ -189,7 +189,7 @@
 
 `recon --auth-state` / `browser.authState` 在**两个驱动**都生效：CLI 用 `apply_storage_state`（cookies + localStorage + sessionStorage）；pytest 用 `new_context(storage_state=<归一化 cookies+localStorage>)` + `add_init_script(<按 origin 恢复 sessionStorage>)`，自开自闭、`browserSessionId`/`browserSession` 仍为 `null`、`driver="pytest"`。注入成功会写浏览器审计 `state-apply`（`target` = 原样路径，不记内容）；缺失/坏文件/注入失败/`collect`/`shot` 失败**不写/不覆盖**事实卡（`.json`）；`shot` 已成功后 `close` 失败可能留下/覆盖 `<page>.png`，但无 `.json`。事实卡（`.json`）不新增字段、不写 auth-state 路径/值/JS；`url` 仍按 URL 凭据规则脱敏。
 
-**`filter` / `warnings`（additive，O2 / v0.9.12 / #140 起）**：只有 `--only-text` 或页面 `targets` 过滤生效时，facts 顶层才出现 `filter: {targets, before, kept, dropped, source}`（`source`=`cli`|`page`；`targets` 脱敏后的文案列表、`before`=dedupe 后锚点数、`kept`=保留数、`dropped`=丢弃数）与（仅非空时）`warnings`（`filter-no-match`：保留 0；`filter-over-target`：保留 >10，不截断）；`stats.nodes` 仍为收集节点数、`stats.anchors`=保留锚点数；未过滤 facts 不含这两个键（旧形状/字节不变）。过滤后保留锚点原 `id`/顺序/空号不变（如 `anchor-idx-1`、`anchor-idx-3`）；旧 plan 若引用被过滤掉的锚点会报 `anchor.unknown`。过滤后 0 锚点仍写 facts（`anchors: []`、`stats.anchors: 0`、`warnings: ["filter-no-match"]`）+ PNG，exit 0，不触发 0 节点重试。
+**`filter` / `warnings`（additive，O2 / v0.9.13 / #140 起）**：只有 `--only-text` 或页面 `targets` 过滤生效时，facts 顶层才出现 `filter: {targets, before, kept, dropped, source}`（`source`=`cli`|`page`；`targets` 脱敏后的文案列表、`before`=dedupe 后锚点数、`kept`=保留数、`dropped`=丢弃数）与（仅非空时）`warnings`（`filter-no-match`：保留 0；`filter-over-target`：保留 >10，不截断）；`stats.nodes` 仍为收集节点数、`stats.anchors`=保留锚点数；未过滤 facts 不含这两个键（旧形状/字节不变）。过滤后保留锚点原 `id`/顺序/空号不变（如 `anchor-idx-1`、`anchor-idx-3`）；旧 plan 若引用被过滤掉的锚点会报 `anchor.unknown`。过滤后 0 锚点仍写 facts（`anchors: []`、`stats.anchors: 0`、`warnings: ["filter-no-match"]`）+ PNG，exit 0，不触发 0 节点重试。
 
 **无锚点快路径（O3）**：断言 `url` / `contains` / `notContains` / `minRows` / `custom` 与动作 `goto` / `waitForResponse` **不需要锚点**；只有当一个 case 的全部步骤与断言都无 `anchorId` 时，才可以 0 次 `recon`（`plan lint`→`lock`→`gen`→`run`）。任何 `visible`/`hidden`/`text`/`count`/`rowCount`/`value` 断言或 `click`/`fill`/`select`/`check`/`press`/`upload`/`hover` 等锚点动作仍必须先 recon；本工具不会自动跳过 recon。
 
@@ -206,7 +206,7 @@
 
 没有 `unstable` / `async` / `texts` / `requests` / `completeness` 这些字段——`recon` 不产出它们。
 
-## assets（资产包布局、摘要与 provenance；v0.9.12 / #146）
+## assets（资产包布局、摘要与 provenance；v0.9.13 / #146）
 
 - **资产目录**（`assets export --to <dir>`；`README.md`/`_meta.json` 必需、排除 digest）：`{README.md,_meta.json,plan.json,.aat/config.json,.aat/plan.lock.json,.aat/decisions/<scope>.json, 可选 .aat/sources/{cases,manual,index}.json, .aat/facts/*.json}`；不含 auth-state/login/runs/logs/explore/questions/evidence/test-report/PNG/tests/support/node_modules；`README.md` 列摘要/文件/页/来源/锁/边界（含“内部信息/不含登录态/仍需 login”）；`_meta.json`：
 ```json
@@ -555,7 +555,7 @@ test-report/
 - **键名修正（`fingerprint.node` → `fingerprint.python`）**：值语义不变（都是 Python 版本），读取端兼容旧 `node`；**不升 `schemaVersion`**（`results.json` / `plan` 仍为 1）、不双写、不迁移旧 run；外部消费者优先 `python`、缺省回退旧 `node`（仅当未来改值语义/结构时才评估升版）
 - **没有 `migrate` 命令**，也没有证据格式迁移逻辑：升级工具后重跑 `aatpy gen` 刷新 `support/evidence.py` 即可
 
-> 最后核对：v0.9.12 · 2026-12-16 · 对应 aatpy 22 命令 / 845 测试
+> 最后核对：v0.9.13 · 2026-12-16 · 对应 aatpy 22 命令 / 845 测试
 
 ## 覆盖类别（`category`）与 `notCovered`
 
@@ -565,4 +565,4 @@ test-report/
 `notCovered[].what` **写中文也认**（`搜索` / `查询` 匹配 `search`，`分页` 匹配 `paging`，以此类推），
 不要求先查英文词表；`plan lint` 的错误提示会列出可选类别。
 
-> 最后核对：v0.9.12 · 2026-12-16 · 对应 aatpy 22 命令 / 845 测试
+> 最后核对：v0.9.13 · 2026-12-16 · 对应 aatpy 22 命令 / 845 测试

@@ -7,7 +7,7 @@
 命令负责：登录与会话 · 探查 · 渲染用例 · 执行 · 归因初判 · 出报告 · 记日志
 ```
 
-- 当前版本 **v0.9.12**（`python3 -m aatpy version`），变更见 [`CHANGELOG.md`](CHANGELOG.md)
+- 当前版本 **v0.9.13**（`python3 -m aatpy version`），变更见 [`CHANGELOG.md`](CHANGELOG.md)
 - 唯一实现是 **`aatpy/`**（Python 3.10+）；22 个命令全部已实现，845 项 unittest 全绿，26 个测试文件
 - 第一次用看 [`docs/09-USAGE.md`](docs/09-USAGE.md)；要改工具看 [`docs/08-IMPLEMENTATION.md`](docs/08-IMPLEMENTATION.md)
 
@@ -81,19 +81,19 @@ python3 tools/check_docs.py      # 文档编号/链接/过时说法 + 漂移检�
 python3 tools/check_drift.py     # 只跑漂移检查（代码 vs 契约文档/README/SKILL）
 python3 tools/check_install.py   # 离线包自检（无 dist/ 时跳过）
 python3 tools/check_labels.py    # 标签自检（gh 未登录时跳过）
-python3 -m aatpy version         # 0.9.12 / 22 个命令
+python3 -m aatpy version         # 0.9.13 / 22 个命令
 ```
 
-## 资产目录与运行对比（v0.9.12 / #146）
+## 资产目录与运行对比（v0.9.13 / #146）
 
 - **资产导出/导入/校验（第 22 命令 `assets`）**：`aatpy assets export --to <dir>` 只导出白名单（`plan.json`、`.aat/config.json`、`.aat/plan.lock.json`、`.aat/decisions/<scope>.json`、可选 `.aat/sources/{cases,manual,index}.json`、`.aat/facts/*.json` + 生成的 `README.md`/`_meta.json`）；**不含登录态（auth-state/login）、runs/logs/explore/questions/evidence/test-report、截图 PNG、tests/support/node_modules**；`browser.authState` 导出时剔除 + warning；允许内容/资产目录出现凭据 → `content.asset-credential`（不回显值）；目标必须不存在或空（无 `--force`、不覆盖/不删）；先完整校验再临时目录落盘 + rename。
 - **摘要/绑定**：`sources.columns` 整棵子树合法（`expected`/`steps` 等列名键放行、值仍做凭据扫描）；源 `.aat`/plan/config/lock 符号链接也拒；资产 `.aat/decisions/` 仅允许 `_meta.scopeDecision` 一个文件；`sha256-manifest-v1`（内容文件排除 README/_meta；config 规范 JSON、其余原样字节）；`_meta.sources` 绑定 `.aat/sources/index.json inputs[].sha256`；`_meta.pages` 按 facts 锚点 `{id: locator}` sha256（导出时计算；过滤 facts 按保留锚点）；lock 原样带入、保留 `lockedAt`、不重算/不自动 lock（导出要求已 lock + scope + `lock.hash==plan_hash(plan)`）；`assets verify --from <dir>` 只读校验；`assets import --from <dir> [--into <dir>]` 导入到空目录/不存在目标或仅含 `.aat/logs` 的项目根（保留 logs）；`gen` 对 `.aat/assets-meta.json` 已有页失配/缺失拦截、新页 fresh 允许、旧会话无 meta 不变。
 - **`session new --from-assets <dir>`**：先完整校验资产再建会话；`--name` 可省（默认资产目录名去 `.assets`）；`--base-url` 与 `--from-assets` 互斥（baseUrl 来自资产 config）；`--dir`/目标不得位于资产目录内（`content.asset-target-invalid`，mkdir 前拒；`session adopt --from-assets` 不支持）；`session.json` 增 `assetSource{assetDir,assetDigest,importedAt,pages}`；`--from-assets` 错误/资产字段用相对路径（成功 JSON 既有 `path`/`sessionsRoot` 可绝对，兼容例外；`--dir` argv 打码）；**资产不含登录态，仍需按既有流程 `aatpy login`**。
 - **来源（provenance）**：`run`（Node/pytest/smoke/pipeline/`--no-log`）写 results additive `provenance{mode:fresh|from-assets|mixed, assetDigest, importedAt, freshReconPages}`；旧 results 无 provenance 不改写、旧报告 md/html/xlsx/standalone/json 逐字节不变；新 run 报告增来源行（`fresh` / `from-assets · 资产 sha256:…` / `mixed · 资产 sha256:… · 新增/变化页：…`；覆盖范围声明，非质量标签），`report --json` 增 `provenance`。
 - **运行对比 `report --compare <baseRunId>`**：独立 `test-report/compare.md` + `--json` `comparePath`/`compare`；默认 summary/html/xlsx/standalone 逐字节不变；差异不失败（`--check` 仍只看当前 problems）；缺/坏 run → `content.run-not-found`/`content.run-bad-json`；只输出状态迁移（fixed/regressed/new/removed/unchanged/changed）/汇总/来源/collectError 布尔，不含原始 error/stderr/title/凭据；不传 `--compare` 不写/不删旧 compare.md。
-- **rest/延后**：多环境 `--env`、页面指纹、ingest/gen 过期提示、压缩/大产物、截图入资产、稳定派生 anchor ID、来源过期检测、compare 进 HTML/xlsx 延后；O4/默认不开窗、#141 prepare-lite 不做；版本保持 0.9.12；无 tag/Release/dist。
+- **rest/延后**：多环境 `--env`、页面指纹、ingest/gen 过期提示、压缩/大产物、截图入资产、稳定派生 anchor ID、来源过期检测、compare 进 HTML/xlsx 延后；O4/默认不开窗、#141 prepare-lite 不做；开发时版本保持 0.9.12，随 **v0.9.13** 发布并入（见 CHANGELOG）。
 
-## 探索加速（v0.9.12 / #140）
+## 探索加速（v0.9.13 / #140）
 
 - **批量 recon（O1）**：`aatpy recon --from-pages pages.json [--only-text "查询,新增"]` 一次串行探查多页（`pages.json` 为数组或 `{"pages":[...]}`，兼容 `smoke --pages` 的 `url`/`title`/`targets`/`needsRecon` 只读字段）；相对 URL 用 `baseUrl`；重名 fail-fast；`needsRecon:false` 跳过；整批一个 `browser.session`、auth 只加载一次；输出 `pages[]`/`summary`/`errors[]`；成功/全跳过 exit 0，任一失败 exit 3 且 `--json` 仍输出 aggregate；失败/跳过不写不覆盖旧 facts；单 `--url` 旧行为/输出/facts 不变。
 - **锚点按文案过滤（O2）**：`--only-text`（`,`/`，`；空白归一、拉丁 casefold、CJK 原样、OR）或页面 `targets`（CLI 显式覆盖）；dedupe 后按 anchor `name`（截 40 字）子串匹配，保留原 ID/顺序/空号；facts 增加 `filter{targets,before,kept,dropped,source}` 与必要 `warnings`（0 匹配写 0 锚点 facts + `filter-no-match` + exit 0；>10 只 warning 不截断）；**没有 `--targets` CLI**；targets 脱敏入库、不进 audit/log（`--only-text` argv 打码）。
@@ -218,4 +218,4 @@ agent-auto-test/
 | [`CHANGELOG.md`](CHANGELOG.md) | 版本变更（历史与新栈相关的记录都在这里） |
 | [`DELIVERY-PROFILE.md`](DELIVERY-PROFILE.md) | 交付/CI 事实与规则 |
 
-> 最后核对：v0.9.12 · 2026-12-16 · 对应 aatpy 22 命令 / 845 测试
+> 最后核对：v0.9.13 · 2026-12-16 · 对应 aatpy 22 命令 / 845 测试

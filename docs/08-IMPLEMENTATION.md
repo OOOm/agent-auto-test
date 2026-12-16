@@ -72,7 +72,7 @@ agent-auto-test/
 
 `docs/`、`scaffold/`、`tests-py/` 属于本仓库，不进安装产物；`install` 复制 `aatpy/`、技能说明（内嵌 `SKILL_MD`）与 `requirements.txt` / `requirements-pytest.txt` / 使用说明（USAGE）——这三项是**必需资产**（缺失即 `content.source-missing`）；数据模型（DATA-MODEL）/ 命令行契约（CLI-CONTRACT）存在时复制。**`install-python.cmd` 与 `wheels/` 只留在离线包根，不进 install/skill**（N6 映射 install 7 / skill 7 / zip=dist=bundle 10；skill 通过 `--with-venv` 或自动复制 `.deps` 获得 Python 环境）。
 
-> 2026-12-16 已重生成：三张图与 `architecture.html` 由 `tools/render_arch.py` 生成（v0.9.12 / 22 命令 / 845 测试 / 26 个测试文件），与 [`docs/00-ARCHITECTURE.md`](00-ARCHITECTURE.md) 同源（G5 关闭，见 [`docs/06-ROADMAP.md`](06-ROADMAP.md) 与 [`CHANGELOG.md`](../CHANGELOG.md)）；阶段顺序与 [`docs/01-WORKFLOW.md`](01-WORKFLOW.md) 一致（阶段 0 建目录 → 八阶段 + 可选 login 2.5 位于 ingest 与 recon 之间）。
+> 2026-12-16 已重生成：三张图与 `architecture.html` 由 `tools/render_arch.py` 生成（v0.9.13 / 22 命令 / 845 测试 / 26 个测试文件），与 [`docs/00-ARCHITECTURE.md`](00-ARCHITECTURE.md) 同源（G5 关闭，见 [`docs/06-ROADMAP.md`](06-ROADMAP.md) 与 [`CHANGELOG.md`](../CHANGELOG.md)）；阶段顺序与 [`docs/01-WORKFLOW.md`](01-WORKFLOW.md) 一致（阶段 0 建目录 → 八阶段 + 可选 login 2.5 位于 ingest 与 recon 之间）。
 
 ## 依赖规则
 
@@ -194,7 +194,7 @@ def render(data) -> str:       # 可选；没有就退回 indent=2 的 JSON
 
 路径规则：一律相对项目根、正斜杠；跨盘符时退回绝对路径（`session._rel` / `ingest.index._rel` 各有一份，行为一致）。
 
-## 资产目录 / provenance / compare（#146，v0.9.12）
+## 资产目录 / provenance / compare（#146，v0.9.13）
 
 - `aatpy/core/assets.py`：白名单收集（`plan.json`/`.aat/config.json`/`.aat/plan.lock.json`/`.aat/decisions/<scope>.json`/`.aat/sources/{cases,manual,index}.json`/`.aat/facts/*.json`）、凭据扫描（JSON 键/auth-state 结构/URL userinfo+敏感参数/文件名）、config 白名单 + 规范 JSON、`browser.authState` 剔除+warning、`sha256-manifest-v1`、source sha256、anchor `{id:locator}` 摘要、lock 校验与原样带入、目标/原子性、`export/import/verify`、`compute_provenance`、`asset_overlay`、`check_gen_asset_meta`；`aatpy/cli/commands/assets.py` 为第 22 命令。
 - `aatpy/core/compare.py`：`build_compare`（summary/cases 迁移/provenance/collectError/warnings）与固定 `test-report/compare.md` 模板；`aatpy/cli/commands/report.py` 的 `--compare` 仅写独立 compare.md 并回 `comparePath`/`compare`；默认报告零变化。
@@ -246,4 +246,4 @@ def render(data) -> str:       # 可选；没有就退回 indent=2 的 JSON
 8. 跑 `python3 tools/check_docs.py` 与 `python3 tools/check_drift.py`：命令表/参数白名单/词表/事件/关键章节词/版本页脚必须与代码一致
 9. 加断言/动作/事件/参数时，同步 `docs/02`（参数白名单与章节）、`docs/03`（断言/动作表）、`docs/04`（事件表）与内嵌 `SKILL_MD`
 
-> 最后核对：v0.9.12 · 2026-12-16 · 对应 aatpy 22 命令 / 845 测试
+> 最后核对：v0.9.13 · 2026-12-16 · 对应 aatpy 22 命令 / 845 测试
