@@ -145,7 +145,7 @@ p{margin:0;line-height:1.55;color:#cbd5e1}
     </div>
   </div>
   <div class="footnote" style="color:#94a3b8">模型做决策，命令负责执行与留痕 · </div>
-  <aside class="notes-data">开场先用一句话定位：agent-auto-test 不是“再做一个测试工具”，而是给 AI agent 一套有约束、有证据、可交付的 Web E2E 测试工作流。今晚 0.9.13 已发布；0.9.10 里程碑的稳定性是今天汇报的基线。所有数字来自仓库与 CI；真实 Windows/Chrome/性能收益等未验证项会在最后如实说明。</aside>
+  <aside class="notes-data">开场先用一句话定位：agent-auto-test 不是“再做一个测试工具”，而是给 AI agent 一套有约束、有证据、可交付的 Web E2E 测试工作流。 0.9.13 已发布；0.9.10 里程碑的稳定性是本次汇报的基线。所有数字来自仓库与 CI；真实 Windows/Chrome/性能收益等未验证项会在最后如实说明。</aside>
 </section>
 
 <!-- 2 -->
@@ -306,7 +306,7 @@ p{margin:0;line-height:1.55;color:#cbd5e1}
     </div>
     <div class="footnote">0.9.10 是“从能跑到好用”的分水岭：定位可靠 + 批量冒烟 + 输入/计划/报告闭环；0.9.12 继续补齐 HTML 报告升级；0.9.13 在其上做探索加速与资产复用。</div>
   </div>
-  <aside class="notes-data">0.9.10 是今天汇报的基线：来自辅助人管理查询 13 条反馈，全部收口，测试 728 项；随后 0.9.12 加上 HTML 报告升级（灯箱、xlsx、单文件分享），756 项。亮点是定位可靠性、批量冒烟、输入/计划/报告闭环，形成稳定基线。</aside>
+  <aside class="notes-data">0.9.10 是本次汇报的基线：来自辅助人管理查询 13 条反馈，全部收口，测试 728 项；随后 0.9.12 加上 HTML 报告升级（灯箱、xlsx、单文件分享），756 项。亮点是定位可靠性、批量冒烟、输入/计划/报告闭环，形成稳定基线。</aside>
 </section>
 
 <!-- 8 -->
@@ -388,7 +388,7 @@ order.assets/
       <div class="card soft">
         <h3>自动化测试规模：567 → 845</h3>
         <div class="chart" style="height:168px">
-          <div class="bar"><div class="v">567</div><div class="col" style="height:32%"></div><div class="l">12/14</div></div>
+          <div class="bar"><div class="v">567</div><div class="col" style="height:32%"></div><div class="l">基线</div></div>
           <div class="bar"><div class="v">592</div><div class="col" style="height:36%"></div><div class="l">003</div></div>
           <div class="bar"><div class="v">618</div><div class="col" style="height:41%"></div><div class="l">005</div></div>
           <div class="bar"><div class="v">649</div><div class="col" style="height:46%"></div><div class="l">006</div></div>
@@ -401,7 +401,7 @@ order.assets/
         <div class="legend">单位：unittest 数量；26 个测试文件；离线可跑，不依赖真实浏览器/Node。</div>
       </div>
       <div>
-        <div class="card" style="margin-bottom:6px;padding:11px 15px"><div class="num">流程闸门</div><p style="font-size:13.2px">每个 Mission：DEDUP → 产品简报 → Packet/DECISION/VERIFY-PLAN → Code Review → CI → DOC-SYNC → FINAL-REVIEW → 合并 → FLOW-REVIEW；今晚 008/009 全部走完（007 为前夜）。</p></div>
+        <div class="card" style="margin-bottom:6px;padding:11px 15px"><div class="num">流程闸门</div><p style="font-size:13.2px">每个 Mission：DEDUP → 产品简报 → Packet/DECISION/VERIFY-PLAN → Code Review → CI → DOC-SYNC → FINAL-REVIEW → 合并 → FLOW-REVIEW；008/009 全部走完（007 更早）。</p></div>
         <div class="card" style="margin-bottom:6px;padding:11px 15px"><div class="num">安全闸门</div><p style="font-size:13.2px">002 泄漏矩阵（canary / 误报负例 / 正常登录）；凭据拒绝与脱敏；006/007 门禁按适用性执行；0.9.13 的 002 scan 0 canary。</p></div>
         <div class="card" style="margin-bottom:6px;padding:11px 15px"><div class="num">一致性闸门</div><p style="font-size:13.2px">check.py / check_docs / check_drift / check_labels；G5 架构图与 22 命令/845 测试/26 文件同源；008 DECISION-002 单源对账（版本、计数、错误码、profile）。</p></div>
         <div class="pills"><span class="pill teal">CI 离线 checks</span><span class="pill teal">0.9.10/0.9.12 回归</span><span class="pill teal">008/009 回归</span><span class="pill teal">G5 视觉复核</span></div>
@@ -429,7 +429,7 @@ order.assets/
         <div class="tag">离线交付</div>
         <h3>Windows 离线包：默认 Node 栈 + 可选 Python 栈</h3>
         <p style="margin-bottom:8px">离线包内置 Node 依赖 + 13 个 Python 栈 wheels 与可选 <span class="mono">install-python.cmd</span>；v0.9.13 包 <b>51.1 MB</b>，完整构建 + <span class="mono">check_dist / check_install</span> 通过；默认 <span class="mono">install.cmd</span> 仍只装 Node 栈。</p>
-        <p>真机边界：Windows 10/11、真实 Chrome、真实安装（full 构建已通过）；真实安装/Device Guard、pytest 桌面窗口等 T14 尚未验证，已清单化交目标机复跑。</p>
+        <p>真机边界：Windows 10/11、真实 Chrome、真实安装（full 构建已通过）、Device Guard、pytest 桌面窗口等 T14 尚未验证，已清单化交目标机复跑。</p>
       </div>
     </div>
     <div class="grid4" style="margin-top:18px">
@@ -519,7 +519,7 @@ order.assets/
     </div>
     <div class="footnote">命令参数与退出码以 docs/02 为准；本页用于汇报索引，不替代契约文档。</div>
   </div>
-  <aside class="notes-data">附录：22 个命令速查；领导不需要记全，重点记住 plan 先行、锚点制、证据链，以及 0.9.13 的探索加速和资产复用。仓库和 Release 链接在左下方。</aside>
+  <aside class="notes-data">附录：22 个命令速查；领导不需要记全，重点记住 plan 先行、锚点制、证据链，以及 0.9.13 的探索加速和资产复用。发布信息见下一页。</aside>
 </section>
 
 </div></div>
