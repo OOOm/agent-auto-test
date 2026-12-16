@@ -366,6 +366,37 @@ class AnchorTest(unittest.TestCase):
         self.assertEqual(len(dedupe([a, b])), 1)
 
 
+
+
+class SmokeHeadedPassTest(unittest.TestCase):
+    """O5：smoke --headed 透传给 run（pytest 执行器命令带 --headed）。"""
+
+    def test_smoke_passes_headed(self):
+        from unittest.mock import patch
+        from aatpy.cli.commands import smoke as smoke_cmd
+        with tempfile.TemporaryDirectory() as d:
+            root = Path(d)
+            (root / ".aat").mkdir()
+            (root / "pages.json").write_text(json.dumps([{"title": "P1", "url": "/#/p"}],
+                                                        ensure_ascii=False), encoding="utf-8")
+            seen = {}
+
+            def fake_run(c, **kw):
+                seen["flags"] = dict(c["flags"])
+                return {"data": {"summary": {"total": 1, "passed": 1, "failed": 0}, "runId": "R1"},
+                        "exitCode": 0}
+
+            with patch.object(smoke_cmd.run_cmd, "run", side_effect=fake_run), \
+                 patch.object(smoke_cmd.gen_cmd, "run", return_value={"exitCode": 0}), \
+                 patch.object(smoke_cmd.verify_cmd, "run", return_value={"exitCode": 0}), \
+                 patch("aatpy.cli.commands.decide.run", return_value={"exitCode": 0}), \
+                 patch("aatpy.cli.commands.plan.run", return_value={"exitCode": 0}), \
+                 patch("aatpy.cli.commands.report.run",
+                       return_value={"data": {"htmlPath": "test-report/report.html"}, "exitCode": 0}):
+                smoke_cmd.run(ctx(root, flags={"pages": "pages.json", "headed": True}))
+            self.assertEqual(seen["flags"].get("headed"), True, "smoke 必须把 --headed 透传给 run")
+
+
 if __name__ == "__main__":
     unittest.main()
 

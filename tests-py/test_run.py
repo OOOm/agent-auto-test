@@ -430,3 +430,72 @@ class NodeShotLabelScrubTest(unittest.TestCase):
                 self.assertNotIn(bad, json.dumps(doc, ensure_ascii=False))
             self.assertEqual(src_idx.read_text(encoding="utf-8"), src_text, "Node 源 index 保持 raw")
             self.assertNotIn("完成：", json.dumps(result, ensure_ascii=False))
+
+
+class HeadedPytestCommandTest(unittest.TestCase):
+    """O5：runner.kind=pytest 下 --headed / runner.options.headed / smoke 透传且非 headed 不变。"""
+
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.root = Path(self.tmp.name)
+        (self.root / ".aat").mkdir(parents=True)
+        (self.root / ".aat" / "config.json").write_text(json.dumps({
+            "runner": {"kind": "pytest", "options": {"headed": True}},
+            "browser": {"driver": "pytest"}}), encoding="utf-8")
+        (self.root / "tests").mkdir()
+        self.report = [{"nodeid": "tests/test_x.py::test_case_01_ok", "outcome": "passed",
+                        "duration": 0.1}]
+
+    def tearDown(self):
+        self.tmp.cleanup()
+
+    def _capture(self, flags):
+        seen = []
+
+        def fake(cmd, **kwargs):
+            seen.append(list(cmd))
+            arg = next(a for a in cmd if a.startswith("--json-report-file="))
+            Path(arg.split("=", 1)[1]).write_text(json.dumps({"tests": self.report}), encoding="utf-8")
+            return _Proc(0)
+
+        with patch.object(run_cmd.subprocess, "run", side_effect=fake):
+            run_cmd.run({"root": self.root, "flags": flags, "sub": None, "positional": [],
+                         "command": "run"})
+        return seen[-1]
+
+    def test_headed_flag_and_default_byte_identical_prefix(self):
+        cfg = self.root / ".aat" / "config.json"
+        cfg.write_text(json.dumps({"runner": {"kind": "pytest"}, "browser": {"driver": "pytest"}}),
+                       encoding="utf-8")
+        base = self._capture({"no-ask": True, "run": "R-H"})
+        headed = self._capture({"headed": True, "run": "R-H"})
+        self.assertNotIn("--headed", base)
+        self.assertEqual(headed, base + ["--headed"], "headed 只在末尾追加，其余命令逐元素不变")
+
+    def test_runner_options_headed_and_no_ask_precedence(self):
+        headed = self._capture({})
+        self.assertEqual(headed[-1], "--headed", "runner.options.headed=true 生效")
+        no_ask = self._capture({"no-ask": True})
+        self.assertNotIn("--headed", no_ask, "--no-ask 优先于 options.headed")
+
+    def test_smoke_headed_and_plain(self):
+        plain = self._capture({"smoke": True, "no-ask": True,
+                               "headed": False})
+        self.assertIn("-m", plain)
+        self.assertIn("smoke", plain)
+        self.assertNotIn("--headed", plain)
+        headed = self._capture({"smoke": True, "headed": True})
+        self.assertEqual(headed[-1], "--headed")
+        self.assertIn("smoke", headed)
+
+    def test_trace_with_headed_at_end(self):
+        cmd = self._capture({"headed": True, "trace": "on"})
+        self.assertIn("--tracing=on", cmd)
+        self.assertEqual(cmd[-1], "--headed")
+        self.assertLess(cmd.index("--tracing=on"), len(cmd) - 1)
+
+    def test_workers_still_pytest_usage_error(self):
+        with self.assertRaises(AatError) as caught:
+            run_cmd.run({"root": self.root, "flags": {"workers": "2"}, "sub": None,
+                         "positional": [], "command": "run"})
+        self.assertEqual(caught.exception.code, "usage.bad-value")

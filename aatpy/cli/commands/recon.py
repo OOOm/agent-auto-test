@@ -12,18 +12,24 @@
   `env.auth-state-bad`（exit 3）；flag/config 语法错误在 browser.session 之前拦下。
 """
 import json
+import re
+import sys
 import time
 from pathlib import Path
+from urllib.parse import urljoin, urlsplit
 
-from aatpy.core.anchors import COLLECT_JS, dedupe, page_name_from_url, page_slug, to_anchor
+from aatpy.core.anchors import (COLLECT_JS, dedupe, filter_anchors, normalize_page_targets,
+                                page_name_from_url, page_slug, parse_only_text, to_anchor)
 from aatpy.core.audit import BrowserAudit
 from aatpy.core.browser_session import resolve_session
 from aatpy.core.config import load_config
 from aatpy.core.errors import EXIT, AatError, content, env, usage
-from aatpy.core.redact import auth_state_secrets, redact_url, scrub_exception, scrub_text, url_secrets
+from aatpy.core.redact import (auth_state_secrets, redact_text, redact_url, scrub_exception,
+                               scrub_text, url_secrets)
 
-meta = {"name": "recon", "summary": "探查页面，产出锚点事实卡",
-        "usage": "aatpy recon --url <url> [--name <page>] [--session <名>] [--driver <cli|pytest>] "
+meta = {"name": "recon", "summary": "探查页面，产出锚点事实卡（支持单 URL 或 --from-pages 批量）",
+        "usage": "aatpy recon (--url <url> [--name <page>] | --from-pages <file>) "
+                 "[--only-text <文案,...>] [--session <名>] [--driver <cli|pytest>] "
                  "[--auth-state <文件>] [--headed] [--json]"}
 
 _AUTH_MISSING_FIX = ("先 aatpy login --save <文件>（或 login --save-only 从已开会话保存），"
@@ -39,6 +45,10 @@ _PYTEST_IMPORT_FIX = ("先 pip install -r requirements-pytest.txt（离线包默
 _PYTEST_LAUNCH_FIX = "确认本机装了 Chrome（或把 browser.channel 改成 msedge）"
 _AUTH_STORAGE_FAIL = "auth-state 注入失败（storage_state 步骤）：Playwright 无法加载登录态（原文已隐去）"
 _AUTH_SESSION_FAIL = "auth-state 注入失败（sessionStorage 步骤）：初始化脚本执行失败（原文已隐去）"
+_PAGES_FIX = ('页面清单示例：aatpy recon --from-pages pages.json；'
+              '格式 [{"name":"order-list","url":"https://site/#/order/list"}] '
+              '或 {"pages":[{"url":"/order/list","targets":["查询"]}]}（相对 URL 需 baseUrl）')
+_ONLY_TEXT_FIX = "aatpy recon --url <url> --only-text \"查询, 新增\"（多个文案用逗号/中文逗号分隔）"
 
 
 class _BadAuthState(Exception):
@@ -198,12 +208,287 @@ def _session_storage_script(session_stores: list[dict]) -> str:
             "})();")
 
 
+def _parse_only_text_flag(flags: dict) -> list[str] | None:
+    """解析 --only-text；未给出 → None；给出但空/全分隔符/无值 → usage.bad-value。"""
+    if "only-text" not in flags:
+        return None
+    raw = flags.get("only-text")
+    if isinstance(raw, bool) or not isinstance(raw, str) or not raw.strip():
+        raise usage("--only-text 需要一个非空文案列表", code="usage.bad-value", fix=_ONLY_TEXT_FIX)
+    targets = parse_only_text(raw)
+    if not targets:
+        raise usage("--only-text 没有可用文案（不能全是分隔符/空白）", code="usage.bad-value", fix=_ONLY_TEXT_FIX)
+    return targets
+
+
+def _filter_warning_text(code: str) -> str:
+    if code == "filter-no-match":
+        return "warning: 过滤后没有匹配的锚点（filter-no-match）"
+    if code == "filter-over-target":
+        return "warning: 过滤后锚点超过 10 个（filter-over-target）"
+    return f"warning: {code}"
+
+
+def _anchors_with_filter(nodes: list, page_name: str, only_targets: list[str] | None,
+                         target_source: str | None):
+    """dedupe →（可选）按文案过滤；返回 (anchors, filter_meta, warnings)。
+
+    0 节点重试在调用本函数之前完成；过滤后 0 锚点不触发重试。
+    """
+    anchors = dedupe([to_anchor(n, i + 1, page_name) for i, n in enumerate(nodes)])
+    if not only_targets:
+        return anchors, None, []
+    kept, meta, warnings = filter_anchors(anchors, only_targets, target_source or "cli", redact=redact_text)
+    for code in warnings:
+        print(_filter_warning_text(code), file=sys.stderr)
+    return kept, meta, warnings
+
+
+def _load_pages_file(root: Path, value: str) -> list:
+    """读取 --from-pages 文件：根为 list 或 {"pages":[...]}；不打印原文/JSON 片段。"""
+    path = Path(value)
+    if not path.is_absolute():
+        path = root / path
+    if not path.is_file():
+        raise content(f"找不到页面清单：{value}", code="content.pages-missing", fix=_PAGES_FIX)
+    try:
+        text = path.read_text(encoding="utf-8")
+    except (OSError, UnicodeDecodeError):
+        raise content(f"页面清单不可读或不是 UTF-8：{value}", code="content.pages-missing",
+                      fix=_PAGES_FIX) from None
+    try:
+        data = json.loads(text)
+    except json.JSONDecodeError:
+        raise content(f"页面清单不是合法 JSON：{value}", code="content.pages-missing",
+                      fix=_PAGES_FIX) from None
+    if isinstance(data, dict):
+        pages = data.get("pages")
+        if not isinstance(pages, list):
+            raise content("页面清单根必须是数组或 {\"pages\":[...]}", code="content.pages-missing",
+                          fix=_PAGES_FIX)
+    elif isinstance(data, list):
+        pages = data
+    else:
+        raise content("页面清单根必须是数组或 {\"pages\":[...]}", code="content.pages-missing",
+                      fix=_PAGES_FIX)
+    if not pages:
+        raise content("页面清单为空", code="content.no-pages", fix=_PAGES_FIX)
+    return pages
+
+
+def _resolve_batch_url(raw_url: str, base_url, index: int) -> str:
+    """批量页 URL：绝对 http(s) 或 # / 开头的相对 URL（用 baseUrl 解析）；失败 usage.bad-value。"""
+    u = raw_url.strip()
+    if any(ord(ch) < 32 for ch in u):
+        raise usage(f"第 {index} 页 URL 含控制字符或非法格式", code="usage.bad-value",
+                    fix="页面写 http(s) 绝对 URL，或以 # / 开头的相对 URL 并配置 baseUrl")
+    if u.lower().startswith(("http://", "https://")):
+        try:
+            parts = urlsplit(u)
+        except ValueError:
+            raise usage(f"第 {index} 页 URL 不是合法 URL", code="usage.bad-value",
+                        fix="页面写 http(s) 绝对 URL，或以 # / 开头的相对 URL 并配置 baseUrl") from None
+        if parts.scheme.lower() not in ("http", "https") or not parts.netloc:
+            raise usage(f"第 {index} 页 URL 必须是 http(s) 绝对 URL", code="usage.bad-value",
+                        fix="页面写 http(s) 绝对 URL，或以 # / 开头的相对 URL 并配置 baseUrl")
+        return u
+    if u.startswith(("#", "/")):
+        if not _nonempty_str(base_url) or not re.match(r"^https?://", base_url.strip(), re.I):
+            raise usage("相对 URL 需要 .aat/config.json 配置有效 http(s) baseUrl",
+                        code="usage.bad-value",
+                        fix="在 .aat/config.json 写 baseUrl（如 http://127.0.0.1:4173），或把页面写成绝对 URL")
+        try:
+            resolved = urljoin(base_url.strip(), u)
+            parts = urlsplit(resolved)
+        except ValueError:
+            raise usage(f"第 {index} 页相对 URL 无法解析", code="usage.bad-value",
+                        fix="检查 baseUrl 与页面 URL") from None
+        if parts.scheme.lower() not in ("http", "https") or not parts.netloc:
+            raise usage(f"第 {index} 页相对 URL 无法解析为 http(s) 地址", code="usage.bad-value",
+                        fix="检查 baseUrl 与页面 URL")
+        return resolved
+    raise usage(f"第 {index} 页 URL 必须是 http(s) 绝对 URL 或以 # 或 / 开头的相对 URL",
+                code="usage.bad-value",
+                fix="页面写 http(s) 绝对 URL，或以 # / 开头的相对 URL 并配置 baseUrl")
+
+
+def _batch_page_name(raw_name, resolved: str, index: int) -> str:
+    """页名：显式 name > URL 末段 > page-NN；title 不参与。"""
+    if _nonempty_str(raw_name):
+        source = page_name_from_url(raw_name) if "://" in raw_name else raw_name
+        return page_slug(source or raw_name)
+    base = page_name_from_url(resolved)
+    return page_slug(base) if base else f"page-{index:02d}"
+
+
+def _prepare_batch_pages(rows: list, base_url) -> list[dict]:
+    """校验页面条目、解析 URL/页名/targets/needsRecon；重名 fail-fast。"""
+    pages: list[dict] = []
+    for index, row in enumerate(rows, start=1):
+        if not isinstance(row, dict):
+            raise content(f"页面清单第 {index} 项必须是对象", code="content.no-pages", fix=_PAGES_FIX)
+        raw_url = None
+        for key in ("url", "href"):
+            value = row.get(key)
+            if _nonempty_str(value):
+                raw_url = value
+                break
+        if raw_url is None:
+            raise content(f"页面清单第 {index} 项缺少 url/href（必须是非空字符串）",
+                          code="content.no-pages", fix=_PAGES_FIX)
+        url = _resolve_batch_url(raw_url, base_url, index)
+        raw_name = row.get("name")
+        if raw_name is not None and not isinstance(raw_name, str):
+            raise usage(f"页面清单第 {index} 项 name 必须是字符串", code="usage.bad-value",
+                        fix="name 写字符串（或省略，按 URL 末段自动命名）")
+        targets = None
+        if "targets" in row:
+            try:
+                targets = normalize_page_targets(row.get("targets"))
+            except ValueError as e:
+                raise usage(f"页面清单第 {index} 项 targets 非法：{e}", code="usage.bad-value",
+                            fix="targets 写字符串数组，如 [\"查询\", \"新增\"]") from None
+            if not targets:
+                targets = None
+        skip = row.get("needsRecon") is False
+        pages.append({"index": index, "url": url, "page": _batch_page_name(raw_name, url, index),
+                      "targets": targets, "skip": skip})
+    seen: dict[str, int] = {}
+    conflicts: list[tuple[str, int, int]] = []
+    for page in pages:
+        if page["page"] in seen:
+            conflicts.append((page["page"], seen[page["page"]], page["index"]))
+        else:
+            seen[page["page"]] = page["index"]
+    if conflicts:
+        detail = "、".join(f"{name}（第 {first} 与第 {second} 项）" for name, first, second in conflicts)
+        raise usage(f"页面名重复：{detail}", code="usage.bad-value",
+                    fix="给冲突页写显式且互不相同的 name；不要依赖自动加后缀/覆盖")
+    return pages
+
+
+def _run_from_pages(ctx) -> dict:
+    """O1 批量 recon：--from-pages（恒批量形状）；逐页串行、失败隔离、共享一次 session/auth 加载。"""
+    root = Path(ctx["root"])
+    flags = ctx["flags"]
+    raw_from = flags.get("from-pages")
+    if isinstance(raw_from, bool) or not isinstance(raw_from, str) or not raw_from.strip():
+        raise usage("--from-pages 需要一个页面清单文件路径", code="usage.bad-value", fix=_PAGES_FIX)
+    if "name" in flags:
+        raise usage("--name 仅用于单 URL 探查；批量页请用页面对象的 name 字段",
+                    code="usage.bad-value", fix="去掉 --name，改页面清单里的 name")
+    cli_targets = _parse_only_text_flag(flags)
+    config = load_config(root)
+    browser_cfg = config.get("browser") or {}
+    channel = browser_cfg.get("channel", "chrome")
+    driver = flags.get("driver") or browser_cfg.get("driver") or "cli"
+    rows = _load_pages_file(root, raw_from)
+    pages = _prepare_batch_pages(rows, config.get("baseUrl"))
+    # 预检顺序：页文件/URL/名/targets → session 解析 → auth 目标语法 → 全跳过短路
+    session_name, session_id, source = resolve_session(flags, config)
+    auth_target = _resolve_auth_state(flags, browser_cfg)
+
+    if all(p["skip"] for p in pages):
+        out_pages = [{"page": p["page"], "url": redact_url(p["url"]), "status": "skipped",
+                      "reason": "needsRecon=false"} for p in pages]
+        print("warning: 所有页面均被跳过（all-pages-skipped）；未启动浏览器/未加载登录态",
+              file=sys.stderr)
+        return {"data": {
+            "pages": out_pages,
+            "summary": {"total": len(pages), "ok": 0, "failed": 0, "skipped": len(pages),
+                        "anchors": 0, "warnings": 0},
+            "errors": [],
+            "warnings": ["all-pages-skipped"],
+        }, "exitCode": EXIT["OK"]}
+
+    if driver == "cli":
+        audit = BrowserAudit(ctx.get("log"), browser_session=session_name,
+                             browser_session_id=session_id, driver="cli")
+        audit.session(source)
+    else:
+        audit = BrowserAudit(ctx.get("log"), browser_session=None, browser_session_id=None,
+                             driver="pytest")
+        audit.session("driver")
+
+    auth = None
+    if auth_target is not None:
+        try:
+            auth = _load_auth_state(root, auth_target)
+        except AatError as e:
+            audit.action("state-apply", ok=False, target=auth_target, error=e.message)
+            raise
+
+    out_pages: list[dict] = []
+    errors: list[dict] = []
+    for page in pages:
+        base = {"page": page["page"], "url": redact_url(page["url"])}
+        if page["skip"]:
+            out_pages.append({**base, "status": "skipped", "reason": "needsRecon=false"})
+            continue
+        if cli_targets is not None:
+            targets, target_source = cli_targets, "cli"
+        elif page["targets"]:
+            targets, target_source = page["targets"], "page"
+        else:
+            targets, target_source = None, None
+        try:
+            if driver == "cli":
+                result = _recon_cli(root, page["url"], page["page"], browser_cfg,
+                                    headed=bool(flags.get("headed")), auth=auth,
+                                    session_name=session_name, session_id=session_id, audit=audit,
+                                    only_targets=targets, target_source=target_source)
+            else:
+                result = _recon_pytest(root, page["url"], page["page"], browser_cfg,
+                                       channel=channel, headed=bool(flags.get("headed")),
+                                       audit=audit, auth=auth,
+                                       only_targets=targets, target_source=target_source)
+            data = result["data"]
+            entry = {**base, "status": "ok", "path": data["path"],
+                     "anchors": len(data["anchors"]), "stats": data["stats"]}
+            if data.get("filter") is not None:
+                entry["filter"] = data["filter"]
+            if data.get("warnings"):
+                entry["warnings"] = list(data["warnings"])
+            out_pages.append(entry)
+        except AatError as e:
+            secrets = list(auth["secrets"]) if auth else []
+            for item in url_secrets(page["url"]):
+                if item not in secrets:
+                    secrets.append(item)
+            error = {"code": e.code, "message": scrub_text(e.message, secrets),
+                     "fix": scrub_text(e.fix or "", secrets)}
+            out_pages.append({**base, "status": "failed", "error": error})
+            errors.append({**base, "error": error})
+        # 不捕获意外 Exception（沿用 cli 层 internal.unexpected 收口）
+
+    ok_n = sum(1 for p in out_pages if p["status"] == "ok")
+    failed_n = sum(1 for p in out_pages if p["status"] == "failed")
+    skipped_n = sum(1 for p in out_pages if p["status"] == "skipped")
+    anchors_n = sum(p.get("anchors", 0) for p in out_pages if p["status"] == "ok")
+    warnings_n = sum(len(p.get("warnings") or []) for p in out_pages if p["status"] == "ok")
+    data = {
+        "pages": out_pages,
+        "summary": {"total": len(out_pages), "ok": ok_n, "failed": failed_n,
+                    "skipped": skipped_n, "anchors": anchors_n, "warnings": warnings_n},
+        "errors": errors,
+    }
+    return {"data": data, "exitCode": EXIT["ENV"] if failed_n else EXIT["OK"]}
+
+
 def run(ctx):
     root = Path(ctx["root"])
     flags = ctx["flags"]
     url = flags.get("url")
+    raw_from = flags.get("from-pages")
+    if raw_from is not None:
+        if url is not None:
+            raise usage("--url 与 --from-pages 不能同时使用", code="usage.bad-value",
+                        fix="单页用 --url；多页用 --from-pages <文件>")
+        return _run_from_pages(ctx)
     if not url or url is True:
-        raise usage("缺 --url", code="usage.missing-arg", fix="aatpy recon --url http://your-site/page")
+        raise usage("缺 --url（或用 --from-pages <文件>）", code="usage.missing-arg",
+                    fix="aatpy recon --url http://your-site/page（批量：aatpy recon --from-pages pages.json）")
+    only_targets = _parse_only_text_flag(flags)
 
     config = load_config(root)
     browser_cfg = config.get("browser") or {}
@@ -239,11 +524,14 @@ def run(ctx):
             audit.action("state-apply", ok=False, target=auth_target, error=e.message)
             raise
 
+    target_source = "cli" if only_targets else None
     if driver == "cli":
         return _recon_cli(root, url, page_name, browser_cfg, headed=bool(flags.get("headed")),
-                          auth=auth, session_name=session_name, session_id=session_id, audit=audit)
+                          auth=auth, session_name=session_name, session_id=session_id, audit=audit,
+                          only_targets=only_targets, target_source=target_source)
     return _recon_pytest(root, url, page_name, browser_cfg, channel=channel,
-                         headed=bool(flags.get("headed")), audit=audit, auth=auth)
+                         headed=bool(flags.get("headed")), audit=audit, auth=auth,
+                         only_targets=only_targets, target_source=target_source)
 
 
 def _write_facts(root: Path, facts: dict) -> dict:
@@ -255,7 +543,9 @@ def _write_facts(root: Path, facts: dict) -> dict:
 
 def _recon_cli(root: Path, url: str, page_name: str, browser_cfg: dict, *, headed: bool = False,
                auth: dict | None = None, session_name: str = "default",
-               session_id: str | None = None, audit: BrowserAudit) -> dict:
+               session_id: str | None = None, audit: BrowserAudit,
+               only_targets: list[str] | None = None,
+               target_source: str | None = None) -> dict:
     """用 @playwright/cli 探页面：navigate 复用/打开 → run-code 跑 COLLECT_JS → 截图。
 
     成功与失败都不调用 `close()`：会话留给后续 `do` / `recon` / `run` 续用。
@@ -328,7 +618,8 @@ def _recon_cli(root: Path, url: str, page_name: str, browser_cfg: dict, *, heade
         raise cli_error("shot", e, target=shot_rel) from None
     audit.action("shot", target=shot_rel, evidence=shot_rel)
 
-    anchors = dedupe([to_anchor(n, i + 1, page_name) for i, n in enumerate(nodes)])
+    anchors, filter_meta, warnings = _anchors_with_filter(nodes, page_name, only_targets,
+                                                          target_source)
     facts = {
         "schemaVersion": 1,
         "page": page_name,
@@ -342,13 +633,20 @@ def _recon_cli(root: Path, url: str, page_name: str, browser_cfg: dict, *, heade
         "anchors": anchors,
         "stats": {"nodes": len(nodes), "anchors": len(anchors)},
     }
+    if filter_meta is not None:
+        facts["filter"] = filter_meta
+    if warnings:
+        facts["warnings"] = warnings
     return _write_facts(root, facts)
 
 
 def _pytest_facts(root: Path, url: str, page_name: str, title, nodes,
-                  audit: BrowserAudit, shot_rel: str) -> dict:
+                  audit: BrowserAudit, shot_rel: str,
+                  only_targets: list[str] | None = None,
+                  target_source: str | None = None) -> dict:
     """pytest 驱动成功事实卡：字段与旧行为一致（driver=pytest、session 字段 null）。"""
-    anchors = dedupe([to_anchor(n, i + 1, page_name) for i, n in enumerate(nodes)])
+    anchors, filter_meta, warnings = _anchors_with_filter(nodes, page_name, only_targets,
+                                                          target_source)
     facts = {
         "schemaVersion": 1,
         "page": page_name,
@@ -362,21 +660,28 @@ def _pytest_facts(root: Path, url: str, page_name: str, title, nodes,
         "anchors": anchors,
         "stats": {"nodes": len(nodes), "anchors": len(anchors)},
     }
+    if filter_meta is not None:
+        facts["filter"] = filter_meta
+    if warnings:
+        facts["warnings"] = warnings
     return _write_facts(root, facts)
 
 
 def _recon_pytest(root: Path, url: str, page_name: str, browser_cfg: dict, *, channel: str,
-                  headed: bool, audit: BrowserAudit, auth: dict | None = None) -> dict:
+                  headed: bool, audit: BrowserAudit, auth: dict | None = None,
+                  only_targets: list[str] | None = None,
+                  target_source: str | None = None) -> dict:
     """Python 驱动（pytest）路径：自己的浏览器自己关；不关 CLI 会话。"""
     if auth is not None:
         return _recon_pytest_auth(root, url, page_name, channel=channel, headed=headed,
-                                  audit=audit, auth=auth)
+                                  audit=audit, auth=auth, only_targets=only_targets,
+                                  target_source=target_source)
     # 无 auth-state：完全保持既有行为（new_page 路径、动作 open→collect→shot→close）。
     shot_rel = f".aat/facts/{page_name}.png"
     try:
         from playwright.sync_api import sync_playwright
     except Exception as e:
-        audit.action("open", ok=False, target=url, error=f"{type(e).__name__}: {e}")
+        audit.action("open", ok=False, target=redact_url(url), error=f"{type(e).__name__}: {e}")
         raise env(f"导入 playwright 失败：{type(e).__name__}", code="env.playwright-missing",
                   fix=_PYTEST_IMPORT_FIX)
 
@@ -386,11 +691,11 @@ def _recon_pytest(root: Path, url: str, page_name: str, browser_cfg: dict, *, ch
             browser = p.chromium.launch(channel=channel, headless=not headed)
             page = browser.new_page()
             page.goto(url, wait_until="domcontentloaded")
-            audit.action("open", target=url, opened=True)
+            audit.action("open", target=redact_url(url), opened=True)
             step = "collect"
             nodes = page.evaluate(COLLECT_JS)
             title = page.title()
-            audit.action("collect", target=url, count=len(nodes))
+            audit.action("collect", target=redact_url(url), count=len(nodes))
             step = "shot"
             shot_dir = root / ".aat" / "facts"
             shot_dir.mkdir(parents=True, exist_ok=True)
@@ -407,11 +712,14 @@ def _recon_pytest(root: Path, url: str, page_name: str, browser_cfg: dict, *, ch
                   code="env.browser-launch",
                   fix=_PYTEST_LAUNCH_FIX)
 
-    return _pytest_facts(root, url, page_name, title, nodes, audit, shot_rel)
+    return _pytest_facts(root, url, page_name, title, nodes, audit, shot_rel,
+                         only_targets=only_targets, target_source=target_source)
 
 
 def _recon_pytest_auth(root: Path, url: str, page_name: str, *, channel: str, headed: bool,
-                       audit: BrowserAudit, auth: dict) -> dict:
+                       audit: BrowserAudit, auth: dict,
+                       only_targets: list[str] | None = None,
+                       target_source: str | None = None) -> dict:
     """pytest + auth-state：new_context(storage_state) + add_init_script(sessionStorage)。
 
     成功：state-apply(ok) → collect → shot → close；失败：state-apply(ok=false)（导入/launch/
@@ -481,10 +789,31 @@ def _recon_pytest_auth(root: Path, url: str, page_name: str, *, channel: str, he
         raise env(f"打不开浏览器（channel={channel}）：{cleaned_first}",
                   code="env.browser-launch", fix=_PYTEST_LAUNCH_FIX) from None
 
-    return _pytest_facts(root, url, page_name, title, nodes, audit, shot_rel)
+    return _pytest_facts(root, url, page_name, title, nodes, audit, shot_rel,
+                         only_targets=only_targets, target_source=target_source)
 
 
 def render(d):
+    if "pages" in d:
+        s = d.get("summary") or {}
+        lines = [f"批量探查完成：{s.get('total', 0)} 页（成功 {s.get('ok', 0)} / "
+                 f"失败 {s.get('failed', 0)} / 跳过 {s.get('skipped', 0)}；锚点合计 {s.get('anchors', 0)}）"]
+        for p in d.get("pages") or []:
+            status = p.get("status")
+            if status == "ok":
+                lines.append(f"  [OK  ] {p['page']}  {p['path']}（锚点 {p.get('anchors', 0)}）")
+                for code in p.get("warnings") or []:
+                    lines.append(f"    warning: {p['page']} {code}")
+            elif status == "failed":
+                err = p.get("error") or {}
+                lines.append(f"  [FAIL] {p['page']}  {err.get('code', '')}: {err.get('message', '')}")
+            else:
+                lines.append(f"  [SKIP] {p['page']}  {p.get('reason', '')}")
+        for code in d.get("warnings") or []:
+            lines.append(f"  警告：{code}")
+        if s.get("warnings"):
+            lines.append(f"  过滤警告：{s['warnings']} 条（见各页 warnings）")
+        return "\n".join(lines)
     lines = [f"探查完成：{d['page']}（{d['title']}）",
              f"  锚点 {d['stats']['anchors']} 个（候选节点 {d['stats']['nodes']}）",
              f"  写入 {d['path']}", ""]
@@ -492,4 +821,9 @@ def render(d):
         lines.append(f"  {a['id']:<20} {a['stability']:<7} {a.get('role', '-')} / {a.get('name', '')}")
     if len(d["anchors"]) > 10:
         lines.append(f"  …… 还有 {len(d['anchors']) - 10} 个")
+    f = d.get("filter")
+    if f:
+        lines.append(f"  过滤：保留 {f['kept']} / 过滤前 {f['before']} / 丢弃 {f['dropped']}（来源 {f['source']}）")
+    for code in d.get("warnings") or []:
+        lines.append(f"  警告：{code}")
     return "\n".join(lines)

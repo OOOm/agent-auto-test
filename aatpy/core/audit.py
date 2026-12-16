@@ -147,7 +147,7 @@ def _fingerprint(runner: str | None = None) -> dict:
     }
 
 
-SENSITIVE_FLAGS = ("password", "passwd", "pwd", "token", "secret", "captcha")
+SENSITIVE_FLAGS = ("password", "passwd", "pwd", "token", "secret", "captcha", "only-text")
 
 # 事件总表：代码是唯一事实源（docs/04 的事件表由 tools/check_drift.py 对账）。
 EVENTS = ("command.start", "command.end", "file.write",

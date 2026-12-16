@@ -81,6 +81,9 @@ def _run_code(state: dict, js: str) -> None:
                "session": [{"name": "token", "value": "fake-session-token"}]})
         return
     if "querySelectorAll" in js:
+        fail_urls = state.get("fail_collect_urls") or []
+        if any(u and u in str(state.get("url") or "") for u in fail_urls):
+            _fail("Error: injected collect failure on " + str(state.get("url") or ""))
         if state.get("fail_collect_echo"):
             _fail("Error: collect failed on " + str(state.get("url") or "") + " code=" + js)
         if state.get("collect_fail_message"):
@@ -200,6 +203,9 @@ def main(argv) -> int:
         if not state.get("open"):
             _fail("Error: browser is not open. Run open first.")
         url = next((a for a in rest if not a.startswith("-")), "")
+        fail_urls = state.get("fail_goto_urls") or []
+        if any(u and u in url for u in fail_urls):
+            _fail("Error: injected goto failure for " + url)
         if state.get("fail_goto_echo"):
             _fail("Error: goto failed for " + url)
         if state.get("goto_fail_message"):

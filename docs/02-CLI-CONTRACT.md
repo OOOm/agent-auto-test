@@ -45,7 +45,7 @@ Windows 离线包用 `aatpy.cmd <命令>`，等价于 `python -m aatpy`。
 | `smoke` | `--pages` `--from-facts` `--name` `--smoke` `--headed` |
 | `do` | `<动作> [参数]`；`--session` `--headed` `--url` `--timeout` |
 | `login` | `--url` `--save` `--session` `--timeout` `--captcha-selector` `--captcha-input` `--submit` `--captcha` `--user-selector` `--password-selector` `--user` `--password` `--password-env` `--password-stdin` `--save-only` |
-| `recon` | `--url` `--name` `--headed` `--driver` `--auth-state` `--session` |
+| `recon` | `--url` `--name` `--from-pages` `--only-text` `--headed` `--driver` `--auth-state` `--session` |
 | `log` | `--run` `--kind` `--session` |
 | `replay` | `--run` `--case` `--list` `--print` |
 | `init` | `--dir` `--force` `--base-url` |
@@ -136,7 +136,7 @@ $ echo $?
 | `decide` | 落一条决策（唯一写入口） | 2 = 决策不合法 |
 | `report` | 渲染报告 + 交付闸门 | 1 = `--check` 有 `problems` |
 | `pipeline` | gen → verify → run → [triage] → report | 1 = 停下或有失败/闸门问题 |
-| `recon` | 探查页面 → 锚点事实卡 | 3 = 缺驱动 / 打不开页面 / 登录态缺失 |
+| `recon` | 探查页面 → 锚点事实卡（单 URL 或 `--from-pages` 批量） | 3 = 缺驱动 / 打不开页面 / 登录态缺失 / 批量有失败页；2 = 用法/页清单/URL/重名/`--only-text` |
 | `log` | `list` / `show` / `decisions` | 1 = run-id 不存在 |
 | `replay` | 回放 trace | 1 = 没有 run / 没有 trace |
 | `init` | 初始化测试工程 | 1 = 目标已有工程；2 = 传了位置参数 |
@@ -308,11 +308,11 @@ aatpy run [--smoke] [--run <run-id>] [--driver <node|pytest>] [--headed] [--no-a
 - `--smoke`：pytest 路径加 `-m smoke`；Node 路径只跑打了 `@smoke` 的用例
 - `--run`：指定 run-id（默认 `<YYYYMMDD-HHMMSS>-<4hex>`）；只写 `--run` 不给值 → `usage.bad-value`（exit 2），不会被当成布尔
 - `--driver`：**显式覆盖** `runner.kind`——`pytest` 走 Python 执行器、`node` 强制 Node 执行器；省略按 `runner.kind`；其它值（含只写 `--driver` 不给值）→ `usage.bad-value`。它只覆盖本次执行器选择，不重新生成用例：`--driver pytest` 需要 `runner.kind=pytest` 生成的 `tests/test_*.py`，`--driver node` 需要 Node 生成物（`.spec.ts` + `playwright.config.ts`）
-- `--headed`：显示浏览器窗口；`--no-ask`：交互终端里不再询问"要不要看过程"
+- `--headed`：显示浏览器窗口（Node 与 pytest 两执行器均生效：pytest 命令末尾追加 `--headed`；`--no-ask` 优先于 `runner.options.headed`）；`--no-ask`：交互终端里不再询问"要不要看过程"
 - `--workers <n>`（v0.9.10，Node 执行器）：本轮加 `--workers=<n>`；`--workers 1` 串行（13 条并行关上下文会撞 safe-delete 的批量阈值）。pytest 执行器不支持（没装 pytest-xdist）→ `usage.bad-value`；非法值同样 `usage.bad-value`
 - `--trace <mode>`（v0.9.10）：本轮覆盖 trace——Node 加 `--trace=<mode>`，pytest 用 `--tracing=<mode>`；值：`off` / `on` / `retain-on-failure` / `on-first-retry` / `on-all-retries` / `retain-on-first-failure`；非法值 → `usage.bad-value`。只影响本轮，不改 config / 生成物
 - **准备步骤引用**（最近准备步骤引用）：当存在 `.aat/login/state.json` 或 plan 引用到锚点的 `.aat/facts/*.json`（且带 `runId`）时，`results.json` 额外写 `setup`（`login` / `recon`），没有则**不写该键**（旧形状不变）；`setup.login` 取最近一次成功 login 的 `state.json`（含 `--save-only`），不校验本轮 `browser.authState`；它是最近准备步骤引用，不是本轮实际使用证明（见 [docs/04-AUDIT-LOG.md](04-AUDIT-LOG.md)）
-- pytest 拼出的命令：`python -m pytest <testDir> -q --json-report --json-report-file=<raw/report.json> -p no:cacheprovider [--output=<run>/test-results] [--tracing=…] [--browser-channel=chrome] [--base-url=…] [-m smoke]`
+- pytest 拼出的命令：`python -m pytest <testDir> -q --json-report --json-report-file=<raw/report.json> -p no:cacheprovider [--output=<run>/test-results] [--tracing=…] [--browser-channel=chrome] [--base-url=…] [-m smoke] [--headed]`（`--headed` 在末尾；两执行器均生效）
 - Node 拼出的命令：`node node_modules/@playwright/test/cli.js test [--headed] --output=<run>/test-results --reporter=json`（项目/随包没有 `cli.js` 时回退 `npx playwright test`）
 - 追踪参数优先读 `runner.options.tracing`；只写了旧键 `runner.options.trace` 仍生效，但 stderr 会提示迁移
 - 证据环境变量：`AAT_SHOTS_DIR`、`AAT_EVIDENCE_DIR`（由 `support/evidence.py` 读取）
@@ -418,7 +418,7 @@ aatpy pipeline [--smoke] [--check] [--json]
 ## recon
 
 ```bash
-aatpy recon --url <url> [--name <page>] [--session <名>] [--driver <cli|pytest>] [--auth-state <文件>] [--headed] [--json]
+aatpy recon (--url <url> [--name <page>] | --from-pages <file>) [--only-text <文案,...>] [--session <名>] [--driver <cli|pytest>] [--auth-state <文件>] [--headed] [--json]
 ```
 
 用系统浏览器打开页面、收集节点 → 归一成锚点，成功时写 `.aat/facts/<page>.json` + `<page>.png`（失败边界见下）：
@@ -443,7 +443,44 @@ aatpy recon --url <url> [--name <page>] [--session <名>] [--driver <cli|pytest>
 
 锚点 id 规则 `anchor-<page-slug>-<n>`（`page` 由 `--name` 或 URL 的 **hash 路由 / path 末段** 归一：userinfo、query、fragment 内 query 不参与；两者都没有时取 host[:port]；显式 `--name` 若写成 URL 也按同规则；非字母数字换成 `-`）。`--driver` 临时覆盖 `browser.driver`。
 
-错误码：`usage.missing-arg`（缺 `--url`）、`usage.bad-value`（`--session` 非法，或 `--auth-state` 无值/空/纯空白）、`content.config-bad`（`browser.cliSession` 非法，或 `browser.authState` 非字符串）、`env.playwright-missing`（含 pytest auth-state 导入失败）、`env.browser-launch`、`env.auth-state-missing`、`env.auth-state-bad`、`env.cli-failed`（错误文本已清洗 URL/凭据与无 scheme 片段；`state-apply` 中 `addCookies`/`addInitScript` 只保留步骤摘要、`open`/`goto` 为清洗后的 URL/错误）、`env.cli-missing` / `env.cli-timeout`（超时只报子命令名）。
+### 批量探查 `--from-pages`（O1，v0.9.12 / #140 起）
+
+- **输入**：`--from-pages <file>`（相对项目根）；文件为页面数组，或 `{"pages":[...]}`（兼容 `smoke --pages` 与只读字段 `title`/`targets`/`needsRecon`；未知字段忽略）。每项必须是对象，`url` 或 `href` 至少一个非空字符串（同时存在时 `url` 优先）；任一非法条目 → `content.no-pages`（不静默跳过）。根为空/无页面 → `content.no-pages`；文件缺失/不可读/非 UTF-8/坏 JSON/形状错 → `content.pages-missing`（消息不打印 JSON 原文）。
+- **互斥/用法**：`--url` 与 `--from-pages` 互斥；`--name` 仅单页 `--url`；`--from-pages` 无值/空/纯空白、`--only-text` 无值/空/全分隔符 → `usage.bad-value`；两者都缺 → `usage.missing-arg`（`缺 --url（或用 --from-pages <文件>）`）；**`--targets` 不是 CLI 参数**（`usage.unknown-flag`）。
+- **URL**：绝对 `http/https` 原样；以 `#` 或 `/` 开头的相对 URL 用 `.aat/config.json` 的 `baseUrl` `urljoin` 解析；`baseUrl` 缺失/非字符串/非 http(s) → `usage.bad-value`；其它 scheme/无 scheme/控制字符 → `usage.bad-value`。单 `--url` 保持原样、不支持相对 URL。
+- **页名**：显式 `name`（若为 URL 按路由末段）> `page_name_from_url(resolved)` > `page-{NN}`（1 基）；`title` **不参与命名**（facts 的 `title` 仍取页面实际标题）；全部页名计算后检测重名（含跳过页）→ `usage.bad-value`，不静默加后缀/不覆盖；同一 URL 不同显式 `name` 允许。
+- **跳过**：仅显式布尔 `needsRecon:false` 跳过（`true`/字符串/缺失均按需要执行）；不读取 `plan`/`prepared`、不计算 `needsRecon`、不写 prepared。
+- **目标过滤**：页面 `targets` 为只读字符串数组（非 list/含非字符串 → `usage.bad-value`；空/全空白=该页不过滤）；`--only-text <文案,...>` 显式给出时覆盖所有页面 `targets`（不并集，`source="cli"`）；未给时页面 `targets` 生效（`source="page"`）。
+- **执行/失败隔离/输出**：预检顺序 flags/用法 → config → 页文件/URL/名/冲突/targets → session 解析 → auth 目标语法 → 全跳过短路 → `browser.session` 一次 → auth 文件加载一次 → 串行逐页；`--from-pages` **恒批量形状**（即使 1 页）：
+
+```json
+{"pages": [
+  {"page": "order-list", "url": "https://site/#/order/list", "status": "ok",
+   "path": ".aat/facts/order-list.json", "anchors": 5, "stats": {"nodes": 42, "anchors": 5},
+   "filter": {"targets": ["查询"], "before": 18, "kept": 5, "dropped": 13, "source": "cli"}},
+  {"page": "bad", "url": "https://site/#/bad", "status": "failed",
+   "error": {"code": "env.cli-failed", "message": "…", "fix": "…"}},
+  {"page": "skip", "url": "https://site/#/skip", "status": "skipped", "reason": "needsRecon=false"}],
+ "summary": {"total": 3, "ok": 1, "failed": 1, "skipped": 1, "anchors": 5, "warnings": 0},
+ "errors": [{"page": "bad", "url": "https://site/#/bad", "error": {"code": "env.cli-failed", "message": "…", "fix": "…"}}]}
+```
+
+  - `pages[]` 保持输入顺序并包含全部输入页；逐页捕获 `AatError` 继续后续页（不捕获意外异常）；成功页写 facts/审计，失败/跳过页**不写/不覆盖旧 facts**；`summary.warnings` 为各成功页 `warnings` 条数之和。
+  - **退出码**：全部成功/全跳过 → **0**；任一失败（含全失败）→ **3**；`--json` 有失败时仍输出上述 aggregate `data`（不是 `{error}` 形状）；共享输入/配置/页清单/auth 目标错误沿既有 `2/1/3` 的 `{error}`，不启浏览器。
+  - **全跳过**：exit 0；不建 `browser.session`/不加载 auth 文件/不启浏览器；`warnings:["all-pages-skipped"]`，stderr 与 render 明确提示（即使给了不存在的 `--auth-state` 文件也不加载）。
+  - **session/auth**：有执行页时整批恰一次 `browser.session`，auth 校验/文件加载一次；CLI 每页 `state-apply`/`open`/`goto` 且 **keep-open**（不 close）；pytest 每页自开自闭 + `close`；跳过页无动作；**不新增事件/动作**（21/11/9/6 不变）。
+  - **脱敏**：页 URL 在输出/facts/audit/错误中经 `redact_url`；错误文本按页 URL/`baseUrl`/auth 值清洗；pytest 无 auth 的 `open`/`collect` action `target` 也用 `redact_url`；`--no-log` 不建日志、facts `runId=null`。单 `--url` 的旧输出/JSON/render/facts/退出码/audit 顺序/默认页名/0 节点重试/auth 语义**不变**。
+
+### 锚点按文案过滤 `--only-text` / 页面 `targets`（O2，v0.9.12 / #140 起）
+
+- **`--only-text <文案,...>`**：按 ASCII/全角逗号（`,`/`，`）分割；每项 trim、内部空白归一、拉丁 `casefold`、CJK 原样；OR 语义；空/全分隔符 → `usage.bad-value`；**不新增 `--targets` CLI**。
+- **时机/匹配**：在 `dedupe` 之后按 anchor `name`（截 40 字）归一化子串匹配；**不改 ID、不重排、不补空号**（保留原 `anchor-<page>-<n>`）；不硬截断（>10 保留全部，仅 warning）。
+- **字段（additive）**：仅过滤生效时 facts 顶层增加 `filter:{targets,before,kept,dropped,source}`，`source` 为 `cli`|`page`；`stats.nodes` 不变、`stats.anchors`=保留数；`warnings` 仅在非空时出现：`filter-no-match`（保留 0）/`filter-over-target`（保留 >10）。无过滤时 facts 逐字节不变（无 `filter`/`warnings` 键）。
+- **0 锚点**：写 0 锚点 facts + `warnings:["filter-no-match"]` + stderr/render 提示 + exit **0**；**不触发 0 节点重试**；旧 facts 被新 0 锚点 facts 覆盖。
+- **安全**：`filter.targets` 以 `redact_text` 脱敏后入库；targets 不写 audit/log（`--only-text` 值在 `command.start.argv` 打码为 `***`）；`--no-log` 同样成立；`002` 矩阵覆盖（无新泄漏面；相对 URL/嵌套 URL 仍按 N8 ①/③ residual）。
+- **消费者**：`plan`/`gen` 只看到保留锚点；旧 plan 引用被过滤掉的锚点 → `anchor.unknown`（重新 recon 或不加过滤）。
+
+错误码：`usage.missing-arg`（缺 `--url`/`--from-pages`）、`usage.bad-value`（`--session` 非法、`--auth-state` 无值/空、`--from-pages`/`--only-text` 无值/空、`--url` 与 `--from-pages` 互斥、`--name` 配 `--from-pages`、批量相对 URL 无/坏 `baseUrl`、页名重复、页 `name`/`targets` 非法）、`content.config-bad`（`browser.cliSession` 非法，或 `browser.authState` 非字符串）、`content.pages-missing`（`--from-pages` 文件缺失/不可读/非 UTF-8/坏 JSON/根形状错）、`content.no-pages`（清单为空/含非法条目）、`env.playwright-missing`（含 pytest auth-state 导入失败）、`env.browser-launch`、`env.auth-state-missing`、`env.auth-state-bad`、`env.cli-failed`（错误文本已清洗 URL/凭据与无 scheme 片段；`state-apply` 中 `addCookies`/`addInitScript` 只保留步骤摘要、`open`/`goto` 为清洗后的 URL/错误）、`env.cli-missing` / `env.cli-timeout`（超时只报子命令名）。
 
 auth-state 文件失败时的安全口径（CLI + pytest）：`env.auth-state-missing` 保持既有消息/fix（`找不到登录态文件：{target}`，无固定 reason）；`env.auth-state-bad` 的消息为 `auth-state 文件无效：{target}（{reason}）`（原样 target + 固定安全 reason）；`state-apply` 失败记录同一安全文本；`new_context`/`add_init_script` 即使异常回显整份 state/JS 也只输出固定安全摘要（`...(原文已隐去)`）；`launch`/`new_page`/`goto`/`collect`/`shot`/`close` 的异常文本先用 auth-state 值 + 完整 URL 凭据清洗（值替换不剥离脚本结构：可能保留静态 JS 关键字如 `const stores`/`location.origin` 或 URL 形态值的裸路径片段；无已知值/完整 URL 凭据，见 [`docs/06-ROADMAP.md`](06-ROADMAP.md) N9）；**facts JSON 与 PNG**：成功才写 `.aat/facts/<page>.json` + `<page>.png`；校验失败（missing/bad/flag/config）、注入失败、launch/goto/collect/shot 失败**不写/不覆盖 `.aat/facts/<page>.json`**（校验/启动/注入/goto/collect 失败不产生 PNG）；`shot` 已成功而随后 `close` 失败时 `<page>.png` 可能已写入/覆盖（无 `.json`）；`shot` 自身失败也可能留下部分 PNG（未实测）；`--no-log` 不建 `.aat/logs/`。CLI 驱动下上述坏输入是显式行为变化：坏文件此前未定义——可能 `internal.unexpected`、裸崩、目录被误判为 `env.auth-state-missing`，或走到 CLI 注入失败；现统一为 `env.auth-state-bad`（exit 3）+ `state-apply` 审计（缺失仍保持 `env.auth-state-missing`）；`--auth-state` 无值/空 → `usage.bad-value`；`browser.authState` 非字符串 → `content.config-bad`；有效/缺失/注入失败摘要/keep-open/动作顺序不变。
 
@@ -707,4 +744,4 @@ aatpy status [--json]
 9. **页面文本与执行期原始证据边界（N7 已收窄：N7-A 已修 + N7-B 保留；Owner-Agent 已接受，不豁免 R10）**：**N7-A 已洗**新 run `results.json` 的 `cases[].shotIndex[].label`（`run` 写盘前）、`report` 的 `summary.md`/`report.html` 标签（旧 dirty results 也覆盖）、复制后的 `test-report/evidence/shots/index.jsonl` 标签（旧 run 再洗；**JSON 语法坏行/非对象行/`label` 非字符串或缺失行跳过（B2）**；合法行保留其余字段；当前 run 无源 index 时旧归档 index 不自动清理（O3））；N7-A 的 URL/已知凭据清洗遵循 old-main（完整/绝对 URL 与 fill/已知值整段；相对/嵌套 URL 片段按 N8 ①/③ residual）。**N7-B 仍保留原文**：页面正文、path 段、`raw/`、`test-results/`、`trace.zip`、PNG、源 `shots/index.jsonl`、旧 `results.json`/旧 `.aat`、Node 原始 events、plan/smoke 输入及生成 `tests/` 标签；`report` 只再洗复制 events（old-main URL 规则）、summary/HTML、labels/evidence index；不迁移旧 `.aat`；`.aat/` 与 `test-report/` 外发前自审
 10. **安全扫尾（N8；final fallback：①/③ 降级 accepted residual；②/④/⑤ 保留 accepted residual）**：**① residual（old-main）**：自由文本/相对 URL（`/path?token=...`、`?token=...`、`#/route?...`、`//u:p@host/...`、裸 `path?token=...`）不自动结构遮罩（`redact_text` 仅 `https?://`；`do` click/fill/press 仅 `"://"` 提取 `url_secrets`）；**③ residual（old-main）**：嵌套 `next=`/`redirect=` 内层 userinfo/token 不递归；嵌套 scheme-less/裸 userinfo、混合编码内层 path、顶层 percent-encoded userinfo、`goto alice:secret@host/...` username 部分保留（O7）。**R1–R10 old-main 恢复**：fill/结构 known 值整段 `***`、完整/绝对 URL known 整段、R7 host/phone、R1–R9 保持；**不宣称 ①/③ 已修/“任意 URL 形态”/“应洗面 0”**。② `<3` 短值不全局替换（完整 URL 敏感参数仍结构遮罩）；④ 旧 `.aat/logs`/旧 run 不迁移（读取/复制再脱敏）；⑤ `baseUrl` 运行期透传（输出/audit/report/doctor 脱敏保持）；详见 [`docs/06-ROADMAP.md`](06-ROADMAP.md) N8；N9 不重开
 
-> 最后核对：v0.9.12 · 2026-12-16 · 对应 aatpy 21 命令 / 756 测试
+> 最后核对：v0.9.12 · 2026-12-16 · 对应 aatpy 21 命令 / 787 测试
