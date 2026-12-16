@@ -428,6 +428,29 @@ UNMAPPED_ROWS = [
 ]
 
 
+class ExpectedStandardSynonymTest(unittest.TestCase):
+    """2.5（0.9.6 反馈）：Excel 把「预期URL(hash)」和「通过标准」分两列 → 通过标准要能被认成 expected。"""
+
+    def test_through_standard_beats_url_hash_column(self):
+        header = ["用例编号", "用例标题", "所属模块", "操作步骤", "预期URL(hash)", "通过标准"]
+        row = ["TC-01", "查询", "订单", "1. 点查询", "#/auxiliary",
+               "页面出现「查询」按钮，无「系统异常」"]
+        parsed = parse_xlsx(_make_xlsx("查询用例", [header, row]), file="合成.xlsx")
+        sheet = parsed["sheets"][0]
+        case = sheet["cases"][0]
+        self.assertEqual(case["expected"], "页面出现「查询」按钮，无「系统异常」")
+        self.assertEqual(case.get("unmappedValues"), {"预期URL(hash)": "#/auxiliary"})
+
+    def test_existing_expected_still_wins_when_both_exist(self):
+        """两列都叫「预期结果」「通过标准」时：先到的「预期结果」仍赢（既有行为不变）。"""
+        header = ["用例编号", "用例标题", "所属模块", "操作步骤", "预期结果", "通过标准"]
+        row = ["TC-01", "查询", "订单", "1. 点查询", "看到结果", "A1值"]
+        parsed = parse_xlsx(_make_xlsx("查询用例", [header, row]), file="合成.xlsx")
+        case = parsed["sheets"][0]["cases"][0]
+        self.assertEqual(case["expected"], "看到结果")
+        self.assertIn("通过标准", case.get("unmappedValues") or {})
+
+
 class UnmappedValuesTest(unittest.TestCase):
     """未识别列的值保真（#92 二-2）：cases[].unmappedValues + probe unmappedSamples。"""
 

@@ -131,7 +131,7 @@
 > 来源：用户发来的 0.9.6 另一轮总结（会话 `sessions/20261216-145329-20261216-145321-vclmop-query-smoke-8`，run2 `20261216-150901-dac1`）。
 > 业务结论：8 条 URL hash、功能名、错误文案断言无报错、页面正常，**未发现页面业务 bug**。卡点仍是 safe-delete（trace 清理）+ 大 auth-state（0.9.7 已修）。
 
-**新 bug：锚点定位缺陷** —— recon 把折叠头按钮「查询派工人员信息」与真正的「查询」按钮都收成 `getByRole('button', { name: '查询' })` 这类**子串匹配**；运行时 strict mode 命中 2 个元素（`getByRole` 的 name 默认是子串匹配，不是全等）。该轮用 `exact: true` 的 custom 点击绕过。
+**新 bug：锚点定位缺陷**（v0.9.10 改为默认 exact，见 §十一）—— recon 把折叠头按钮「查询派工人员信息」与真正的「查询」按钮都收成 `getByRole('button', { name: '查询' })` 这类**子串匹配**；运行时 strict mode 命中 2 个元素（`getByRole` 的 name 默认是子串匹配，不是全等）。该轮用 `exact: true` 的 custom 点击绕过。
 
 - **v0.9.8**：`anchors.disambiguate_exact()`（`recon` 里 dedupe 之后调用）—— 当某锚点 `name` 是另一个锚点 `name` 的子串时，给短的那个加 `exact: true`（`locator` 变 `getByRole('button', { name: '查询', exact: true })`，锚点多一个 `exact: true` 字段）。无冲突的锚点保持原样。
   - Node `gen`：`anchor["locator"]` 原样 → 带 `exact: true`；Python `gen`：`anchor_expr()` 用 `anchor.exact` → `page.get_by_role("button", name="查询", exact=True)`；`js_locator_to_py` 早已支持 exact 语法。
@@ -149,7 +149,7 @@
 |---|---|
 | T2 失败路径兜底截图 | **已做**：生成的 Python / Node 用例把主体包进 try/except（Node try/catch）；动作/断言抛错时先 `shot(page, caseId, 100, "失败")` 再 re-raise。`step=100` = 「失败」。之前 `goto` 一抛错，后面的 shot 还没执行 → 失败没截图 |
 | T3 Excel 冒烟话术 | **已写**：`docs/07-INPUTS.md`「冒烟用例怎么写（Excel 话术）」（步骤 / 预期 / 空态 / 路径 / 边界 + 照抄示例） |
-| T4 同名锚点 strict 残留 | **不改**（结论）：`disambiguate_exact` 只解「name 是别的锚点 name 子串」；name 完全相同的两个元素，`dedupe` 只留第一个、`exact` 救不了。自动 `.first()`/`.nth()` 是替用户猜元素（技能硬规则：同名/近似不许自己挑一个）→ 手工换锚点 / 加限定。测试钉住行为 |
+| T4 同名锚点 strict 残留 | **不改**（结论）：0.9.8 的 exact 只解「name 是别的锚点 name 子串」（v0.9.10 起默认 exact，见 §十一）；name 完全相同的两个元素，`dedupe` 只留第一个、`exact` 救不了。自动 `.first()`/`.nth()` 是替用户猜元素（技能硬规则：同名/近似不许自己挑一个）→ 手工换锚点 / 加限定。测试钉住行为 |
 | T5 `recon --auth-state` 注入未定位 | **维持未定位**：R4 安全口径把 CLI 原文隐去（可能回显含 auth-state 的 JS）、本机连不上测试环境 → 无证据，不编造修复 |
 
 ### 下一轮真机复测验收清单（0.9.4–0.9.9 修复逐项勾）
@@ -172,6 +172,24 @@
 
 > 未做 / 不在本轮：teardown 慢的根因在本机 safe-delete（环境，不是 aatpy）；`new_page` / `list_pages` 是 chrome-devtools MCP 行为；`plan lock` 前显式人确认属技能流程。
 
+## 十一、0.9.6 辅助人管理查询冒烟（13 条）反馈（2026-12-16 · Mission ATO-2026-013）
+
+> 来源：`skill优化反馈报告.md`（基准 aatpy 0.9.6，辅助人管理查询冒烟 13 条；证据索引见其 §5）。Mission `ATO-2026-013`（issue #136，2026-12-16「批准」）。
+> **0.9.7–0.9.9 已修（本轮不重做）**：1.2 大 auth-state → `env.cli-missing`（0.9.7）；1.3 `log show <runId>` not-found（0.9.7）；1.1 的 `runner.options.tracing` + teardown C 候选（0.9.7 / 0.9.5）；2.1 的「锚点间 name 子串」exact（0.9.8）。
+
+| 项 | 处置（v0.9.10） |
+|---|---|
+| **2.1 余项** | `to_anchor` 对 `role + name` **默认 `exact: true`**（name 空白归一；>40 字截断时不加）→ 隐藏/未入锚点同名（「诉讼查询」）也挡住；0.9.8 的 `disambiguate_exact` 移除（其「只比锚点 name」的检测看不到隐藏元素） |
+| **2.2** | `do click <文字>`：精确+可见 → 精确 → 可见 → 任一；找不到 → 立即报错 + 候选清单（不再 `getByText().first()` 点隐藏节点、空等 30 s） |
+| **2.3** | `do fill`：可见/数量校验 + 候选清单；`readonly` 明确提示（`readonly 控件不能 fill`） |
+| **2.4** | `plan lint` `smoke.too-many` 的 fix 给出 `.aat/config.json` 的 `guards.maxP0` 改法（`≥N`） |
+| **2.5** | `ingest` 的 `expected` 同义词加「通过标准」「验收标准」「通过条件」；「预期URL(hash)」不再抢 expected |
+| **1.1 余项** | Node `runner.options.workers` 生效（gen 写 `workers: N`）；`run --workers <n>` / `run --trace <mode>` 参数（只影响本轮，不改 config / 生成物） |
+| **P2** | `do --timeout <秒>`（click/fill 的动作超时 + 子进程超时）；`status` 全部完成后不再提示 report（改「全部步骤已完成：看 report.html」）；docs 补 PowerShell `$LASTEXITCODE` 一句（`;` 串联只反映最后一条） |
+
+> 未做：`recon` 批量 URL、登录态跳过注入（0.9.7 之后不需要）、已修项。**0.9.10 候选未发版**。
+> 这一轮之后 `exact` 不再是「锚点间子串冲突才加」（§九 的 0.9.8 行为），而是默认 exact（§十一）。
+
 ## 五、v0.9.3 验证范围
 
 - 新增回归测试覆盖：Node error 形状/ANSI、旧字符串 error triage、`triage --apply` 兼容嵌套 payload、
@@ -180,4 +198,4 @@
 - 本地用真 `@playwright/cli` 0.1.26 + Chrome（系统 Chrome）复现并验证了 #3、#4 的真实 CLI 行为；#8 仅静态/模板验证（无 Windows 机器）。
 - **没有**在用户的测试环境真机复跑；**没有**验证修复后 8 条是否变绿 —— 这需要用户侧网络。
 
-> 最后核对：v0.9.9 · 2026-12-16 · 对应 aatpy 21 命令 / 713 测试
+> 最后核对：v0.9.10 · 2026-12-16 · 对应 aatpy 21 命令 / 728 测试

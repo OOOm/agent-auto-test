@@ -123,6 +123,26 @@ class PlanCommandTest(unittest.TestCase):
         self.assertIn("assert.unsupported", {v["rule"] for v in json.loads(r.stdout)["violations"]})
 
 
+class MaxP0HintTest(unittest.TestCase):
+    """2.4（0.9.6 反馈）：13 条全 P0 批量冒烟 → fix 要给出 guards.maxP0 的改法（原来说「降 P1」）。"""
+
+    def _plan(self, n=9):
+        return {"schemaVersion": 1, "feature": "批量", "notCovered": [{"what": OTHER, "reason": "本轮不测"}],
+                "cases": [{"id": f"CASE-{i:02d}", "title": "t", "priority": "P0", "category": "render",
+                           "steps": [{"action": "goto", "value": "/"}],
+                           "assert": {"type": "visible", "anchorId": "a1"}} for i in range(1, n + 1)]}
+
+    def test_smoke_too_many_hint_mentions_config(self):
+        rules = {v["rule"]: v for v in lint(self._plan(), [])}
+        self.assertIn("smoke.too-many", rules)
+        self.assertIn("guards.maxP0", rules["smoke.too-many"]["fixHint"])
+        self.assertIn("≥9", rules["smoke.too-many"]["fixHint"], "fix 里带当前 P0 条数（本例 9）")
+
+    def test_raised_maxp0_passes(self):
+        rules = {v["rule"] for v in lint(self._plan(), [], {"guards": {"maxP0": 13}})}
+        self.assertNotIn("smoke.too-many", rules)
+
+
 class LintAssertTest(unittest.TestCase):
     """P1-2：lint 放行、gen 必红的断言必须在 lint 就拒绝。"""
 

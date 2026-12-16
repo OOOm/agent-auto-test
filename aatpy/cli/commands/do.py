@@ -35,9 +35,83 @@ _SNAPSHOT_JS = (
     "text: (e.innerText || e.getAttribute('placeholder') || '').trim().slice(0, 40)}))))"
 )
 
+def _aria_ok_js() -> str:
+    """do click/fill 里共用的「是否可见」判断（offsetWidth/Height/getClientRects）。"""
+    return "const ok = (e) => !!(e.offsetWidth || e.offsetHeight || e.getClientRects().length);"
+
+
+def _click_js(text: str, timeout_ms: int | None = None) -> str:
+    """do click 的 run-code JS（v0.9.10）：精确+可见优先 → 精确 → 可见 → 任一；找不到 → 带候选报错。
+
+    旧写法 `page.getByText(text).first().click()` 会点到隐藏菜单项（「诉讼查询」）并空耗 30 s。
+    """
+    call = ".click(" + (f"{{ timeout: {timeout_ms} }}" if timeout_ms else "") + ");"
+    return (
+        "async page => {"
+        f" const want = {json.dumps(text, ensure_ascii=False)};"
+        " const short = (e) => (e.innerText || e.textContent || '').trim().replace(/\\s+/g, ' ').slice(0, 40);"
+        " const seen = (e) => !!(e.offsetWidth || e.offsetHeight || e.getClientRects().length);"
+        " const pick = async (loc) => { const n = await loc.count(); if (!n) return null;"
+        "   const info = await loc.evaluateAll(els => els.map(e => ({text: (e.innerText || '').trim().replace(/\\s+/g, ' ').slice(0, 40), visible: !!(e.offsetWidth || e.offsetHeight || e.getClientRects().length)})));"
+        "   return {loc, n, info}; };"
+        " let hit = await pick(page.getByText(want, { exact: true }).filter({ visible: true }));"
+        " if (!hit) hit = await pick(page.getByText(want, { exact: true }));"
+        " if (!hit) hit = await pick(page.getByText(want).filter({ visible: true }));"
+        " if (!hit) hit = await pick(page.getByText(want));"
+        " if (!hit) {"
+        "   const near = await page.getByText(want).evaluateAll(els => els.slice(0, 8).map(e => ({text: (e.innerText || '').trim().replace(/\\s+/g, ' ').slice(0, 40), visible: !!(e.offsetWidth || e.offsetHeight || e.getClientRects().length)})));"
+        "   throw new Error('没找到可点的元素：' + JSON.stringify({text: want, candidates: near}));"
+        " }"
+        " await hit.loc.first()" + call +
+        " return {clicked: hit.n, candidates: hit.info};"
+        "}"
+    )
+
+
+def _fill_js(label: str, value: str, timeout_ms: int | None = None) -> str:
+    """do fill 的 run-code JS（v0.9.10）：placeholder 多命中给候选、readonly 给明确提示。"""
+    call = (".fill(val" + (f", {{ timeout: {timeout_ms} }}" if timeout_ms else "") + ")")
+    return (
+        "async page => {"
+        # 值放最前面：CLI 回显的 JS 会被截断到 500 字，值在开头才能被 scrub 成 ***（R2 回归）
+        f" const val = {json.dumps(value, ensure_ascii=False)};"
+        f" const label = {json.dumps(label, ensure_ascii=False)};"
+        " const loc = page.getByPlaceholder(label);"
+        " const n = await loc.count();"
+        " if (!n) throw new Error('找不到 placeholder 为 ' + JSON.stringify(label) + ' 的输入框（do fill 只按 placeholder 找）');"
+        " const info = await loc.evaluateAll(els => els.map((e, i) => ({i, visible: !!(e.offsetWidth || e.offsetHeight || e.getClientRects().length), readOnly: !!(e.readOnly || e.getAttribute('readonly')), tag: e.tagName.toLowerCase(), type: e.type || ''})));"
+        " const vis = info.filter(x => x.visible);"
+        " if (!vis.length) throw new Error('placeholder 为 ' + JSON.stringify(label) + ' 的输入框都不可见：' + JSON.stringify(info));"
+        " if (vis.length > 1) throw new Error('placeholder 为 ' + JSON.stringify(label) + ' 的可见输入框有 ' + vis.length + ' 个（strict mode 会报错）：' + JSON.stringify(vis) + ' → 换更具体的 placeholder，或先 do click 打开对应区域');"
+        " const pick = vis[0];"
+        " if (pick.readOnly) throw new Error('placeholder 为 ' + JSON.stringify(label) + ' 的输入框是 readonly → 用 do click 点它再选选项，或换一个可输入的控件');"
+        " await loc.nth(pick.i)" + call + ";"
+        " return {filled: pick.i};"
+        "}"
+    )
+
+
+def _timeout_sec(flags: dict) -> float | None:
+    """do --timeout <秒>：click/fill 的 Playwright 动作超时（默认 30s）；非法 → usage.bad-value。"""
+    raw = flags.get("timeout")
+    if raw is None:
+        return None
+    if isinstance(raw, bool) or not isinstance(raw, str):
+        raise usage("--timeout 需要一个秒数", code="usage.bad-value", fix="aatpy do click 查询 --timeout 10")
+    try:
+        value = float(raw)
+    except ValueError:
+        raise usage(f"--timeout 不是数字：{raw}", code="usage.bad-value",
+                    fix="aatpy do click 查询 --timeout 10")
+    if value <= 0:
+        raise usage(f"--timeout 必须 > 0：{raw}", code="usage.bad-value",
+                    fix="aatpy do click 查询 --timeout 10")
+    return value
+
+
 meta = {"name": "do", "summary": "探索动作（goto/attach/click/fill/press/shot/snapshot/dialog/close）",
         "usage": "aatpy do <goto|attach|click|fill|press|shot|snapshot|dialog|close> [参数...] "
-                 "[--session <名>] [--headed] [--url <url>] [--json]"}
+                 "[--session <名>] [--headed] [--url <url>] [--timeout <秒>] [--json]"}
 
 
 def _client(browser: dict, session: str) -> CliDriver:
@@ -53,6 +127,9 @@ def run(ctx):
         raise usage("要做什么动作？", code="usage.missing-arg", fix=ACTION_FIX)
     if action not in ACTIONS:
         raise usage(f"不认识的动作：{action}", code="usage.bad-value", fix=ACTION_FIX)
+    timeout_sec = _timeout_sec(flags)
+    timeout_ms = int(timeout_sec * 1000) if timeout_sec is not None else None
+    run_timeout = int(timeout_sec) + 15 if timeout_sec is not None else None
 
     config = load_config(root) or {}
     browser = config.get("browser") or {}
@@ -201,8 +278,7 @@ def run(ctx):
             shown_text = scrub(str(text))
             target = shown_text[:200]
             try:
-                ensure_open(lambda: cli.run_code(
-                    f"async page => {{ await page.getByText({json.dumps(text, ensure_ascii=False)}).first().click(); return 1; }}"))
+                ensure_open(lambda: cli.run_code(_click_js(text, timeout_ms), timeout=run_timeout))
                 shot = out_dir / f"click-{len(list(out_dir.glob('click-*.png'))) + 1}.png"
                 cli.screenshot(shot)
             except Exception as e:
@@ -226,9 +302,7 @@ def run(ctx):
             shown_label = scrub(str(label))
             target = shown_label[:200]
             try:
-                ensure_open(lambda: cli.run_code(
-                    "async page => { await page.getByPlaceholder(%s).fill(%s); return 1; }"
-                    % (json.dumps(label, ensure_ascii=False), json.dumps(value, ensure_ascii=False))))
+                ensure_open(lambda: cli.run_code(_fill_js(label, value, timeout_ms), timeout=run_timeout))
             except Exception as e:
                 # CLI 报错可能把 run-code 的 JS 原样回显：先清洗值，再进 audit / explore / stderr / --json
                 safe = scrub_exception(e, secret_values)

@@ -56,7 +56,8 @@ def run(ctx):
             files.append({"path": "playwright.config.ts",
                           "content": config_ts(config.get("baseUrl") or "http://127.0.0.1:4173",
                                                auth_state=(config.get("browser") or {}).get("authState"),
-                                               tracing=node_opts.get("tracing") or node_opts.get("trace")),
+                                               tracing=node_opts.get("tracing") or node_opts.get("trace"),
+                                               workers=node_opts.get("workers")),
                           "generated": True})
         else:
             files = plan_files(plan, facts)

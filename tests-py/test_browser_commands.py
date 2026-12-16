@@ -562,6 +562,43 @@ class DoCommandTest(FakeCliBase):
         rows = self.explore_rows()
         self.assertIn("open", [r["kind"] for r in rows])
 
+    def test_click_js_prefers_exact_visible_and_lists_candidates(self):
+        """2.2（0.9.6 反馈）：do click 不再盲点 getByText(...).first() —— 精确+可见优先，找不到带候选。"""
+        from aatpy.cli.commands.do import _click_js
+        js = _click_js("查询")
+        self.assertIn('const want = "查询"', js)
+        self.assertIn("getByText(want, { exact: true }).filter({ visible: true })", js)
+        self.assertIn("candidates", js)
+        self.assertIn("没找到可点的元素", js)
+        self.assertNotIn('getByText("查询").first()', js)
+
+    def test_fill_js_candidates_and_readonly_hint(self):
+        """2.3：placeholder 多命中给候选、readonly 给明确提示（不再裸 strict mode）。"""
+        from aatpy.cli.commands.do import _fill_js
+        js = _fill_js("请选择", "北京")
+        self.assertIn('const val = "北京"', js)
+        self.assertIn("getByPlaceholder(label)", js)
+        self.assertIn("readonly", js)
+        self.assertIn("strict mode", js)
+        self.assertIn("loc.nth(pick.i)", js)
+
+    def test_do_timeout_flag_sets_playwright_action_timeout(self):
+        self.patch_state(open=True, url=HOME_URL)
+        rc, out, err = self.invoke("do", "click", "查询", "--timeout", "5", "--json")
+        self.assertEqual(rc, 0, err)
+        self.assertIn("timeout: 5000", " ".join(self.state().get("clicks") or []))
+        rc, out, err = self.invoke("do", "fill", "密码框", "v", "--timeout", "2", "--json")
+        self.assertEqual(rc, 0, err)
+        self.assertIn("timeout: 2000", " ".join(self.state().get("fills") or []))
+
+    def test_do_timeout_invalid_is_usage_error(self):
+        self.patch_state(open=True, url=HOME_URL)
+        for bad in ("abc", "0", "-1"):
+            with self.subTest(bad=bad):
+                rc, out, err = self.invoke("do", "click", "查询", "--timeout", bad, "--json")
+                self.assertEqual(rc, 2, err)
+                self.assertEqual(json.loads(out)["error"]["code"], "usage.bad-value")
+
 
 # ---------------------------------------------------------------- recon
 
@@ -3439,7 +3476,9 @@ class FallbackFillRegressionTest(FakeCliBase):
                 self.assertEqual(rc, 3, err)
                 blob = out + err
                 self.assertNotIn(value, blob)
-                self.assertIn('fill("***")', blob)
+                # v0.9.10：do fill 的 JS 把值放 `const val = "..."`（值放开头，CLI 回显截断后也能 scrub）
+                self.assertTrue('fill("***")' in blob or 'const val = "***"' in blob,
+                                "fill 值必须被 scrub 成 ***")
                 self.assert_no_secret(value, texts=(out, err))
                 self.assert_no_secret_paths(value)
                 if self.last_run_id:

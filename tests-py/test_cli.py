@@ -150,6 +150,41 @@ class ErrorJsonExitCodeTest(unittest.TestCase):
             self.assertIn("error", doc)
 
 
+class StatusNextTest(unittest.TestCase):
+    """0.9.6 反馈 3：报告已生成后 status 仍提示「下一步：aatpy report --html --check」。"""
+
+    def _done_project(self, d):
+        root = Path(d)
+        (root / ".aat" / "facts").mkdir(parents=True)
+        (root / ".aat" / "facts" / "index.json").write_text("{}", encoding="utf-8")
+        write_json(root / "plan.json", {"schemaVersion": 1, "feature": "x", "cases": []})
+        write_json(root / ".aat" / "plan.lock.json", {})
+        write_json(root / ".aat" / "gen.json", {"files": []})
+        write_json(root / ".aat" / "session.json", {"sessionId": "x"})
+        (root / ".aat" / "runs" / "R1").mkdir(parents=True)
+        write_json(root / ".aat" / "runs" / "R1" / "results.json", {"runId": "R1"})
+        (root / "test-report").mkdir()
+        (root / "test-report" / "report.html").write_text("<html></html>", encoding="utf-8")
+
+    def test_all_steps_done_does_not_ask_for_report_again(self):
+        with tempfile.TemporaryDirectory() as d:
+            self._done_project(d)
+            rc, out, err = run_cli(["status", "--cwd", d, "--no-log", "--json"])
+            self.assertEqual(rc, 0, err)
+            self.assertEqual(json.loads(out)["next"], "")
+            rc, out, err = run_cli(["status", "--cwd", d, "--no-log"])
+            self.assertNotIn("下一步：aatpy report --html --check", out)
+            self.assertIn("全部步骤已完成", out)
+            self.assertIn("report.html", out)
+
+    def test_missing_report_still_points_to_report(self):
+        with tempfile.TemporaryDirectory() as d:
+            self._done_project(d)
+            (Path(d) / "test-report" / "report.html").unlink()
+            rc, out, err = run_cli(["status", "--cwd", d, "--no-log", "--json"])
+            self.assertEqual(json.loads(out)["next"], "aatpy report --html --check")
+
+
 class RunCommandCliTest(unittest.TestCase):
     def test_missing_tests_dir_is_env_error(self):
         """run ①：没有 tests 目录 → exit 3 env.tests-missing，不启动 pytest。"""
@@ -191,6 +226,34 @@ class RunCommandCliTest(unittest.TestCase):
             self.assertEqual(doc["summary"]["total"], 0)
             self.assertIn("0 条用例", doc["collectError"]["message"])
             self.assertEqual(doc["collectError"]["exitCode"], 0)
+
+    def test_workers_and_trace_flags_validation_and_forwarding(self):
+        """1.1（0.9.6 反馈）：run --workers / --trace 校验 + 透传到 Node 执行器。"""
+        import aatpy.core.node_runner as node_runner
+        with tempfile.TemporaryDirectory() as d:
+            (Path(d) / "tests").mkdir()
+            for args in (["--workers", "abc"], ["--workers", "0"], ["--trace", "bogus"]):
+                with self.subTest(args=args):
+                    rc, out, err = run_cli(["run", "--cwd", d, "--no-log", "--json", *args])
+                    self.assertEqual(rc, 2, err)
+                    self.assertEqual(json.loads(out)["error"]["code"], "usage.bad-value")
+            rc, out, err = run_cli(["run", "--workers", "1", "--driver", "pytest",
+                                    "--cwd", d, "--no-log", "--json"])
+            self.assertEqual(rc, 2, err)
+            self.assertIn("只对 Node", err)
+            seen = {}
+
+            def fake(root, run_dir, config, **kw):
+                seen.update(kw)
+                return ({"schemaVersion": 1, "runId": run_dir.name,
+                         "summary": {"total": 0, "passed": 0, "failed": 0, "skipped": 0, "flaky": 0},
+                         "cases": []}, 0)
+
+            with patch.object(node_runner, "run_node", side_effect=fake):
+                rc, out, err = run_cli(["run", "--workers", "1", "--trace", "off",
+                                        "--cwd", d, "--no-log", "--json"])
+            self.assertEqual(rc, 0, err)
+            self.assertEqual((seen.get("workers"), seen.get("trace")), (1, "off"))
 
     def test_run_id_links_audit_log_for_log_show(self):
         """0.9.6 实测：results.json 的 runId 在 .aat/logs/ 下没有同名日志 → log show 报 run-not-found。

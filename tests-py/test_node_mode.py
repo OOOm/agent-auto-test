@@ -133,7 +133,9 @@ class NodeTraceConfigTest(unittest.TestCase):
         plan = {"schemaVersion": 1, "feature": "登录页", "cases": [{
             "id": "CASE-01", "title": "可见", "steps": [{"action": "goto", "value": "/"}],
             "assert": {"type": "visible", "anchorId": "a1"}}]}
-        for tracing, want in (("off", 'trace: "off"'), (None, 'trace: "retain-on-failure"')):
+        for tracing, workers, want, want_w in (
+                ("off", 1, 'trace: "off"', "workers: 1,"),
+                (None, None, 'trace: "retain-on-failure"', None)):
             with tempfile.TemporaryDirectory() as d:
                 root = Path(d)
                 (root / ".aat" / "facts").mkdir(parents=True)
@@ -143,12 +145,60 @@ class NodeTraceConfigTest(unittest.TestCase):
                     json.dumps({"schemaVersion": 1, "hash": plan_hash(plan)}), encoding="utf-8")
                 cfg = {"runner": {"kind": "playwright-node"},
                        "browser": {"driver": "cli", "channel": "chrome"}}
+                options = {}
                 if tracing:
-                    cfg["runner"]["options"] = {"tracing": tracing}
+                    options["tracing"] = tracing
+                if workers:
+                    options["workers"] = workers
+                if options:
+                    cfg["runner"]["options"] = options
                 (root / ".aat" / "config.json").write_text(json.dumps(cfg), encoding="utf-8")
                 gen_cmd.run({"root": root, "flags": {}, "sub": None, "positional": [], "command": "gen"})
                 conf = (root / "playwright.config.ts").read_text(encoding="utf-8")
                 self.assertIn(want, conf, tracing)
+                if want_w:
+                    self.assertIn(want_w, conf)
+                else:
+                    self.assertNotIn("workers:", conf)
+
+    def test_config_ts_workers_invalid_ignored(self):
+        for bad in (0, -1, True, "4"):
+            with self.subTest(bad=bad):
+                conf = gen_node.config_ts("http://x", None, "off", bad)
+                self.assertNotIn("workers:", conf)
+
+
+class NodeWorkersTraceTest(unittest.TestCase):
+    """1.1（0.9.6 反馈）：run --workers / --trace 要落到 `playwright test` 命令行。"""
+
+    def _run(self, **kw):
+        import json
+        import tempfile
+        from unittest import mock
+        from aatpy.core import node_runner
+        with tempfile.TemporaryDirectory() as d:
+            root = Path(d)
+            (root / "tests").mkdir()
+            seen = {}
+            report = {"suites": [{"specs": [{"title": "CASE-01 查询", "tests": [
+                {"results": [{"status": "passed", "duration": 10}]}]}]}]}
+
+            def fake(cmd, **k):
+                seen["cmd"] = cmd
+                return mock.Mock(returncode=0, stdout=json.dumps(report), stderr="")
+
+            with mock.patch.object(node_runner.subprocess, "run", side_effect=fake):
+                node_runner.run_node(root, root / ".aat" / "runs" / "R", {}, **kw)
+            return seen["cmd"]
+
+    def test_workers_and_trace_reach_playwright_cli(self):
+        cmd = self._run(workers=1, trace="off")
+        self.assertIn("--workers=1", cmd)
+        self.assertIn("--trace=off", cmd)
+        cmd2 = self._run()
+        joined = " ".join(cmd2)
+        self.assertNotIn("--workers=", joined)
+        self.assertNotIn("--trace=", joined)
 
 
 class NodeFingerprintEnvTest(unittest.TestCase):

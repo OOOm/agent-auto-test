@@ -196,7 +196,7 @@
 | placeholder / id | `medium` |
 | 只能退到 `locator('<tag>')` | `low` |
 
-`exact`（additive，v0.9.8）：**仅当某锚点的 `name` 是另一个锚点 `name` 的子串时**出现（`true`）——`getByRole` 的 name 默认是子串匹配，像「查询」⊂「查询派工人员信息」时会同时命中 2 个元素（strict mode violation）。此时该锚点 `locator` 带 `exact: true`、`gen` 的 Python 表达式带 `exact=True`；无子串冲突的锚点不写该字段、行为不变（0.9.6 实测）。同名的多个锚点（name 完全相同）仍会被 `dedupe` 合成一个，`exact` 解决不了——遇到就手工加限定或换锚点。
+`exact`（v0.9.10 起**默认**）：`role + name` 的锚点 `locator` 默认带 `exact: true`（`gen` 的 Python 表达式带 `exact=True`），锚点写 `exact: true`。原因：`getByRole` 的 name 默认是**子串**匹配——「查询」会同时命中隐藏菜单项「诉讼查询」（它不在锚点里，0.9.8 的「锚点间子串冲突」检测看不到，0.9.6 反馈 2.1）；exact 后只认全等。`name` 的空白归一成单空格（Playwright 的 accessible name 也归一）。**例外**：`name` 超过 40 字被截断时不加 `exact: true`（对不上全文，退回子串匹配）。同名的多个锚点（name 完全相同）仍会被 `dedupe` 合成一个，`exact` 解决不了——遇到就手工加限定或换锚点。
 
 `css`（additive，v0.9.5）：从采到的 DOM 属性给的**建议 CSS 选择器**（`#id` → `[data-testid=…]` → `tag[name=…]` → `tag[placeholder=…]` → `tag[aria-label=…]` → `tag`）——给 `login --*-selector` 或手工排查参考，不保证唯一；同名元素要自己加限定。`recon` 的 `COLLECT_JS` 已经采了这些属性，`to_anchor` 之前丢掉了。
 
@@ -516,7 +516,7 @@ test-report/
 - **键名修正（`fingerprint.node` → `fingerprint.python`）**：值语义不变（都是 Python 版本），读取端兼容旧 `node`；**不升 `schemaVersion`**（`results.json` / `plan` 仍为 1）、不双写、不迁移旧 run；外部消费者优先 `python`、缺省回退旧 `node`（仅当未来改值语义/结构时才评估升版）
 - **没有 `migrate` 命令**，也没有证据格式迁移逻辑：升级工具后重跑 `aatpy gen` 刷新 `support/evidence.py` 即可
 
-> 最后核对：v0.9.9 · 2026-12-16 · 对应 aatpy 21 命令 / 713 测试
+> 最后核对：v0.9.10 · 2026-12-16 · 对应 aatpy 21 命令 / 728 测试
 
 ## 覆盖类别（`category`）与 `notCovered`
 
@@ -526,4 +526,4 @@ test-report/
 `notCovered[].what` **写中文也认**（`搜索` / `查询` 匹配 `search`，`分页` 匹配 `paging`，以此类推），
 不要求先查英文词表；`plan lint` 的错误提示会列出可选类别。
 
-> 最后核对：v0.9.9 · 2026-12-16 · 对应 aatpy 21 命令 / 713 测试
+> 最后核对：v0.9.10 · 2026-12-16 · 对应 aatpy 21 命令 / 728 测试

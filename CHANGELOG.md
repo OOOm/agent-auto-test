@@ -2,6 +2,19 @@
 
 本项目按 [SemVer](https://semver.org/lang/zh-CN/) 打 tag：`0.x` 阶段 **次版本号**用于新能力，**修订号**用于修 bug。
 
+## v0.9.10（2026-12-16，候选·未发布）· 0.9.6 报告（辅助人管理查询冒烟 13 条）：定位可靠性 + 批量冒烟余项
+
+Mission `ATO-2026-013`（issue #136）。0.9.7–0.9.9 已修的不重做；本轮补报告里剩下的：
+
+- **2.1 余项**：`to_anchor` 对 `role + name` **默认 `exact: true`**（name 空白归一；>40 字截断时不加）→ 隐藏/未入锚点同名（「诉讼查询」）也挡住；移除 `disambiguate_exact`（只看锚点间子串，看不到隐藏元素）。
+- **2.2**：`do click <文字>` 精确+可见优先 → 精确 → 可见 → 任一；找不到立即报错 + 候选清单（不再 `getByText().first()` 点隐藏节点/空等 30 s）。
+- **2.3**：`do fill` 可见/数量校验 + 候选清单；readonly 明确提示。
+- **2.4**：`plan lint` `smoke.too-many` 的 fix 给出 `guards.maxP0` 改法（`≥N`）。
+- **2.5**：`ingest` expected 同义词加「通过标准」「验收标准」「通过条件」。
+- **1.1 余项**：Node `runner.options.workers` → `playwright.config.ts` 的 `workers`；`run --workers <n>` / `run --trace <mode>`。
+- **P2**：`do --timeout <秒>`；`status` 全完成提示看 report.html；docs 补 PowerShell `$LASTEXITCODE`（`;` 串联只看最后一条）。
+- docs/03、docs/07、docs/09、docs/02、docs/01、docs/12 §十一、SKILL；测试 713 → **728**。
+
 ## v0.9.9（2026-12-16，候选·未发布）· 0.9.x 反馈收口：失败兜底截图 + 话术 + 验收清单
 
 Mission `ATO-2026-012`（issue #133）。把今天五轮反馈（#127–#131）的**遗留项**收口：

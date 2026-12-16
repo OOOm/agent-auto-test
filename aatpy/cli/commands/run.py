@@ -150,6 +150,32 @@ def run(ctx):
         raise usage(f"--driver 只支持 node 或 pytest，实际 {driver_flag!r}", code="usage.bad-value",
                     fix="aatpy run --driver node（Node 执行器）或 --driver pytest（Python 执行器）；"
                         "省略则按 .aat/config.json 的 runner.kind")
+    # v0.9.10（0.9.6 反馈 1.1）：--workers / --trace 覆盖本轮执行参数（不改 config / 生成物）
+    workers_flag = flags.get("workers")
+    workers = None
+    if workers_flag is not None:
+        if (isinstance(workers_flag, bool) or not isinstance(workers_flag, str)
+                or not workers_flag.strip().isdigit()):
+            raise usage(f"--workers 需要一个正整数：{workers_flag!r}", code="usage.bad-value",
+                        fix="aatpy run --workers 1（1 = 串行；省略 = Playwright 默认）")
+        workers = int(workers_flag.strip())
+        if workers < 1:
+            raise usage(f"--workers 必须 ≥ 1：{workers_flag}", code="usage.bad-value",
+                        fix="aatpy run --workers 1")
+    trace_flag = flags.get("trace")
+    trace = None
+    if trace_flag is not None:
+        from aatpy.core.gen_node import TRACE_MODES
+        if isinstance(trace_flag, bool) or str(trace_flag) not in TRACE_MODES:
+            raise usage(f"--trace 只支持 {' / '.join(TRACE_MODES)}：{trace_flag!r}", code="usage.bad-value",
+                        fix="aatpy run --trace off")
+        trace = str(trace_flag)
+    early_node = (driver_flag == "node" or (
+        driver_flag is None and (config.get("runner") or {}).get("kind", "playwright-node") == "playwright-node"))
+    if workers is not None and not early_node:
+        raise usage("--workers 只对 Node 执行器生效（pytest 栈没装 pytest-xdist）", code="usage.bad-value",
+                    fix="去掉 --workers，或改用 Node 执行器（runner.kind=playwright-node / --driver node）")
+
     # runId 与本次命令的审计 runId 对齐（docs/04：一次命令调用一个 runId）：
     # 否则 results.json 里的 runId 在 .aat/logs/ 下没有同名日志，`log show <runId>` 报
     # content.run-not-found（0.9.6 实测）。--no-log（无 logger）时仍自己生成。
@@ -199,7 +225,7 @@ def run(ctx):
         use_node = runner_kind == "playwright-node"
     if use_node:
         from aatpy.core.node_runner import run_node
-        results, code = run_node(root, run_dir, config, headed=headed)
+        results, code = run_node(root, run_dir, config, headed=headed, workers=workers, trace=trace)
         results = _scrub_run_doc(results, base_secrets)
         setup = collect_setup(root, plan)
         if setup:
@@ -218,6 +244,8 @@ def run(ctx):
         tracing = opts.get("trace")
         print("warning: runner.options.trace 已弃用，请改用 runner.options.tracing"
               "（本次已按旧键执行）", file=sys.stderr)
+    if trace is not None:
+        tracing = trace
     artifacts = run_dir / "test-results"
     cmd = runner.build_command(tests_dir, report_path, smoke=bool(flags.get("smoke")),
                                output_dir=artifacts, tracing=tracing,

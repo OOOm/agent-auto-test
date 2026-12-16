@@ -214,21 +214,27 @@ TRACE_MODES = ("off", "on", "retain-on-failure", "on-first-retry", "on-all-retri
 
 
 def config_ts(base_url: str, auth_state: str | None = None,
-              tracing: str | None = "retain-on-failure") -> str:
+              tracing: str | None = "retain-on-failure",
+              workers: int | None = None) -> str:
     """生成 playwright.config.ts。
 
     tracing 来自 `.aat/config.json` 的 `runner.options.tracing`（缺省 retain-on-failure）。
     本机有 safe-delete 钩子时 trace 清理会把 context 关闭拖到超时（0.9.6 实测）→ 设 "off"；
     写在 config 里，gen/pipeline 不会覆盖（手改生成物才会被下次 gen 冲掉）。
+
+    workers 来自 `runner.options.workers`（v0.9.10，0.9.6 反馈 1.1）：13 条并行时 13 个上下文
+    一起关会撞 safe-delete 的批量阈值 → 设 workers=1 串行（该轮实测 85 s）。非法值忽略。
     """
     trace = tracing if tracing in TRACE_MODES else "retain-on-failure"
+    w = workers if isinstance(workers, int) and not isinstance(workers, bool) and workers >= 1 else None
+    workers_line = f"  workers: {w},\n" if w else ""
     state_line = (f"    storageState: {js_str(auth_state)},\n" if auth_state else "")
     return f"""// 由 aatpy gen 生成（Node 执行器）—— 改了会被下次 gen 覆盖
 import {{ defineConfig }} from '@playwright/test';
 
 export default defineConfig({{
   testDir: './tests',
-  use: {{
+{workers_line}  use: {{
     baseURL: {js_str(base_url)},
     channel: process.env.AAT_BROWSER_CHANNEL || 'chrome',
     trace: {js_str(trace)},
