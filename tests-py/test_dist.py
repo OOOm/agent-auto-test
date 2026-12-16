@@ -1,4 +1,5 @@
 """离线包与当前命令注册表的一致性（P1-9-2）。"""
+import re
 import sys
 import tempfile
 import unittest
@@ -243,7 +244,9 @@ class CheckInstallR3bTest(unittest.TestCase):
             z.writestr("aatpy/cli/commands/__init__.py", "")
             for name in expected_commands():
                 z.writestr(f"aatpy/cli/commands/{name}.py", "")
-            z.writestr("aatpy/__init__.py", '__version__ = "0.9.0"\n')
+            cur = re.search(r'__version__ = "([^"]+)"',
+                            (ROOT / "aatpy" / "__init__.py").read_text(encoding="utf-8")).group(1)
+            z.writestr("aatpy/__init__.py", '__version__ = "%s"\n' % cur)
             for name in REQUIRED:
                 if name in ("SKILL.md", "install.cmd", "install-python.cmd"):
                     continue

@@ -192,9 +192,10 @@ class DriftMutationTest(unittest.TestCase):
         self.assert_caught(errors, "README.md", "命令数应为 21")
 
     def test_8_footer_version(self):
+        from aatpy import __version__ as current
         errors = self.mutate("docs/01-WORKFLOW.md",
-                             lambda t: t.replace("最后核对：v0.9.0", "最后核对：v0.8.0", 1))
-        self.assert_caught(errors, "docs/01-WORKFLOW.md", "与 aatpy.__version__ 0.9.0 不一致")
+                             lambda t: t.replace(f"最后核对：v{current}", "最后核对：v0.0.0", 1))
+        self.assert_caught(errors, "docs/01-WORKFLOW.md", f"与 aatpy.__version__ {current} 不一致")
 
     def test_9_delete_status_section(self):
         errors = self.mutate("docs/02-CLI-CONTRACT.md", lambda t: drop_section(t, "## status"))
