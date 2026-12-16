@@ -9,6 +9,14 @@ meta = {"name": "install", "summary": "装到 skills 目录", "usage": "aatpy in
 
 HOME = Path.home()
 TARGETS = {"dsh": HOME / ".dsh" / "skills", "codebuddy": HOME / ".codebuddy" / "skills"}
+
+
+def _same(a: Path, b: Path) -> bool:
+    """resolve 后是否同一路径：原地安装（解压到技能目录再跑 install）时源=目标。"""
+    try:
+        return a.resolve() == b.resolve()
+    except OSError:
+        return str(a) == str(b)
 SKILL_MD = """---
 name: agent-auto-test
 description: 给 Web 页面或业务流程写、跑、修端到端自动化测试时使用，也用于跑一轮回归/冒烟、把手工用例变成可跑脚本、定位"用例为什么红"、判断"是不是抖动"、生成测试报告。触发说法：给这个页面写自动化测试、把这批用例自动化、跑一轮回归、冒烟测一下、这个用例挂了帮我修、为什么这条测试时好时坏、生成测试脚本、补几条 E2E、做个自动化验收。
@@ -381,14 +389,18 @@ def run(ctx):
 
     dest.mkdir(parents=True, exist_ok=True)
     # 只替换我们自己写的内容：保留 .venv 这类环境产物（重建它要联网装依赖）
-    if (dest / "aatpy").exists():
+    same_place = _same(src, dest / "aatpy")
+    if (dest / "aatpy").exists() and not same_place:
         shutil.rmtree(dest / "aatpy")
     # 包必须放在 dest/aatpy 下，`python -m aatpy` 才 import 得到
-    shutil.copytree(src, dest / "aatpy", ignore=shutil.ignore_patterns("__pycache__", "*.pyc"))
+    # 原地安装（源=目标）时绝不能删了再拷：删完 src 就没了 → No module named aatpy
+    if not same_place:
+        shutil.copytree(src, dest / "aatpy", ignore=shutil.ignore_patterns("__pycache__", "*.pyc"))
     # SKILL.md 会引用 requirements.txt / requirements-pytest.txt 与 USAGE.md：必需资产必须真在目标目录里
     assets = []
     for asset_src, asset_name in assets_to_copy:
-        shutil.copy2(asset_src, dest / asset_name)
+        if not _same(asset_src, dest / asset_name):
+            shutil.copy2(asset_src, dest / asset_name)
         assets.append(asset_name)
     # 工具自身文件的哈希清单：如果目标机上被 AI 手工改过，status 能报出来
     import hashlib as _hashlib
@@ -405,22 +417,28 @@ def run(ctx):
     copied_node = False
     if node_src.is_dir():
         node_dst = dest / "node" / "node_modules"
-        if node_dst.exists():
-            shutil.rmtree(node_dst)
-        node_dst.parent.mkdir(parents=True, exist_ok=True)
-        shutil.copytree(node_src, node_dst, symlinks=False,
-                        ignore=shutil.ignore_patterns("__pycache__", "*.pyc", "*.map", "*.md"))
-        copied_node = True
+        if _same(node_src, node_dst):
+            copied_node = True
+        else:
+            if node_dst.exists():
+                shutil.rmtree(node_dst)
+            node_dst.parent.mkdir(parents=True, exist_ok=True)
+            shutil.copytree(node_src, node_dst, symlinks=False,
+                            ignore=shutil.ignore_patterns("__pycache__", "*.pyc", "*.map", "*.md"))
+            copied_node = True
     # .deps（系统 Python 模式装的依赖）：有就一起带，技能目录才算自包含
     deps_src = source_root / ".deps"
     copied_deps = False
     if deps_src.is_dir() and any(deps_src.iterdir()):
         deps_dst = dest / ".deps"
-        if deps_dst.exists():
-            shutil.rmtree(deps_dst)
-        shutil.copytree(deps_src, deps_dst, symlinks=False,
-                        ignore=shutil.ignore_patterns("__pycache__", "*.pyc"))
-        copied_deps = True
+        if _same(deps_src, deps_dst):
+            copied_deps = True
+        else:
+            if deps_dst.exists():
+                shutil.rmtree(deps_dst)
+            shutil.copytree(deps_src, deps_dst, symlinks=False,
+                            ignore=shutil.ignore_patterns("__pycache__", "*.pyc"))
+            copied_deps = True
 
 
 
@@ -431,11 +449,12 @@ def run(ctx):
             raise content("找不到 .venv，无法随包复制", code="content.venv-missing",
                           fix="先跑 install.cmd 建好 .venv（或 python -m venv .venv；Python 执行器依赖见 requirements-pytest.txt；离线包可运行包根 install-python.cmd，联网环境可 pip install -r requirements-pytest.txt）")
         dst_venv = dest / ".venv"
-        if dst_venv.exists():
-            shutil.rmtree(dst_venv)
-        # 复制运行环境：目标机装不了依赖时，这一步让技能目录真正开箱可用
-        shutil.copytree(src_venv, dst_venv, symlinks=True,
-                        ignore=shutil.ignore_patterns("__pycache__", "*.pyc"))
+        if not _same(src_venv, dst_venv):
+            if dst_venv.exists():
+                shutil.rmtree(dst_venv)
+            # 复制运行环境：目标机装不了依赖时，这一步让技能目录真正开箱可用
+            shutil.copytree(src_venv, dst_venv, symlinks=True,
+                            ignore=shutil.ignore_patterns("__pycache__", "*.pyc"))
         copied_venv = True
 
     # 模式文件用 %~dp0 字面量：拷走后仍相对技能目录，不会指向临时解压目录

@@ -325,3 +325,34 @@ class LauncherOrderTest(unittest.TestCase):
                 if made:
                     import shutil
                     shutil.rmtree(src_deps)
+
+
+class SelfInstallTest(unittest.TestCase):
+    """解压到技能目录后原地跑 install.cmd：以前会 rmtree 掉自己的 aatpy/ → No module named aatpy。"""
+
+    def test_in_place_install_keeps_source(self):
+        import os, shutil, subprocess, sys
+        with tempfile.TemporaryDirectory() as d:
+            skill = Path(d) / "agent-auto-test"          # 名称与 --name 一致 = 源也是目标
+            skill.mkdir()
+            shutil.copytree(ROOT / "aatpy", skill / "aatpy",
+                            ignore=shutil.ignore_patterns("__pycache__", "*.pyc"))
+            for name in ("requirements.txt", "requirements-pytest.txt"):
+                shutil.copy2(ROOT / name, skill / name)
+            for src, dst in (("docs/09-USAGE.md", "USAGE.md"),
+                             ("docs/03-DATA-MODEL.md", "DATA-MODEL.md"),
+                             ("docs/02-CLI-CONTRACT.md", "CLI-CONTRACT.md")):
+                shutil.copy2(ROOT / src, skill / dst)
+
+            env = dict(os.environ, PYTHONPATH=str(skill), PYTHONIOENCODING="utf-8")
+            proc = subprocess.run([sys.executable, "-m", "aatpy", "install",
+                                   "--to", str(Path(d)), "--name", "agent-auto-test", "--force"],
+                                  cwd=str(skill), env=env, capture_output=True, text=True,
+                                  encoding="utf-8", errors="replace", timeout=300)
+            self.assertEqual(proc.returncode, 0, proc.stderr[-500:])
+            self.assertTrue((skill / "aatpy" / "__init__.py").is_file(),
+                            "原地安装不能把源 aatpy/ 删掉")
+            check = subprocess.run([sys.executable, "-m", "aatpy", "version"], cwd=str(skill),
+                                   env=env, capture_output=True, text=True,
+                                   encoding="utf-8", errors="replace", timeout=120)
+            self.assertEqual(check.returncode, 0, check.stderr[-300:])

@@ -2,6 +2,21 @@
 
 本项目按 [SemVer](https://semver.org/lang/zh-CN/) 打 tag：`0.x` 阶段 **次版本号**用于新能力，**修订号**用于修 bug。
 
+## v0.9.2（2026-12-16）· 原地安装不再删掉自己
+
+公司机更新 0.9.1 时踩到：把新包解压进技能目录后直接跑 `install.cmd`，
+末尾的 `aatpy.cmd install --codebuddy --force` **把技能目录里的 `aatpy/` 删了** →
+`No module named aatpy`。
+
+根因：`install --force` 先 `rmtree(dest/aatpy)` 再 `copytree(src, ...)`；
+「源目录 == 目标目录」（解压到技能目录再装）时，删完 `src` 就没了。
+
+- 新增同路径判定 `_same()`：源=目标时跳过删除+复制（aatpy 包、assets、node、.deps、.venv 五处）
+- 回归测试：原地安装后 `aatpy/__init__.py` 仍在、`aatpy version` 仍能跑
+  （修之前该测试会失败）
+
+662 测试。
+
 ## v0.9.1（2026-12-16）· 修 runId 碰撞（CI 失败根因）
 
 CI 的 `test_bad_auth_state_matrix_both_drivers` 多出 40 条 `browser.action`：

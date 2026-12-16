@@ -510,7 +510,7 @@ test-report/
 - **键名修正（`fingerprint.node` → `fingerprint.python`）**：值语义不变（都是 Python 版本），读取端兼容旧 `node`；**不升 `schemaVersion`**（`results.json` / `plan` 仍为 1）、不双写、不迁移旧 run；外部消费者优先 `python`、缺省回退旧 `node`（仅当未来改值语义/结构时才评估升版）
 - **没有 `migrate` 命令**，也没有证据格式迁移逻辑：升级工具后重跑 `aatpy gen` 刷新 `support/evidence.py` 即可
 
-> 最后核对：v0.9.1 · 2026-12-15 · 对应 aatpy 21 命令 / 661 测试
+> 最后核对：v0.9.2 · 2026-12-15 · 对应 aatpy 21 命令 / 662 测试
 
 ## 覆盖类别（`category`）与 `notCovered`
 
@@ -520,4 +520,4 @@ test-report/
 `notCovered[].what` **写中文也认**（`搜索` / `查询` 匹配 `search`，`分页` 匹配 `paging`，以此类推），
 不要求先查英文词表；`plan lint` 的错误提示会列出可选类别。
 
-> 最后核对：v0.9.1 · 2026-12-15 · 对应 aatpy 21 命令 / 661 测试
+> 最后核对：v0.9.2 · 2026-12-15 · 对应 aatpy 21 命令 / 662 测试
