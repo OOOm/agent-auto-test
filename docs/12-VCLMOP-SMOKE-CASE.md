@@ -79,6 +79,25 @@
 
 **未验证**：0.9.5 的 `shot()` 等待、`log show` 扩充、config 自动写回均只做离线测试，未在真实站点复跑。
 
+## 七、另一用户 0.8.1 变更说明评估（2026-12-16）
+
+> 来源：`agent-auto-test-0.8.1-变更说明.md`（另一用户基于 0.8.0 的本地修复：截图前稳定等待）。
+> 结论：方向与我们的 0.9.5 一致（截图前等待）；有 3 点值得采纳，已进 v0.9.6；其余不照搬。
+
+**已采纳（v0.9.6）**
+- `evidence.shotFullPage`（默认 true → `AAT_SHOT_FULL_PAGE`）：iframe 页面整页截图效果不好时可关。
+- `evidence.shotStabilize`：`off` / `load` / `load+frames`（默认）→ `AAT_SHOT_STABILIZE`；我们 0.9.5 的默认等待（load → iframe → DOM 稳定）作为 `load+frames` 实现。
+- `shotReadyTimeoutMs` 作为 `evidence.shotWaitMs` 的别名（兼容他们配置里的键名）。
+
+**可作旁证（不改代码）**
+- 他们在 iframe 网格页面实测：25 条用例的 24 张白屏截图 → 0 张白屏（平均 7.9 KB → 85 KB），CASE-01 由 A 类失败转为通过，耗时 +14% → 印证「截图前等待」方向有效（我们 0.9.5 的实现覆盖 load + iframe + DOM 稳定，比它多一步）。
+
+**不照搬 / 已不需要**
+- `verify` 禁用词（`networkidle` / `.catch(` / `wait_for_timeout`）与「两套执行器一起改、改完 `gen --force`」——我们一致（0.9.5 就踩过 `networkidle` 被 verify 拦）。
+- 他们「已知问题：report 用 `shutil.rmtree` 清 evidence 会被 safe-delete 拦」——我们的 main 已是「不批量删除、直接覆盖本轮文件」（旧文件留在原地），不复现。
+- 他们的 `_shot_env` 各自写一份 → 我们合成一个 `config.shot_env()` 两套执行器共用；其 iframe 检查读 `contentDocument.readyState`（跨域 iframe 会 catch 跳过）→ 我们走 Playwright `page.frames` 的 `wait_for_load_state("load")`（跨域也适用）。
+- IT 白名单哈希 / 版本号 / 0.8.1 发布包：属他们分支事务，与我们无关。
+
 ## 五、v0.9.3 验证范围
 
 - 新增回归测试覆盖：Node error 形状/ANSI、旧字符串 error triage、`triage --apply` 兼容嵌套 payload、
@@ -87,4 +106,4 @@
 - 本地用真 `@playwright/cli` 0.1.26 + Chrome（系统 Chrome）复现并验证了 #3、#4 的真实 CLI 行为；#8 仅静态/模板验证（无 Windows 机器）。
 - **没有**在用户的测试环境真机复跑；**没有**验证修复后 8 条是否变绿 —— 这需要用户侧网络。
 
-> 最后核对：v0.9.5 · 2026-12-16 · 对应 aatpy 21 命令 / 699 测试
+> 最后核对：v0.9.6 · 2026-12-16 · 对应 aatpy 21 命令 / 700 测试

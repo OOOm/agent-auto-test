@@ -307,6 +307,8 @@ class ShotWaitEnvTest(unittest.TestCase):
             with patch.object(run_cmd.subprocess, "run", side_effect=fake):
                 run_cmd.run(_ctx(d))
             self.assertEqual(seen["env"].get("AAT_SHOT_WAIT_MS"), "1200")
+            self.assertEqual(seen["env"].get("AAT_SHOT_STABILIZE"), "load+frames")
+            self.assertEqual(seen["env"].get("AAT_SHOT_FULL_PAGE"), "true")
 
 
 class FingerprintWriteTest(unittest.TestCase):

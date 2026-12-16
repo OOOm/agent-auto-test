@@ -2,6 +2,21 @@
 
 本项目按 [SemVer](https://semver.org/lang/zh-CN/) 打 tag：`0.x` 阶段 **次版本号**用于新能力，**修订号**用于修 bug。
 
+## v0.9.6（2026-12-16）· 采纳另一用户 0.8.1 的截图等待开关
+
+评估了 `agent-auto-test-0.8.1-变更说明.md`（另一用户基于 0.8.0 的本地修复：截图前稳定等待）。方向与 0.9.5 一致，采纳 3 点：
+
+- **`evidence.shotStabilize`**（`off` / `load` / `load+frames`，默认 `load+frames`）→ `AAT_SHOT_STABILIZE`：
+  `off` 不等；`load` 只等 load；`load+frames`（默认）＝ 0.9.5 的 load → iframe load → DOM 稳定。
+- **`evidence.shotFullPage`**（默认 `true`）→ `AAT_SHOT_FULL_PAGE`：iframe 页面整页截图效果不好时可关。
+- **`shotReadyTimeoutMs` 作为 `evidence.shotWaitMs` 的别名**（兼容他们配置里的键名）。
+- 新增 `config.shot_env()`：两套执行器（pytest / Node）共用一份 env 生成，不各写一套；两个证据模板的 `shot()` 按
+  `AAT_SHOT_STABILIZE` 选策略、`full_page` 读 `AAT_SHOT_FULL_PAGE`。
+- docs/02 配置表、docs/09「截图稳定性」、docs/12 §七（0.8.1 变更说明评估）同步；测试 699 → 700。
+
+不照搬：verify 禁用词做法（已一致）、其「report rmtree 被 safe-delete 拦」known issue（我们 main 已是不批量删除、直接覆盖，不复现）、
+`_shot_env` 各自写一份、iframe 读 `contentDocument.readyState`（跨域会跳过）→ 我们走 Playwright frames + DOM 稳定、IT 白名单/版本属其分支事务。
+
 ## v0.9.5（2026-12-16）· 0.9.3 实测反馈：报告头 / 截图时机 / 诊断 / 配置
 
 来源：用户 `测试过程-卡点慢点Bug总结.md`（会话 `20261216-131840-vclmop查询冒烟`，aatpy 0.9.3）。
