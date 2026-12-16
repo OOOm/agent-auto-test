@@ -149,6 +149,13 @@ def run(ctx):
                         "省略则按 .aat/config.json 的 runner.kind")
     run_id = (requested or "").strip() or _run_id()
     run_dir = root / ".aat" / "runs" / run_id
+    if not requested:
+        # 同一秒 + 同 4 位随机可能撞上已有 run 目录：换一个，别覆盖上一轮结果
+        for _ in range(100):
+            if not run_dir.exists():
+                break
+            run_id = _run_id()
+            run_dir = root / ".aat" / "runs" / run_id
     raw = run_dir / "raw"
     raw.mkdir(parents=True, exist_ok=True)
 

@@ -95,10 +95,19 @@ class Logger:
         self.command = command
         self.argv = list(argv or [])
         self.redact = redact_payload
-        self.run_id = create_run_id()
-        self.file = logs_dir(self.root) / f"{self.run_id}.jsonl"
         self._seq = 0
-        self.file.parent.mkdir(parents=True, exist_ok=True)
+        base = logs_dir(self.root)
+        base.mkdir(parents=True, exist_ok=True)
+        # 同一秒 + 同 4 位随机会撞（CI 上 660 个测试里真出现过一次）。
+        # 日志文件已存在就换一个 runId，绝不复用别人的流。
+        for _ in range(100):
+            run_id = create_run_id()
+            candidate = base / f"{run_id}.jsonl"
+            if not candidate.exists():
+                self.run_id, self.file = run_id, candidate
+                break
+        else:
+            raise RuntimeError("run id 连续碰撞，换个时钟或清一下 .aat/logs")
 
     @property
     def seq(self) -> int:
