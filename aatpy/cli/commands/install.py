@@ -35,7 +35,7 @@ description: 给 Web 页面或业务流程写、跑、修端到端自动化测�
    浏览器会话用 `aatpy do` / `aatpy login` / `aatpy recon`；要批量页面用 `aatpy smoke --pages`；要回归用 `plan → gen → run`。
 3. `plan` 是唯一必须人确认的关；不许自己改 `plan.json` 里的期望值。
 4. 失败必须给证据（截图 / 事件流 / trace），`report --check` 会拒没有证据的失败。
-5. exit 3（环境）与 exit 4（需人工）**停下来问人**，不许自己想办法绕过。
+5. exit 3（环境）与 exit 4（需人工）**停下来问人**，不许自己想办法绕过。（PowerShell 下进程退出码可能被外壳吞成 0：以 stderr 的 `code:` 或 `--json` 的 `error.code` / `exitCode` 为准）
 6. 不许手改 `tests/` 下的生成物（`verify` 会抓到）。
 7. 站点连不上（`env.site-unreachable`）先确认地址/VPN/服务，别改测试去"适配"打不开的页面。
 8. 拿不准的锚点要**带截图问人**，不许自己猜。
@@ -270,6 +270,7 @@ aatpy session adopt --name 查询冒烟    # 把当前目录改名并挪进 sess
 | 页面有弹窗挡住 | `aatpy do dialog dismiss --session <名>`（或 `do dialog accept`） |
 | 会话好像断了（`browser is not open`） | `aatpy do attach --url <url> --session <名>` 重新打开，或 `aatpy do goto <url>`；错误不会丢会话 |
 | 探不到登录后页面 | CLI 驱动：`aatpy recon --url <url> --session <名>`（复用已登录会话）或 `--auth-state auth-state.json`；pytest 驱动：`aatpy recon --url <url> --auth-state auth-state.json`（或 config `browser.authState`；`--session` 仅 CLI；坏/缺文件分别报 `env.auth-state-bad` / `env.auth-state-missing`） |
+| 8 条全红、error 是 `Tearing down "context" exceeded…` / `[safe-delete] …` | 先看断言前截图（断言其实过了）：本机 safe-delete 钩子在 context 关闭时清 trace 临时文件被拦。在 `.aat/config.json` 设 `"runner": {"options": {"tracing": "off"}}`（gen 写进 `playwright.config.ts` 的 `trace: "off"`，pipeline 也不会覆盖）再跑；**别手改 `playwright.config.ts`**（下次 gen 覆盖） |
 | 只想点一下看看 | `aatpy do click "查询" --session <名>` / `do snapshot` / `do shot`，证据落 `.aat/explore/` |
 | 就是要跑一批页面 | `aatpy smoke --pages pages.json`（`[{"title":"派工人员","url":"/#/personManage"}]`） |
 | 没有 plan 但要结果 | 用 `smoke`；它自己生成清单、冻结、跑、出报告 |

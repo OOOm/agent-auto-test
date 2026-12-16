@@ -1,6 +1,6 @@
 {
   "name": "agent-auto-test-skill",
-  "version": "0.9.6",
+  "version": "0.9.7",
   "type": "module",
   "description": "agent-auto-test · Python 版（离线可用，公司机无 Node 场景）",
   "scripts": {

@@ -88,6 +88,46 @@ class GenNodeTest(unittest.TestCase):
             self.assertIn('language: "js"', caught.exception.fix)
 
 
+class NodeTraceConfigTest(unittest.TestCase):
+    """0.9.6 实测：手改 playwright.config.ts 的 trace → 下次 gen 被覆盖；改成 config 里的 runner.options.tracing。"""
+
+    def test_config_ts_default_override_and_invalid(self):
+        self.assertIn('trace: "retain-on-failure"', gen_node.config_ts("http://x"))
+        self.assertIn('trace: "off"', gen_node.config_ts("http://x", None, "off"))
+        self.assertIn('trace: "on"', gen_node.config_ts("http://x", None, "on"))
+        self.assertIn('trace: "retain-on-failure"',
+                      gen_node.config_ts("http://x", None, "bogus"), "非法值回退默认")
+
+    def test_gen_writes_trace_from_runner_options(self):
+        import json
+        import tempfile
+        from aatpy.cli.commands import gen as gen_cmd
+        from aatpy.core.gen import plan_hash
+
+        facts = {"schemaVersion": 1, "page": "index", "url": "http://x/", "anchors": [
+            {"id": "a1", "locator": "getByRole('button', { name: '登录' })", "role": "button",
+             "name": "登录", "stability": "high"}]}
+        plan = {"schemaVersion": 1, "feature": "登录页", "cases": [{
+            "id": "CASE-01", "title": "可见", "steps": [{"action": "goto", "value": "/"}],
+            "assert": {"type": "visible", "anchorId": "a1"}}]}
+        for tracing, want in (("off", 'trace: "off"'), (None, 'trace: "retain-on-failure"')):
+            with tempfile.TemporaryDirectory() as d:
+                root = Path(d)
+                (root / ".aat" / "facts").mkdir(parents=True)
+                (root / ".aat" / "facts" / "index.json").write_text(json.dumps(facts), encoding="utf-8")
+                (root / "plan.json").write_text(json.dumps(plan), encoding="utf-8")
+                (root / ".aat" / "plan.lock.json").write_text(
+                    json.dumps({"schemaVersion": 1, "hash": plan_hash(plan)}), encoding="utf-8")
+                cfg = {"runner": {"kind": "playwright-node"},
+                       "browser": {"driver": "cli", "channel": "chrome"}}
+                if tracing:
+                    cfg["runner"]["options"] = {"tracing": tracing}
+                (root / ".aat" / "config.json").write_text(json.dumps(cfg), encoding="utf-8")
+                gen_cmd.run({"root": root, "flags": {}, "sub": None, "positional": [], "command": "gen"})
+                conf = (root / "playwright.config.ts").read_text(encoding="utf-8")
+                self.assertIn(want, conf, tracing)
+
+
 class NodeFingerprintEnvTest(unittest.TestCase):
     """v0.9.3 实测：报告头 ``环境：- · chrome · playwright-node · Python -`` → Node fingerprint 补 os/baseUrl + 透传截图等待。"""
 

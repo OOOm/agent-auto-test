@@ -227,6 +227,12 @@ def main(argv) -> int:
         return 0
     if cmd == "run-code":
         js = rest[0] if rest else ""
+        if js.startswith("--filename="):
+            # 真 CLI：从文件读 run-code 的 JS（长 JS 走文件，避开 Windows 命令行上限）
+            try:
+                js = Path(js.split("=", 1)[1]).read_text(encoding="utf-8")
+            except OSError as e:
+                _fail(f"Error: cannot read run-code filename: {e}", 2)
         _run_code(state, js)
         _save(state_path, state)
         return 0

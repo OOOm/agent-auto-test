@@ -11,12 +11,42 @@ import json
 import os
 import shlex
 import subprocess
+import tempfile
 from pathlib import Path
 
 from aatpy.core.errors import AatError, env
 from aatpy.core.redact import auth_state_secrets, scrub_text
 
 DEFAULT_CLI = "npx -y @playwright/cli"
+
+# run-code 的 JS 超过这个长度就写临时文件、用 `run-code --filename=` 传。
+# 原因：Windows CreateProcess 命令行上限约 32767 字符；auth-state 大（如 72 KB，
+# 含 sessionStorage）时整段 JS 拼在 argv 里会 WinError 206 —— 曾被误报成「找不到 CLI 命令：node」。
+RUN_CODE_ARGV_MAX = 6000
+
+
+def _parse_run_code_output(out: str):
+    """run-code 的 stdout：CLI 把返回值打成 JSON 字符串（可能夹着日志行）。"""
+    for line in out.splitlines():
+        line = line.strip()
+        if not line or line.startswith("#") or line.startswith("```"):
+            continue
+        try:
+            value = json.loads(line)
+        except Exception:
+            continue
+        if isinstance(value, str):
+            try:
+                return json.loads(value)
+            except Exception:
+                return value
+        return value
+    return None
+
+
+def _cli_arg_too_long(exc: BaseException) -> bool:
+    """Windows 命令行过长（WinError 206）会被 Python 映射成 FileNotFoundError/OSError。"""
+    return getattr(exc, "winerror", None) == 206 or "too long" in str(exc).lower() or "太长" in str(exc)
 
 
 def vendored_cli(node_root: str | None = None) -> list[str] | None:
@@ -61,9 +91,17 @@ class CliDriver:
         try:
             proc = subprocess.run(cmd, capture_output=True, text=True, encoding="utf-8", errors="replace",
                                   timeout=timeout or self.timeout)
-        except FileNotFoundError:
+        except FileNotFoundError as e:
+            if _cli_arg_too_long(e):
+                raise env("CLI 调用参数过长（超过 Windows 命令行长度上限）", code="env.cli-too-long",
+                          fix="run-code 的大段 JS 会自动改走 --filename；仍报这个错请附 .aat/logs/ 日志提 issue")
             raise env(f"找不到 CLI 命令：{cmd[0]}", code="env.cli-missing",
                       fix="确认装了 Node（或随包 node/ 目录完整），也可在 .aat/config.json 写 browser.cli")
+        except OSError as e:
+            if _cli_arg_too_long(e):
+                raise env("CLI 调用参数过长（超过 Windows 命令行长度上限）", code="env.cli-too-long",
+                          fix="run-code 的大段 JS 会自动改走 --filename；仍报这个错请附 .aat/logs/ 日志提 issue")
+            raise
         except subprocess.TimeoutExpired:
             # 安全摘要：只报子命令名。不要把 args 拼进消息——run-code 的 args[1] 是整段
             # JS（可能含 fill 值 / auth-state 内容），open/goto 的 args[1] 可能是带凭据的 URL。
@@ -100,23 +138,27 @@ class CliDriver:
         self._run(command, timeout=30)
 
     def run_code(self, js: str, timeout: int | None = None):
-        """跑一段 `async page => {...}`，返回它的返回值（CLI 会打印成 JSON 字符串）。"""
-        out = self._run("run-code", js, timeout=timeout)
-        for line in out.splitlines():
-            line = line.strip()
-            if not line or line.startswith("#") or line.startswith("```"):
-                continue
+        """跑一段 `async page => {...}`，返回它的返回值（CLI 会打印成 JSON 字符串）。
+
+        超长 JS（> RUN_CODE_ARGV_MAX）走临时文件 + `run-code --filename=`，避开 Windows
+        命令行 ~32K 上限（0.9.6 实测：72 KB auth-state 注入 → WinError 206 → 误报缺 node）。
+        """
+        if len(js) > RUN_CODE_ARGV_MAX:
+            return self._run_code_from_file(js, timeout=timeout)
+        return _parse_run_code_output(self._run("run-code", js, timeout=timeout))
+
+    def _run_code_from_file(self, js: str, timeout: int | None = None):
+        fd, name = tempfile.mkstemp(prefix="aatpy-runcode-", suffix=".js")
+        try:
+            with os.fdopen(fd, "w", encoding="utf-8") as fh:
+                fh.write(js)
+            out = self._run("run-code", f"--filename={name}", timeout=timeout)
+        finally:
             try:
-                value = json.loads(line)
-            except Exception:
-                continue
-            if isinstance(value, str):
-                try:
-                    return json.loads(value)
-                except Exception:
-                    return value
-            return value
-        return None
+                os.unlink(name)
+            except OSError:
+                pass
+        return _parse_run_code_output(out)
 
     def current_url(self, timeout: int = 15) -> str | None:
         """当前页 URL；会话没有打开的页（CLI 报 `is not open`）→ None；其它错误原样抛。"""

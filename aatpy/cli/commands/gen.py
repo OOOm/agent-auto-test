@@ -52,9 +52,11 @@ def run(ctx):
             from aatpy.core.gen_node import config_ts, evidence_ts, plan_files as plan_files_node
             files = plan_files_node(plan, facts, evidence_ts(),
                                     auth_state=bool((config.get("browser") or {}).get("authState")))
+            node_opts = (config.get("runner") or {}).get("options") or {}
             files.append({"path": "playwright.config.ts",
                           "content": config_ts(config.get("baseUrl") or "http://127.0.0.1:4173",
-                                               auth_state=(config.get("browser") or {}).get("authState")),
+                                               auth_state=(config.get("browser") or {}).get("authState"),
+                                               tracing=node_opts.get("tracing") or node_opts.get("trace")),
                           "generated": True})
         else:
             files = plan_files(plan, facts)

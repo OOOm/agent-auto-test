@@ -98,6 +98,24 @@
 - 他们的 `_shot_env` 各自写一份 → 我们合成一个 `config.shot_env()` 两套执行器共用；其 iframe 检查读 `contentDocument.readyState`（跨域 iframe 会 catch 跳过）→ 我们走 Playwright `page.frames` 的 `wait_for_load_state("load")`（跨域也适用）。
 - IT 白名单哈希 / 版本号 / 0.8.1 发布包：属他们分支事务，与我们无关。
 
+## 八、0.9.6 复测反馈（2026-12-16 第三轮 vclmop 查询冒烟）
+
+> 来源：用户 14:51 发来的「工具 bug（可复现，建议报维护者）」「环境/外部冲突」「慢点」「流程性卡点」「下次避坑建议」截图（aatpy 0.9.6 离线包）。
+> **关键发现**：把生成 `playwright.config.ts` 的 `trace: 'retain-on-failure'` 改成 `'off'` → 直接 `aatpy run` → **8/8 全绿、43 秒**（关 trace 前 451 秒、8 条全红）。红的原因是 safe-delete 守卫在 context 关闭时清 trace 临时文件被拦（`Tearing down "context" exceeded the test timeout of 30000ms` / `[safe-delete][SAFE_DELETE_BULK_CONFIRM_REQUIRED] count:500 threshold:500`）——断言其实都过了。
+
+| # | 反馈 | 处置（v0.9.7） |
+|---|---|---|
+| 1 | 72 KB auth-state 注入：整段 JS 拼进 argv → WinError 206 → 误报 `env.cli-missing: 找不到 CLI 命令：node`，recon 不可用 | `run-code` 的 JS > 6000 字符自动写临时文件 + `--filename=`；WinError 206 单独映射 `env.cli-too-long`（不再冒充缺 node） |
+| 2 | `log show <runId>` 报 `content.run-not-found`：results.json 的 runId 与日志文件名不一致 | `run` 的 runId 直接用本次命令的审计 runId（无 logger 才自生成）→ 同名日志存在；`--run <显式 id>` 仍以显式为准 |
+| 3 | PowerShell 下 `aatpy.cmd` 退出码被吞成 0 | `--json` 错误输出新增 `exitCode`；文档写明看 stderr `code:` / JSON `error.code`+`exitCode`，别信 PowerShell exitCode |
+| 4 | 手改 `playwright.config.ts` 的 `trace: 'off'` 会被 gen 覆盖 | `runner.options.tracing` 对 Node 也生效（gen 写 `use.trace`）；设 `"off"` 后 `pipeline` 也不会覆盖；triage 的 `teardown-timeout` 提示里也写了这个开关 |
+| 5 | 「大 auth-state 两难：没有工具级开关只给 run 不给 recon 用」 | 修 #1 后 recon 注入大 state 也能走（JS 走文件）；文档另给 recon 的替代（同会话 `do goto`/`do snapshot`） |
+| 6 | 慢点：首轮 451 s（teardown 超时）；关 trace 后 43 s | #4 之后设 `runner.options.tracing: "off"` 即可；每个浏览器动作起一个 node 进程属 CLI 架构（建议批处理合并，用户已做） |
+| 7 | `plan draft` 后 coverage 要手工补 | 设计使然（`plan lint` 要求五类覆盖或写 `notCovered`），不改 |
+| 8 | `triage` 把 teardown 红列为「8 条待定性」 | 0.9.5 已有 `teardown-timeout` 规则 → C 候选（0.8）；仍需人工 `decide`（设计） |
+
+**未验证**：v0.9.7 的改动都只有离线测试（大 state 走 `--filename`、runId 对齐、`runner.options.tracing`、`exitCode` JSON），未在真实 Windows/测试环境复跑。
+
 ## 五、v0.9.3 验证范围
 
 - 新增回归测试覆盖：Node error 形状/ANSI、旧字符串 error triage、`triage --apply` 兼容嵌套 payload、
@@ -106,4 +124,4 @@
 - 本地用真 `@playwright/cli` 0.1.26 + Chrome（系统 Chrome）复现并验证了 #3、#4 的真实 CLI 行为；#8 仅静态/模板验证（无 Windows 机器）。
 - **没有**在用户的测试环境真机复跑；**没有**验证修复后 8 条是否变绿 —— 这需要用户侧网络。
 
-> 最后核对：v0.9.6 · 2026-12-16 · 对应 aatpy 21 命令 / 700 测试
+> 最后核对：v0.9.7 · 2026-12-16 · 对应 aatpy 21 命令 / 707 测试

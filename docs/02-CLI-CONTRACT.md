@@ -67,8 +67,9 @@ $ echo $?
 | 项 | 约定 |
 |---|---|
 | 输出 | 默认人读文本；`--json` 时 **stdout 只有一行 JSON**。诊断信息一律 stderr，不污染 JSON |
-| 错误输出 | stderr：`<code>: <message>` + `修复：<fix>`；同时若带 `--json`，stdout 再输出一行 `{"error":{"code","message","fix"}}` |
+| 错误输出 | stderr：`<code>: <message>` + `修复：<fix>`；同时若带 `--json`，stdout 再输出一行 `{"error":{"code","message","fix"},"exitCode":N}`（`exitCode` 是 v0.9.7 加的：PowerShell 等外壳可能把进程退出码吞成 0，读 JSON 更可靠） |
 | 退出码 | `0` 成功 / `1` 内容不达标（含 `internal.*`）/ `2` 用法错误 / `3` 环境不满足 / `4` 需人工介入（`login` 的 `human.captcha-required` / `human.login-timeout` 会产出） |
+| 退出码被外壳吞了？ | 0.9.6 实测：PowerShell 的 `& aatpy.cmd ...` 有时让调用方拿到 `exitCode 0`（`human.captcha-required` / `env.cli-missing` 都是）。可靠判断：stderr 的 `code:`，或 `--json` 的 `error.code` / `exitCode`（v0.9.7 起）。`aatpy.cmd` 自己用 `goto` + 块外 `exit /b %errorlevel%`（0.9.3 已修），问题在更外层的 PowerShell 包装 |
 | 工作目录 | 默认当前目录；`--cwd <dir>` 指定项目根。**不向上搜索**，子目录里跑就是子目录 |
 | 参数 | 全局只有 `--json` `--cwd` `--no-log` `--help`；其余按上表白名单，未知即 exit 2 |
 | 无参数 | 打印帮助到 stdout，退出码 `2`（带 `--help` 时 `0`）。注意：这种情况下即使写了 `--json` 也是文本 |
@@ -106,7 +107,7 @@ $ echo $?
 | `browser.channel` | `recon` / `run` / `plan fill`（标注图） | `chrome` | 没有 Chrome 时改 `msedge` |
 | `browser.authState` | `login` 默认保存路径 / `gen`（Node 执行器）/ `recon`（两驱动） | 无 | 未给 `--save` 时用作保存路径；`gen` 用它生成 auth 辅助文件；`recon` 无 `--auth-state` 时用它注入登录态（相对路径按项目根；显式 flag 优先；缺省/`null`/空串/纯空白=未配置；非字符串 → `content.config-bad`；不自动探测默认文件） |
 | `runner.testDir` | `run` | `tests` | 用例目录 |
-| `runner.options.tracing` | `run`（pytest） | 无 | 非空时加 `--tracing=<值>`（`on` / `retain-on-failure` / `off`） |
+| `runner.options.tracing` | `run`（pytest）/ `gen`（Node 执行器写 `playwright.config.ts` 的 `use.trace`） | 无（Node 缺省 `retain-on-failure`） | pytest：非空时加 `--tracing=<值>`；Node：`off` / `on` / `retain-on-failure` / `on-first-retry` / `on-all-retries` / `retain-on-first-failure`（非法值回退 `retain-on-failure`）。**本机 safe-delete 钩子与 trace 清理打架时设 `"off"`**——写在 config 里，gen/pipeline 不会像手改 `playwright.config.ts` 那样覆盖掉 |
 | `runner.options.trace` | `run`（pytest） | 无 | 旧键，仍生效（stderr 一行 warning 提醒改成 `tracing`） |
 | `report.outDir` | `report` | `test-report` | 报告目录（返回的 `path` 跟着变） |
 | `guards.maxP0` | `plan lint` | 8 | 冒烟上限 |
@@ -445,6 +446,7 @@ aatpy log decisions [--kind <kind>] [--json]
 - `list`：`{"runs": [{"runId","command","startedAt","exitCode","events","incomplete","browserSessionId","browserSession","browserActions","humanInterventions"}]}`（人读只显示最后 15 条；有浏览器事件的运行在行尾附 `session=<id> actions=N human=M`）
 - `--session <名字|browserSessionId>`：只对 `list` 生效，按 `browserSessionId == 值 or browserSession == 值` 过滤；不给值 → `usage.bad-value`；无匹配 → 空列表（exit 0）；其它子命令忽略 `--session` 不报错
 - `show`：`log show <run-id>` 或 `log show --run <run-id>`；`{"runId","events": [...]}`，事件按 `seq` 顺序；人读渲染补充 `action` / `target` / `kind` / `phase` / `mode` / `browserSessionId` 摘要
+- `run` 的 `results.json` runId 与本次命令的审计 runId **一致**（v0.9.7）：直接 `log show <runId>` 就能看到事件 + results；`--run <显式 id>` 时以显式 id 为准（日志仍按命令 runId 记）
 - `show` 对 `run` 的 run-id 还会附带 `"results"`：`{"summary", "cases":[{id,title,status,durationMs,error?}], "collectError"?, "setup"?}`（v0.9.5；读 `.aat/runs/<run-id>/results.json`）。人读渲染在事件后面列「运行结果」+每条用例的 `error` 首行（截 300 字）——失败诊断不必再手工解析 results.json；要看原始报告/事件流/trace 仍去 `raw/`、`test-results/` 与 `aatpy replay --list`
 - `decisions`：读 `.aat/decisions/*.json`，输出 `decisionId/kind/createdAt/payload/rationale`
 - 旧日志（无浏览器字段）仍可读：`browserSessionId` / `browserSession` 为 `null`，计数为 0
@@ -662,7 +664,7 @@ aatpy status [--json]
 | `content.generic` | 1 | `content()` 的默认码 |
 | `env.python-too-old` | 3 | `aatpy/__main__.py`（< 3.10） |
 | `env.playwright-missing` / `browser-launch` | 3 | `recon`（pytest 驱动；导入失败 / launch / `add_init_script` / `new_page` / `goto` / `collect` / `shot` / `close`；有 auth-state 时失败写 `state-apply` 或对应动作 `ok:false`；不写 `.aat/facts/<page>.json`（`shot` 已成功后 `close` 失败可能留下 `<page>.png`；`shot` 自身失败也可能留部分 PNG，未实测）；`new_context` 拒绝走 `env.auth-state-bad`） |
-| `env.cli-missing` / `env.cli-timeout` / `env.cli-failed` | 3 | `CliDriver`（`do` / `login` / `recon` 的 CLI 路径）；超时只报子命令名（参数已省略）；`state-apply` 中 `addCookies`/`addInitScript` 只保留步骤摘要（`open`/`goto` 为清洗后的 URL/错误）；错误文本清洗 URL/凭据（含 fragment 与无 scheme 片段） |
+| `env.cli-missing` / `env.cli-timeout` / `env.cli-failed` / `env.cli-too-long` | 3 | `CliDriver`（`do` / `login` / `recon` 的 CLI 路径）；`env.cli-too-long` = 调用参数超 Windows 命令行上限（WinError 206；v0.9.7 起不再误报 `env.cli-missing`，且超长 `run-code` JS 自动改走 `--filename` 临时文件）；超时只报子命令名（参数已省略）；`state-apply` 中 `addCookies`/`addInitScript` 只保留步骤摘要（`open`/`goto` 为清洗后的 URL/错误）；错误文本清洗 URL/凭据（含 fragment 与无 scheme 片段） |
 | `env.auth-state-missing` | 3 | `recon --auth-state` / `browser.authState` 文件不存在（含断链 symlink；cli/pytest）；消息/fix 保持既有；写 `state-apply` `ok:false`、不写任何 facts（JSON/PNG） |
 | `env.auth-state-bad` | 3 | `recon --auth-state` / `browser.authState` 存在但非普通文件/不可读/空或非 UTF-8/非法 JSON/顶层非对象/schema 非法/无可注入条目（cli/pytest）；只报 `target` + 固定安全 reason；写 `state-apply` `ok:false`、不写任何 facts（JSON/PNG）；CLI 坏文件此前未定义（可能 `internal.unexpected`/裸崩/目录误判 missing/CLI 注入失败），现显式统一为本码（缺失仍为 `env.auth-state-missing`） |
 | `env.browser-not-open` | 3 | `do attach`（无 `--url`）、`login` 续跑 / `--save-only` |
@@ -692,4 +694,4 @@ aatpy status [--json]
 9. **页面文本与执行期原始证据边界（N7 已收窄：N7-A 已修 + N7-B 保留；Owner-Agent 已接受，不豁免 R10）**：**N7-A 已洗**新 run `results.json` 的 `cases[].shotIndex[].label`（`run` 写盘前）、`report` 的 `summary.md`/`report.html` 标签（旧 dirty results 也覆盖）、复制后的 `test-report/evidence/shots/index.jsonl` 标签（旧 run 再洗；**JSON 语法坏行/非对象行/`label` 非字符串或缺失行跳过（B2）**；合法行保留其余字段；当前 run 无源 index 时旧归档 index 不自动清理（O3））；N7-A 的 URL/已知凭据清洗遵循 old-main（完整/绝对 URL 与 fill/已知值整段；相对/嵌套 URL 片段按 N8 ①/③ residual）。**N7-B 仍保留原文**：页面正文、path 段、`raw/`、`test-results/`、`trace.zip`、PNG、源 `shots/index.jsonl`、旧 `results.json`/旧 `.aat`、Node 原始 events、plan/smoke 输入及生成 `tests/` 标签；`report` 只再洗复制 events（old-main URL 规则）、summary/HTML、labels/evidence index；不迁移旧 `.aat`；`.aat/` 与 `test-report/` 外发前自审
 10. **安全扫尾（N8；final fallback：①/③ 降级 accepted residual；②/④/⑤ 保留 accepted residual）**：**① residual（old-main）**：自由文本/相对 URL（`/path?token=...`、`?token=...`、`#/route?...`、`//u:p@host/...`、裸 `path?token=...`）不自动结构遮罩（`redact_text` 仅 `https?://`；`do` click/fill/press 仅 `"://"` 提取 `url_secrets`）；**③ residual（old-main）**：嵌套 `next=`/`redirect=` 内层 userinfo/token 不递归；嵌套 scheme-less/裸 userinfo、混合编码内层 path、顶层 percent-encoded userinfo、`goto alice:secret@host/...` username 部分保留（O7）。**R1–R10 old-main 恢复**：fill/结构 known 值整段 `***`、完整/绝对 URL known 整段、R7 host/phone、R1–R9 保持；**不宣称 ①/③ 已修/“任意 URL 形态”/“应洗面 0”**。② `<3` 短值不全局替换（完整 URL 敏感参数仍结构遮罩）；④ 旧 `.aat/logs`/旧 run 不迁移（读取/复制再脱敏）；⑤ `baseUrl` 运行期透传（输出/audit/report/doctor 脱敏保持）；详见 [`docs/06-ROADMAP.md`](06-ROADMAP.md) N8；N9 不重开
 
-> 最后核对：v0.9.6 · 2026-12-16 · 对应 aatpy 21 命令 / 700 测试
+> 最后核对：v0.9.7 · 2026-12-16 · 对应 aatpy 21 命令 / 707 测试
