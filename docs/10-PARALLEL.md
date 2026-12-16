@@ -1,9 +1,9 @@
 # 10 · 并行与多会话（需求）
 
-> 状态：**已实现**（v0.8.0 起可用；v0.9.0 起与「浏览器会话」明确区分），跟踪：[#55](https://github.com/OOOm/agent-auto-test/issues/55)
+> 状态：**已实现**（v0.8.0 起可用；v0.9.1 起与「浏览器会话」明确区分），跟踪：[#55](https://github.com/OOOm/agent-auto-test/issues/55)
 > 目标读者：决定"要不要开新会话"的人；以及将来维护它的人。
 >
-> ⚠️ 先分清两种「会话」（v0.9.0）：
+> ⚠️ 先分清两种「会话」（v0.9.1）：
 > - **工作目录会话**（本篇）：`aatpy session new/adopt`，一次任务一个目录，解决"文件互相覆盖"。
 > - **浏览器会话**：`--session <名>` / `browser.cliSession`（默认 `default`），解决"跨命令续用同一个浏览器"（`do`/`login`/`recon` 共用；成功失败都不隐式 close，收尾 `aatpy do close`）。
 > 两者互不影响：一个工作目录会话里可以有多个命名浏览器会话（例如 `login` 与 `smoke` 各一个）。
@@ -147,7 +147,7 @@ aatpy session new --name 订单冒烟
 再补工程级互斥锁：工程被占用时拒绝并发写 + 锁过期自愈 + 审计事件。
 **当前不做**：没有这个需求，而且"一个会话一个目录"已经覆盖了并发场景。
 
-## 9. 浏览器会话（v0.9.0 起，与工作目录会话分开）
+## 9. 浏览器会话（v0.9.1 起，与工作目录会话分开）
 
 | 项 | 工作目录会话 | 浏览器会话 |
 |---|---|---|
@@ -178,4 +178,4 @@ aatpy session new --name 订单冒烟
 | 测试 | `tests-py/test_session.py`（建目录、命名归一、已存在、`--dir` 非目录、提示、schema、adopt） |
 | 浏览器会话 | 见 [`docs/02-CLI-CONTRACT.md`](02-CLI-CONTRACT.md) 的 `do` / `login` / `recon`；`browserSessionId = bs- + sha256(会话名)[:12]` 写入 `.aat/logs/<runId>.jsonl` |
 
-> 最后核对：v0.9.0 · 2026-12-15 · 对应 aatpy 21 命令 / 661 测试
+> 最后核对：v0.9.1 · 2026-12-15 · 对应 aatpy 21 命令 / 661 测试

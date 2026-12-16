@@ -7,7 +7,7 @@
 命令负责：登录与会话 · 探查 · 渲染用例 · 执行 · 归因初判 · 出报告 · 记日志
 ```
 
-- 当前版本 **v0.9.0**（`python3 -m aatpy version`），变更见 [`CHANGELOG.md`](CHANGELOG.md)
+- 当前版本 **v0.9.1**（`python3 -m aatpy version`），变更见 [`CHANGELOG.md`](CHANGELOG.md)
 - 唯一实现是 **`aatpy/`**（Python 3.10+）；21 个命令全部已实现，661 项 unittest 全绿，26 个测试文件
 - 第一次用看 [`docs/09-USAGE.md`](docs/09-USAGE.md)；要改工具看 [`docs/08-IMPLEMENTATION.md`](docs/08-IMPLEMENTATION.md)
 
@@ -195,8 +195,8 @@ agent-auto-test/
 | [`docs/08-IMPLEMENTATION.md`](docs/08-IMPLEMENTATION.md) | 真实目录树、模块职责、一次命令的数据流、测试策略、加命令步骤 |
 | [`docs/09-USAGE.md`](docs/09-USAGE.md) | 使用说明：登录/验证码、会话、弹窗、怎么说、会拿到什么 |
 | [`docs/10-PARALLEL.md`](docs/10-PARALLEL.md) | 工作目录会话 vs 浏览器会话；多会话并行 |
-| [`docs/11-FIELD-FEEDBACK.md`](docs/11-FIELD-FEEDBACK.md) | 公司机实测反馈与处置状态（v0.9.0 更新） |
+| [`docs/11-FIELD-FEEDBACK.md`](docs/11-FIELD-FEEDBACK.md) | 公司机实测反馈与处置状态（v0.9.1 更新） |
 | [`CHANGELOG.md`](CHANGELOG.md) | 版本变更（历史与新栈相关的记录都在这里） |
 | [`DELIVERY-PROFILE.md`](DELIVERY-PROFILE.md) | 交付/CI 事实与规则 |
 
-> 最后核对：v0.9.0 · 2026-12-15 · 对应 aatpy 21 命令 / 661 测试
+> 最后核对：v0.9.1 · 2026-12-15 · 对应 aatpy 21 命令 / 661 测试

@@ -2,7 +2,7 @@
 
 文档先行，实现分级。每一级都写**可执行的验收命令**，验收不过就不算完成——避免"看起来做完了"。
 
-当前版本 **v0.9.0**：21 个命令全部已实现，661 项 unittest 全绿（26 个测试文件），唯一实现是 `aatpy/`（Python 3.10+）。
+当前版本 **v0.9.1**：21 个命令全部已实现，661 项 unittest 全绿（26 个测试文件），唯一实现是 `aatpy/`（Python 3.10+）。
 本文件只写**现在真实的状态**；历史演进（含旧栈时期）看 [`CHANGELOG.md`](../CHANGELOG.md)。
 
 ## 分级与状态
@@ -159,7 +159,7 @@ python3 -m aatpy pipeline --check         # 有失败或闸门问题 → exit 1
 
 | ID | 项 | 完成记录 |
 |---|---|---|
-| G5 | `docs/assets/**` 架构图与 `tools/render_arch.py` 过期 | 2026-12-15 ATO-2026-004（#98/#99）完成：重写 `render_arch.py` 并重生成 4 个 assets（v0.9.0 / 21 命令 / 26 个测试文件；004 当时 649 项）；五层/真实边界、命令数据流、阶段 0 + 八阶段（doctor → ingest → [login 2.5] → recon → plan → gen → run → triage → report，顺序与 `docs/01` 一致）/4 类硬停与 `docs/00/01/02/08` 同源；当前 G5 说明已同步；历史记录（`docs/11`、旧 CHANGELOG）不改；详见 CHANGELOG ATO-2026-004；当前计数随 ATO-2026-007 同步为 661 测试 / 26 文件（G5 记录保留历史完成事实）。 |
+| G5 | `docs/assets/**` 架构图与 `tools/render_arch.py` 过期 | 2026-12-15 ATO-2026-004（#98/#99）完成：重写 `render_arch.py` 并重生成 4 个 assets（v0.9.1 / 21 命令 / 26 个测试文件；004 当时 649 项）；五层/真实边界、命令数据流、阶段 0 + 八阶段（doctor → ingest → [login 2.5] → recon → plan → gen → run → triage → report，顺序与 `docs/01` 一致）/4 类硬停与 `docs/00/01/02/08` 同源；当前 G5 说明已同步；历史记录（`docs/11`、旧 CHANGELOG）不改；详见 CHANGELOG ATO-2026-004；当前计数随 ATO-2026-007 同步为 661 测试 / 26 文件（G5 记录保留历史完成事实）。 |
 | R3b | 离线 Python 栈 wheels | 2026-12-15 ATO-2026-007（#107/#108）完成：`tools/build-offline-bundle.py` 对 `requirements-pytest.txt` 按目标 platform/python 下载 13 包闭包 wheels（含显式 `WINDOWS_ONLY` colorama，不受空 requirements 门控）；空 `requirements.txt` 跳过 pip；包根生成可选 `install-python.cmd`（`--no-index --find-links wheels`、`.venv` 优先/`.deps` 回退、临时 pytest 项目 `doctor --json`、整文件重写 `aatpy-mode.cmd`、客户端存在时 `install --force` 刷新注册；pip 失败 exit 1/doctor 失败 exit 3 不改 mode/注册）；默认 `install.cmd` Node 逻辑/token 不变；`check_dist`/`check_install` `REQUIRED` 10 + `REQUIRED_WHEELS` 13 复用 + `--no-node` 仅 `check_dist` + skill 不含 install-python/wheels；`INSTALL_ASSET_MAP` install 7/skill 7/zip=dist=bundle 10；README/docs/02/05/08/09/SKILL/IT/README-offline 同步；真实 `--no-node` 构建 + `check_dist`（zip 42.85 MB / 13 wheels / sha256 见 EVIDENCE，构建后已清理 dist/.cache）；**T14 residual（未真机，不写 Windows 已验证）**：full（含 Node）构建、`check_install` 真 full zip、Windows 10/11 默认 install.cmd、install-python 两序、Python doctor 7 探针、pytest run/smoke、Chrome/Edge、greenlet/Device Guard/IT 白名单、`.deps` 回退、包体积/版本匹配、baseUrl+pytest、GBK 控制台、失败路径；owner Human Owner/DEV-01，trigger 有 Windows 目标机或可用 Node 构建机时；版本 0.9.0；无 tag/Release。 |
 | #1 | 指纹键名 | 2026-12-15 ATO-2026-005（#101/#102）完成：`runner.fingerprint()` 新写 `python`（值等于 `sys.version.split()[0]`），新结果不含 `node`；`report` / `report_html` 共用 `python_version(run)` 按 `python → 旧 node → -` 回退读取，旧 run 原样可读；`results.json` / `plan` 的 `schemaVersion` 保持 1；不双写、不迁移；docs/03/05、tests、CHANGELOG 同步。 |
 | N6 | 漂移检查的语义覆盖 | 2026-12-15 ATO-2026-005（#101/#102）完成：`tools/check_drift.py` 新增唯一 `INSTALL_ASSET_MAP`（install 7 / SKILL 声称 7 / zip=dist=bundle 9；`check_dist.REQUIRED` 补齐 DATA-MODEL.md / CLI-CONTRACT.md / IT-WHITELIST.md 至 9）；**2026-12-15 ATO-2026-007 更新：`install-python.cmd` 仅入 zip/dist/bundle → zip=dist=bundle 10，install/skill 保持 7；`check_dist`/`check_install` `REQUIRED` 10（+install-python.cmd）且 `check_install` 复用 `REQUIRED_WHEELS` 13 包；build AST 含 `install-python.cmd` 字面量**；`run --driver` 完整静态契约（`node|pytest`/默认 `runner.kind`/显式覆盖/只选执行器不重新生成/非法或无值 `usage.bad-value`）与 `recon --driver` 合法值/默认/usage 静态绑定（**recon 非法值行为未改、错误码表不承诺**）；N10 旧文案否定；变异测试覆盖。**边界**：不含参数表重构（旧 #5 = 现欠账 #4 保留）、生成图过期检查（004 DECISION-002 仍走 renderer 重跑 + 视觉证据）、重型行为框架。 |
@@ -181,4 +181,4 @@ python3 -m aatpy pipeline --check         # 有失败或闸门问题 → exit 1
 
 `python3 -m aatpy version` 输出的 `implemented` 列表是"当前真正可用的命令"的唯一来源——文档里写了、这里没有，就是文档错了。
 
-> 最后核对：v0.9.0 · 2026-12-15 · 对应 aatpy 21 命令 / 661 测试
+> 最后核对：v0.9.1 · 2026-12-15 · 对应 aatpy 21 命令 / 661 测试

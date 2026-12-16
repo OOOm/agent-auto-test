@@ -2,6 +2,22 @@
 
 本项目按 [SemVer](https://semver.org/lang/zh-CN/) 打 tag：`0.x` 阶段 **次版本号**用于新能力，**修订号**用于修 bug。
 
+## v0.9.1（2026-12-16）· 修 runId 碰撞（CI 失败根因）
+
+CI 的 `test_bad_auth_state_matrix_both_drivers` 多出 40 条 `browser.action`：
+
+- `runId` 是 `秒级时间戳 + 4 位随机`；同一秒内相同后缀会**复用同一个审计日志文件**
+- 上一轮的 `browser.action` 全留在里面 → 断言看到 41 条而不是 1 条
+- 本地跑得慢没撞上；CI 660 个测试 14 秒跑完，撞上了
+
+修：
+
+- `audit.Logger`：生成 runId 时若日志文件已存在就换一个（最多 100 次）
+- `run`：`.aat/runs/<id>` 已存在也换，不覆盖上一轮结果
+- 回归测试：强制 `create_run_id` 返回同一个值，断言第二次拿到不同的文件
+
+仓库里其它内容与 v0.9.0 相同。661 测试全绿。
+
 ## v0.9.0（2026-12-14）· #92 公司机剩余项：会话 / 登录 / 审计 / 断言 / doctor / 漂移
 
 对应 `OOOm/agent-auto-test#92`「五、待办」剩余 P0/P1/P2 与「四、共同问题」四项设计方向。**v0.9.0 已发布**（tag + GitHub Release + 离线包，发布由 Human Owner 决定）。
