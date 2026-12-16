@@ -84,7 +84,7 @@ python3 tools/check_labels.py    # 标签自检（gh 未登录时跳过）
 python3 -m aatpy version         # 0.9.0 / 21 个命令
 ```
 
-## 探索加速（v0.9.13 / #140）
+## 探索加速（v0.9.12 / #140）
 
 - **批量 recon（O1）**：`aatpy recon --from-pages pages.json [--only-text "查询,新增"]` 一次串行探查多页（`pages.json` 为数组或 `{"pages":[...]}`，兼容 `smoke --pages` 的 `url`/`title`/`targets`/`needsRecon` 只读字段）；相对 URL 用 `baseUrl`；重名 fail-fast；`needsRecon:false` 跳过；整批一个 `browser.session`、auth 只加载一次；输出 `pages[]`/`summary`/`errors[]`；成功/全跳过 exit 0，任一失败 exit 3 且 `--json` 仍输出 aggregate；失败/跳过不写不覆盖旧 facts；单 `--url` 旧行为/输出/facts 不变。
 - **锚点按文案过滤（O2）**：`--only-text`（`,`/`，`；空白归一、拉丁 casefold、CJK 原样、OR）或页面 `targets`（CLI 显式覆盖）；dedupe 后按 anchor `name`（截 40 字）子串匹配，保留原 ID/顺序/空号；facts 增加 `filter{targets,before,kept,dropped,source}` 与必要 `warnings`（0 匹配写 0 锚点 facts + `filter-no-match` + exit 0；>10 只 warning 不截断）；**没有 `--targets` CLI**；targets 脱敏入库、不进 audit/log（`--only-text` argv 打码）。

@@ -443,7 +443,7 @@ aatpy recon (--url <url> [--name <page>] | --from-pages <file>) [--only-text <�
 
 锚点 id 规则 `anchor-<page-slug>-<n>`（`page` 由 `--name` 或 URL 的 **hash 路由 / path 末段** 归一：userinfo、query、fragment 内 query 不参与；两者都没有时取 host[:port]；显式 `--name` 若写成 URL 也按同规则；非字母数字换成 `-`）。`--driver` 临时覆盖 `browser.driver`。
 
-### 批量探查 `--from-pages`（O1，v0.9.13 起）
+### 批量探查 `--from-pages`（O1，v0.9.12 / #140 起）
 
 - **输入**：`--from-pages <file>`（相对项目根）；文件为页面数组，或 `{"pages":[...]}`（兼容 `smoke --pages` 与只读字段 `title`/`targets`/`needsRecon`；未知字段忽略）。每项必须是对象，`url` 或 `href` 至少一个非空字符串（同时存在时 `url` 优先）；任一非法条目 → `content.no-pages`（不静默跳过）。根为空/无页面 → `content.no-pages`；文件缺失/不可读/非 UTF-8/坏 JSON/形状错 → `content.pages-missing`（消息不打印 JSON 原文）。
 - **互斥/用法**：`--url` 与 `--from-pages` 互斥；`--name` 仅单页 `--url`；`--from-pages` 无值/空/纯空白、`--only-text` 无值/空/全分隔符 → `usage.bad-value`；两者都缺 → `usage.missing-arg`（`缺 --url（或用 --from-pages <文件>）`）；**`--targets` 不是 CLI 参数**（`usage.unknown-flag`）。
@@ -471,7 +471,7 @@ aatpy recon (--url <url> [--name <page>] | --from-pages <file>) [--only-text <�
   - **session/auth**：有执行页时整批恰一次 `browser.session`，auth 校验/文件加载一次；CLI 每页 `state-apply`/`open`/`goto` 且 **keep-open**（不 close）；pytest 每页自开自闭 + `close`；跳过页无动作；**不新增事件/动作**（21/11/9/6 不变）。
   - **脱敏**：页 URL 在输出/facts/audit/错误中经 `redact_url`；错误文本按页 URL/`baseUrl`/auth 值清洗；pytest 无 auth 的 `open`/`collect` action `target` 也用 `redact_url`；`--no-log` 不建日志、facts `runId=null`。单 `--url` 的旧输出/JSON/render/facts/退出码/audit 顺序/默认页名/0 节点重试/auth 语义**不变**。
 
-### 锚点按文案过滤 `--only-text` / 页面 `targets`（O2，v0.9.13 起）
+### 锚点按文案过滤 `--only-text` / 页面 `targets`（O2，v0.9.12 / #140 起）
 
 - **`--only-text <文案,...>`**：按 ASCII/全角逗号（`,`/`，`）分割；每项 trim、内部空白归一、拉丁 `casefold`、CJK 原样；OR 语义；空/全分隔符 → `usage.bad-value`；**不新增 `--targets` CLI**。
 - **时机/匹配**：在 `dedupe` 之后按 anchor `name`（截 40 字）归一化子串匹配；**不改 ID、不重排、不补空号**（保留原 `anchor-<page>-<n>`）；不硬截断（>10 保留全部，仅 warning）。
@@ -480,7 +480,7 @@ aatpy recon (--url <url> [--name <page>] | --from-pages <file>) [--only-text <�
 - **安全**：`filter.targets` 以 `redact_text` 脱敏后入库；targets 不写 audit/log（`--only-text` 值在 `command.start.argv` 打码为 `***`）；`--no-log` 同样成立；`002` 矩阵覆盖（无新泄漏面；相对 URL/嵌套 URL 仍按 N8 ①/③ residual）。
 - **消费者**：`plan`/`gen` 只看到保留锚点；旧 plan 引用被过滤掉的锚点 → `anchor.unknown`（重新 recon 或不加过滤）。
 
-错误码：`usage.missing-arg`（缺 `--url`/`--from-pages`）、`usage.bad-value`（`--session` 非法、`--auth-state` 无值/空、`--from-pages`/`--only-text` 无值/空、`--url` 与 `--from-pages` 互斥、`--name` 配 `--from-pages`、批量相对 URL 无/坏 `baseUrl`、页名重复、页 `name`/`targets` 非法）、`content.config-bad`（`browser.cliSession` 非法，或 `browser.authState` 非字符串）、`env.playwright-missing`（含 pytest auth-state 导入失败）、`env.browser-launch`、`env.auth-state-missing`、`env.auth-state-bad`、`env.cli-failed`（错误文本已清洗 URL/凭据与无 scheme 片段；`state-apply` 中 `addCookies`/`addInitScript` 只保留步骤摘要、`open`/`goto` 为清洗后的 URL/错误）、`env.cli-missing` / `env.cli-timeout`（超时只报子命令名）。
+错误码：`usage.missing-arg`（缺 `--url`/`--from-pages`）、`usage.bad-value`（`--session` 非法、`--auth-state` 无值/空、`--from-pages`/`--only-text` 无值/空、`--url` 与 `--from-pages` 互斥、`--name` 配 `--from-pages`、批量相对 URL 无/坏 `baseUrl`、页名重复、页 `name`/`targets` 非法）、`content.config-bad`（`browser.cliSession` 非法，或 `browser.authState` 非字符串）、`content.pages-missing`（`--from-pages` 文件缺失/不可读/非 UTF-8/坏 JSON/根形状错）、`content.no-pages`（清单为空/含非法条目）、`env.playwright-missing`（含 pytest auth-state 导入失败）、`env.browser-launch`、`env.auth-state-missing`、`env.auth-state-bad`、`env.cli-failed`（错误文本已清洗 URL/凭据与无 scheme 片段；`state-apply` 中 `addCookies`/`addInitScript` 只保留步骤摘要、`open`/`goto` 为清洗后的 URL/错误）、`env.cli-missing` / `env.cli-timeout`（超时只报子命令名）。
 
 auth-state 文件失败时的安全口径（CLI + pytest）：`env.auth-state-missing` 保持既有消息/fix（`找不到登录态文件：{target}`，无固定 reason）；`env.auth-state-bad` 的消息为 `auth-state 文件无效：{target}（{reason}）`（原样 target + 固定安全 reason）；`state-apply` 失败记录同一安全文本；`new_context`/`add_init_script` 即使异常回显整份 state/JS 也只输出固定安全摘要（`...(原文已隐去)`）；`launch`/`new_page`/`goto`/`collect`/`shot`/`close` 的异常文本先用 auth-state 值 + 完整 URL 凭据清洗（值替换不剥离脚本结构：可能保留静态 JS 关键字如 `const stores`/`location.origin` 或 URL 形态值的裸路径片段；无已知值/完整 URL 凭据，见 [`docs/06-ROADMAP.md`](06-ROADMAP.md) N9）；**facts JSON 与 PNG**：成功才写 `.aat/facts/<page>.json` + `<page>.png`；校验失败（missing/bad/flag/config）、注入失败、launch/goto/collect/shot 失败**不写/不覆盖 `.aat/facts/<page>.json`**（校验/启动/注入/goto/collect 失败不产生 PNG）；`shot` 已成功而随后 `close` 失败时 `<page>.png` 可能已写入/覆盖（无 `.json`）；`shot` 自身失败也可能留下部分 PNG（未实测）；`--no-log` 不建 `.aat/logs/`。CLI 驱动下上述坏输入是显式行为变化：坏文件此前未定义——可能 `internal.unexpected`、裸崩、目录被误判为 `env.auth-state-missing`，或走到 CLI 注入失败；现统一为 `env.auth-state-bad`（exit 3）+ `state-apply` 审计（缺失仍保持 `env.auth-state-missing`）；`--auth-state` 无值/空 → `usage.bad-value`；`browser.authState` 非字符串 → `content.config-bad`；有效/缺失/注入失败摘要/keep-open/动作顺序不变。
 

@@ -209,7 +209,7 @@ cd sessions\20261214-101530-订单冒烟
 - 会话目录不自动清理：要归档就把整个目录打包（含 `test-report/` 和 `.aat/`），要删就整个删
 - 不在会话目录里也能跑（老工程兼容），只是 `doctor` 和 `pipeline` 会多一行提示
 
-## 探索加速（v0.9.13 / #140）：批量 recon / 文案过滤 / 无锚点快路径 / pytest --headed
+## 探索加速（v0.9.12 / #140）：批量 recon / 文案过滤 / 无锚点快路径 / pytest --headed
 
 - **一次 recon 多页（O1）**：把页面写成 `pages.json`（`[{"name":"order-list","url":"https://.../#/order/list"}, {"url":"/#/home"}]` 或 `{"pages":[...]}`；相对 URL 需 `.aat/config.json` 有 `baseUrl`）。`aatpy recon --from-pages pages.json --json` 串行跑完，整批只开一个 `browser.session`、auth 只加载一次；输出 `pages[]` + `summary{total,ok,failed,skipped,anchors,warnings}` + `errors[]`；失败页不写/不覆盖旧 facts，其余页继续；全部成功/全跳过 exit 0，任一失败 exit 3（`--json` 仍给 aggregate）。页名：显式 `name` > URL 末段 > `page-NN`，重名 fail-fast；`needsRecon:false` 的页跳过（全跳过不启浏览器/不加载 auth）。
 - **只留要用的锚点（O2）**：`--only-text "查询,新增"`（逗号/中文逗号；空白归一、拉丁不区分大小写、CJK 原样、OR）或页面 `targets`（只读；CLI 显式覆盖页面 targets，不并集）。在 dedupe 后按锚点 `name`（截 40 字）子串匹配，保留原 ID/顺序/空号；`stats.anchors`=保留数、`stats.nodes` 不变；facts 增加 `filter{targets,before,kept,dropped,source}` 与必要 `warnings`。无匹配时写 0 锚点 facts + `filter-no-match` 警告 + exit 0（不重跑 0 节点）；保留 >10 只 `filter-over-target` 警告不截断。**没有 `--targets` 参数**；targets 脱敏后入库、不进日志（argv `--only-text` 打码）。
