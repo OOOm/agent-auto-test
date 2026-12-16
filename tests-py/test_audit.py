@@ -142,3 +142,22 @@ class MainWiringTest(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class RunIdCollisionTest(unittest.TestCase):
+    """同一秒 + 同 4 位随机撞过（CI 上 test_bad_auth_state_matrix_both_drivers 就是因此挂了）。"""
+
+    def test_logger_never_reuses_existing_file(self):
+        import tempfile
+        from pathlib import Path as _P
+        from unittest.mock import patch as _patch
+        with tempfile.TemporaryDirectory() as d:
+            root = _P(d)
+            first = create_logger(root, "recon", ["recon"])
+            # 让 create_run_id 永远返回同一个值：第二次必须被逼去重
+            # 第一次给碰撞的 id，之后给新的（真实随机只见过 1 次碰撞，不会连续 100 次）
+            seq = iter([first.run_id, "20990101-000000-aaaa"] + [f"20990101-000000-{i:04x}" for i in range(200)])
+            with _patch("aatpy.core.audit.create_run_id", side_effect=lambda *a, **k: next(seq)):
+                second = create_logger(root, "recon", ["recon"])
+            self.assertNotEqual(first.run_id, second.run_id)
+            self.assertNotEqual(first.file, second.file)
