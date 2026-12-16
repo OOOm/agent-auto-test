@@ -40,7 +40,7 @@ Windows 离线包用 `aatpy.cmd <命令>`，等价于 `python -m aatpy`。
 | `run` | `--smoke` `--run` `--driver` `--headed` `--no-ask` `--workers` `--trace` |
 | `triage` | `--run` `--apply` |
 | `decide` | `--kind` `--file` `--run` |
-| `report` | `--run` `--check` `--html` |
+| `report` | `--run` `--check` `--html` `--xlsx` `--standalone` |
 | `pipeline` | `--smoke` `--check` |
 | `smoke` | `--pages` `--from-facts` `--name` `--smoke` `--headed` |
 | `do` | `<动作> [参数]`；`--session` `--headed` `--url` `--timeout` |
@@ -374,18 +374,25 @@ aatpy decide --kind <scope|case|triage|patch|stop> --file <json> [--run <run-id>
 ## report
 
 ```bash
-aatpy report [--run <run-id>] [--html] [--check] [--json]
+aatpy report [--run <run-id>] [--html] [--xlsx] [--standalone] [--check] [--json]
 ```
 
 - 写 `<report.outDir>/summary.md`（默认 `test-report/summary.md`）；`--html` 额外写 `report.html`（自包含、零外链）
+- **灯箱预览（v0.9.12 R1）**：`report.html` 的截图缩略图可点开浮层放大——上一张 / 下一张、`←` `→`、`ESC` / 点遮罩关闭、caption；纯内联 JS/CSS、无外链；原链接（`evidence/shots/…`）保留，无 JS 时仍能直接开图
+- `--xlsx`（v0.9.12 R2）：额外写 `<report.outDir>/report.xlsx`——5 个 sheet：**汇总 / 用例明细 / 失败归因 / 覆盖 / 证据索引**；纯标准库 `zipfile` + OOXML（不加依赖）；数字与 `summary.md` 一致、不另造字段；不嵌截图（只给相对路径）；JSON 回 `xlsxPath`
+- `--standalone`（v0.9.12 R3）：额外写 `<report.outDir>/report-share.html`——**单文件分享版**（CSS/JS 内联 + 截图 base64 内嵌；不依赖 `evidence/`）；trace / 事件流 / 原始 results 不在本文件（见原 `test-report/`）；也会写普通 `report.html`；JSON 回 `standalonePath` / `standaloneBytes`；CLI 行给文件大小。**截图属页面内容：外发前仍要人工审（docs/06 N7）**
 - **准备步骤**：`results.json` 带 `setup` 时，报告在「结果」之后、「失败归因」之前渲染 `## 准备步骤（setup）`（HTML 为 `<h2>准备步骤</h2>`），列出 login / recon 的 run-id 与 browserSessionId，并在列表后附说明：准备步骤是最近准备步骤引用，`setup.login` 取最近一次成功 login 的 `.aat/login/state.json`，不校验本轮 `browser.authState`；页面事实卡只列被 plan 引用到锚点且有 `runId` 的项；不代表本轮实际使用；无 `setup` 时输出与旧版一致（无说明/无空节）
 - 证据跟着报告走：`.aat/runs/<id>/shots/`（PNG 原样；`index.jsonl` 归档副本逐行清洗 `label`，旧 run 再洗；**坏行（JSON 语法坏行、非对象行、`label` 非字符串/缺失行）跳过**，合法 object+字符串 label 行保留其余字段；当前 run 无源 `shots/index.jsonl` 时上一轮归档 index 不会被清理（既有不批量删除行为；外发前重新生成报告或清理旧 `test-report/`））、`events/`（复制前再脱敏一次：**old-main 绝对 URL 凭据**（userinfo / 凭据 query / fragment）；**相对/嵌套 URL 为 N8 ①/③ accepted residual**（不自动结构遮罩/不递归）；非 URL 页面/console 文本保留）、`test-results/**/trace.zip`（原样）→ `<outDir>/evidence/{shots,events,traces}/`；源 `.aat/runs/<id>/shots/` 不改
 - 不写 `--html` 时会删掉上一轮遗留的 `report.html`，并在 `htmlNotice` 里说明
 - `--check`：有 `problems` → exit 1；不加 `--check` 时只渲染，不拦
 
 ```json
-{"runId": "…", "path": "test-report/summary.md", "problems": ["有 1 条失败未定性：CASE-02"], "ok": false}
+{"runId": "…", "path": "test-report/summary.md", "problems": ["有 1 条失败未定性：CASE-02"], "ok": false,
+ "htmlPath": "test-report/report.html", "xlsxPath": "test-report/report.xlsx",
+ "standalonePath": "test-report/report-share.html", "standaloneBytes": 123456}
 ```
+
+`htmlPath` / `xlsxPath` / `standalonePath` 只在对应 flag 传入时出现；`standaloneBytes` 仅 `--standalone` 时出现。
 
 `problems` 的九条来源见 [`docs/01-WORKFLOW.md`](01-WORKFLOW.md) 阶段 8；`setup` 不增减 `problems`。`path` 跟着 `report.outDir` 走（配了根外绝对路径时返回绝对路径）。
 
@@ -700,4 +707,4 @@ aatpy status [--json]
 9. **页面文本与执行期原始证据边界（N7 已收窄：N7-A 已修 + N7-B 保留；Owner-Agent 已接受，不豁免 R10）**：**N7-A 已洗**新 run `results.json` 的 `cases[].shotIndex[].label`（`run` 写盘前）、`report` 的 `summary.md`/`report.html` 标签（旧 dirty results 也覆盖）、复制后的 `test-report/evidence/shots/index.jsonl` 标签（旧 run 再洗；**JSON 语法坏行/非对象行/`label` 非字符串或缺失行跳过（B2）**；合法行保留其余字段；当前 run 无源 index 时旧归档 index 不自动清理（O3））；N7-A 的 URL/已知凭据清洗遵循 old-main（完整/绝对 URL 与 fill/已知值整段；相对/嵌套 URL 片段按 N8 ①/③ residual）。**N7-B 仍保留原文**：页面正文、path 段、`raw/`、`test-results/`、`trace.zip`、PNG、源 `shots/index.jsonl`、旧 `results.json`/旧 `.aat`、Node 原始 events、plan/smoke 输入及生成 `tests/` 标签；`report` 只再洗复制 events（old-main URL 规则）、summary/HTML、labels/evidence index；不迁移旧 `.aat`；`.aat/` 与 `test-report/` 外发前自审
 10. **安全扫尾（N8；final fallback：①/③ 降级 accepted residual；②/④/⑤ 保留 accepted residual）**：**① residual（old-main）**：自由文本/相对 URL（`/path?token=...`、`?token=...`、`#/route?...`、`//u:p@host/...`、裸 `path?token=...`）不自动结构遮罩（`redact_text` 仅 `https?://`；`do` click/fill/press 仅 `"://"` 提取 `url_secrets`）；**③ residual（old-main）**：嵌套 `next=`/`redirect=` 内层 userinfo/token 不递归；嵌套 scheme-less/裸 userinfo、混合编码内层 path、顶层 percent-encoded userinfo、`goto alice:secret@host/...` username 部分保留（O7）。**R1–R10 old-main 恢复**：fill/结构 known 值整段 `***`、完整/绝对 URL known 整段、R7 host/phone、R1–R9 保持；**不宣称 ①/③ 已修/“任意 URL 形态”/“应洗面 0”**。② `<3` 短值不全局替换（完整 URL 敏感参数仍结构遮罩）；④ 旧 `.aat/logs`/旧 run 不迁移（读取/复制再脱敏）；⑤ `baseUrl` 运行期透传（输出/audit/report/doctor 脱敏保持）；详见 [`docs/06-ROADMAP.md`](06-ROADMAP.md) N8；N9 不重开
 
-> 最后核对：v0.9.11 · 2026-12-16 · 对应 aatpy 21 命令 / 746 测试
+> 最后核对：v0.9.12 · 2026-12-16 · 对应 aatpy 21 命令 / 756 测试

@@ -19,7 +19,7 @@ COMMAND_FLAGS = {
     "run": frozenset({"smoke", "run", "driver", "headed", "no-ask", "workers", "trace"}),
     "triage": frozenset({"run", "apply"}),
     "decide": frozenset({"kind", "file", "run"}),
-    "report": frozenset({"run", "check", "html"}),
+    "report": frozenset({"run", "check", "html", "xlsx", "standalone"}),
     "pipeline": frozenset({"smoke", "check"}),
     "install": frozenset({"to", "name", "force", "dsh", "codebuddy", "with-venv"}),
     "init": frozenset({"dir", "force", "base-url"}),

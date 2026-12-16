@@ -232,6 +232,7 @@ aatpy session adopt --name 查询冒烟    # 把当前目录改名并挪进 sess
 7. `run` —— 执行（默认按 `runner.kind`：Node 执行器需要 Node + `@playwright/test`（离线包随包 node/）；`--driver pytest` 强制 Python 执行器、`--driver node` 强制 Node 执行器——只覆盖本次执行器，不重新生成用例，配对使用 `runner.kind` 生成物；pytest 栈需要 `pip install -r requirements-pytest.txt`（离线包随带 wheels/install-python.cmd；默认 Node 栈不需要））
 8. 有失败：`triage` 给候选，你 `decide --kind triage` 定性
 9. `report --html --check` —— 报告 + 交付闸门
+   - 交付/分享可加：`--xlsx`（report.xlsx：汇总/用例明细/失败归因/覆盖/证据索引）、`--standalone`（report-share.html：单文件分享版，截图 base64 内嵌；**外发前人工审**）；`--html` 的 report.html 已带灯箱预览（点图放大、←→、ESC/遮罩关）
 
 ### 断言词表（`assert.type`；`assert` 可为单对象或非空数组）
 
