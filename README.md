@@ -8,7 +8,7 @@
 ```
 
 - 当前版本 **v0.9.12**（`python3 -m aatpy version`），变更见 [`CHANGELOG.md`](CHANGELOG.md)
-- 唯一实现是 **`aatpy/`**（Python 3.10+）；21 个命令全部已实现，756 项 unittest 全绿，26 个测试文件
+- 唯一实现是 **`aatpy/`**（Python 3.10+）；21 个命令全部已实现，787 项 unittest 全绿，26 个测试文件
 - 第一次用看 [`docs/09-USAGE.md`](docs/09-USAGE.md)；要改工具看 [`docs/08-IMPLEMENTATION.md`](docs/08-IMPLEMENTATION.md)
 
 ## 是什么
@@ -76,13 +76,21 @@ python3 -m aatpy pipeline --check    # gen → verify → run → [triage] → r
 自检：
 
 ```bash
-python3 tools/check.py           # 语法编译 + 全部 unittest（756 项）
+python3 tools/check.py           # 语法编译 + 全部 unittest（787 项）
 python3 tools/check_docs.py      # 文档编号/链接/过时说法 + 漂移检查（命令/参数/词表/事件/SKILL/版本）
 python3 tools/check_drift.py     # 只跑漂移检查（代码 vs 契约文档/README/SKILL）
 python3 tools/check_install.py   # 离线包自检（无 dist/ 时跳过）
 python3 tools/check_labels.py    # 标签自检（gh 未登录时跳过）
 python3 -m aatpy version         # 0.9.0 / 21 个命令
 ```
+
+## 探索加速（v0.9.13 / #140）
+
+- **批量 recon（O1）**：`aatpy recon --from-pages pages.json [--only-text "查询,新增"]` 一次串行探查多页（`pages.json` 为数组或 `{"pages":[...]}`，兼容 `smoke --pages` 的 `url`/`title`/`targets`/`needsRecon` 只读字段）；相对 URL 用 `baseUrl`；重名 fail-fast；`needsRecon:false` 跳过；整批一个 `browser.session`、auth 只加载一次；输出 `pages[]`/`summary`/`errors[]`；成功/全跳过 exit 0，任一失败 exit 3 且 `--json` 仍输出 aggregate；失败/跳过不写不覆盖旧 facts；单 `--url` 旧行为/输出/facts 不变。
+- **锚点按文案过滤（O2）**：`--only-text`（`,`/`，`；空白归一、拉丁 casefold、CJK 原样、OR）或页面 `targets`（CLI 显式覆盖）；dedupe 后按 anchor `name`（截 40 字）子串匹配，保留原 ID/顺序/空号；facts 增加 `filter{targets,before,kept,dropped,source}` 与必要 `warnings`（0 匹配写 0 锚点 facts + `filter-no-match` + exit 0；>10 只 warning 不截断）；**没有 `--targets` CLI**；targets 脱敏入库、不进 audit/log（`--only-text` argv 打码）。
+- **无锚点快路径（O3）**：`url`/`contains`/`notContains`/`minRows`/`custom` 与 `goto`/`waitForResponse` 不需要锚点；只有 case 全部步骤/断言都无锚点时才能 0 次 recon 直接 `plan lint → lock → gen → run`；其余仍需 recon（不会自动跳过；`plan draft` 仍 `draft:true`）；`smoke --pages` 适合无 plan 批量冒烟。
+- **pytest `--headed`（O5）**：`run --headed` / `runner.options.headed` / `smoke --headed` 在 `runner.kind=pytest` 下真正传 `--headed`（追加末尾；`--no-ask` 优先）；非 headed pytest 命令逐字节不变；Node/`--workers`/`--trace` 不变；真桌面窗口属 T14。
+- **residual**：O4（snapshot 与 recon 合并）/探索默认不开窗、#141 prepare-lite、#146 assets 目录另行排期；不做并行/多页 JS/worker；不改 plan/results/facts 既有契约；详见 [`docs/06-ROADMAP.md`](docs/06-ROADMAP.md)。
 
 ## 命令一览（21 个）
 
@@ -99,7 +107,7 @@ python3 -m aatpy version         # 0.9.0 / 21 个命令
 | `decide` | 落一条决策（唯一写入口） | `--kind` `--file` `--run` | 2 = 决策字段不合法 |
 | `report` | 渲染报告 + 交付闸门 | `--html` `--check` `--run <run-id>` | 1 = `--check` 不过 |
 | `pipeline` | 一条命令跑完 gen → verify → run → [triage] → report | `--smoke` `--check` | 1 = 有失败或闸门不过 |
-| `recon` | 探查页面，产出锚点事实卡（两驱动均支持 `--auth-state` / `browser.authState`；`--session` 仅 CLI） | `--url <url>` `--name <page>` `--session <名>` `--driver` `--auth-state <文件>` `--headed` | 3 = 缺驱动 / 打不开页面 / 登录态缺失或无效（`env.auth-state-bad`） |
+| `recon` | 探查页面，产出锚点事实卡（单 URL 或 `--from-pages` 批量；`--only-text`/页面 `targets` 按文案过滤；两驱动均支持 `--auth-state` / `browser.authState`；`--session` 仅 CLI） | `--url <url>` `--name <page>` `--from-pages <file>` `--only-text <文案,...>` `--session <名>` `--driver` `--auth-state <文件>` `--headed` | 3 = 缺驱动 / 打不开页面 / 登录态缺失 / 批量有失败页；2 = 用法/重名/URL/清单/`--only-text` |
 | `log` | 查审计日志 | `list [--session <名\|id>]` / `show <run-id>` / `decisions [--kind k]` | 1 = run-id 不存在 |
 | `replay` | 回放某次运行的 trace | `[run-id]` `--case` `--list` `--print` | 1 = 没有 trace |
 | `init` | 初始化测试工程 | `--dir <目录>` `--force` | 1 = 已有工程 |
@@ -142,7 +150,7 @@ agent-auto-test/
 │   │                         anchors/clidriver/browser_session/setup_refs/triage…
 │   ├── ingest/               xlsx/docx 零依赖解析（zip + XML）
 │   └── templates/            evidence.py / evidence.ts（拷进项目的证据层模板）
-├── tests-py/                 26 个测试文件、756 项 unittest（离线可跑，不需要浏览器）
+├── tests-py/                 26 个测试文件、787 项 unittest（离线可跑，不需要浏览器）
 ├── docs/                     00–12 文档（本文末有地图）
 ├── scaffold/                 可跑的测试工程样例（demo 站点）
 ├── tools/                    check.py · check_docs.py · check_drift.py · check_labels.py · build_doc.py …
@@ -200,4 +208,4 @@ agent-auto-test/
 | [`CHANGELOG.md`](CHANGELOG.md) | 版本变更（历史与新栈相关的记录都在这里） |
 | [`DELIVERY-PROFILE.md`](DELIVERY-PROFILE.md) | 交付/CI 事实与规则 |
 
-> 最后核对：v0.9.12 · 2026-12-16 · 对应 aatpy 21 命令 / 756 测试
+> 最后核对：v0.9.12 · 2026-12-16 · 对应 aatpy 21 命令 / 787 测试

@@ -97,6 +97,8 @@ PYTHONPATH=<本 skill 目录> python3 -m aatpy <command>
 - `aatpy do close --session <名>`：收尾关闭（幂等）；`recon` / `do` / `login` 成功与失败都**不隐式关闭**会话
 - 出错后会话仍在：下一步可直接继续，或 `do attach` / `do goto <url>` 恢复
 - `recon` 复用已开会话：已开用 `goto` 保留 `sessionStorage`，未开才 `open`；不传 `--name` 时默认 `page` 只取 URL 的 hash 路由 / path 末段（userinfo、query、fragment 内 query 不参与；都没有时取 host[:port]），文件名/audit/输出不带凭据
+- **批量 recon（`--from-pages <file>`）**：一次调用串行探查多页；文件为 `[{"url":"..."}]` 或 `{"pages":[...]}`（兼容 `smoke --pages` 与只读字段 `title`/`targets`/`needsRecon`）；`url`/`href` 至少一个；相对 URL（`#`/`/` 开头）用 `.aat/config.json` 的 `baseUrl` 解析（无/坏 `baseUrl` → `usage.bad-value`）；页名 显式 `name` > URL 末段 > `page-NN`（`title` 不参与命名），重名 fail-fast（不静默加后缀）；仅显式 `needsRecon:false` 跳过；`--url` 与 `--from-pages` 互斥，`--name` 仅单页。输出恒为批量形状 `pages[]` + `summary{total,ok,failed,skipped,anchors,warnings}` + `errors[]`；共享预检/配置/auth 目标错沿用 2/1/3；有执行页时整批一个 `browser.session`、auth 只加载一次；CLI 每页 `state-apply` 且 keep-open，pytest 每页自开自闭；逐页捕获 `AatError` 继续后续页；成功页写 facts，失败/跳过页不写/不覆盖旧 facts；全部成功/全跳过 exit 0（全跳过不启浏览器/不加载 auth，`warnings:["all-pages-skipped"]`），任一失败 exit 3 且 `--json` 仍输出 aggregate data；`--no-log` 不写日志、facts `runId=null`
+- **锚点按文案过滤（`--only-text` / 页面 `targets`）**：`--only-text "查询,新增"`（`,`/`，`；trim、空白归一、拉丁 casefold、CJK 原样；OR）；**没有 `--targets` CLI 参数**；页面 `targets` 只读、CLI 显式覆盖（不并集）；在 dedupe 后按 anchor `name`（截 40 字）子串匹配，保留原 ID/顺序/空号；`stats.nodes` 不变、`stats.anchors`=保留数；仅过滤时 facts 顶层 additive `filter{targets,before,kept,dropped,source}` + 非空 `warnings`；无过滤 facts 不变；过滤后 0 锚点写 0 facts + `warnings:["filter-no-match"]` + stderr/render 提示 + exit 0（不触发 0 节点重试）；>10 仅 `filter-over-target` 不截断；targets 脱敏入库、不进 audit/log（`--only-text` argv 打码）
 - **`--session` 仅 CLI 驱动**：`browser.driver=pytest` 的 `recon` 自开自闭、不复用 CLI 会话（`--session` 被接受但不参与）；pytest 下用 `--auth-state` 或 `browser.authState`
 - **`recon --auth-state <文件>` / `browser.authState` 两驱动都生效**（显式 `--auth-state` 永远优先、失败不回退 config；相对路径按项目根；缺省/`null`/空串/纯空白=未配置、不自动找默认文件）：CLI 复用/打开命名会话后 `addCookies` + `addInitScript`；pytest 用 `new_context(storage_state=cookies+localStorage)` + `add_init_script(sessionStorage)` 后 `goto`（自开自闭，无 auth-state 仍 `new_page`；`--session` 不参与）。**共享校验/错误**：文件不存在 → `env.auth-state-missing`（exit 3，消息/fix 同旧）；存在但非普通文件/不可读/空或非 UTF-8/非法 JSON/顶层非对象/schema 非法/无可注入 → `env.auth-state-bad`（exit 3，只报路径 + 固定安全原因，不写任何 facts（JSON/PNG）、不启浏览器）；`--auth-state` 无值/空/纯空白 → `usage.bad-value`（exit 2）；`browser.authState` 非字符串 → `content.config-bad`（exit 1）。CLI 下坏文件/坏 flag/坏 config 是显式变化：坏文件此前未定义——可能 `internal.unexpected`、裸崩、目录被误判为 missing 或走到 CLI 注入失败；现统一 `env.auth-state-bad`（缺失仍 `env.auth-state-missing`）；`--auth-state` 无值/空 → `usage.bad-value`；`browser.authState` 非字符串 → `content.config-bad`；有效/缺失/注入失败摘要/keep-open/动作顺序不变（auth-state 文件先由 `aatpy login --save ...` 产出；`login` 仍只走 CLI 驱动）
 
@@ -188,7 +190,7 @@ PYTHONPATH=<本 skill 目录> python3 -m aatpy doctor   # 核心零依赖，默�
 
 - 1 / 3 / 4 / 5 拿不到就先问，**不许自己猜**，猜出来的期望值会把测试变成摆设
 - 2 / 6 拿不到按最保守处理：只读、只跑冒烟，并在报告里写明"因为没确认环境，本轮只做了只读验证"
-- 第 7 问的答案直接决定 `run` 带不带 `--headed`；用户没说就默认后台（headless），别自己开窗口
+- 第 7 问的答案直接决定 `run` 带不带 `--headed`（Node 与 pytest 两执行器都生效：pytest 命令末尾追加 `--headed`；`--no-ask` 优先于 `runner.options.headed`）；用户没说就默认后台（headless），别自己开窗口；`smoke --headed` 同样透传
 - 问完用一条 scope 决策把它们记下来：`decide --kind scope`，payload 带 `url/env/account/scope/acceptance/canWriteData/headed`
 - 中途换环境、换范围、换账号，**重新问一遍**并补一条 scope 决策
 
@@ -221,7 +223,7 @@ aatpy session adopt --name 查询冒烟    # 把当前目录改名并挪进 sess
    - **只导/只探一个文件**：`aatpy ingest --source path/to/one.xlsx [--probe]`（单文件模式不扫兄弟文件；**不提供 `--file`**，传了报 `usage.unknown-flag`）
    - **只导某张 sheet**：`aatpy ingest --source <dir> --sheet 用例`（可逗号分隔；`--probe --sheet` 同）。说明/备注类 sheet 不会被当用例表（表头须含 `id`/`title` 类列且是短词）
    - 未识别列（如「通过标准」「二级菜单（功能名）」）每行非空值保留在 `cases[].unmappedValues`；`--probe` 的 `unmappedSamples` 给每列最多 3 个样本
-3. `plan draft` —— 把 `cases.json` 变成 `plan.draft.json`（映射标题/优先级/分类 + **从 expected 抽断言草案**：url/minRows/contains/notContains；**不猜锚点**）
+3. `plan draft` —— 把 `cases.json` 变成 `plan.draft.json`（映射标题/优先级/分类 + **从 expected 抽断言草案**：url/minRows/contains/notContains；**不猜锚点**；仍 `draft:true`，要人确认）
 4. 照 `.aat/sources/cases.json` 里同 `sourceKey` 的"步骤/预期"，逐条补 `steps` 与 `assert`，
    再 `recon --url <url>` 取锚点、删掉 `draft` 标记
    （草稿不补完 `plan lint` 会报 `case.draft`，冻结不了清单——故意的）
@@ -241,6 +243,7 @@ aatpy session adopt --name 查询冒烟    # 把当前目录改名并挪进 sess
 <!-- /AATPY:ASSERTS -->
 
 - 有锚点：`visible` `hidden` `text` `count` `rowCount` `value`；无锚点：`url` `contains` `notContains` `custom` `minRows`
+- **无锚点快路径（O3）**：断言 `url` / `contains` / `notContains` / `minRows` / `custom` 和动作 `goto` / `waitForResponse` **不需要锚点**；只有当 **case 的全部步骤与断言都无锚点** 时才可以 0 次 `recon`（直接 `plan lint`/`lock`→`gen`→`run`）；任一 `visible`/`hidden`/`text`/`count`/`rowCount`/`value`/`click`/`fill`/`select`/`check`/`press`/`upload`/`hover` 等需要 `anchorId` 时仍必须先 recon；`smoke --pages pages.json` 适合无 plan 的批量页面冒烟（`[{"title":"派工人员","url":"/#/personManage"}]`），也支持带 `targets` 的批量 recon；本工具**不会自动跳过 recon**，只是文档化的快路径
 - `minRows`：`{"type":"minRows","expected":1}` = 表格至少 1 行数据（`table tbody tr` 第 N 行可见，自动等待）——别再写 custom 轮询；**等待型断言（minRows / 轮询 custom）放 assert 数组最前**，`notContains「暂无数据」` 放后面（数组按顺序执行，v0.9.11）
 - `contains` / `notContains`：`expected` 必须是非空字符串（页面正文文本）
 - `custom`：`snippet` 非空；`language: "python"`（默认，Python 执行器）或 `"js"`（Node 执行器）；同一个 plan 里只能用一种语言（混用报 `assert.custom-language`）；case 必须标 `needsHumanReview: true`；`custom` 不再强制 `anchorId`
@@ -277,7 +280,7 @@ aatpy session adopt --name 查询冒烟    # 把当前目录改名并挪进 sess
 | 报 `strict mode violation: locator resolved to N elements` | recon 对 `role + name` 的锚点**默认 `exact: true`**（v0.9.10；隐藏菜单项「诉讼查询」这类不在锚点里的同名也挡得住）——重新 recon 生成事实卡即可；**name 完全相同的重复元素** dedupe 后仍会命中多个（exact 救不了）→ 换更具体的锚点，或用 `exact: true` 的 custom 步骤（写进 plan，别手改生成物） |
 | 8 条全红、error 是 `Tearing down "context" exceeded…` / `[safe-delete] …` | 先看断言前截图（断言其实过了）：本机 safe-delete 钩子在 context 关闭时清 trace 临时文件被拦。在 `.aat/config.json` 设 `"runner": {"options": {"tracing": "off"}}`（gen 写进 `playwright.config.ts` 的 `trace: "off"`，pipeline 也不会覆盖）再跑；**别手改 `playwright.config.ts`**（下次 gen 覆盖） |
 | 只想点一下看看 | `aatpy do click "查询" --session <名>` / `do snapshot` / `do shot`，证据落 `.aat/explore/`（v0.9.10：click 精确+可见优先、找不到给候选；fill 多命中给候选、readonly 有提示；`--timeout <秒>` 可缩等待） |
-| 就是要跑一批页面 | `aatpy smoke --pages pages.json`（`[{"title":"派工人员","url":"/#/personManage"}]`） |
+| 就是要跑一批页面 | `aatpy smoke --pages pages.json`（`[{"title":"派工人员","url":"/#/personManage"}]`）；要批量取锚点用 `aatpy recon --from-pages pages.json`（可加 `--only-text "查询,新增"`） |
 | 没有 plan 但要结果 | 用 `smoke`；它自己生成清单、冻结、跑、出报告 |
 
 `aatpy do` 是探索用的**原语**：不冻结清单、不出报告，只做动作 + 留证据。

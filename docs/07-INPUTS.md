@@ -180,7 +180,7 @@ Word 手册 ────┘
 
 解析产物是"证据"，不是"答案"。模型可以引用、可以标"这条用例步骤不完整"，但不许改 `cases.json`——它带 sha256，改了就是另一个输入版本。
 
-> 最后核对：v0.9.12 · 2026-12-16 · 对应 aatpy 21 命令 / 756 测试
+> 最后核对：v0.9.12 · 2026-12-16 · 对应 aatpy 21 命令 / 787 测试
 
 
 ## 冒烟用例怎么写（Excel 话术）
@@ -201,5 +201,5 @@ Word 手册 ────┘
 |---|---|---|---|
 | CASE-01 | 派工人员查询 | 1) 点一级菜单「派工管理」；2) 点二级菜单「派工人员查询」；3) 点「查询」按钮 | 页面出现「派工人员」标题与「查询」按钮；不出现「系统异常」「操作失败」「服务异常」「页面不存在」 |
 
-写完之后：`aatpy plan draft` 会把 Excel 的「步骤 / 预期」填进 plan；空态、豁免、不做项写进 `notCovered` / `rationale`。
+写完之后：`aatpy plan draft` 会把 Excel 的「步骤 / 预期」填进 plan；空态、豁免、不做项写进 `notCovered` / `rationale`。 `plan draft` 仍是 `draft:true`（要人确认）；从 expected 抽出的 `url`/`contains`/`notContains`/`minRows` 属**无锚点断言**，若整案全部步骤/断言都无锚点，可 0 次 `recon` 直接 `plan lint→lock→gen→run`；含 `visible`/`text`/`click`/`fill` 等锚点动作/断言仍需先 `recon`（见 [`docs/09-USAGE.md`](09-USAGE.md) 探索加速）。
 `plan lint` 要求 7 个覆盖类别（`render` `search` `paging` `boundary` `validation` `permission` `flow`）要么有用例、要么写进 `notCovered`——写中文也认（`搜索`→`search`、`分页`→`paging`）。

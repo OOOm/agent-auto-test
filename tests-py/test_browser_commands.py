@@ -2507,9 +2507,12 @@ _UNSET = object()
 class FakePwEnv:
     """可配置的假 playwright.sync_api：记录调用参数与顺序，可按步骤抛错。"""
 
-    def __init__(self, *, errors=None, title="演示页"):
+    def __init__(self, *, errors=None, title="演示页", fail_goto_urls=None, fail_collect_urls=None):
         self.errors = errors or {}
         self.title_text = title
+        self.fail_goto_urls = list(fail_goto_urls or [])
+        self.fail_collect_urls = list(fail_collect_urls or [])
+        self.current_url = ""
         self.calls = []
         self.launch_kwargs = None
         self.new_context_kwargs = None
@@ -2583,10 +2586,15 @@ class FakePwPage:
 
     def goto(self, url, **kwargs):
         self.env.calls.append(("goto", {"url": url, **kwargs}))
+        self.env.current_url = url
+        if any(part and part in url for part in self.env.fail_goto_urls):
+            raise RuntimeError("injected goto failure for " + url)
         self.env._trip("goto")
 
     def evaluate(self, script):
         self.env.calls.append(("evaluate", None))
+        if any(part and part in self.env.current_url for part in self.env.fail_collect_urls):
+            raise RuntimeError("injected collect failure on " + self.env.current_url)
         self.env._trip("evaluate")
         return NODES
 
@@ -3514,6 +3522,604 @@ class FallbackFillRegressionTest(FakeCliBase):
         row = next(r for r in self.explore_rows() if r["kind"] == "fill")
         self.assertEqual((row["label"], row["value"]), ("密码框", "***"))
         self.assert_no_secret("#secret", texts=(out, err))
+
+
+# ================================================================ ATO-2026-008（#140）：O1 批量 recon + O2 锚点文案过滤
+
+FILTER_NODES = [
+    {"tag": "button", "role": "button", "text": "查询", "visible": True,
+     "rect": {"x": 1, "y": 1, "w": 10, "h": 10}},
+    {"tag": "button", "role": "button", "text": "其他", "visible": True,
+     "rect": {"x": 2, "y": 2, "w": 10, "h": 10}},
+    {"tag": "button", "role": "button", "text": "新增", "visible": True,
+     "rect": {"x": 3, "y": 3, "w": 10, "h": 10}},
+]
+
+
+class BatchReconTest(FakeCliBase):
+    """O1：--from-pages 批量 recon（形状/退出/失败隔离/session/auth/audit/脱敏）。"""
+
+    def write_pages(self, rows, raw=None, name="pages.json"):
+        path = self.root / name
+        path.write_text(raw if raw is not None else json.dumps(rows, ensure_ascii=False),
+                        encoding="utf-8")
+        return name
+
+    def set_base_url(self, url):
+        cfg_path = self.root / ".aat" / "config.json"
+        cfg = self.read_json(cfg_path)
+        cfg["baseUrl"] = url
+        self.write_json(cfg_path, cfg)
+
+    def test_batch_pages_success_shape_one_session_and_order(self):
+        self.write_pages([
+            {"name": "home", "url": "http://fake/#/home"},
+            {"url": "http://fake/#/order/list"},
+            {"name": "again", "href": "http://fake/#/home"},
+        ])
+        self.patch_state(open=False, nodes=FILTER_NODES)
+        rc, out, err = self.invoke("recon", "--from-pages", "pages.json", "--json")
+        self.assertEqual(rc, 0, err)
+        data = json.loads(out)
+        self.assertEqual(set(data), {"pages", "summary", "errors"})
+        self.assertEqual([p["page"] for p in data["pages"]], ["home", "list", "again"])
+        self.assertEqual([p["status"] for p in data["pages"]], ["ok", "ok", "ok"])
+        self.assertEqual(data["summary"], {"total": 3, "ok": 3, "failed": 0, "skipped": 0,
+                                           "anchors": 9, "warnings": 0})
+        self.assertEqual(data["errors"], [])
+        for p in data["pages"]:
+            self.assertEqual(p["path"], f".aat/facts/{p['page']}.json")
+            self.assertEqual(p["anchors"], 3)
+            self.assertEqual(p["stats"], {"nodes": 3, "anchors": 3})
+            self.assertNotIn("filter", p)
+            self.assertNotIn("warnings", p)
+            on_disk = self.read_json(self.root / p["path"])
+            self.assertEqual(len(on_disk["anchors"]), p["anchors"])
+            self.assertEqual(on_disk["page"], p["page"])
+            self.assertEqual(on_disk["runId"], self.last_run_id)
+        events = self.events(self.last_run_id)
+        self.assertEqual(sum(1 for e in events if e["event"] == "browser.session"), 1)
+        actions = self.actions(self.last_run_id)
+        self.assertEqual(len(actions), 9, "每页 open/goto + collect + shot；跳过页无动作")
+        self.assertEqual(sorted({str(a.get("target")) for a in actions if a["action"] == "collect"}),
+                         ["http://fake/#/home", "http://fake/#/order/list"])
+        self.assertNotIn("close", self.subcommands(), "CLI 批量 keep-open")
+        self.assertEqual(self.state()["open"], True)
+
+    def test_batch_dict_shape_relative_url_baseurl_and_title_ignored(self):
+        self.set_base_url("http://fake")
+        self.write_pages({"pages": [
+            {"url": "/#/home", "title": "中文标题不应参与命名"},
+            {"href": "/order/list", "title": "另一个标题"},
+        ]}, raw=None, name="pages.json")
+        self.patch_state(open=False, nodes=FILTER_NODES)
+        rc, out, err = self.invoke("recon", "--from-pages", "pages.json", "--json")
+        self.assertEqual(rc, 0, err)
+        data = json.loads(out)
+        self.assertEqual([p["page"] for p in data["pages"]], ["home", "list"])
+        self.assertEqual([p["url"] for p in data["pages"]],
+                         ["http://fake/#/home", "http://fake/order/list"])
+        facts = self.read_json(self.root / ".aat/facts/home.json")
+        self.assertEqual(facts["title"], "假页面", "title 取页面实际标题，不来自清单 title")
+        self.assertEqual(facts["url"], "http://fake/#/home")
+
+    def test_batch_relative_without_baseurl_and_bad_urls_usage_errors(self):
+        self.write_pages([{"url": "#/home"}])
+        rc, out, err = self.invoke("recon", "--from-pages", "pages.json", "--json", "--no-log")
+        self.assertEqual(rc, 2, err)
+        self.assertEqual(json.loads(out)["error"]["code"], "usage.bad-value")
+        self.assertIn("baseUrl", err)
+        self.assertEqual(self.calls(), [])
+        self.assertFalse((self.root / ".aat" / "facts").exists() and list((self.root / ".aat" / "facts").glob("*")))
+        for bad in ("javascript:alert(1)", "ftp://fake/x", "noscheme"):
+            with self.subTest(bad=bad):
+                self.write_pages([{"url": bad}])
+                rc, out, err = self.invoke("recon", "--from-pages", "pages.json", "--json", "--no-log")
+                self.assertEqual(rc, 2, err)
+                self.assertEqual(json.loads(out)["error"]["code"], "usage.bad-value")
+        self.set_base_url("ftp://fake")
+        self.write_pages([{"url": "/#/home"}])
+        rc, out, err = self.invoke("recon", "--from-pages", "pages.json", "--json", "--no-log")
+        self.assertEqual(rc, 2, err)
+        self.assertIn("usage.bad-value", err)
+
+    def test_batch_duplicate_names_fail_fast_without_browser_or_logs(self):
+        old = self.write_state
+        self.write_pages([{"url": "http://fake/#/home"},
+                          {"url": "http://fake/#/home", "title": "x"}])
+        rc, out, err = self.invoke("recon", "--from-pages", "pages.json", "--json", "--no-log")
+        self.assertEqual(rc, 2, err)
+        self.assertEqual(json.loads(out)["error"]["code"], "usage.bad-value")
+        self.assertIn("home", err)
+        self.assertEqual(self.calls(), [])
+        self.assertFalse((self.root / ".aat" / "logs").exists())
+        self.assertFalse((self.root / ".aat" / "facts").exists())
+        # 显式不同 name 可解冲突；title 不参与命名
+        self.write_pages([{"name": "a", "url": "http://fake/#/home"},
+                          {"name": "b", "url": "http://fake/#/list"}])
+        rc, out, err = self.invoke("recon", "--from-pages", "pages.json", "--json", "--no-log")
+        self.assertEqual(rc, 0, err)
+        self.assertEqual([p["page"] for p in json.loads(out)["pages"]], ["a", "b"])
+
+    def test_batch_needs_recon_false_mixed_and_all_skipped(self):
+        self.write_pages([
+            {"url": "http://fake/#/skip", "needsRecon": False},
+            {"url": "http://fake/#/go", "needsRecon": True},
+            {"url": "http://fake/#/go2", "needsRecon": "false"},
+        ])
+        self.patch_state(open=False, nodes=FILTER_NODES)
+        rc, out, err = self.invoke("recon", "--from-pages", "pages.json", "--json")
+        self.assertEqual(rc, 0, err)
+        data = json.loads(out)
+        self.assertEqual([p["status"] for p in data["pages"]], ["skipped", "ok", "ok"])
+        self.assertEqual(data["pages"][0], {"page": "skip", "url": "http://fake/#/skip",
+                                            "status": "skipped", "reason": "needsRecon=false"})
+        self.assertEqual(data["summary"]["skipped"], 1)
+        self.assertEqual(data["summary"]["ok"], 2)
+        self.assertFalse((self.root / ".aat/facts/skip.json").exists())
+        self.assertEqual(len(self.actions(self.last_run_id)), 6, "跳过页无动作")
+        # 全跳过：exit 0、无 session/无 auth 加载/无浏览器/无日志（--no-log）；stderr/render 提示
+        self.write_pages([
+            {"url": "http://fake/#/a", "needsRecon": False, "targets": ["查询"]},
+            {"url": "http://fake/#/b", "needsRecon": False},
+        ])
+        before_calls = len(self.calls())
+        rc, out, err = self.invoke("recon", "--from-pages", "pages.json", "--json", "--no-log")
+        self.assertEqual(rc, 0, err)
+        data = json.loads(out)
+        self.assertEqual(data["warnings"], ["all-pages-skipped"])
+        self.assertEqual([p["status"] for p in data["pages"]], ["skipped", "skipped"])
+        self.assertEqual(data["summary"], {"total": 2, "ok": 0, "failed": 0, "skipped": 2,
+                                           "anchors": 0, "warnings": 0})
+        self.assertEqual(len(self.calls()), before_calls, "全跳过不得启动浏览器")
+        self.assertIn("all-pages-skipped", err)
+        text = self.invoke("recon", "--from-pages", "pages.json", "--no-log")[1]
+        self.assertIn("all-pages-skipped", text)
+        self.assertIn("[SKIP]", text)
+        # 全跳过 + 缺失 --auth-state：仍 exit 0（不加载 auth 文件）；有日志但不写 browser.session
+        self.write_pages([{"name": "s", "url": "http://fake/#/s", "needsRecon": False}])
+        rc, out, err = self.invoke("recon", "--from-pages", "pages.json",
+                                   "--auth-state", "missing-auth.json", "--json")
+        self.assertEqual(rc, 0, err)
+        self.assertEqual(json.loads(out)["warnings"], ["all-pages-skipped"])
+        self.assertEqual([e["event"] for e in self.events(self.last_run_id)],
+                         ["command.start", "command.end"], "全跳过不建 browser.session")
+
+    def test_batch_partial_failure_isolates_and_keeps_old_facts(self):
+        old_bad = {"schemaVersion": 1, "page": "bad", "anchors": [{"id": "old-anchor"}],
+                   "stats": {"nodes": 1, "anchors": 1}, "marker": "keep"}
+        old_ok = {"schemaVersion": 1, "page": "good", "anchors": [{"id": "stale"}],
+                  "stats": {"nodes": 1, "anchors": 1}, "marker": "old"}
+        self.write_json(self.root / ".aat/facts/bad.json", old_bad)
+        self.write_json(self.root / ".aat/facts/good.json", old_ok)
+        self.write_pages([
+            {"name": "bad", "url": "http://fake/#/bad"},
+            {"name": "good", "url": "http://fake/#/good"},
+        ])
+        self.patch_state(open=True, url=HOME_URL, nodes=FILTER_NODES, fail_goto_urls=["#/bad"])
+        rc, out, err = self.invoke("recon", "--from-pages", "pages.json", "--json")
+        self.assertEqual(rc, 3, err)
+        data = json.loads(out)
+        self.assertEqual(set(data), {"pages", "summary", "errors"})
+        self.assertEqual([p["status"] for p in data["pages"]], ["failed", "ok"])
+        self.assertEqual(data["summary"], {"total": 2, "ok": 1, "failed": 1, "skipped": 0,
+                                           "anchors": 3, "warnings": 0})
+        fail = data["pages"][0]
+        self.assertEqual(fail["page"], "bad")
+        self.assertEqual(fail["url"], "http://fake/#/bad")
+        self.assertEqual(fail["error"]["code"], "env.cli-failed")
+        self.assertIn("fix", fail["error"])
+        self.assertEqual(data["errors"], [{"page": "bad", "url": "http://fake/#/bad",
+                                           "error": fail["error"]}])
+        self.assertEqual(self.read_json(self.root / ".aat/facts/bad.json"), old_bad,
+                         "失败页不写/不覆盖旧 facts")
+        new_good = self.read_json(self.root / ".aat/facts/good.json")
+        self.assertNotEqual(new_good, old_ok)
+        self.assertEqual(new_good["runId"], self.last_run_id)
+        self.assertEqual(self.read_json(self.root / ".aat/facts/good.json")["page"], "good")
+        actions = self.actions(self.last_run_id)
+        failed_actions = [a for a in actions if a.get("ok") is False]
+        self.assertTrue(failed_actions and failed_actions[0]["action"] == "open",
+                        "失败页动作 ok:false，且继续跑后续页")
+        # 文本 render 模式明确列出失败页（不打印 targets/凭据）
+        rc, text, err = self.invoke("recon", "--from-pages", "pages.json")
+        self.assertEqual(rc, 3, err)
+        self.assertIn("[FAIL] bad", text)
+        self.assertIn("[OK  ] good", text)
+        # 全失败：exit 3 + aggregate；旧 facts 保留
+        self.write_pages([{"name": "bad", "url": "http://fake/#/bad"},
+                          {"name": "bad2", "url": "http://fake/#/bad"}])
+        rc, out, err = self.invoke("recon", "--from-pages", "pages.json", "--json")
+        self.assertEqual(rc, 3, err)
+        data = json.loads(out)
+        self.assertEqual(data["summary"]["failed"], 2)
+        self.assertEqual(data["summary"]["ok"], 0)
+        self.assertEqual(len(data["errors"]), 2)
+        self.assertEqual(self.read_json(self.root / ".aat/facts/bad.json"), old_bad)
+
+    def test_batch_collect_failure_isolated_and_cli_usage_errors(self):
+        self.write_pages([{"name": "a", "url": "http://fake/#/a"},
+                          {"name": "b", "url": "http://fake/#/b"}])
+        self.patch_state(open=True, url=HOME_URL, nodes=FILTER_NODES, fail_collect_urls=["#/a"])
+        rc, out, err = self.invoke("recon", "--from-pages", "pages.json", "--json")
+        self.assertEqual(rc, 3, err)
+        data = json.loads(out)
+        self.assertEqual([p["status"] for p in data["pages"]], ["failed", "ok"])
+        self.assertEqual(data["pages"][0]["error"]["code"], "env.cli-failed")
+        rc, text, err = self.invoke("recon", "--from-pages", "pages.json")
+        self.assertEqual(rc, 3, err)
+        self.assertIn("[OK  ] b", text)
+        self.assertIn("[FAIL] a", text)
+        self.patch_state(fail_collect_urls=[])
+        cases = [
+            (["--from-pages", "pages.json", "--url", "http://fake/x"], 2, "usage.bad-value"),
+            (["--from-pages", "pages.json", "--name", "x"], 2, "usage.bad-value"),
+            (["--from-pages"], 2, "usage.bad-value"),
+        ]
+        for args, want_rc, want_code in cases:
+            with self.subTest(args=args):
+                rc, out, err = self.invoke("recon", *args, "--json", "--no-log")
+                self.assertEqual(rc, want_rc, err)
+                self.assertEqual(json.loads(out)["error"]["code"], want_code)
+        rc, out, err = self.invoke("recon", "--json", "--no-log")
+        self.assertEqual(rc, 2)
+        self.assertEqual(json.loads(out)["error"]["code"], "usage.missing-arg")
+        self.assertIn("缺 --url", err)
+        rc, out, err = self.invoke("recon", "--from-pages", "pages.json", "--targets", "x", "--no-log")
+        self.assertEqual(rc, 2)
+        self.assertIn("usage.unknown-flag", err)
+
+    def test_batch_pages_file_errors_and_targets_validation(self):
+        rc, out, err = self.invoke("recon", "--from-pages", "missing.json", "--json", "--no-log")
+        self.assertEqual(rc, 1)
+        self.assertEqual(json.loads(out)["error"]["code"], "content.pages-missing")
+        self.write_pages(None, raw="{bad json", name="bad.json")
+        rc, out, err = self.invoke("recon", "--from-pages", "bad.json", "--json", "--no-log")
+        self.assertEqual(rc, 1)
+        self.assertEqual(json.loads(out)["error"]["code"], "content.pages-missing")
+        for raw, want in [('{"pages": {}}', "content.pages-missing"), ('{"x": 1}', "content.pages-missing"),
+                          ("[]", "content.no-pages"), ('{"pages": []}', "content.no-pages"),
+                          ('["not-object"]', "content.no-pages"),
+                          ('[{"name": "x"}]', "content.no-pages"),
+                          ('[{"url": ""}]', "content.no-pages")]:
+            with self.subTest(raw=raw):
+                self.write_pages(None, raw=raw)
+                rc, out, err = self.invoke("recon", "--from-pages", "pages.json", "--json", "--no-log")
+                self.assertEqual(rc, 1, err)
+                self.assertEqual(json.loads(out)["error"]["code"], want)
+        for rows, want in [
+            ([{"url": "http://fake/x", "name": 123}], "usage.bad-value"),
+            ([{"url": "http://fake/x", "targets": "查询"}], "usage.bad-value"),
+            ([{"url": "http://fake/x", "targets": ["查询", 1]}], "usage.bad-value"),
+        ]:
+            with self.subTest(rows=rows):
+                self.write_pages(rows)
+                rc, out, err = self.invoke("recon", "--from-pages", "pages.json", "--json", "--no-log")
+                self.assertEqual(rc, 2, err)
+                self.assertEqual(json.loads(out)["error"]["code"], want)
+        # 空 targets / 全空白 targets 视为不过滤；未知字段忽略
+        self.write_pages([{"url": "http://fake/#/home", "targets": [], "futureField": 1}])
+        self.patch_state(open=False, nodes=FILTER_NODES)
+        rc, out, err = self.invoke("recon", "--from-pages", "pages.json", "--json", "--no-log")
+        self.assertEqual(rc, 0, err)
+        self.assertNotIn("filter", json.loads(out)["pages"][0])
+
+    def test_batch_auth_missing_is_env_error_no_pages_no_facts(self):
+        self.write_pages([{"name": "a", "url": "http://fake/#/a"},
+                          {"name": "b", "url": "http://fake/#/b"}])
+        self.patch_state(open=True, url=HOME_URL, nodes=FILTER_NODES)
+        rc, out, err = self.invoke("recon", "--from-pages", "pages.json",
+                                   "--auth-state", "missing-state.json", "--json")
+        self.assertEqual(rc, 3, err)
+        data = json.loads(out)
+        self.assertEqual(set(data), {"error", "exitCode"})
+        self.assertEqual(data["error"]["code"], "env.auth-state-missing")
+        actions = self.actions(self.last_run_id)
+        self.assertEqual(len(actions), 1)
+        self.assertEqual((actions[0]["action"], actions[0]["ok"]), ("state-apply", False))
+        self.assertFalse((self.root / ".aat/facts").exists())
+        self.assertEqual(self.browser_events(self.last_run_id)[0]["event"], "browser.session")
+
+    def test_batch_cli_auth_loaded_once_and_apply_each_page(self):
+        self.write_auth_state()
+        self.write_pages([{"name": "a", "url": "http://fake/#/a"},
+                          {"name": "b", "url": "http://fake/#/b"}])
+        self.patch_state(open=True, url=HOME_URL, nodes=FILTER_NODES)
+        from aatpy.cli.commands import recon as recon_mod
+        orig = recon_mod._load_auth_state
+        with patch.object(recon_mod, "_load_auth_state", side_effect=orig) as loaded:
+            rc, out, err = self.invoke("recon", "--from-pages", "pages.json",
+                                       "--auth-state", AUTH_FILE, "--json")
+        self.assertEqual(rc, 0, err)
+        self.assertEqual(loaded.call_count, 1, "批量 auth 文件只加载/校验一次")
+        data = json.loads(out)
+        self.assertEqual(data["summary"]["ok"], 2)
+        actions = self.actions(self.last_run_id)
+        self.assertEqual([a["action"] for a in actions],
+                         ["state-apply", "collect", "shot", "state-apply", "collect", "shot"])
+        self.assertEqual(sum(1 for e in self.events(self.last_run_id)
+                             if e["event"] == "browser.session"), 1)
+        self.assertNotIn("close", self.subcommands())
+
+    def test_batch_pytest_driver_success_and_partial_failure(self):
+        self.write_pages([{"name": "bad", "url": "http://fake/#/bad"},
+                          {"name": "good", "url": "http://fake/#/good"}])
+        cfg_path = self.root / ".aat" / "config.json"
+        cfg = self.read_json(cfg_path)
+        cfg.update({"runner": {"kind": "pytest"}, "browser": {"driver": "pytest"}})
+        self.write_json(cfg_path, cfg)
+        old_bad = {"schemaVersion": 1, "page": "bad", "anchors": [],
+                   "stats": {"nodes": 0, "anchors": 0}, "marker": "keep"}
+        self.write_json(self.root / ".aat/facts/bad.json", old_bad)
+        env = FakePwEnv(fail_goto_urls=["#/bad"])
+        with _fake_pw_modules(env):
+            rc, out, err = self.invoke("recon", "--from-pages", "pages.json", "--json")
+        self.assertEqual(rc, 3, err)
+        data = json.loads(out)
+        self.assertEqual([p["status"] for p in data["pages"]], ["failed", "ok"])
+        self.assertEqual(data["pages"][0]["error"]["code"], "env.browser-launch")
+        self.assertEqual(self.read_json(self.root / ".aat/facts/bad.json"), old_bad)
+        self.assertTrue((self.root / ".aat/facts/good.json").is_file())
+        events = self.events(self.last_run_id)
+        sessions = [e for e in events if e["event"] == "browser.session"]
+        self.assertEqual(len(sessions), 1)
+        self.assertEqual((sessions[0]["driver"], sessions[0]["browserSession"]), ("pytest", None))
+        good_actions = [a["action"] for a in self.actions(self.last_run_id)]
+        self.assertIn("close", good_actions, "pytest 每页自开自闭")
+        self.assertEqual(good_actions.count("close"), 1)
+
+    def test_batch_pytest_auth_actions_and_redaction(self):
+        self.write_auth_state()
+        self.write_pages([{"name": "a", "url": "http://fake/#/a"},
+                          {"name": "b", "url": "http://fake/#/b"}])
+        cfg_path = self.root / ".aat" / "config.json"
+        cfg = self.read_json(cfg_path)
+        cfg.update({"runner": {"kind": "pytest"}, "browser": {"driver": "pytest"}})
+        self.write_json(cfg_path, cfg)
+        env = FakePwEnv()
+        from aatpy.cli.commands import recon as recon_mod
+        orig = recon_mod._load_auth_state
+        with _fake_pw_modules(env), patch.object(recon_mod, "_load_auth_state", side_effect=orig) as loaded:
+            rc, out, err = self.invoke("recon", "--from-pages", "pages.json",
+                                       "--auth-state", AUTH_FILE, "--json")
+        self.assertEqual(rc, 0, err)
+        self.assertEqual(loaded.call_count, 1)
+        actions = [a["action"] for a in self.actions(self.last_run_id)]
+        self.assertEqual(actions, ["state-apply", "collect", "shot", "close"] * 2)
+        self.assertEqual([c for c in env.names() if c == "launch"].__len__(), 2)
+        self.assert_no_secret(*AUTH_SECRETS, texts=(out, err))
+
+    def test_batch_no_log_redaction_and_pytest_open_target_redacted(self):
+        dirty = "https://alice:secret@fake.example/#/a?token=TOK"
+        self.write_pages([{"name": "dirty", "url": dirty}])
+        self.patch_state(open=False, nodes=FILTER_NODES)
+        rc, out, err = self.invoke("recon", "--from-pages", "pages.json", "--json", "--no-log")
+        self.assertEqual(rc, 0, err)
+        data = json.loads(out)
+        self.assertEqual(data["pages"][0]["url"], "https://fake.example/#/a?token=***")
+        self.assertFalse((self.root / ".aat" / "logs").exists())
+        facts = self.read_json(self.root / ".aat/facts/dirty.json")
+        self.assertEqual(facts["url"], "https://fake.example/#/a?token=***")
+        self.assertIsNone(facts["runId"])
+        self.assert_no_secret("alice", "secret", "TOK", texts=(out, err))
+        # pytest 无 auth：open/collect audit target 也脱敏
+        cfg_path = self.root / ".aat" / "config.json"
+        cfg = self.read_json(cfg_path)
+        cfg.update({"runner": {"kind": "pytest"}, "browser": {"driver": "pytest"}})
+        self.write_json(cfg_path, cfg)
+        env = FakePwEnv()
+        with _fake_pw_modules(env):
+            rc, out, err = self.invoke("recon", "--from-pages", "pages.json", "--json")
+        self.assertEqual(rc, 0, err)
+        actions = self.actions(self.last_run_id)
+        open_a = next(a for a in actions if a["action"] == "open")
+        self.assertEqual(open_a["target"], "https://fake.example/#/a?token=***")
+        self.assert_no_secret("alice", "secret", "TOK", texts=(out, err))
+
+
+class OnlyTextFilterTest(FakeCliBase):
+    """O2：--only-text / 页面 targets 过滤（语义/字段/无匹配/ID/安全/批量）。"""
+
+    def write_pages(self, rows, name="pages.json"):
+        (self.root / name).write_text(json.dumps(rows, ensure_ascii=False), encoding="utf-8")
+        return name
+
+    def test_single_url_only_text_keeps_ids_order_gaps_and_additive_fields(self):
+        self.patch_state(open=False, nodes=FILTER_NODES)
+        rc, out, err = self.invoke("recon", "--url", "http://fake/#/home", "--name", "f",
+                                   "--only-text", " 查询 , 新增， 不存在 ", "--json")
+        self.assertEqual(rc, 0, err)
+        data = json.loads(out)
+        self.assertEqual([a["id"] for a in data["anchors"]], ["anchor-f-1", "anchor-f-3"])
+        self.assertEqual(data["stats"], {"nodes": 3, "anchors": 2})
+        self.assertEqual(data["filter"], {"targets": ["查询", "新增", "不存在"],
+                                          "before": 3, "kept": 2, "dropped": 1, "source": "cli"})
+        self.assertNotIn("warnings", data)
+        facts = self.read_json(self.root / ".aat/facts/f.json")
+        self.assertEqual(facts["filter"], data["filter"])
+        self.assertNotIn("warnings", facts)
+        self.assertIn("过滤：保留 2 / 过滤前 3 / 丢弃 1（来源 cli）", self.invoke(
+            "recon", "--url", "http://fake/#/home", "--name", "f2", "--only-text", "查询,新增")[1])
+        logs_text = "\n".join(p.read_text(encoding="utf-8") for p in (self.root / ".aat/logs").glob("*.jsonl"))
+        self.assertNotIn("查询", logs_text, "--only-text 值不进 audit/log")
+        self.assertNotIn("新增", logs_text)
+        start = next(e for e in self.events(self.last_run_id) if e["event"] == "command.start")
+        argv = start["argv"]
+        idx = argv.index("--only-text")
+        self.assertEqual(argv[idx + 1], "***")
+
+    def test_only_text_no_match_writes_zero_anchors_warning_and_no_retry(self):
+        self.patch_state(open=False, nodes=FILTER_NODES)
+        rc, out, err = self.invoke("recon", "--url", "http://fake/#/home", "--name", "none",
+                                   "--only-text", "不存在", "--json")
+        self.assertEqual(rc, 0, err)
+        data = json.loads(out)
+        self.assertEqual(data["anchors"], [])
+        self.assertEqual(data["stats"], {"nodes": 3, "anchors": 0})
+        self.assertEqual(data["filter"], {"targets": ["不存在"], "before": 3, "kept": 0,
+                                          "dropped": 3, "source": "cli"})
+        self.assertEqual(data["warnings"], ["filter-no-match"])
+        self.assertIn("filter-no-match", err)
+        # 不触发 0 节点重试：本次调用 collect 只一次（在第二次文本调用之前统计）
+        collect_calls = sum(1 for argv in self.calls() if "querySelectorAll" in " ".join(argv))
+        self.assertEqual(collect_calls, 1, "过滤后 0 锚点不得重新走 0 节点重试")
+        self.assertIn("警告：filter-no-match", self.invoke(
+            "recon", "--url", "http://fake/#/home", "--name", "none2", "--only-text", "不存在")[1])
+        facts = self.read_json(self.root / ".aat/facts/none.json")
+        self.assertEqual(facts["anchors"], [])
+        self.assertEqual(facts["warnings"], ["filter-no-match"])
+
+    def test_filter_over_ten_warns_not_truncates(self):
+        nodes = [{"tag": "button", "role": "button", "text": f"按钮{i}", "visible": True}
+                 for i in range(1, 12)]
+        self.patch_state(open=False, nodes=nodes)
+        rc, out, err = self.invoke("recon", "--url", "http://fake/#/many", "--name", "many",
+                                   "--only-text", "按钮", "--json")
+        self.assertEqual(rc, 0, err)
+        data = json.loads(out)
+        self.assertEqual(len(data["anchors"]), 11)
+        self.assertEqual(data["stats"]["anchors"], 11)
+        self.assertEqual(data["warnings"], ["filter-over-target"])
+        self.assertIn("filter-over-target", err)
+        self.assertIn("filter-over-target", self.invoke(
+            "recon", "--url", "http://fake/#/many", "--name", "many2", "--only-text", "按钮")[1])
+
+    def test_only_text_normalization_casefold_cjk_whitespace_and_40char(self):
+        nodes = [
+            {"tag": "button", "role": "button", "text": "Search Page", "visible": True},
+            {"tag": "button", "role": "button", "text": "派工  人员", "visible": True},
+            {"tag": "heading", "role": "heading", "text": "A" * 45 + "尾", "visible": True},
+        ]
+        self.patch_state(open=False, nodes=nodes)
+        rc, out, err = self.invoke("recon", "--url", "http://fake/#/n", "--name", "n",
+                                   "--only-text", " search page ，派工 人员 ", "--json")
+        self.assertEqual(rc, 0, err)
+        data = json.loads(out)
+        self.assertEqual([a["name"] for a in data["anchors"]], ["Search Page", "派工 人员"])
+        self.assertEqual(len(data["anchors"][1]["name"]), 5, "空白归一为单空格（派工 人员 = 5 字符）")
+        rc, out, err = self.invoke("recon", "--url", "http://fake/#/n", "--name", "n2",
+                                   "--only-text", "尾", "--json")
+        self.assertEqual(rc, 0, err)
+        data = json.loads(out)
+        self.assertEqual(data["anchors"], [], "40 字截断后的 name 不含第 41 字，不应匹配")
+        self.assertEqual(data["warnings"], ["filter-no-match"])
+
+    def test_page_targets_source_override_not_union_and_skipped_ignored(self):
+        self.patch_state(open=False, nodes=FILTER_NODES)
+        self.write_pages([
+            {"name": "p1", "url": "http://fake/#/p1", "targets": ["查询"]},
+            {"name": "p2", "url": "http://fake/#/p2", "targets": ["新增"]},
+            {"name": "p3", "url": "http://fake/#/p3"},
+            {"name": "skip", "url": "http://fake/#/skip", "targets": ["查询"], "needsRecon": False},
+        ])
+        rc, out, err = self.invoke("recon", "--from-pages", "pages.json", "--json")
+        self.assertEqual(rc, 0, err)
+        data = json.loads(out)
+        by = {p["page"]: p for p in data["pages"]}
+        self.assertEqual(by["p1"]["filter"]["source"], "page")
+        self.assertEqual(by["p1"]["filter"]["targets"], ["查询"])
+        self.assertEqual(by["p1"]["anchors"], 1)
+        self.assertEqual(by["p2"]["filter"]["targets"], ["新增"])
+        self.assertEqual(by["p2"]["anchors"], 1)
+        self.assertNotIn("filter", by["p3"])
+        self.assertEqual(by["p3"]["anchors"], 3)
+        self.assertNotIn("filter", by["skip"])
+        self.assertNotIn("warnings", by["skip"])
+        # CLI 显式覆盖页面 targets（不并集）；source=cli
+        rc, out, err = self.invoke("recon", "--from-pages", "pages.json",
+                                   "--only-text", "其他", "--json")
+        self.assertEqual(rc, 0, err)
+        data = json.loads(out)
+        by = {p["page"]: p for p in data["pages"]}
+        self.assertEqual(by["p1"]["filter"], {"targets": ["其他"], "before": 3, "kept": 1,
+                                              "dropped": 2, "source": "cli"})
+        self.assertEqual(by["p2"]["filter"]["source"], "cli")
+        self.assertEqual(by["p2"]["filter"]["targets"], ["其他"])
+        self.assertEqual(by["p3"]["filter"]["source"], "cli")
+        self.assertEqual(by["skip"]["status"], "skipped")
+
+    def test_batch_filter_zero_match_and_summary_and_render(self):
+        self.patch_state(open=False, nodes=FILTER_NODES)
+        self.write_pages([
+            {"name": "a", "url": "http://fake/#/a", "targets": ["查询"]},
+            {"name": "b", "url": "http://fake/#/b", "targets": ["没有"]},
+        ])
+        rc, out, err = self.invoke("recon", "--from-pages", "pages.json", "--json")
+        self.assertEqual(rc, 0, err)
+        data = json.loads(out)
+        self.assertEqual(data["summary"], {"total": 2, "ok": 2, "failed": 0, "skipped": 0,
+                                           "anchors": 1, "warnings": 1})
+        b = [p for p in data["pages"] if p["page"] == "b"][0]
+        self.assertEqual(b["anchors"], 0)
+        self.assertEqual(b["warnings"], ["filter-no-match"])
+        self.assertEqual(self.read_json(self.root / ".aat/facts/b.json")["anchors"], [])
+        text = self.invoke("recon", "--from-pages", "pages.json")[1]
+        self.assertIn("过滤警告：1 条", text)
+        self.assertIn("warning: b filter-no-match", text)
+
+    def test_targets_redacted_and_only_text_cli_redaction(self):
+        nodes = [{"tag": "button", "role": "button", "text": "查询", "visible": True}]
+        self.patch_state(open=False, nodes=nodes)
+        raw_target = "https://alice:secret@h/x?token=TOK"
+        rc, out, err = self.invoke("recon", "--url", "http://fake/#/home", "--name", "sec",
+                                   "--only-text", raw_target + ", 查询", "--json")
+        self.assertEqual(rc, 0, err)
+        data = json.loads(out)
+        self.assertEqual(data["filter"]["targets"], ["https://h/x?token=***", "查询"])
+        facts_text = (self.root / ".aat/facts/sec.json").read_text(encoding="utf-8")
+        logs_text = "\n".join(p.read_text(encoding="utf-8") for p in (self.root / ".aat/logs").glob("*.jsonl"))
+        for text in (out, err, facts_text, logs_text):
+            for bad in ("alice", "secret", "TOK"):
+                self.assertNotIn(bad, text)
+        self.assertNotIn(raw_target, logs_text)
+        # 页面 targets 也脱敏入库、不进入 argv
+        self.write_pages([{"name": "p", "url": "http://fake/#/p", "targets": [raw_target]}])
+        rc, out, err = self.invoke("recon", "--from-pages", "pages.json", "--json")
+        self.assertEqual(rc, 0, err)
+        data = json.loads(out)
+        self.assertEqual(data["pages"][0]["filter"]["targets"], ["https://h/x?token=***"])
+        logs_text = "\n".join(p.read_text(encoding="utf-8") for p in (self.root / ".aat/logs").glob("*.jsonl"))
+        for bad in ("alice", "secret", "TOK"):
+            self.assertNotIn(bad, logs_text + out + err)
+
+    def test_only_text_empty_usage_and_targets_unknown(self):
+        self.patch_state(open=False, nodes=FILTER_NODES)
+        for val in ("", "   ", ",", "，, ", " , ，"):
+            with self.subTest(val=val):
+                rc, out, err = self.invoke("recon", "--url", "http://fake/#/home", "--only-text", val,
+                                           "--json", "--no-log")
+                self.assertEqual(rc, 2, err)
+                self.assertEqual(json.loads(out)["error"]["code"], "usage.bad-value")
+        rc, out, err = self.invoke("recon", "--url", "http://fake/#/home", "--only-text", "--json")
+        self.assertEqual(rc, 2, err)
+        self.assertEqual(json.loads(out)["error"]["code"], "usage.bad-value")
+        rc, out, err = self.invoke("recon", "--url", "http://fake/#/home", "--targets", "查询", "--no-log")
+        self.assertEqual(rc, 2)
+        self.assertIn("usage.unknown-flag", err)
+        self.assertIn("--targets", err)
+
+    def test_filtered_facts_consumed_by_plan_and_old_plan_anchor_unknown(self):
+        from aatpy.core.facts import load_facts
+        from aatpy.core.plan import lint
+        self.patch_state(open=False, nodes=FILTER_NODES)
+        rc, out, err = self.invoke("recon", "--url", "http://fake/#/home", "--name", "idx",
+                                   "--only-text", "查询", "--json", "--no-log")
+        self.assertEqual(rc, 0, err)
+        facts = load_facts(self.root)
+        anchors = [a for f in facts for a in f["anchors"]]
+        self.assertEqual([a["id"] for a in anchors], ["anchor-idx-1"], "过滤后只保留目标锚点")
+        base = {"schemaVersion": 1, "feature": "演示", "notCovered": [{"what": "x", "reason": "y"}]}
+        kept_plan = {**base, "cases": [{"id": "CASE-01", "title": "t", "priority": "P0",
+                                        "category": "render",
+                                        "steps": [{"action": "click", "anchorId": "anchor-idx-1"}],
+                                        "assert": {"type": "visible", "anchorId": "anchor-idx-1"}}]}
+        self.assertFalse([v for v in lint(kept_plan, facts) if v["rule"] == "anchor.unknown"])
+        dropped_plan = {**base, "cases": [{"id": "CASE-01", "title": "t", "priority": "P0",
+                                           "category": "render",
+                                           "steps": [{"action": "click", "anchorId": "anchor-idx-2"}],
+                                           "assert": {"type": "visible", "anchorId": "anchor-idx-2"}}]}
+        rules = {v["rule"] for v in lint(dropped_plan, facts)}
+        self.assertIn("anchor.unknown", rules, "被过滤锚点的旧 plan 引用应报 anchor.unknown")
 
 
 if __name__ == "__main__":

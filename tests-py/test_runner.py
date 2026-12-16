@@ -51,3 +51,35 @@ class ParseTest(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class HeadedCommandTest(unittest.TestCase):
+    """O5：--headed 只在末尾追加；headed=False 与旧命令逐元素一致。"""
+
+    def test_default_matches_legacy_snapshot(self):
+        import sys
+        self.assertEqual(
+            runner.build_command("tests", "r.json", smoke=False),
+            [sys.executable, "-m", "pytest", "tests", "-q", "--json-report",
+             "--json-report-file=r.json", "-p", "no:cacheprovider"])
+
+    def test_headed_false_identical_with_all_options(self):
+        base = runner.build_command("tests", "r.json", smoke=True, output_dir="/tmp/o",
+                                    tracing="on", channel="chrome", base_url="http://x",
+                                    extra=["-k", "foo"])
+        self.assertEqual(runner.build_command("tests", "r.json", smoke=True, output_dir="/tmp/o",
+                                              tracing="on", channel="chrome", base_url="http://x",
+                                              extra=["-k", "foo"], headed=False), base)
+        self.assertNotIn("--headed", base)
+
+    def test_headed_true_appends_only_at_end(self):
+        base = runner.build_command("tests", "r.json", smoke=True, output_dir="/tmp/o",
+                                    tracing="on", channel="chrome", base_url="http://x",
+                                    extra=["-k", "foo"])
+        cmd = runner.build_command("tests", "r.json", smoke=True, output_dir="/tmp/o",
+                                   tracing="on", channel="chrome", base_url="http://x",
+                                   extra=["-k", "foo"], headed=True)
+        self.assertEqual(cmd, base + ["--headed"])
+        self.assertEqual(cmd[-1], "--headed")
+        self.assertEqual(runner.build_command("tests", "r.json", smoke=False, headed=True)[-1],
+                         "--headed")

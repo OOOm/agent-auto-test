@@ -14,7 +14,7 @@ CASE_RE = re.compile(r"CASE[-_]?(\d+)", re.IGNORECASE)
 STATUS = {"passed": "passed", "failed": "failed", "error": "failed", "skipped": "skipped", "xfailed": "skipped", "xpassed": "passed"}
 
 
-def build_command(tests_dir: str, report_path, smoke: bool, output_dir=None, tracing=None, channel=None, base_url=None, extra=None) -> list[str]:
+def build_command(tests_dir: str, report_path, smoke: bool, output_dir=None, tracing=None, channel=None, base_url=None, extra=None, headed=False) -> list[str]:
     cmd = [sys.executable, "-m", "pytest", tests_dir,
            "-q", "--json-report", f"--json-report-file={report_path}",
            "-p", "no:cacheprovider"]
@@ -31,6 +31,9 @@ def build_command(tests_dir: str, report_path, smoke: bool, output_dir=None, tra
         cmd += ["-m", "smoke"]
     if extra:
         cmd += list(extra)
+    # O5：pytest 下 --headed 同样传给 pytest-playwright；默认/headed=False 时命令逐字节不变
+    if headed:
+        cmd += ["--headed"]
     return cmd
 
 

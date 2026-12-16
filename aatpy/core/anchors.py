@@ -184,3 +184,68 @@ def page_name_from_url(url: str) -> str:
     if route_ok:
         return route.rsplit("/", 1)[-1].strip()
     return parts.netloc.rpartition("@")[2]
+
+
+# ---------------- O2（#140）：锚点按文案过滤 --------------------------------
+# 只在 dedupe 之后对 anchors 做保序子集过滤；不改 ID/顺序/locator/exact。
+# 归一化：trim + 内部空白归一 + 拉丁 casefold（CJK 原样）；匹配为「显示 name 包含 target」子串 OR。
+
+
+def normalize_filter_text(value: str) -> str:
+    """O2 归一化：trim、内部空白压成单空格、拉丁 casefold（中文原样）。"""
+    return re.sub(r"\s+", " ", str(value or "").strip()).casefold()
+
+
+def parse_only_text(raw) -> list[str]:
+    """解析 `--only-text`：按 ASCII/全角逗号分割；归一化、去空；保持输入顺序（保留重复项）。"""
+    text = str(raw or "")
+    out: list[str] = []
+    for part in re.split(r"[,，]", text):
+        norm = normalize_filter_text(part)
+        if norm:
+            out.append(norm)
+    return out
+
+
+def normalize_page_targets(raw) -> list[str]:
+    """解析 `--from-pages` 页面的 targets 列表：逐项字符串归一化、去空；不按逗号再拆。"""
+    if not isinstance(raw, list):
+        raise ValueError("targets 必须是字符串数组")
+    out: list[str] = []
+    for item in raw:
+        if not isinstance(item, str):
+            raise ValueError("targets 条目必须是字符串")
+        norm = normalize_filter_text(item)
+        if norm:
+            out.append(norm)
+    return out
+
+
+def filter_anchors(anchors: list[dict], targets: list[str], source: str,
+                   redact=lambda text: text) -> tuple[list[dict], dict, list[str]]:
+    """按文案保留锚点：dedupe 后的顺序/ID 不变；targets 非空才调用。
+
+    返回 (kept_anchors, filter_meta, warnings)。
+    - matching 用归一化原始 targets；存储的 filter.targets 用 redact 后的文本（脱敏）；
+    - kept==0 → warnings=["filter-no-match"]；kept>10 → ["filter-over-target"]；不硬截断。
+    """
+    before = len(anchors)
+    kept: list[dict] = []
+    for anchor in anchors:
+        name = normalize_filter_text(anchor.get("name") or "")
+        if any(target in name for target in targets):
+            kept.append(anchor)
+    dropped = before - len(kept)
+    warnings: list[str] = []
+    if not kept:
+        warnings.append("filter-no-match")
+    elif len(kept) > 10:
+        warnings.append("filter-over-target")
+    meta = {
+        "targets": [redact(t) for t in targets],
+        "before": before,
+        "kept": len(kept),
+        "dropped": dropped,
+        "source": source,
+    }
+    return kept, meta, warnings

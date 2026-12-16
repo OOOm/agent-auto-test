@@ -164,10 +164,10 @@
 - 失败的用例有 trace，可回放
 - 报告里能逐条看
 
-**想亲眼看它操作**：加 `--headed`
+**想亲眼看它操作**：加 `--headed`（Node 与 pytest 执行器都生效；pytest 命令末尾追加 `--headed`；`smoke --headed` 同样透传）
 
 ```bash
-aatpy.cmd run --headed        # 跑用例时把浏览器窗口显示出来
+aatpy.cmd run --headed        # 跑用例时把浏览器窗口显示出来（pytest 也生效）
 aatpy.cmd recon --url <url> --headed
 ```
 
@@ -208,6 +208,14 @@ cd sessions\20261214-101530-订单冒烟
 - 同一秒、同名会直接拒绝（报 `content.session-exists`），**不会覆盖**已有会话
 - 会话目录不自动清理：要归档就把整个目录打包（含 `test-report/` 和 `.aat/`），要删就整个删
 - 不在会话目录里也能跑（老工程兼容），只是 `doctor` 和 `pipeline` 会多一行提示
+
+## 探索加速（v0.9.13 / #140）：批量 recon / 文案过滤 / 无锚点快路径 / pytest --headed
+
+- **一次 recon 多页（O1）**：把页面写成 `pages.json`（`[{"name":"order-list","url":"https://.../#/order/list"}, {"url":"/#/home"}]` 或 `{"pages":[...]}`；相对 URL 需 `.aat/config.json` 有 `baseUrl`）。`aatpy recon --from-pages pages.json --json` 串行跑完，整批只开一个 `browser.session`、auth 只加载一次；输出 `pages[]` + `summary{total,ok,failed,skipped,anchors,warnings}` + `errors[]`；失败页不写/不覆盖旧 facts，其余页继续；全部成功/全跳过 exit 0，任一失败 exit 3（`--json` 仍给 aggregate）。页名：显式 `name` > URL 末段 > `page-NN`，重名 fail-fast；`needsRecon:false` 的页跳过（全跳过不启浏览器/不加载 auth）。
+- **只留要用的锚点（O2）**：`--only-text "查询,新增"`（逗号/中文逗号；空白归一、拉丁不区分大小写、CJK 原样、OR）或页面 `targets`（只读；CLI 显式覆盖页面 targets，不并集）。在 dedupe 后按锚点 `name`（截 40 字）子串匹配，保留原 ID/顺序/空号；`stats.anchors`=保留数、`stats.nodes` 不变；facts 增加 `filter{targets,before,kept,dropped,source}` 与必要 `warnings`。无匹配时写 0 锚点 facts + `filter-no-match` 警告 + exit 0（不重跑 0 节点）；保留 >10 只 `filter-over-target` 警告不截断。**没有 `--targets` 参数**；targets 脱敏后入库、不进日志（argv `--only-text` 打码）。
+- **无锚点快路径（O3）**：`contains`/`notContains`/`url`/`minRows`/`custom` 断言与 `goto`/`waitForResponse` 动作**不需要锚点**；只有 case 的全部步骤与断言都无锚点时才可以 0 次 recon 直接 `plan lint → lock → gen → run`。需要 `visible`/`text`/`click`/`fill` 等锚点动作或断言的用例仍必须先 `recon`（工具不会自动跳过 recon；`plan draft` 仍是 `draft:true`，要人确认）。`smoke --pages pages.json` 适合无 plan 的批量页面冒烟；要批量取锚点用 `recon --from-pages`。
+- **pytest `--headed`（O5）**：`runner.kind=pytest` / `--driver pytest` 下 `run --headed`、`runner.options.headed: true` 与 `smoke --headed` 现在都真正把 `--headed` 传给 pytest（追加在命令末尾）；`--no-ask` 优先于 `runner.options.headed`；非 headed 的 pytest 命令逐字节不变，Node 执行器/`--workers`/`--trace`/login/do/recon 不变。真桌面窗口仍属 T14 手工项（无桌面/远程会起不来）。
+- **本轮未做（residual）**：O4（snapshot 与 recon 合并）/探索默认不开窗、#141（prepare-lite）、#146（assets 目录）另行排期；单 URL/默认行为/契约不变；`--from-pages` 不做并行/多页 JS/worker，不读 plan/prepared。详见 [`docs/06-ROADMAP.md`](06-ROADMAP.md)。
 
 ## 验证码：截下来交给模型自己读
 
@@ -281,7 +289,7 @@ Node 执行器会把它写进 `playwright.config.ts` 的 `trace: "off"`；**写�
 
 - `assert` 数组**按顺序执行**：等待数据出现的断言（`minRows`、轮询型 `custom`）放**最前**，`notContains「暂无数据」` 这类放后面——否则页面还在加载时会先失败。
 - 「表格至少 N 行数据」不再写 custom：`{"type":"minRows","expected":1}` → 生成 `expect(page.locator("table tbody tr").nth(0)).to_be_visible()`（Node 同）；自动等待（默认 expect 超时 5 s）。只认 `table tbody tr`；非表格列表用 `custom`。
-- `plan draft` 现在会从「通过标准」文本抽断言草案：`minRows`（至少 N 条数据行）、`url`（预期URL(hash) 列）、`contains`（功能名 / 引号文案）、`notContains`（错误文案 / 不出现「X」）——仍是 `draft:true`，要人确认 + 补锚点。
+- `plan draft` 现在会从「通过标准」文本抽断言草案：`minRows`（至少 N 条数据行）、`url`（预期URL(hash) 列）、`contains`（功能名 / 引号文案）、`notContains`（错误文案 / 不出现「X」）——仍是 `draft:true`，要人确认；如果整案只用无锚点断言/动作（见上文“无锚点快路径”）可不补锚点，否则仍需 `recon` 补锚点。
 - `ingest --sheet <名>`：只处理指定 sheet（如 `--sheet 用例`；`--probe --sheet` 同）；说明/备注类 sheet 不再被当用例表（表头须含 `id`/`title` 类列且是短词）。
 
 ## 报告：图片预览 / 导出 Excel / 单文件分享（v0.9.12）
@@ -454,4 +462,4 @@ aatpy.cmd pipeline --check                :: 一条命令：gen → verify → r
 
 退出码：`0` 通过 · `1` 内容不达标 · `2` 用法错 · `3` 环境问题 · `4` 需要人工（`login` 的待验证码 `human.captcha-required` / 登录超时 `human.login-timeout`）。
 
-> 最后核对：v0.9.12 · 2026-12-16 · 对应 aatpy 21 命令 / 756 测试
+> 最后核对：v0.9.12 · 2026-12-16 · 对应 aatpy 21 命令 / 787 测试

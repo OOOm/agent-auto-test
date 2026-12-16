@@ -33,7 +33,8 @@ COMMAND_FLAGS = {
     "status": frozenset(),
     "do": frozenset({"session", "headed", "url", "timeout"}),
     "smoke": frozenset({"pages", "from-facts", "name", "smoke", "headed"}),
-    "recon": frozenset({"url", "name", "headed", "driver", "auth-state", "session"}),
+    "recon": frozenset({"url", "name", "headed", "driver", "auth-state", "session",
+                        "from-pages", "only-text"}),
 }
 
 
