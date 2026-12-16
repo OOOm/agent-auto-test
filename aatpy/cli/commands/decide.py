@@ -26,7 +26,8 @@ def _load_payload(root: Path, file: str) -> dict:
                     fix="把决策写成 JSON 文件再传入：aatpy decide --kind triage --file decision.json"
                         "（相对路径按项目根解析）")
     try:
-        payload = json.loads(path.read_text(encoding="utf-8"))
+        # Windows PowerShell 的 `Set-Content -Encoding UTF8` 会带 BOM：按 utf-8-sig 读，别在这里卡住
+        payload = json.loads(path.read_text(encoding="utf-8-sig"))
     except json.JSONDecodeError as err:
         raise usage(f"决策文件不是合法 JSON：{path}（第 {err.lineno} 行第 {err.colno} 列：{err.msg}）",
                     code="usage.bad-json",
@@ -40,6 +41,24 @@ def _load_payload(root: Path, file: str) -> dict:
     return payload
 
 
+def _unwrap_decision_file(doc: dict) -> dict:
+    """输入文件平铺 payload 字段即可；抄了 decision 记录形状的（{payload:{...},rationale,evidence}）也认。
+
+    模型很容易照着 `.aat/decisions/*.json` / `decide --json` 的输出写输入文件；
+    以前这种文件会被当成 payload 本体落盘 → 决策里没有 caseId/class → triage 静默不定性。
+    """
+    inner = doc.get("payload")
+    if not isinstance(inner, dict):
+        return doc
+    if not any(k in doc for k in ("rationale", "evidence", "kind", "decisionId", "supersedes")):
+        return doc  # 只是一个碰巧叫 payload 的业务字段
+    merged = dict(inner)
+    for key in ("rationale", "evidence", "supersedes"):
+        if key not in merged and key in doc:
+            merged[key] = doc[key]
+    return merged
+
+
 def run(ctx):
     root = Path(ctx["root"])
     flags = ctx["flags"]
@@ -48,7 +67,7 @@ def run(ctx):
     if not kind or not file:
         raise usage("缺 --kind 或 --file", code="usage.missing-arg", fix="aatpy decide --kind triage --file decision.json")
 
-    payload = _load_payload(root, file)
+    payload = _unwrap_decision_file(_load_payload(root, file))
 
     try:
         doc = write_decision(

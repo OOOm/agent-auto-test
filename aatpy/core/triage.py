@@ -28,15 +28,36 @@ RULES = [
 ]
 
 _COMPILED = [(r, re.compile(r["re"], re.IGNORECASE)) for r in RULES]
+_ANSI_RE = re.compile(r"\x1b\[[0-9;]*[A-Za-z]")
+
+
+def strip_ansi(text: str) -> str:
+    """去掉 Playwright 终端输出里的 ANSI 颜色码（Node 执行器的 error 文本带色码）。"""
+    return _ANSI_RE.sub("", str(text or ""))
 
 
 def classify(error_message: str) -> list[dict]:
     """返回该消息命中的候选（保持规则表顺序，与 Node 一致）。"""
-    msg = str(error_message or "")
+    msg = strip_ansi(error_message)
     return [
         {"class": rule["class"], "rule": rule["id"], "confidence": rule["confidence"], "why": rule["why"]}
         for rule, rx in _COMPILED if rx.search(msg)
     ]
+
+
+def _error_parts(err) -> tuple[str, str, str]:
+    """归一失败用例的 error：docs 的 dict（pytest / 新 Node）或旧 Node 的裸字符串。
+
+    Node 执行器在 v0.9.2 及以前把 cases[].error 写成字符串，triage 却按 dict
+    调用 .get() → pipeline / triage 崩（AttributeError）。这里两种都认。
+    """
+    if isinstance(err, dict):
+        return (str(err.get("message") or ""), str(err.get("signature") or ""),
+                str(err.get("stackFirstLine") or ""))
+    if isinstance(err, str):
+        first = strip_ansi(err).strip().splitlines()[0][:800] if err.strip() else ""
+        return first, re.sub(r"\d+", "N", first)[:200], first
+    return "", "", ""
 
 
 def triage_run(run_doc: dict, events_dir: Path | None = None) -> dict:
@@ -45,13 +66,13 @@ def triage_run(run_doc: dict, events_dir: Path | None = None) -> dict:
     for c in run_doc.get("cases") or []:
         if c.get("status") != "failed":
             continue
-        err = c.get("error") or {}
-        msg = f"{err.get('message') or ''} {err.get('stackFirstLine') or ''}"
+        message, signature, stack = _error_parts(c.get("error"))
+        msg = f"{message} {stack}"
         candidates = classify(msg)
         items.append({
             "caseId": c.get("id"),
             "title": c.get("title", ""),
-            "errorSignature": err.get("signature", ""),
+            "errorSignature": signature,
             "ruleHits": [cd["rule"] for cd in candidates],
             "candidates": candidates,
             "evidence": [],
@@ -64,6 +85,14 @@ def triage_run(run_doc: dict, events_dir: Path | None = None) -> dict:
     }
 
 
+def _decision_payload(d: dict) -> dict:
+    """决策的 payload；兼容旧版把业务字段再包一层 `payload` 的记录。"""
+    payload = d.get("payload") or {}
+    if isinstance(payload.get("payload"), dict) and not payload.get("caseId"):
+        return payload["payload"]
+    return payload
+
+
 def apply_decisions(triage_doc: dict, decisions: list[dict]) -> dict:
     """只合并**同一轮**的决策：没有 runId 的历史决策也不应用（防跨轮污染）。"""
     by_case = {}
@@ -71,7 +100,7 @@ def apply_decisions(triage_doc: dict, decisions: list[dict]) -> dict:
     for d in decisions:
         if d.get("kind") != "triage":
             continue
-        payload = d.get("payload") or {}
+        payload = _decision_payload(d)
         if payload.get("runId") != triage_doc.get("runId"):
             ignored += 1
             continue
@@ -84,7 +113,7 @@ def apply_decisions(triage_doc: dict, decisions: list[dict]) -> dict:
         if not d:
             items.append({**it, "class": "未定性"})
             continue
-        payload = d.get("payload") or {}
+        payload = _decision_payload(d)
         rule_top = (it.get("candidates") or [{}])[0].get("class", "未定性")
         items.append({
             **it,

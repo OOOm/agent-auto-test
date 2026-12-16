@@ -446,6 +446,84 @@ class DecideCommandCliTest(unittest.TestCase):
             self.assertFalse((root / ".aat" / "decisions").exists())
 
 
+class DecideInputCompatCliTest(unittest.TestCase):
+    """decide 输入兼容：UTF-8 BOM、decision 记录形状的包装、triage 字段校验（v0.9.3）。"""
+
+    def _root(self, d):
+        root = Path(d)
+        make_run(root, "R-DEC2", [
+            {"id": "CASE-01", "title": "查询页", "status": "failed",
+             "error": {"message": "boom", "stackFirstLine": "boom"}},
+        ])
+        return root
+
+    def test_bom_decision_file_is_accepted(self):
+        """Windows PowerShell 写出的 UTF-8 BOM 文件不该卡在 usage.bad-json。"""
+        with tempfile.TemporaryDirectory() as d:
+            root = self._root(d)
+            doc = {"caseId": "CASE-01", "class": "C", "action": "重跑",
+                   "rationale": "执行上下文落在登录页，判定为环境/工具问题，修复后重跑。",
+                   "evidence": [".aat/runs/R-DEC2/results.json"]}
+            (root / "decision.json").write_text("\ufeff" + json.dumps(doc, ensure_ascii=False), encoding="utf-8")
+            rc, out, err = run_cli(["decide", "--kind", "triage", "--file", "decision.json",
+                                    "--cwd", d, "--no-log", "--json"])
+            self.assertEqual(rc, 0, err)
+            data = json.loads(out)
+            self.assertTrue(data["decisionId"].startswith("triage-CASE-01"))
+
+    def test_wrapper_shaped_decision_file_is_unwrapped(self):
+        """照 decision 记录形状写的 {payload:{...}, rationale, evidence} 也要能用。"""
+        with tempfile.TemporaryDirectory() as d:
+            root = self._root(d)
+            write_json(root / "decision.json", {
+                "schemaVersion": 1,
+                "payload": {"caseId": "CASE-01", "class": "C", "action": "重跑"},
+                "rationale": "执行上下文落在登录页，判定为环境/工具问题，修复后重跑。",
+                "evidence": [".aat/runs/R-DEC2/results.json"],
+            })
+            rc, out, err = run_cli(["decide", "--kind", "triage", "--file", "decision.json",
+                                    "--cwd", d, "--no-log", "--json"])
+            self.assertEqual(rc, 0, err)
+            data = json.loads(out)
+            self.assertTrue(data["decisionId"].startswith("triage-CASE-01"), data["decisionId"])
+            self.assertEqual(data["payload"]["caseId"], "CASE-01")
+            self.assertEqual(data["payload"]["class"], "C")
+            self.assertEqual(data["payload"]["runId"], "R-DEC2")
+            self.assertEqual(data["evidence"], [".aat/runs/R-DEC2/results.json"])
+
+            rc, out, err = run_cli(["triage", "--run", "R-DEC2", "--apply",
+                                    "--cwd", d, "--no-log", "--json"])
+            self.assertEqual(rc, 0, err)
+            merged = json.loads(out)
+            self.assertEqual(merged["stillUndetermined"], [])
+            self.assertEqual(merged["items"][0]["class"], "C")
+
+    def test_triage_requires_caseid_and_valid_class(self):
+        """triage 决策少了 caseId / class 不是"写进去但没人用"——当场 usage.bad-decision。"""
+        with tempfile.TemporaryDirectory() as d:
+            root = self._root(d)
+            write_json(root / "decision.json", {
+                "class": "C", "action": "重跑",
+                "rationale": "执行上下文落在登录页，判定为环境/工具问题，修复后重跑。",
+                "evidence": [".aat/runs/R-DEC2/results.json"],
+            })
+            rc, out, err = run_cli(["decide", "--kind", "triage", "--file", "decision.json",
+                                    "--cwd", d, "--no-log", "--json"])
+            self.assertEqual(rc, 2, err)
+            self.assertEqual(json.loads(out)["error"]["code"], "usage.bad-decision")
+            self.assertIn("caseId", err)
+
+            write_json(root / "decision.json", {
+                "caseId": "CASE-01", "class": "Z", "action": "重跑",
+                "rationale": "执行上下文落在登录页，判定为环境/工具问题，修复后重跑。",
+                "evidence": [".aat/runs/R-DEC2/results.json"],
+            })
+            rc, out, err = run_cli(["decide", "--kind", "triage", "--file", "decision.json",
+                                    "--cwd", d, "--no-log", "--json"])
+            self.assertEqual(rc, 2, err)
+            self.assertEqual(json.loads(out)["error"]["code"], "usage.bad-decision")
+
+
 # ---------------------------------------------------------------- recon
 
 
@@ -785,6 +863,20 @@ class TriageExtraCliTest(unittest.TestCase):
             self.assertEqual(data["items"][0]["class"], "未定性")
             on_disk = read_json(root / ".aat" / "triage.json")
             self.assertEqual(on_disk["ignoredDecisions"], 1)
+
+    def test_node_string_error_does_not_crash_triage(self):
+        """Node 执行器旧结果的 cases[].error 是字符串 → triage 曾 AttributeError（pipeline 同崩）。"""
+        with tempfile.TemporaryDirectory() as d:
+            root = Path(d)
+            make_run(root, "R-NODE", [{
+                "id": "CASE-01", "title": "查询页", "status": "failed",
+                "error": "Error: \x1b[2mexpect(\x1b[22mpage\x1b[2m).\x1b[22mtoHaveURL\x1b[2m(\x1b[22mexpected\x1b[2m)\x1b[22m failed"}]),
+            rc, out, err = run_cli(["triage", "--run", "R-NODE", "--cwd", d, "--no-log", "--json"])
+            self.assertEqual(rc, 0, err)
+            data = json.loads(out)
+            self.assertEqual(data["items"][0]["caseId"], "CASE-01")
+            self.assertIn("assertion-failed", data["items"][0]["ruleHits"])
+            self.assertIn("toHaveURL(expected) failed", data["items"][0]["errorSignature"])
 
     def test_plain_triage_does_not_write_triage_json(self):
         """triage：不带 --apply 只做规则初判，不落 .aat/triage.json。"""

@@ -305,6 +305,26 @@ class LauncherOrderTest(unittest.TestCase):
         for token in ("chcp 65001", "PYTHONIOENCODING", "aatpy-mode.cmd"):
             self.assertIn(token, LAUNCHER_CMD)
 
+    def test_launcher_does_not_swallow_exit_code_in_block(self):
+        """`if (...)` 块里的 %errorlevel% 在解析期就展开（恒 0）→ aatpy.cmd 丢退出码。
+
+        修法：块里用 goto 跳出，块外用 %errorlevel%；两套模板（install 的 aatpy.cmd 与
+        离线包的 AATPY_CMD）都要防回退。
+        """
+        from aatpy.cli.commands.install import LAUNCHER_CMD
+        for text, label in ((LAUNCHER_CMD, "LAUNCHER_CMD"),
+                            ((ROOT / "tools" / "build-offline-bundle.py").read_text(encoding="utf-8"), "AATPY_CMD")):
+            body = [l for l in text.splitlines() if not l.lstrip().startswith("rem")]
+            for line in body:
+                if "%errorlevel%" in line:
+                    self.assertFalse(line.startswith(" "), f"{label} 的 %errorlevel% 还在括号块里：{line!r}")
+            self.assertIn("goto aatpy_run_deps", text, label)
+            self.assertIn("goto aatpy_run_py", text, label)
+            self.assertIn("goto aatpy_run_venv", text, label)
+            self.assertEqual(sum(1 for l in body if l.strip() == "exit /b %errorlevel%"), 4, label)
+            self.assertIn(":aatpy_run_deps", text, label)
+            self.assertIn(":aatpy_run_venv", text, label)
+
     def test_deps_copied_and_mode_written(self):
         import tempfile
         with tempfile.TemporaryDirectory() as d:

@@ -6,6 +6,8 @@ import io
 import json
 import os
 import shlex
+import shutil
+import subprocess
 import sys
 import tempfile
 import types
@@ -350,6 +352,18 @@ class DoCommandTest(FakeCliBase):
         self.assertEqual(rc, 0, err)
         self.assertEqual(self.state()["close_count"], 2, "重复 do close 仍成功")
 
+    def test_snapshot_js_is_valid_javascript(self):
+        """do snapshot 的 run-code JS 括号必须配平；v0.9.2 多一个 `)` → CLI 报 SyntaxError。"""
+        from aatpy.cli.commands.do import _SNAPSHOT_JS
+        self.assertEqual(_SNAPSHOT_JS.count("("), _SNAPSHOT_JS.count(")"))
+        self.assertEqual(_SNAPSHOT_JS.count("{"), _SNAPSHOT_JS.count("}"))
+        node = shutil.which("node")
+        if not node:
+            self.skipTest("本机没有 node，跳过 JS 语法解析")
+        proc = subprocess.run([node, "-e", "new Function('return (' + process.argv[1] + ')')", _SNAPSHOT_JS],
+                              capture_output=True, text=True)
+        self.assertEqual(proc.returncode, 0, proc.stderr)
+
     def test_unknown_action_fix_lists_nine_actions(self):
         rc, out, err = self.invoke("do", "teleport", "--no-log")
         self.assertEqual(rc, 2, err)
@@ -564,6 +578,16 @@ class ReconCommandTest(FakeCliBase):
         facts = self.read_json(self.root / ".aat" / "facts" / "order-list.json")
         self.assertEqual(facts["runId"], self.last_run_id)
         self.assertEqual(facts["browserSessionId"], browser_session_id("login"))
+
+    def test_recon_retries_collect_when_first_collect_is_empty(self):
+        """慢首屏：第一次 collect 0 节点，短轮询重试后拿到节点 → facts 不再静默 0 锚点。"""
+        self.patch_state(open=True, url=LOGIN_URL, nodes_sequence=[[], NODES])
+        with patch("aatpy.cli.commands.recon.time.sleep", return_value=None):
+            rc, out, err = self.invoke("recon", "--url", "http://fake/#/list", "--name", "slow", "--json")
+        self.assertEqual(rc, 0, err)
+        data = json.loads(out)
+        self.assertEqual(data["stats"]["anchors"], 1)
+        self.assertEqual(len(data["anchors"]), 1)
 
     def test_recon_opens_when_closed_and_does_not_close(self):
         rc, out, err = self.invoke("recon", "--url", "http://fake/#/list", "--name", "list", "--json")

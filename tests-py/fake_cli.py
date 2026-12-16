@@ -81,6 +81,14 @@ def _run_code(state: dict, js: str) -> None:
             _fail("Error: collect failed on " + str(state.get("url") or "") + " code=" + js)
         if state.get("collect_fail_message"):
             _fail(str(state["collect_fail_message"]))
+        seq = state.get("nodes_sequence")
+        if isinstance(seq, list) and seq:
+            # 测试用：每次 collect 依次弹出一份 nodes（模拟慢首屏：第一次 0 节点，重试后才有）
+            nodes = seq.pop(0)
+            state["nodes_sequence"] = seq
+            _save(_state_path(), state)
+            _emit(nodes)
+            return
         _emit(state.get("nodes") or [])
         return
     if "await page.url()" in js:

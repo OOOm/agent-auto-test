@@ -63,7 +63,17 @@ class GateTest(unittest.TestCase):
             case.pop("artifacts", None)
             case.pop("shotIndex", None)
         problems = check(run, triage(), PLAN, render_markdown(run, triage(), PLAN))
-        self.assertTrue(any("没有截图" in p and "evidence.enabled=false" in p for p in problems), problems)
+        self.assertTrue(any("没有证据" in p and "evidence.enabled=false" in p for p in problems), problems)
+
+    def test_failed_case_with_trace_only_is_accepted(self):
+        """失败用例没有截图、但有 trace → 也算给了证据（案例：goto 抛错时 shot 还没执行）。"""
+        run = json.loads(json.dumps(RUN))
+        for case in run["cases"]:
+            case.pop("shotIndex", None)
+            if case["status"] == "failed":
+                case["artifacts"] = {"trace": f".aat/runs/{RUN_ID}/test-results/x-CASE-02/trace.zip"}
+        problems = check(run, triage(), PLAN, render_markdown(run, triage(), PLAN))
+        self.assertEqual(problems, [])
 
     def test_clean_passes(self):
         self.assertEqual(check(RUN, triage(), PLAN, self.text()), [])

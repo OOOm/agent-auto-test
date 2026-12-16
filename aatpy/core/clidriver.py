@@ -212,11 +212,14 @@ class CliDriver:
         path.parent.mkdir(parents=True, exist_ok=True)
         self._run("state-save", str(path), timeout=120)
         try:
+            # run-code 的 JS 跑在 CLI 的 Node vm 里，只暴露 `page`，没有
+            # `location` / `sessionStorage`；必须用 page.evaluate 进页面上下文读，
+            # 否则会抛 ReferenceError 被下面的 catch 吞掉 → 永远返回 {}。
             extra = self.run_code(
-                "async page => { const out = {};"
+                "async page => await page.evaluate(() => { const out = {};"
                 " try { out.origin = location.origin;"
                 " out.session = Object.entries(sessionStorage).map(([name, value]) => ({name, value})); }"
-                " catch { } return JSON.stringify(out); }")
+                " catch { } return out; })")
         except Exception:
             return
         if not isinstance(extra, dict) or not extra.get("session"):

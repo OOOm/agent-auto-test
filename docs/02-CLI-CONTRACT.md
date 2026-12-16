@@ -345,7 +345,9 @@ aatpy decide --kind <scope|case|triage|patch|stop> --file <json> [--run <run-id>
 **模型唯一的写入口。** 校验：
 
 - `kind` 必须在词表内；`rationale` ≥ 20 字符
-- `kind=triage` 必须带 `evidence[]`：项目内相对路径且文件真实存在
+- `kind=triage` 必须带 `evidence[]`：项目内相对路径且文件真实存在；`payload.caseId` 必填、`class` 必须是 `A`/`B`/`C`/`未定性`（缺/非法 → `usage.bad-decision`，不再静默写一条没有 caseId 的废决策）
+- `--file` 读入按 **`utf-8-sig`**（容忍 Windows PowerShell `Set-Content -Encoding UTF8` 写出的 BOM）；输入文件就是 **payload 本体**（`caseId`/`class`/`action`/`rationale`/`evidence` 写在顶层）；照 decision 记录形状写的 `{schemaVersion, payload:{...}, rationale, evidence}` 也接受（自动解包，`rationale`/`evidence` 从外层带上）
+- `triage --apply` 兼容历史记录里把业务字段包在 `payload.payload` 的嵌套 payload（旧版本模型照 decision 记录形状写输入留下的）
 - 落盘前 `payload` 与 `rationale` 走一遍 `aatpy/core/redact.py`：URL 去 userinfo、`password/token/secret` 等字段值换 `***`；**业务字段（`caseId`、账号、手机号）原样保留**
 - 通过后写 `.aat/decisions/<kind>-<caseId|run>-<hash4>.json`，返回 `decisionId` 与 `inputsHash`
 
@@ -680,4 +682,4 @@ aatpy status [--json]
 9. **页面文本与执行期原始证据边界（N7 已收窄：N7-A 已修 + N7-B 保留；Owner-Agent 已接受，不豁免 R10）**：**N7-A 已洗**新 run `results.json` 的 `cases[].shotIndex[].label`（`run` 写盘前）、`report` 的 `summary.md`/`report.html` 标签（旧 dirty results 也覆盖）、复制后的 `test-report/evidence/shots/index.jsonl` 标签（旧 run 再洗；**JSON 语法坏行/非对象行/`label` 非字符串或缺失行跳过（B2）**；合法行保留其余字段；当前 run 无源 index 时旧归档 index 不自动清理（O3））；N7-A 的 URL/已知凭据清洗遵循 old-main（完整/绝对 URL 与 fill/已知值整段；相对/嵌套 URL 片段按 N8 ①/③ residual）。**N7-B 仍保留原文**：页面正文、path 段、`raw/`、`test-results/`、`trace.zip`、PNG、源 `shots/index.jsonl`、旧 `results.json`/旧 `.aat`、Node 原始 events、plan/smoke 输入及生成 `tests/` 标签；`report` 只再洗复制 events（old-main URL 规则）、summary/HTML、labels/evidence index；不迁移旧 `.aat`；`.aat/` 与 `test-report/` 外发前自审
 10. **安全扫尾（N8；final fallback：①/③ 降级 accepted residual；②/④/⑤ 保留 accepted residual）**：**① residual（old-main）**：自由文本/相对 URL（`/path?token=...`、`?token=...`、`#/route?...`、`//u:p@host/...`、裸 `path?token=...`）不自动结构遮罩（`redact_text` 仅 `https?://`；`do` click/fill/press 仅 `"://"` 提取 `url_secrets`）；**③ residual（old-main）**：嵌套 `next=`/`redirect=` 内层 userinfo/token 不递归；嵌套 scheme-less/裸 userinfo、混合编码内层 path、顶层 percent-encoded userinfo、`goto alice:secret@host/...` username 部分保留（O7）。**R1–R10 old-main 恢复**：fill/结构 known 值整段 `***`、完整/绝对 URL known 整段、R7 host/phone、R1–R9 保持；**不宣称 ①/③ 已修/“任意 URL 形态”/“应洗面 0”**。② `<3` 短值不全局替换（完整 URL 敏感参数仍结构遮罩）；④ 旧 `.aat/logs`/旧 run 不迁移（读取/复制再脱敏）；⑤ `baseUrl` 运行期透传（输出/audit/report/doctor 脱敏保持）；详见 [`docs/06-ROADMAP.md`](06-ROADMAP.md) N8；N9 不重开
 
-> 最后核对：v0.9.2 · 2026-12-15 · 对应 aatpy 21 命令 / 662 测试
+> 最后核对：v0.9.3 · 2026-12-16 · 对应 aatpy 21 命令 / 678 测试
