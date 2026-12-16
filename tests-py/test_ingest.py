@@ -451,6 +451,89 @@ class ExpectedStandardSynonymTest(unittest.TestCase):
         self.assertIn("通过标准", case.get("unmappedValues") or {})
 
 
+class SheetMisjudgeRegressionTest(unittest.TestCase):
+    """0.9.11 R1（0.9.10 回归）：说明/复用类 sheet 被当用例表（13 → 28 条噪声）。
+
+    根因：0.9.10 给 expected 加了「通过标准」同义词；表头扫描扫到「通过标准 | 点击菜单…」这一行
+    （通过标准→expected；长句里含「菜单」→module）命中 2 列就当表头 → 下面 15 行全成 case。
+    """
+
+    def _note_sheet_rows(self):
+        rows = [["项目", "内容"], ["名称", "辅助人管理查询类冒烟"]]
+        rows += [["字段", f"值{i}"] for i in range(1, 9)]          # 凑到第 10 行
+        rows.append(["通过标准", "点击菜单进入页面（URL hash 到达预期值），按页面查询条件执行一次查询"
+                                 "（必填项取默认值/可用值），查询结果表格至少返回 1 条数据行；不校验分页边界。"])
+        rows += [["重跑-step1", "npx -y @playwright/cli -s=smoke open ..."] for _ in range(15)]
+        return rows
+
+    def test_long_sentence_is_not_a_header_cell(self):
+        from aatpy.ingest.columns import match_field
+        self.assertIsNone(match_field(
+            "点击菜单进入页面（URL hash 到达预期值），按页面查询条件执行一次查询（必填项取默认值/可用值）"))
+        self.assertEqual(match_field("通过标准")["field"], "expected", "短表头照常认")
+
+    def test_note_sheet_is_not_a_case_sheet(self):
+        doc = parse_xlsx(_make_xlsx("说明与复用", self._note_sheet_rows()), file="合成.xlsx")
+        sheet = doc["sheets"][0]
+        self.assertFalse(sheet["ok"], "说明与复用 不该被当用例表")
+        self.assertEqual(sheet["cases"], [])
+        self.assertIsNone(sheet["headerRow"])
+        self.assertTrue(any(w["code"] == "sheet.no-header" for w in sheet["warnings"]))
+
+    def test_header_without_id_or_title_is_skipped(self):
+        """表头只有 步骤/预期 没有 用例编号/标题 → 不是用例表（判定要求命中 id 或 title）。"""
+        doc = parse_xlsx(_make_xlsx("备注", [["操作步骤", "预期结果"], ["点查询", "看到列表"]]),
+                         file="合成.xlsx")
+        self.assertFalse(doc["sheets"][0]["ok"])
+
+    def test_real_13_case_workbook_still_parses_13(self):
+        """源 xlsx（核对包）经修复后：用例 sheet 13 条；说明与复用 sheet 跳过（若本地有核对包）。"""
+        src = REPO / ".cache" / "verify-20261216-2round" / "源用例" / "辅助人管理查询冒烟-测试用例-13条.xlsx"
+        if not src.is_file():
+            self.skipTest("核对包不在（.cache 不入库）")
+        doc = parse_xlsx(src.read_bytes(), file="real.xlsx")
+        by = {s["name"]: s for s in doc["sheets"]}
+        self.assertEqual(len(by["用例"]["cases"]), 13)
+        self.assertFalse(by["说明与复用"]["ok"], "0.9.10 的回归在这份真实表上必须修好")
+        self.assertEqual(sum(1 for s in doc["sheets"] if s["ok"]), 1)
+
+    def test_only_sheet_filter(self):
+        doc = parse_xlsx(XLSX.read_bytes(), file="cases.xlsx", only_sheet=["订单列表"])
+        self.assertEqual([s["name"] for s in doc["sheets"]], ["订单列表"])
+        self.assertTrue(doc["sheets"][0]["ok"])
+        none = parse_xlsx(XLSX.read_bytes(), file="cases.xlsx", only_sheet=["不存在"])
+        self.assertEqual(none["sheets"], [])
+        self.assertTrue(any(w["code"] == "sheet.not-found" for w in none["warnings"]))
+
+
+class IngestSheetFlagTest(unittest.TestCase):
+    """0.9.11 R1：`ingest/probe --sheet` 指定只处理哪些 sheet。"""
+
+    def test_ingest_sheet_flag_limits_cases(self):
+        with tempfile.TemporaryDirectory() as d:
+            code, out, err = _run_main(["ingest", "--source", str(FIXTURE), "--sheet", "订单列表",
+                                        "--cwd", d, "--json"])
+            self.assertEqual(code, 0, err)
+            payload = json.loads(out)
+            self.assertEqual(payload["totals"]["cases"], 5)
+            self.assertEqual(payload["totals"]["caseSheets"], 1)
+
+    def test_probe_sheet_flag(self):
+        with tempfile.TemporaryDirectory() as d:
+            code, out, err = _run_main(["ingest", "--source", str(FIXTURE), "--probe",
+                                        "--sheet", "订单列表", "--cwd", d, "--json"])
+            self.assertEqual(code, 0, err)
+            payload = json.loads(out)
+            f = next(f for f in payload["files"] if f["kind"] == "cases")
+            self.assertEqual([s["name"] for s in f["sheets"]], ["订单列表"])
+
+    def test_sheet_flag_without_value_is_usage_error(self):
+        with tempfile.TemporaryDirectory() as d:
+            code, out, err = _run_main(["ingest", "--source", str(FIXTURE), "--sheet", "--cwd", d,
+                                        "--json"])
+            self.assertEqual(code, 2, err)
+
+
 class UnmappedValuesTest(unittest.TestCase):
     """未识别列的值保真（#92 二-2）：cases[].unmappedValues + probe unmappedSamples。"""
 

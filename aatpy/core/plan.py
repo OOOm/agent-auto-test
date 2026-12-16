@@ -236,6 +236,12 @@ def lint(plan, facts=None, config=None) -> list[dict]:
             if kind == "url" and not (one.get("pattern") or one.get("expected")):
                 push("assert.expected", cid, f"{label}url 断言必须有 pattern",
                      '写 pattern，如 "**/list.html" 或 "re:^/order/.*$"')
+            if kind == "minRows":
+                exp = one.get("expected")
+                if isinstance(exp, bool) or not isinstance(exp, int) or exp < 1:
+                    push("assert.expected", cid,
+                         f"{label}minRows 的 expected 必须是 ≥1 的整数（至少几行数据）",
+                         '写数字，如 "expected": 1（至少 1 条数据行）')
             if kind == "custom":
                 if not (isinstance(one.get("snippet"), str) and one["snippet"].strip()):
                     push("assert.snippet", cid, f"{label}custom 断言必须有非空 snippet（人工写好的断言代码）",

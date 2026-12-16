@@ -15,7 +15,7 @@ from aatpy.ingest.index import probe as run_probe
 meta = {
     "name": "ingest",
     "summary": "解析 Excel/Word 用例与手册",
-    "usage": "aatpy ingest --source <目录> [--probe] [--out .aat/sources] [--json]",
+    "usage": "aatpy ingest --source <目录> [--probe] [--sheet <名>] [--out .aat/sources] [--json]",
 }
 
 
@@ -48,9 +48,14 @@ def run(ctx):
         raise usage(f"目录不存在：{path}", code="usage.bad-path",
                     fix="确认路径；svn update 由人做，命令不碰凭据")
 
+    sheet = flags.get("sheet")
+    if sheet is not None and (isinstance(sheet, bool) or not str(sheet).strip()):
+        raise usage("--sheet 需要一个 sheet 名（可用逗号分隔多个）", code="usage.bad-value",
+                    fix="aatpy ingest --source <dir> --probe --sheet 用例")
+
     if flags.get("probe"):
         try:
-            report = run_probe(str(path), cwd=str(root))
+            report = run_probe(str(path), cwd=str(root), sheet=sheet)
         except ValueError as err:
             raise content(f"输入源读不出来：{path}（{err}）", code="content.source-bad",
                           fix="确认 --source 是存在的目录/文件且没有被并发移动；svn update 后重跑")
@@ -58,7 +63,7 @@ def run(ctx):
 
     out = flags.get("out") or ".aat/sources"
     try:
-        result = run_ingest(str(path), out=out, cwd=str(root))
+        result = run_ingest(str(path), out=out, cwd=str(root), sheet=sheet)
     except ValueError as err:
         raise content(f"输入源读不出来：{path}（{err}）", code="content.source-bad",
                       fix="确认 --source 是存在的目录/文件且没有被并发移动；svn update 后重跑")

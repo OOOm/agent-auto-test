@@ -28,6 +28,8 @@ ASSERTS: dict[str, dict] = {
     "text": {"anchor": True, "expected": True, "pattern": False},
     "count": {"anchor": True, "expected": True, "pattern": False},
     "rowCount": {"anchor": True, "expected": True, "pattern": False},
+    # 至少 N 行数据（`table tbody tr` 的第 N 行可见 → 自动等待）；无锚点。
+    "minRows": {"anchor": False, "expected": True, "pattern": False},
     "value": {"anchor": True, "expected": True, "pattern": False},
     "url": {"anchor": False, "expected": False, "pattern": True},
     # 无锚点正文断言：页面 body 包含 / 不包含某段文本（两渲染器都支持）

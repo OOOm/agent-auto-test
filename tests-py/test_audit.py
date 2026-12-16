@@ -161,3 +161,51 @@ class RunIdCollisionTest(unittest.TestCase):
                 second = create_logger(root, "recon", ["recon"])
             self.assertNotEqual(first.run_id, second.run_id)
             self.assertNotEqual(first.file, second.file)
+
+
+class FingerprintRunnerTest(unittest.TestCase):
+    """v0.9.11 R8：command.start.fingerprint.runner = 真实执行器（以前写死 pytest）。"""
+
+    def _start(self, d, **kw):
+        logger = create_logger(d, "run", ["run"], **kw)
+        logger.end(0, {})
+        path = Path(d) / ".aat" / "logs" / f"{logger.run_id}.jsonl"
+        return json.loads(path.read_text(encoding="utf-8").splitlines()[0])
+
+    def test_runner_kwarg_is_recorded(self):
+        with tempfile.TemporaryDirectory() as d:
+            start = self._start(d, runner="playwright-node")
+            self.assertEqual(start["fingerprint"]["runner"], "playwright-node")
+            start2 = self._start(d, runner="pytest")
+            self.assertEqual(start2["fingerprint"]["runner"], "pytest")
+            start3 = self._start(d)
+            self.assertEqual(start3["fingerprint"]["runner"], "pytest", "不传时沿用旧默认")
+
+    def test_cli_records_configured_runner_kind(self):
+        import contextlib
+        import io as _io
+        from aatpy.cli import main as cli_main
+        with tempfile.TemporaryDirectory() as d:
+            (Path(d) / ".aat").mkdir(parents=True)
+            (Path(d) / ".aat" / "config.json").write_text(json.dumps(
+                {"runner": {"kind": "playwright-node"}}), encoding="utf-8")
+            out, err = _io.StringIO(), _io.StringIO()
+            with contextlib.redirect_stdout(out), contextlib.redirect_stderr(err):
+                cli_main.main(["version", "--cwd", d])
+            logs = list((Path(d) / ".aat" / "logs").glob("*.jsonl"))
+            self.assertTrue(logs)
+            start = json.loads(logs[0].read_text(encoding="utf-8").splitlines()[0])
+            self.assertEqual(start["cmd"], "version")
+            self.assertEqual(start["fingerprint"]["runner"], "playwright-node")
+
+    def test_default_config_is_playwright_node(self):
+        """没写 config 时 runner.kind 默认 playwright-node（0.9.x）→ 指纹也用默认。"""
+        import contextlib
+        import io as _io
+        from aatpy.cli import main as cli_main
+        with tempfile.TemporaryDirectory() as d:
+            with contextlib.redirect_stdout(_io.StringIO()), contextlib.redirect_stderr(_io.StringIO()):
+                cli_main.main(["version", "--cwd", d])
+            logs = list((Path(d) / ".aat" / "logs").glob("*.jsonl"))
+            start = json.loads(logs[0].read_text(encoding="utf-8").splitlines()[0])
+            self.assertEqual(start["fingerprint"]["runner"], "playwright-node")

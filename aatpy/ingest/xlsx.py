@@ -21,7 +21,9 @@ _CELL_REF = re.compile(r"^([A-Z]+)(\d+)$")
 _MERGE_REF = re.compile(r"^([A-Z]+)(\d+):([A-Z]+)(\d+)$")
 
 
-def parse_xlsx(buf: bytes, file: str = "(inline)", module_from_sheet: bool = True) -> dict:
+def parse_xlsx(buf: bytes, file: str = "(inline)", module_from_sheet: bool = True,
+               only_sheet: list[str] | None = None) -> dict:
+    """解析 xlsx。only_sheet：只处理这些名字的 sheet（`ingest --sheet`；空/None = 全部）。"""
     files = read_zip(buf)
     workbook_xml = read_text(files, "xl/workbook.xml")
     if not workbook_xml:
@@ -38,9 +40,17 @@ def parse_xlsx(buf: bytes, file: str = "(inline)", module_from_sheet: bool = Tru
     wb = parse_xml(workbook_xml)
     sheets = []
     warnings = []
+    wanted = [str(x).strip() for x in (only_sheet or []) if str(x).strip()]
+    all_names = [attr(n, "name") or "(未命名)" for n in find_all(wb, "sheet")]
+    missing = [n for n in wanted if n not in all_names]
+    if missing:
+        warnings.append({"code": "sheet.not-found",
+                         "message": f"没有这些 sheet：{'、'.join(missing)}；可用：{'、'.join(all_names)}"})
 
     for sheet_node in find_all(wb, "sheet"):
         name = attr(sheet_node, "name") or "(未命名)"
+        if wanted and name not in wanted:
+            continue
         rid = attr(sheet_node, "id")
         target = _normalize_target(rel_target.get(rid))
         xml = read_text(files, target) if target else None
@@ -169,7 +179,11 @@ def _parse_sheet(xml, *, name, shared, date_styles, file):
     for r in range(1, scan_to + 1):
         cells = [grid.get(f"{r}:{c}", "") for c in range(1, max_col + 1)]
         hit = match_header_row(cells)
-        if hit["score"] >= MIN_HEADER_FIELDS and (header is None or hit["score"] > header["score"]):
+        # v0.9.11：用例表表头必须命中 id 或 title 之一（没有编号/标题的「表」多半是说明页）；
+        # 光看命中字段数 ≥2 不够（0.9.10 回归：说明页的「通过标准」行曾命中 expected+module）。
+        if (hit["score"] >= MIN_HEADER_FIELDS
+                and ("id" in hit["mapping"] or "title" in hit["mapping"])
+                and (header is None or hit["score"] > header["score"])):
             header_row = r
             header = hit
 
@@ -183,7 +197,7 @@ def _parse_sheet(xml, *, name, shared, date_styles, file):
             "rowCount": 0,
             "cases": [],
             "warnings": [{"code": "sheet.no-header", "sheet": name,
-                          "message": "未识别到用例表头（命中列 < 2），按非用例 sheet 跳过"}],
+                          "message": "未识别到用例表头（需命中 ≥2 列且含「用例编号/标题」类列），按非用例 sheet 跳过"}],
         }
 
     # 2) 取行

@@ -2,6 +2,17 @@
 
 本项目按 [SemVer](https://semver.org/lang/zh-CN/) 打 tag：`0.x` 阶段 **次版本号**用于新能力，**修订号**用于修 bug。
 
+## v0.9.11（2026-12-16，候选·未发布）· 0.9.10 反馈跟进：ingest 误判回归 + plan 断言草案 + minRows
+
+Mission `ATO-2026-014`（issue #143；反馈核对包：两轮 0.9.6/0.9.10 会话）。
+
+- **R1 ingest 回归（0.9.10 引入）**：「说明与复用」sheet 被当用例表（13→28 条噪声）→ 表头判定收紧：必须命中 **`id` 或 `title`**；表头单元格必须是**短词**（原样 ≤40 / 归一 ≤30 字）；`ingest` / `probe` 新增 `--sheet <名>`（可逗号分隔，没找到 → `sheet.not-found` warning）
+- **R2 `plan draft` 断言草案**：从 `expected` / 未识别列抽断言——`url`（预期URL(hash) 列）、`minRows`（「至少 N 条数据行」）、`contains`（功能名 / 引号文案）、`notContains`（错误文案 / 「不出现「X」」）；等待型 `minRows` 排最前；抽不出 → 仍 `visible` 占位 + `draft:true`
+- **R3 新断言 `minRows`**：表格至少 N 行（`table tbody tr` 第 N 行可见，自动等待）→ 不再写 custom 轮询；两执行器 + lint；`expected` 必须 ≥1 整数
+- **R4 断言顺序**：docs/SKILL 写明「assert 数组按序执行，等待型断言放最前」（0.9.10 反馈的 CASE-13 竞态）
+- **R8 `fingerprint.runner`**：`audit._fingerprint()` 不再写死 `pytest` → 取 `runner.kind`（playwright-node / pytest）
+- docs/01、02、03、07、09、SKILL、README/页脚；测试 728 → **746**
+
 ## v0.9.10（2026-12-16，候选·未发布）· 0.9.6 报告（辅助人管理查询冒烟 13 条）：定位可靠性 + 批量冒烟余项
 
 Mission `ATO-2026-013`（issue #136）。0.9.7–0.9.9 已修的不重做；本轮补报告里剩下的：

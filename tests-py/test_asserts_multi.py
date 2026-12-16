@@ -43,7 +43,9 @@ def rules_of(plan):
 class VocabContractTest(unittest.TestCase):
     def test_assert_vocab(self):
         self.assertEqual(set(ASSERTS), {"visible", "hidden", "text", "count", "rowCount",
-                                        "value", "url", "contains", "notContains", "custom"})
+                                        "value", "url", "contains", "notContains", "custom",
+                                        "minRows"})
+        self.assertEqual(ASSERTS["minRows"], {"anchor": False, "expected": True, "pattern": False})
         self.assertEqual(ASSERTS["contains"], {"anchor": False, "expected": True, "pattern": False})
         self.assertEqual(ASSERTS["notContains"], {"anchor": False, "expected": True, "pattern": False})
         self.assertFalse(ASSERTS["custom"]["anchor"], "custom 不再强制 anchorId")
@@ -395,3 +397,41 @@ class CommandAndGateTest(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class MinRowsAssertTest(unittest.TestCase):
+    """v0.9.11 R3：内置「至少 N 行」断言（替代 custom expect.poll(table tbody tr count > 0)）。"""
+
+    def test_min_rows_lint(self):
+        ok = [v for v in lint(base_plan({"type": "minRows", "expected": 1}), FACTS)
+              if v["rule"].startswith("assert.")]
+        self.assertEqual(ok, [])
+        rules = {v["rule"]: v for v in lint(base_plan({"type": "minRows", "expected": 1}), FACTS)}
+        self.assertNotIn("assert.anchor", rules, "minRows 不需要 anchorId")
+
+    def test_min_rows_expected_must_be_positive_int(self):
+        for bad in (None, 0, -1, "1", 1.5, True):
+            with self.subTest(bad=bad):
+                assertion = {"type": "minRows"}
+                if bad is not None:
+                    assertion["expected"] = bad
+                rules = {v["rule"]: v for v in lint(base_plan(assertion), FACTS)}
+                self.assertIn("assert.expected", rules)
+                self.assertIn("≥1", rules["assert.expected"]["message"])
+
+    def test_min_rows_renders_both(self):
+        plan = base_plan({"type": "minRows", "expected": 1})
+        py = {f["path"]: f["content"] for f in gen.plan_files(plan, FACTS)}["tests/test_演示.py"]
+        ts = {f["path"]: f["content"] for f in gen_node.plan_files(plan, FACTS, "")}["tests/演示.spec.ts"]
+        self.assertIn('    expect(page.locator("table tbody tr").nth(0)).to_be_visible()', py)
+        self.assertIn("await expect(page.locator('table tbody tr').nth(0)).toBeVisible();", ts)
+        self.assertIn("断言前：minRows", py)
+        self.assertIn("断言前：minRows", ts)
+
+    def test_min_rows_n_before_not_contains_order(self):
+        """等待型断言排在 notContains 前（R4）：数组顺序就是执行顺序。"""
+        plan = base_plan([{"type": "minRows", "expected": 1},
+                          {"type": "notContains", "expected": "暂无数据"}])
+        py = {f["path"]: f["content"] for f in gen.plan_files(plan, FACTS)}["tests/test_演示.py"]
+        self.assertLess(py.index("minRows"), py.index("not_to_contain_text"))
+        self.assertLess(py.index("nth(0)"), py.index("not_to_contain_text"))

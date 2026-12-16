@@ -56,7 +56,7 @@ class RenderParityTest(unittest.TestCase):
             with self.subTest(kind=kind):
                 assertion = {"type": kind, "anchorId": "a1" if spec["anchor"] else ""}
                 if spec["expected"]:
-                    assertion["expected"] = 1 if kind in ("count", "rowCount") else "x"
+                    assertion["expected"] = 1 if kind in ("count", "rowCount", "minRows") else "x"
                 if spec["pattern"]:
                     assertion["pattern"] = "**/list.html"
                 py_ok, ts_ok = self.both(case_with([{"action": "goto", "value": "/"}], assertion))

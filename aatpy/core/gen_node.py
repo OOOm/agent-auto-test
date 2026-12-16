@@ -42,6 +42,12 @@ def assert_code(assertion: dict, anchors: dict, case_id: str) -> str:
         return f"  await expect({anchor_expr(anchor)}).toHaveCount({int(assertion.get('expected') or 0)});"
     if kind == "rowCount":
         return f"  await expect(page.getByRole('row')).toHaveCount({int(assertion.get('expected') or 0)});"
+    if kind == "minRows":
+        n = assertion.get("expected")
+        if isinstance(n, bool) or not isinstance(n, int) or n < 1:
+            raise GenError(f"minRows 断言的 expected 必须是 ≥1 的整数：{case_id}",
+                           fix='写数字，如 {"type":"minRows","expected":1}')
+        return f"  await expect(page.locator('table tbody tr').nth({n - 1})).toBeVisible();"
     if kind == "value":
         return f"  await expect({anchor_expr(anchor)}).toHaveValue({js_str(assertion.get('expected'))});"
     if kind == "url":

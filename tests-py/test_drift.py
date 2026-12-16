@@ -84,7 +84,7 @@ class DriftCleanTest(unittest.TestCase):
         counts, errors = check_drift.check(ROOT)
         self.assertEqual(errors, [], messages(errors))
         self.assertEqual(counts["commands"], 21)
-        self.assertEqual(counts["asserts"], 10)
+        self.assertEqual(counts["asserts"], 11)
         self.assertEqual(counts["actions"], 9)
         self.assertEqual(counts["events"], 6)
         self.assertGreater(counts["flags"], 40)
