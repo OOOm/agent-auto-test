@@ -13,6 +13,7 @@
 """
 import json
 import os
+import re
 import sys
 import time
 from datetime import datetime
@@ -39,6 +40,176 @@ SAVE_ONLY_FORBIDDEN = ("captcha-selector", "captcha-input", "submit", "captcha",
                        "user", "user-selector", "password", "password-env", "password-stdin",
                        "password-selector")
 CAPTCHA_TRIO = ("captcha-selector", "captcha-input", "submit")
+
+# ---- 登录表单自动识别（selector 可选） -------------------------------------------
+# 页面里探一遍 input / button / img 的关键属性；Python 侧按关键词 + 几何位置分类出
+# 用户名 / 密码 / 验证码输入框 / 验证码图片 / 提交按钮 的 CSS 选择器。
+# 显式 --*-selector 永远优先；自动识别只在没给对应 flag 时兜底。
+FORM_PROBE_JS = r"""async page => JSON.stringify(await page.evaluate(() => {
+  const __aatFormProbe = true;
+  const esc = (s) => String(s).replace(/\\/g, '\\\\').replace(/"/g, '\\"');
+  const selOf = (el) => {
+    if (el.id) return '#' + el.id;
+    for (const a of ['data-testid', 'name', 'placeholder', 'aria-label']) {
+      const v = el.getAttribute(a);
+      if (v) return el.tagName.toLowerCase() + '[' + a + '="' + esc(v) + '"]';
+    }
+    let node = el, parts = [], depth = 0;
+    while (node && node.nodeType === 1 && depth < 4) {
+      if (node.id) { parts.unshift('#' + node.id); break; }
+      const tag = node.tagName.toLowerCase();
+      if (tag === 'body' || tag === 'html') break;
+      const sibs = node.parentElement ? [...node.parentElement.children].filter((c) => c.tagName === node.tagName) : [];
+      parts.unshift(tag + (sibs.length > 1 ? ':nth-of-type(' + (sibs.indexOf(node) + 1) + ')' : ''));
+      node = node.parentElement;
+      depth += 1;
+    }
+    return parts.join(' > ');
+  };
+  const pick = (el) => {
+    const r = el.getBoundingClientRect();
+    return {
+      tag: el.tagName.toLowerCase(),
+      type: (el.getAttribute('type') || '').toLowerCase(),
+      id: el.id || '',
+      name: el.getAttribute('name') || '',
+      placeholder: el.getAttribute('placeholder') || '',
+      autocomplete: el.getAttribute('autocomplete') || '',
+      ariaLabel: el.getAttribute('aria-label') || '',
+      testid: el.getAttribute('data-testid') || '',
+      alt: el.getAttribute('alt') || '',
+      src: el.getAttribute('src') || '',
+      cls: typeof el.className === 'string' ? el.className : '',
+      text: (el.innerText || el.value || '').trim().slice(0, 80),
+      visible: !!(el.offsetWidth || el.offsetHeight || el.getClientRects().length),
+      rect: { x: Math.round(r.x), y: Math.round(r.y), w: Math.round(r.width), h: Math.round(r.height) },
+      sel: selOf(el),
+    };
+  };
+  return {
+    url: location.href,
+    inputs: [...document.querySelectorAll('input')].map(pick),
+    buttons: [...document.querySelectorAll('button, input[type=submit], input[type=button], [role=button]')].map(pick),
+    images: [...document.querySelectorAll('img')].map(pick),
+  };
+}))"""
+
+_CAPTCHA_HINT = re.compile(r"验证码|图形码|校验码|动态码|图片码|captcha|vcode|verify|checkcode|authcode", re.I)
+_USER_HINT = re.compile(r"用户名|帐号|账号|工号|用户|手机号|手机|邮箱|username|user|account|login|mobile|phone|email", re.I)
+_IMAGE_HINT = re.compile(r"captcha|验证码|vcode|verify|checkcode|kaptcha|authcode", re.I)
+_SUBMIT_HINT = re.compile(r"登\s*录|立即登录|login|sign\s*in|提交|确定|下一步", re.I)
+_FORM_KEYS = ("placeholder", "name", "id", "ariaLabel", "autocomplete", "text", "alt", "src", "cls")
+
+
+def _visible(el: dict) -> bool:
+    return el.get("visible", True) is not False
+
+
+def _el_hint(el: dict) -> str:
+    return " ".join(str(el.get(key) or "") for key in _FORM_KEYS)
+
+
+def _center(el: dict):
+    rect = el.get("rect") or {}
+    try:
+        return (float(rect.get("x", 0)) + float(rect.get("w", 0)) / 2.0,
+                float(rect.get("y", 0)) + float(rect.get("h", 0)) / 2.0)
+    except (TypeError, ValueError):
+        return None
+
+
+def _dist(a: dict, b: dict):
+    pa, pb = _center(a), _center(b)
+    if pa is None or pb is None:
+        return None
+    return abs(pa[0] - pb[0]) + abs(pa[1] - pb[1])
+
+
+def _nearest(target: dict, candidates: list[dict], limit: float = 600.0):
+    best, best_d = None, None
+    for el in candidates:
+        d = _dist(target, el)
+        if d is None:
+            continue
+        if best_d is None or d < best_d:
+            best, best_d = el, d
+    if best is not None and best_d is not None and best_d <= limit:
+        return best
+    return None
+
+
+def classify_login_form(probe: dict) -> dict:
+    """把登录页探测结果分类成 login 的 5 个 CSS 选择器（能认出几个算几个）。
+
+    返回 {"user","password","captcha","captchaInput","submit"}，值为 CSS 选择器或 None。
+    只看可见元素；关键词来自 placeholder/name/id/aria-label/autocomplete/text/alt/src/class。
+    """
+    out = {"user": None, "password": None, "captcha": None,
+           "captchaInput": None, "submit": None}
+    if not isinstance(probe, dict):
+        return out
+    inputs = [e for e in (probe.get("inputs") or []) if isinstance(e, dict) and _visible(e)]
+    buttons = [e for e in (probe.get("buttons") or []) if isinstance(e, dict) and _visible(e)]
+    images = [e for e in (probe.get("images") or []) if isinstance(e, dict) and _visible(e)]
+
+    password_el = next((e for e in inputs if e.get("type") == "password"), None)
+    if password_el is not None:
+        out["password"] = password_el.get("sel") or None
+
+    captcha_el = None
+    for e in inputs:
+        if e is password_el:
+            continue
+        if _CAPTCHA_HINT.search(_el_hint(e)):
+            captcha_el = e
+            out["captchaInput"] = e.get("sel") or None
+            break
+
+    rest = [e for e in inputs if e is not password_el and e is not captcha_el]
+    for e in rest:
+        if _USER_HINT.search(_el_hint(e)):
+            out["user"] = e.get("sel") or None
+            break
+    if not out["user"]:
+        for e in rest:
+            if str(e.get("type") or "") in ("", "text", "email", "tel", "search", "number"):
+                out["user"] = e.get("sel") or None
+                break
+
+    # 验证码图片：先按 src/alt/id/class 的验证码关键词找；找不到就选离验证码输入框最近的图
+    cap_img = next((e for e in images if _IMAGE_HINT.search(_el_hint(e))), None)
+    if cap_img is None and captcha_el is not None:
+        cap_img = _nearest(captcha_el, images)
+    if cap_img is not None:
+        out["captcha"] = cap_img.get("sel") or None
+        if captcha_el is None:
+            # 有验证码图、没按关键词认出输入框：取离图最近的非密码文本框
+            near = _nearest(cap_img, [e for e in inputs if e is not password_el],
+                            limit=500.0)
+            if near is not None:
+                out["captchaInput"] = near.get("sel") or None
+
+    for e in buttons:
+        text = "%s %s" % (e.get("text") or "", e.get("value") or "")
+        if _SUBMIT_HINT.search(text):
+            out["submit"] = e.get("sel") or None
+            break
+    if not out["submit"]:
+        submit_el = next((e for e in buttons if e.get("type") == "submit"), None)
+        if submit_el is None and buttons:
+            submit_el = buttons[-1]
+        if submit_el is not None:
+            out["submit"] = submit_el.get("sel") or None
+    return out
+
+
+def _detect_login_form(cli) -> dict:
+    """自动识别登录表单；探测失败/页面不是登录页就返回空（不抬高错误级别）。"""
+    try:
+        probe = cli.run_code(FORM_PROBE_JS)
+    except Exception:
+        return {}
+    return classify_login_form(probe if isinstance(probe, dict) else {})
 
 
 def _snapshot(cli) -> dict:
@@ -307,58 +478,37 @@ def run(ctx):
     # ---- 密码来源（校验在启动浏览器前完成；stdin/env 在这里读）
     password, password_source = _resolve_password(flags)
 
-    # ---- 选择器与成对规则
+    # ---- 选择器：显式 flag 优先，其次 question.json，再其次**自动识别登录表单**
     user_val = _flag_text(flags, "user", fix="--user 后跟账号，如 --user 010400")
     user_sel_flag = _flag_text(flags, "user-selector", fix="--user-selector 后跟 CSS 选择器，如 '#user'")
     pw_sel_flag = _flag_text(flags, "password-selector",
                              fix="--password-selector 后跟 CSS 选择器，如 '#pwd'")
-    q_user_sel = q.get("userSelector") if isinstance(q.get("userSelector"), str) and q["userSelector"].strip() else None
-    q_pw_sel = q.get("passwordSelector") if isinstance(q.get("passwordSelector"), str) and q["passwordSelector"].strip() else None
-    user_sel = user_sel_flag or q_user_sel
-    pw_sel = pw_sel_flag or q_pw_sel
-
-    if user_val is not None:
-        if not user_sel:
-            raise usage("给了 --user 还缺 --user-selector", code="usage.missing-arg",
-                        fix="--user 与 --user-selector 成对给：补 --user-selector '#user'")
-    elif user_sel_flag is not None:
-        raise usage("给了 --user-selector 还缺 --user", code="usage.missing-arg",
-                    fix="--user 与 --user-selector 成对给：补 --user <账号>")
-    if password is not None:
-        if not pw_sel:
-            raise usage("给了密码来源还缺 --password-selector", code="usage.missing-arg",
-                        fix="密码来源与 --password-selector 成对给：补 --password-selector '#pwd'")
-    elif pw_sel_flag is not None:
-        raise usage("给了 --password-selector 还缺密码来源", code="usage.missing-arg",
-                    fix="补 --password-env <VAR> 或 --password-stdin（推荐），或 --password <密码>")
-    user_fill = user_val if (user_val is not None and user_sel) else None
-    password_fill = password if (password is not None and pw_sel) else None
-
-    # ---- 验证码三件套
-    captcha_flow = resume or any(k in flags and flags.get(k) is not None
-                                 for k in ("captcha-selector", "captcha-input", "submit", "captcha"))
-    answer = _flag_text(flags, "captcha", fix="--captcha 后跟验证码答案，如 --captcha 1870")
     captcha_sel_flag = _flag_text(flags, "captcha-selector",
                                   fix="--captcha-selector 后跟验证码图片的 CSS 选择器，如 '#captchaImg'")
     captcha_input_flag = _flag_text(flags, "captcha-input",
                                     fix="--captcha-input 后跟验证码输入框的 CSS 选择器，如 '#captcha'")
     submit_flag = _flag_text(flags, "submit", fix="--submit 后跟提交按钮的 CSS 选择器，如 '#loginBtn'")
-    q_captcha_sel = q.get("captchaSelector") if isinstance(q.get("captchaSelector"), str) and q["captchaSelector"].strip() else None
-    q_captcha_input = q.get("captchaInput") if isinstance(q.get("captchaInput"), str) and q["captchaInput"].strip() else None
-    q_submit = q.get("submit") if isinstance(q.get("submit"), str) and q["submit"].strip() else None
-    captcha_sel = captcha_sel_flag or q_captcha_sel
-    captcha_input = captcha_input_flag or q_captcha_input
-    submit = submit_flag or q_submit
-    if captcha_flow:
-        missing = [name for name, value in (("captcha-selector", captcha_sel),
-                                            ("captcha-input", captcha_input),
-                                            ("submit", submit)) if not value]
-        if missing:
-            want = " ".join(f"--{name} <css>" for name in missing)
-            raise usage(f"验证码流程需要 --captcha-selector / --captcha-input / --submit 齐全，缺：{want}",
-                        code="usage.missing-arg",
-                        fix=f"补上 {want}；先跑一次带全参数的 login 让 question.json 记住它们，"
-                            "续跑时只需 --captcha <答案>")
+    answer = _flag_text(flags, "captcha", fix="--captcha 后跟验证码答案，如 --captcha 1870")
+
+    def _q_str(key):
+        value = q.get(key)
+        return value if isinstance(value, str) and value.strip() else None
+
+    q_user_sel, q_pw_sel = _q_str("userSelector"), _q_str("passwordSelector")
+    q_captcha_sel, q_captcha_input, q_submit = (
+        _q_str("captchaSelector"), _q_str("captchaInput"), _q_str("submit"))
+
+    # 明确矛盾（给了 selector 却没给对应值）仍在启动浏览器前拦；
+    # 缺 selector 的（--user / 密码来源 / 验证码三件套）先放行，等开了页面自动识别再判。
+    if user_sel_flag is not None and user_val is None:
+        raise usage("给了 --user-selector 还缺 --user", code="usage.missing-arg",
+                    fix="--user 与 --user-selector 成对给：补 --user <账号>")
+    if pw_sel_flag is not None and password is None:
+        raise usage("给了 --password-selector 还缺密码来源", code="usage.missing-arg",
+                    fix="补 --password-env <VAR> 或 --password-stdin（推荐），或 --password <密码>")
+
+    captcha_flow = resume or any(k in flags and flags.get(k) is not None
+                                 for k in ("captcha-selector", "captcha-input", "submit", "captcha"))
 
     # R1/R7：本次运行可能进入 CLI 错误文本（回显 run-code JS 或 `secret@host` 片段）的已知敏感值。
     # 密码/验证码答案必须零出现；账号按 docs/04 不进 browser.action.error / --json / stderr；
@@ -380,6 +530,36 @@ def run(ctx):
     captcha_png = state_dir / "captcha.png"
     captcha_rel = ".aat/login/captcha.png"
     save_target = _rel_or_abs(root, save)
+
+    def resolve_selectors(detected: dict) -> tuple[dict, bool]:
+        """合并 显式 flag > question.json > 自动识别；缺什么报什么（usage.missing-arg）。"""
+        sel = {
+            "user": user_sel_flag or q_user_sel or detected.get("user"),
+            "password": pw_sel_flag or q_pw_sel or detected.get("password"),
+            "captcha": captcha_sel_flag or q_captcha_sel or detected.get("captcha"),
+            "captchaInput": captcha_input_flag or q_captcha_input or detected.get("captchaInput"),
+            "submit": submit_flag or q_submit or detected.get("submit"),
+        }
+        if user_val is not None and not sel["user"]:
+            raise usage("给了 --user，但页面上没自动识别出用户名输入框，也没给 --user-selector",
+                        code="usage.missing-arg",
+                        fix="补 --user-selector '#user'（CSS 选择器）；先 aatpy do snapshot 看页面元素")
+        if password is not None and not sel["password"]:
+            raise usage("给了密码来源，但页面上没自动识别出密码输入框，也没给 --password-selector",
+                        code="usage.missing-arg",
+                        fix="补 --password-selector '#pwd'（CSS 选择器）")
+        want_captcha = captcha_flow or bool(detected.get("captcha") or detected.get("captchaInput"))
+        if want_captcha:
+            names = {"captcha": "captcha-selector", "captchaInput": "captcha-input",
+                     "submit": "submit"}
+            missing = [names[key] for key in ("captcha", "captchaInput", "submit") if not sel[key]]
+            if missing:
+                want = " ".join(f"--{name} <css>" for name in missing)
+                raise usage("验证码流程需要 --captcha-selector / --captcha-input / --submit 齐全，"
+                            f"自动识别后仍缺：{want}", code="usage.missing-arg",
+                            fix=f"补上 {want}；先跑一次带全参数的 login 让 question.json 记住它们，"
+                                "续跑时只需 --captcha <答案>")
+        return sel, want_captcha
 
     def captcha_shot() -> None:
         if not cli.element_screenshot(captcha_sel, captcha_png):
@@ -404,14 +584,21 @@ def run(ctx):
             return result
 
         if resume:
-            # 续跑：从 question 取默认参数；**不重新 open**（否则验证码会换）
+            # 续跑：从 question 取默认参数；**不重新 open**（否则验证码会变）
             before = _probe_session(cli, audit, session_name, secret_values)
+            missing_sel = (not (captcha_sel_flag or q_captcha_sel)
+                           or not (captcha_input_flag or q_captcha_input)
+                           or not (submit_flag or q_submit))
+            detected = _detect_login_form(cli) if missing_sel else {}
+            sel, _need_captcha = resolve_selectors(detected)
+            captcha_sel, captcha_input, submit = sel["captcha"], sel["captchaInput"], sel["submit"]
+            user_sel, pw_sel = sel["user"], sel["password"]
             audit.human("captcha", "resolved",
                         image=captcha_rel if captcha_png.is_file() else None)
-            if user_fill is not None:
-                _fill(cli, user_sel, user_fill, audit, "user", secret_values)
-            if password_fill is not None:
-                _fill(cli, pw_sel, password_fill, audit, "password", secret_values)
+            if user_val is not None:
+                _fill(cli, user_sel, user_val, audit, "user", secret_values)
+            if password is not None:
+                _fill(cli, pw_sel, password, audit, "password", secret_values)
             captcha_shot()
             _fill(cli, captcha_input, answer, audit, "captcha", secret_values)
             _submit(cli, submit, audit, secret_values)
@@ -434,12 +621,16 @@ def run(ctx):
             raise safe from None
         audit.action("open", target=url, opened=True)
         before = _snapshot(cli)
-        if user_fill is not None:
-            _fill(cli, user_sel, user_fill, audit, "user", secret_values)
-        if password_fill is not None:
-            _fill(cli, pw_sel, password_fill, audit, "password", secret_values)
+        detected = _detect_login_form(cli)
+        sel, need_captcha = resolve_selectors(detected)
+        captcha_sel, captcha_input, submit = sel["captcha"], sel["captchaInput"], sel["submit"]
+        user_sel, pw_sel = sel["user"], sel["password"]
+        if user_val is not None:
+            _fill(cli, user_sel, user_val, audit, "user", secret_values)
+        if password is not None:
+            _fill(cli, pw_sel, password, audit, "password", secret_values)
 
-        if captcha_sel:
+        if need_captcha:
             captcha_shot()
             ask = "读出图片里的验证码，用 --captcha <答案> 续跑（同一个 --session）"
             if password_source in ("env", "stdin"):

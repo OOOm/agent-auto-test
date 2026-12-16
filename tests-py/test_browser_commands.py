@@ -37,6 +37,30 @@ AUTH_STATE = {
                  "sessionStorage": [{"name": "token", "value": "SS_SECRET_789"}]}],
 }
 AUTH_FILE = "recon-auth.json"
+# 登录表单自动识别用：仿 vclmop 登录页的探测结果（placeholder 文案 + 验证码图 + 「登 录」按钮）
+LOGIN_FORM = {
+    "url": LOGIN_URL,
+    "inputs": [
+        {"tag": "input", "type": "text", "placeholder": "请输入用户名",
+         "sel": 'input[placeholder="请输入用户名"]', "visible": True,
+         "rect": {"x": 915, "y": 220, "w": 246, "h": 40}},
+        {"tag": "input", "type": "password", "placeholder": "请输入密码",
+         "sel": 'input[placeholder="请输入密码"]', "visible": True,
+         "rect": {"x": 915, "y": 306, "w": 246, "h": 40}},
+        {"tag": "input", "type": "text", "placeholder": "请输入验证码",
+         "sel": 'input[placeholder="请输入验证码"]', "visible": True,
+         "rect": {"x": 915, "y": 392, "w": 126, "h": 40}},
+    ],
+    "buttons": [
+        {"tag": "button", "text": "登 录", "type": "", "sel": "button", "visible": True,
+         "rect": {"x": 915, "y": 477, "w": 246, "h": 40}},
+    ],
+    "images": [
+        {"tag": "img", "src": "/prod-api/captchaImage", "alt": "",
+         "sel": "div:nth-of-type(2) > img", "visible": True,
+         "rect": {"x": 1060, "y": 392, "w": 100, "h": 40}},
+    ],
+}
 # G8：带 userinfo + 凭据 query 的 URL；脱敏后应为 https://fake.example/login?token=***&x=1
 DIRTY_URL = "https://alice:secret@fake.example/login?token=TOK&x=1"
 SAFE_URL = "https://fake.example/login?token=***&x=1"
@@ -817,6 +841,110 @@ class ReconCommandTest(FakeCliBase):
 # ---------------------------------------------------------------- login
 
 
+class LoginAutoDetectTest(FakeCliBase):
+    """登录表单自动识别：--*-selector 可省略；显式 flag 仍优先。"""
+
+    def write_question(self, **over):
+        doc = {"kind": "captcha", "image": ".aat/login/captcha.png", "url": LOGIN_URL,
+               "session": "login", "captchaSelector": "#captchaImg", "captchaInput": "#captcha",
+               "submit": "#loginBtn", "save": "auth-state.json"}
+        doc.update(over)
+        write_json(self.root / ".aat" / "login" / "question.json", doc)
+
+    def test_classify_vclmop_like_form(self):
+        from aatpy.cli.commands.login import classify_login_form
+        sel = classify_login_form(LOGIN_FORM)
+        self.assertEqual(sel["user"], 'input[placeholder="请输入用户名"]')
+        self.assertEqual(sel["password"], 'input[placeholder="请输入密码"]')
+        self.assertEqual(sel["captchaInput"], 'input[placeholder="请输入验证码"]')
+        self.assertEqual(sel["captcha"], "div:nth-of-type(2) > img")
+        self.assertEqual(sel["submit"], "button")
+
+    def test_first_login_auto_detects_form_without_selectors(self):
+        """只给 --user/--password-env（一个 selector 都不给）→ 自动识别 → 截验证码 exit 4。"""
+        self.patch_state(login_form=LOGIN_FORM)
+        rc, out, err = self.invoke(
+            "login", "--url", LOGIN_URL, "--session", "login",
+            "--user", "010400", "--password-env", "AAT_FAKE_PW",
+            "--save", "auth-state.json", "--json", env={"AAT_FAKE_PW": SECRET})
+        self.assertEqual(rc, 4, err)
+        self.assertEqual(json.loads(out)["error"]["code"], "human.captcha-required")
+        q = self.read_json(self.root / ".aat" / "login" / "question.json")
+        self.assertEqual(q["captchaSelector"], "div:nth-of-type(2) > img")
+        self.assertEqual(q["captchaInput"], 'input[placeholder="请输入验证码"]')
+        self.assertEqual(q["submit"], "button")
+        self.assertEqual(q["userSelector"], 'input[placeholder="请输入用户名"]')
+        self.assertEqual(q["passwordSelector"], 'input[placeholder="请输入密码"]')
+        fills = " ".join(self.state().get("fills") or [])
+        self.assertIn("010400", fills)
+        self.assertIn(SECRET, fills)
+        actions = self.actions(self.last_run_id)
+        self.assertEqual([a["action"] for a in actions],
+                         ["open", "login-fill", "login-fill", "captcha-shot"])
+
+    def test_explicit_selector_overrides_detected(self):
+        self.patch_state(login_form=LOGIN_FORM)
+        rc, out, err = self.invoke(
+            "login", "--url", LOGIN_URL, "--session", "login",
+            "--user-selector", "#custom-user", "--user", "010400",
+            "--password-selector", "#custom-pwd", "--password-env", "AAT_FAKE_PW",
+            "--json", env={"AAT_FAKE_PW": SECRET})
+        self.assertEqual(rc, 4, err)
+        fills = " ".join(self.state().get("fills") or [])
+        self.assertIn("#custom-user", fills)
+        self.assertIn("#custom-pwd", fills)
+        q = self.read_json(self.root / ".aat" / "login" / "question.json")
+        self.assertEqual(q["userSelector"], "#custom-user")
+        self.assertEqual(q["passwordSelector"], "#custom-pwd")
+        self.assertEqual(q["captchaSelector"], "div:nth-of-type(2) > img")
+
+    def test_resume_after_auto_detected_question_completes(self):
+        """自动识别 → question.json 记住选择器 → --captcha 续跑（不重新 open）成功。"""
+        self.patch_state(login_form=LOGIN_FORM)
+        rc, out, err = self.invoke(
+            "login", "--url", LOGIN_URL, "--session", "login",
+            "--user", "010400", "--password-env", "AAT_FAKE_PW", "--json",
+            env={"AAT_FAKE_PW": SECRET})
+        self.assertEqual(rc, 4, err)
+        self.patch_state(open=True, url=LOGIN_URL, pwd=1, keys=0, login_on_submit=True)
+        before = len(self.calls())
+        rc, out, err = self.invoke("login", "--captcha", CAPTCHA_ANSWER, "--json")
+        self.assertEqual(rc, 0, err)
+        data = json.loads(out)
+        self.assertEqual(data["url"], HOME_URL)
+        resume_subs = []
+        for argv in self.calls()[before:]:
+            rest = argv[1:] if argv and argv[0].startswith("-s=") else argv
+            resume_subs.append(rest[0] if rest else "")
+        self.assertNotIn("open", resume_subs, "续跑不许重新 open")
+        fills = " ".join(self.state().get("fills") or [])
+        self.assertIn(CAPTCHA_ANSWER, fills)
+        self.assertIn("placeholder", fills, "自动识别出的验证码输入框选择器被用于填表")
+        self.assertIn("button", " ".join(self.state().get("clicks") or []))
+        self.assertTrue((self.root / "auth-state.json").is_file())
+
+    def test_resume_detects_when_question_has_no_selectors(self):
+        """question.json 里 selector 缺了（旧版/手改）→ 续跑时在已开会话的登录页上再自动识别。"""
+        self.write_question(captchaSelector=None, captchaInput=None, submit=None)
+        self.patch_state(open=True, url=LOGIN_URL, pwd=1, keys=0,
+                         login_form=LOGIN_FORM, login_on_submit=True)
+        rc, out, err = self.invoke("login", "--captcha", CAPTCHA_ANSWER, "--json")
+        self.assertEqual(rc, 0, err)
+        fills = " ".join(self.state().get("fills") or [])
+        self.assertIn("placeholder", fills, "续跑时从当前登录页自动识别出验证码输入框")
+        self.assertIn("button", " ".join(self.state().get("clicks") or []))
+
+    def test_unknown_page_keeps_usage_error(self):
+        """自动识别不出、也没给 flag：与老行为一致的 usage.missing-arg（不静默乱填）。"""
+        self.patch_state(open=False)
+        rc, out, err = self.invoke(
+            "login", "--url", LOGIN_URL, "--user", "010400", "--password-env", "AAT_FAKE_PW",
+            "--json", env={"AAT_FAKE_PW": SECRET})
+        self.assertEqual(rc, 2, err)
+        self.assertEqual(json.loads(out)["error"]["code"], "usage.missing-arg")
+        self.assertIn("--user-selector", err)
+
+
 class LoginCommandTest(FakeCliBase):
     def setUp(self):
         super().setUp()
@@ -836,15 +964,18 @@ class LoginCommandTest(FakeCliBase):
         write_json(self.root / ".aat" / "login" / "question.json", doc)
 
     def test_first_login_requires_captcha_trio(self):
+        """只给一半验证码选择器：先开页面自动识别（fake 页面没有登录表单）→ 仍缺 → usage.missing-arg。"""
         rc, out, err = self.invoke("login", "--url", LOGIN_URL, "--captcha-selector", "#captchaImg",
                                    "--json")
         self.assertEqual(rc, 2, err)
         self.assertEqual(json.loads(out)["error"]["code"], "usage.missing-arg")
         self.assertIn("--captcha-input", err)
         self.assertIn("--submit", err)
-        self.assertEqual(self.state().get("open_count"), None, "校验失败不应打开浏览器")
+        self.assertEqual(self.state().get("open_count"), 1, "自动识别登录表单需要先开页面")
         events = self.events(self.last_run_id)
-        self.assertEqual([e["event"] for e in events], ["command.start", "command.end"])
+        self.assertEqual([e["event"] for e in events],
+                         ["command.start", "browser.session", "browser.action", "command.end"])
+        self.assertFalse((self.root / ".aat" / "login" / "question.json").exists())
 
     def test_first_login_with_captcha_exits_4_and_writes_question(self):
         rc, out, err = self.invoke(
@@ -1028,22 +1159,33 @@ class LoginCommandTest(FakeCliBase):
         self.assertEqual(self.state().get("open_count"), None)
 
     def test_password_source_mutual_exclusion_and_pairing(self):
-        cases = [
+        # 启动浏览器前就拦的：密码来源互斥、给了 selector 却缺对应值
+        early = [
             (["--password-env", "A", "--password", "x"], "只保留一种密码来源", "usage.bad-value"),
-            (["--user", "010400"], "--user-selector", "usage.missing-arg"),
             (["--user-selector", "#u"], "--user", "usage.missing-arg"),
             (["--password-selector", "#p"], "密码来源", "usage.missing-arg"),
-            (["--user-selector", "#u", "--user", "010400", "--password-stdin"], "--password-selector",
-             "usage.missing-arg"),
         ]
-        for extra, hint, code in cases:
+        for extra, hint, code in early:
             with self.subTest(extra=extra):
-                with patch("sys.stdin", io.StringIO("x\n")):
-                    rc, out, err = self.invoke("login", "--url", LOGIN_URL, *extra, "--json")
+                rc, out, err = self.invoke("login", "--url", LOGIN_URL, *extra, "--json")
                 self.assertEqual(rc, 2, err)
                 self.assertEqual(json.loads(out)["error"]["code"], code)
                 self.assertIn(hint, err)
         self.assertEqual(self.state().get("open_count"), None, "以上校验都发生在启动浏览器之前")
+
+        # 缺 selector 的（--user / 密码来源）：先开页面自动识别；fake 页面没登录表单 → 识别不出才报 usage
+        deferred = [
+            (["--user", "010400"], "--user-selector"),
+            (["--user-selector", "#u", "--user", "010400", "--password-stdin"], "--password-selector"),
+        ]
+        for extra, hint in deferred:
+            with self.subTest(extra=extra):
+                with patch("sys.stdin", io.StringIO("x\n")):
+                    rc, out, err = self.invoke("login", "--url", LOGIN_URL, *extra, "--json")
+                self.assertEqual(rc, 2, err)
+                self.assertEqual(json.loads(out)["error"]["code"], "usage.missing-arg")
+                self.assertIn(hint, err)
+        self.assertEqual(self.state().get("open_count"), 2, "这两条要开页面自动识别后才判缺")
 
     def test_password_argv_warns_and_is_masked(self):
         self.patch_state(open=False, pwd=1, keys=0, login_on_fill=True)

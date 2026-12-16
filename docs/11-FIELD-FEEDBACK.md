@@ -94,6 +94,6 @@ Node 的 test-results 堆积被 safe-delete 拦 → ✅ v0.8.0 每轮 `--output=
 | 三-4 `--save-only` | 从已开会话保存 `auth-state.json` + `state.json` | `login.py` | `test_browser_commands.py` |
 | 三-5 / 四-3 审计链 | `browser.session` / `browser.action` / `human.intervention`；`browserSessionId` 与 `runId` 串联；`log --session` | `audit.py`、`do.py`/`recon.py`/`login.py`/`log.py` | `test_browser_commands.py`、`test_browser_session.py` |
 | 四-1 / 四-4 文档与漂移 | 契约文档 + 内嵌 `SKILL_MD` + README + CHANGELOG 同步；`tools/check_drift.py` 并入 `check_docs.py` | `docs/**`、`install.py`、`tools/check_drift.py`、`tools/check_docs.py` | `test_drift.py` |
-| 五 优先级 2/3/4/5 | 全部落地（P2 的 SKILL 补 GBK 也落地） | 见上 | 678 项 unittest 全绿 |
+| 五 优先级 2/3/4/5 | 全部落地（P2 的 SKILL 补 GBK 也落地） | 见上 | 684 项 unittest 全绿 |
 
-> 最后核对：v0.9.3 · 2026-12-16 · 对应 aatpy 21 命令 / 678 测试
+> 最后核对：v0.9.4 · 2026-12-16 · 对应 aatpy 21 命令 / 684 测试

@@ -211,17 +211,24 @@ cd sessions\20261214-101530-订单冒烟
 
 ## 验证码：截下来交给模型自己读
 
+**登录表单会自动识别，selector 可省略**：`login` 打开登录页后会认出用户名 / 密码 / 验证码输入框、验证码图片、提交按钮，
+把 CSS 选择器写进 `question.json`。只有自动识别不出（或想覆盖）时才给 `--user-selector` 这类 flag。
+
 ```bash
-# 首次：验证码三件套一次给全（question.json 会记住它们），密码走环境变量（推荐）
+# 首次：一般只需账号 + 密码（验证码流程它自己会识别出来），密码走环境变量（推荐）
 set AAT_LOGIN_PASSWORD=<密码>
 aatpy.cmd login --url <登录页> --session login \
-  --user-selector "#user" --user <账号> \
-  --password-selector "#pwd" --password-env AAT_LOGIN_PASSWORD \
-  --captcha-selector "#captchaImg" --captcha-input "#captcha" --submit "#loginBtn" \
+  --user <账号> --password-env AAT_LOGIN_PASSWORD \
   --save auth-state.json
+
+# 自动识别不出时再手给 CSS 选择器（显式 flag 优先于自动识别）：
+# aatpy.cmd login --url <登录页> --session login --user <账号> --password-env AAT_LOGIN_PASSWORD \
+#   --user-selector "#user" --password-selector "#pwd" \
+#   --captcha-selector "#captchaImg" --captcha-input "#captcha" --submit "#loginBtn" \
+#   --save auth-state.json
 ```
 
-1. 它会填账号密码、截验证码到 `.aat/login/captcha.png`，把续跑参数写进 `.aat/login/question.json`（不含密码/答案），然后以退出码 `4` 停下（`human.captcha-required`）
+1. 它会填账号密码、截验证码到 `.aat/login/captcha.png`，把续跑参数（含识别出的选择器）写进 `.aat/login/question.json`（不含密码/答案），然后以退出码 `4` 停下（`human.captcha-required`）
 2. **AI 自己读那张图**（多模态能力，不需要 OCR），读出后回填（同一条 `--session`，**不会重新 open**，所以验证码不会变）：
    `aatpy.cmd login --session login --captcha 1870 --save auth-state.json`
 3. 续跑默认参数从 `question.json` 取；若页面清空了账号/密码，再加 `--user <账号> --password-env <VAR>`（或 `--password-stdin`）补填
@@ -390,4 +397,4 @@ aatpy.cmd pipeline --check                :: 一条命令：gen → verify → r
 
 退出码：`0` 通过 · `1` 内容不达标 · `2` 用法错 · `3` 环境问题 · `4` 需要人工（`login` 的待验证码 `human.captcha-required` / 登录超时 `human.login-timeout`）。
 
-> 最后核对：v0.9.3 · 2026-12-16 · 对应 aatpy 21 命令 / 678 测试
+> 最后核对：v0.9.4 · 2026-12-16 · 对应 aatpy 21 命令 / 684 测试

@@ -102,9 +102,15 @@ PYTHONPATH=<本 skill 目录> python3 -m aatpy <command>
 
 ### 登录：验证码续跑 + 密码安全
 
-1. 首次（验证码三件套一次给全，`question.json` 才会记住它们）：
-   `aatpy login --url <登录页> --session login --user-selector '#user' --user <账号> --password-selector '#pwd' --password-env AAT_LOGIN_PASSWORD --captcha-selector '#captchaImg' --captcha-input '#captcha' --submit '#loginBtn' --save auth-state.json`
-   - 无答案时 **exit 4 `human.captcha-required`**：验证码截图在 `.aat/login/captcha.png`，续跑参数写在 `.aat/login/question.json`（不含密码/答案）
+**selector 可省略**：`login` 打开登录页后会自动识别登录表单（用户名 / 密码 / 验证码输入框、验证码图片、提交按钮，按 placeholder/name/id/aria-label 文案 + 位置）；
+`--*-selector` 只在自动识别不出、或要覆盖时才给（CSS 选择器）。一般只需：
+
+`aatpy login --url <登录页> --session login --user <账号> --password-env AAT_LOGIN_PASSWORD --save auth-state.json`
+
+1. 首次（自动识别，或显式给 selector）：
+   `aatpy login --url <登录页> --session login --user <账号> --password-env AAT_LOGIN_PASSWORD --save auth-state.json`
+   - 识别不到时再补 `--user-selector '#user' --password-selector '#pwd' --captcha-selector '#captchaImg' --captcha-input '#captcha' --submit '#loginBtn'`（CSS 选择器，显式永远优先）
+   - 无答案时 **exit 4 `human.captcha-required`**：验证码截图在 `.aat/login/captcha.png`，续跑参数写在 `.aat/login/question.json`（不含密码/答案；识别出的选择器也记在这里）
    - **你是多模态模型：直接读那张图**；读不清再问用户
 2. 续跑（同一 `--session`，**不重新 open**，验证码不会变）：
    `aatpy login --session login --captcha <答案> --save auth-state.json`
@@ -113,7 +119,7 @@ PYTHONPATH=<本 skill 目录> python3 -m aatpy <command>
 3. 已登录会话单独保存：`aatpy login --save-only --session login --save auth-state.json`（未开会话 → `env.browser-not-open`；与登录/验证码参数混用 → `usage.bad-value`）
 4. 密码来源三选一：`--password-env <VAR>`（推荐）、`--password-stdin`（推荐，管道一行）、`--password <值>`（保留但**弃用**并告警；明文会进 shell 历史与子进程参数）
 5. 密码与验证码答案**不落盘、不进日志**；`--json` 也不回显。`--password-env` 未设置 → `usage.password-env-missing`；空 stdin → `usage.password-stdin-empty`
-6. 验证码流程必须 `--captcha-selector` + `--captcha-input` + `--submit` 齐全（flag 或 question 默认），缺任一 → `usage.missing-arg`
+6. 验证码流程（有 `--captcha*` 相关 flag，或页面上识别到验证码）需要 `--captcha-selector` + `--captcha-input` + `--submit` 齐全——flag / `question.json` / 自动识别三者凑齐即可，凑不齐 → `usage.missing-arg`
 
 ### 探索与快照（`do`）
 
@@ -252,11 +258,12 @@ aatpy session adopt --name 查询冒烟    # 把当前目录改名并挪进 sess
 
 工具的价值在于**证据与报告**，不是每一步都必须走完整流程。哪一步走不通，按下面换路，
 **不要临时写 JS/Python 脚本绕过工具**——那样产出进不了报告，下次也没法复用。
-也**不要手工调 `@playwright/cli`**（`open` / `dialog-dismiss` / `state-save` 都已封装进命令）：
+也**不要手工调 `@playwright/cli`**（`open` / `dialog-dismiss` / `state-save` 都已封装进命令）；
+页面 DOM 信息只用 `aatpy recon` / `do snapshot` / `do shot` 取证，**不要用 chrome-devtools 等外部浏览器 MCP 工具**。
 
 | 卡在哪 | 换成 |
 |---|---|
-| 需要登录（验证码/扫码） | `aatpy login --url <登录页> --session login --captcha-selector '#captchaImg' --captcha-input '#captcha' --submit '#loginBtn' --save auth-state.json`：截验证码并以 exit 4 抛出 `human.captcha-required` + 图片路径；**你是多模态模型：直接读图**，然后 `aatpy login --session login --captcha <答案> --save auth-state.json` 同会话续跑（不重开，验证码不变）；密码用 `--password-env` / `--password-stdin` |
+| 需要登录（验证码/扫码） | `aatpy login --url <登录页> --session login --user <账号> --password-env <VAR> --save auth-state.json`：**selector 可省略，登录页表单自动识别**（识别不到再补 `--user-selector '#user'` 等）；截验证码并以 exit 4 抛出 `human.captcha-required` + 图片路径；**你是多模态模型：直接读图**，然后 `aatpy login --session login --captcha <答案> --save auth-state.json` 同会话续跑（不重开，验证码不变）；密码用 `--password-env` / `--password-stdin` |
 | 页面有弹窗挡住 | `aatpy do dialog dismiss --session <名>`（或 `do dialog accept`） |
 | 会话好像断了（`browser is not open`） | `aatpy do attach --url <url> --session <名>` 重新打开，或 `aatpy do goto <url>`；错误不会丢会话 |
 | 探不到登录后页面 | CLI 驱动：`aatpy recon --url <url> --session <名>`（复用已登录会话）或 `--auth-state auth-state.json`；pytest 驱动：`aatpy recon --url <url> --auth-state auth-state.json`（或 config `browser.authState`；`--session` 仅 CLI；坏/缺文件分别报 `env.auth-state-bad` / `env.auth-state-missing`） |
