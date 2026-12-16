@@ -284,6 +284,16 @@ Node 执行器会把它写进 `playwright.config.ts` 的 `trace: "off"`；**写�
 - `plan draft` 现在会从「通过标准」文本抽断言草案：`minRows`（至少 N 条数据行）、`url`（预期URL(hash) 列）、`contains`（功能名 / 引号文案）、`notContains`（错误文案 / 不出现「X」）——仍是 `draft:true`，要人确认 + 补锚点。
 - `ingest --sheet <名>`：只处理指定 sheet（如 `--sheet 用例`；`--probe --sheet` 同）；说明/备注类 sheet 不再被当用例表（表头须含 `id`/`title` 类列且是短词）。
 
+## 报告：图片预览 / 导出 Excel / 单文件分享（v0.9.12）
+
+- **灯箱预览**：`report --html` 的 report.html 里，点截图缩略图 → 浮层放大；上一张/下一张、`←` `→`、`ESC` / 点遮罩关闭、caption（步骤 + label）；纯内联 JS，离线可用。
+- **导出 Excel**：`aatpy.cmd report --xlsx` → `test-report/report.xlsx`，5 个 sheet：汇总 / 用例明细 / 失败归因 / 覆盖 / 证据索引；纯标准库生成，不新增依赖；不嵌截图（给相对路径）。
+- **单文件可分享 HTML**：`aatpy.cmd report --html --standalone` → `test-report/report-share.html`。
+  - 截图 **base64 内嵌** + CSS/JS 内联 → 拷到任何地方 / 发微信 / 邮件，打开就能看图，不依赖 `evidence/` 目录；CLI 会报文件大小（MB）。
+  - 也照常写 `report.html`；trace / 事件流 / 原始 results **不内嵌**（要看原件去原 `test-report/`）。
+  - 截图是页面内容：**单文件外发前同样要人工审**（同 docs/06 N7）。
+- 三个可以一起用：`aatpy.cmd report --html --xlsx --standalone --check`。
+
 ## `do click` / `do fill` 的定位规则（v0.9.10）
 
 - **`do click <文字>`**：精确文本+可见 → 精确文本 → 包含文本+可见 → 包含文本；**不再盲点第一个**（以前 `getByText().first()` 会点到隐藏菜单项、空等 30 s）。找不到 → 立刻报错并列出候选（`text` / `visible`）。
@@ -444,4 +454,4 @@ aatpy.cmd pipeline --check                :: 一条命令：gen → verify → r
 
 退出码：`0` 通过 · `1` 内容不达标 · `2` 用法错 · `3` 环境问题 · `4` 需要人工（`login` 的待验证码 `human.captcha-required` / 登录超时 `human.login-timeout`）。
 
-> 最后核对：v0.9.11 · 2026-12-16 · 对应 aatpy 21 命令 / 746 测试
+> 最后核对：v0.9.12 · 2026-12-16 · 对应 aatpy 21 命令 / 756 测试

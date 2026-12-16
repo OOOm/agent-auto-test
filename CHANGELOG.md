@@ -2,6 +2,15 @@
 
 本项目按 [SemVer](https://semver.org/lang/zh-CN/) 打 tag：`0.x` 阶段 **次版本号**用于新能力，**修订号**用于修 bug。
 
+## v0.9.12（2026-12-16，候选·未发布）· HTML 测试报告升级：灯箱预览 + 导出 Excel + 单文件可分享 HTML
+
+Mission `ATO-2026-015`（issue #142）。
+
+- **R1 图片灯箱预览**：`report.html` 点缩略图 → 浮层放大；上一张/下一张、←→、ESC / 点遮罩关闭、caption；纯内联 JS/CSS（无 CDN）；原链接保留
+- **R2 导出 Excel**：`report --xlsx` → `<outDir>/report.xlsx`（纯标准库 zipfile+OOXML，不新增依赖）；5 个 sheet：汇总 / 用例明细 / 失败归因 / 覆盖 / 证据索引；数字与 summary.md 一致、不另造字段；不嵌截图；JSON 回 `xlsxPath`
+- **R3 单文件可分享 HTML**：`report --html --standalone` → `report-share.html`（CSS/JS 内联 + 截图 base64 内嵌，不依赖 `evidence/`；trace/事件流/原始 results 不内嵌）；同时写普通 `report.html`；CLI 报大小；JSON 回 `standalonePath` / `standaloneBytes`
+- docs/02 report、docs/09、SKILL、CHANGELOG；README/页脚；测试 746 → 756
+
 ## v0.9.11（2026-12-16，候选·未发布）· 0.9.10 反馈跟进：ingest 误判回归 + plan 断言草案 + minRows
 
 Mission `ATO-2026-014`（issue #143；反馈核对包：两轮 0.9.6/0.9.10 会话）。

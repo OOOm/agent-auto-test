@@ -30,7 +30,83 @@ figure{margin:0}figure img{width:100%;border:1px solid var(--line);border-radius
 figcaption{font-size:12px;color:var(--muted);margin-top:4px}
 .hint{color:var(--muted);font-size:13px}
 footer{margin-top:44px;padding-top:14px;border-top:1px solid var(--line);color:var(--muted);font-size:12px}
+.shot-link{cursor:zoom-in;display:block}
+/* 灯箱预览（v0.9.12 R1）：纯内联，无外部资源 */
+.lb{position:fixed;inset:0;background:rgba(0,0,0,.86);display:none;align-items:center;justify-content:center;z-index:100}
+.lb.open{display:flex}
+.lb img{max-width:92vw;max-height:82vh;border-radius:6px;box-shadow:0 6px 30px rgba(0,0,0,.5);background:#fff}
+.lb-cap{position:absolute;left:0;right:0;bottom:18px;text-align:center;color:#f0f0f0;font-size:13px;padding:0 64px}
+.lb-count{position:absolute;top:20px;left:24px;color:#ddd;font-size:13px}
+.lb-btn{position:absolute;border:0;background:rgba(255,255,255,.12);color:#fff;font-size:26px;line-height:1;width:44px;height:44px;border-radius:50%;cursor:pointer}
+.lb-btn:hover{background:rgba(255,255,255,.3)}
+.lb-close{top:16px;right:20px;font-size:22px}
+.lb-prev{left:18px;top:50%;transform:translateY(-50%)}
+.lb-next{right:18px;top:50%;transform:translateY(-50%)}
 """
+
+# 灯箱浮层 + 脚本（R1）。注意：不能出现 http(s):// 字样（离线报告零外链的测试会拦）。
+LIGHTBOX_HTML = """<div id="lb" class="lb" role="dialog" aria-modal="true" aria-label="截图预览">
+<button type="button" class="lb-btn lb-close" id="lb-close" aria-label="关闭">×</button>
+<button type="button" class="lb-btn lb-prev" id="lb-prev" aria-label="上一张">‹</button>
+<img id="lb-img" alt="">
+<button type="button" class="lb-btn lb-next" id="lb-next" aria-label="下一张">›</button>
+<div class="lb-cap" id="lb-cap"></div>
+<div class="lb-count" id="lb-count"></div>
+</div>"""
+
+LIGHTBOX_JS = """
+(function(){
+  var links = Array.prototype.slice.call(document.querySelectorAll('a.shot-link'));
+  if (!links.length) { return; }
+  var lb = document.getElementById('lb');
+  var img = document.getElementById('lb-img');
+  var cap = document.getElementById('lb-cap');
+  var cnt = document.getElementById('lb-count');
+  var i = -1, lastFocus = null;
+  function captionOf(a) {
+    var fig = a.closest ? a.closest('figure') : null;
+    var c = fig ? fig.querySelector('figcaption') : null;
+    return c ? c.textContent.trim() : '';
+  }
+  function show(n) {
+    if (!links.length) { return; }
+    i = ((n % links.length) + links.length) % links.length;
+    var a = links[i];
+    var url = a.getAttribute('href') || '';
+    img.src = url;
+    var inner = a.querySelector('img');
+    img.alt = inner ? (inner.getAttribute('alt') || '') : '';
+    cap.textContent = captionOf(a);
+    cnt.textContent = (i + 1) + ' / ' + links.length;
+    lb.classList.add('open');
+    document.body.style.overflow = 'hidden';
+  }
+  function close() {
+    lb.classList.remove('open');
+    document.body.style.overflow = '';
+    img.src = '';
+    i = -1;
+    if (lastFocus && lastFocus.focus) { lastFocus.focus(); }
+  }
+  links.forEach(function(a) {
+    a.addEventListener('click', function(e) {
+      if (e.metaKey || e.ctrlKey || e.shiftKey || e.altKey || e.button === 1) { return; }
+      e.preventDefault();
+      lastFocus = document.activeElement;
+      show(links.indexOf(a));
+    });
+  });
+  document.getElementById('lb-close').addEventListener('click', close);
+  document.getElementById('lb-prev').addEventListener('click', function(e) { e.stopPropagation(); show(i - 1); });
+  document.getElementById('lb-next').addEventListener('click', function(e) { e.stopPropagation(); show(i + 1); });
+  lb.addEventListener('click', function(e) { if (e.target === lb) { close(); } });
+  document.addEventListener('keydown', function(e) {
+    if (!lb.classList.contains('open')) { return; }
+    if (e.key === 'Escape') { close(); }
+    else if (e.key === 'ArrowLeft') { e.preventDefault(); show(i - 1); }
+    else if (e.key === 'ArrowRight') { e.preventDefault(); show(i + 1); }
+  });
+})();"""
 
 
 def _e(value) -> str:
@@ -73,7 +149,21 @@ def _setup_html(run: dict) -> str:
     return "<h2>准备步骤</h2>\n<ul>" + "".join(items) + "</ul>\n" + f'<p class="hint">{hint}</p>'
 
 
-def render(run: dict, triage: dict | None, plan: dict | None, problems: list[str], check_requested: bool) -> str:
+def _shot_url(shot: dict, shot_urls: dict[str, str] | None = None) -> str:
+    """截图 URL：单文件版用 data: URI（shot_urls 里给）；默认相对 evidence/shots/。"""
+    file = shot.get("file")
+    if shot_urls and file in shot_urls:
+        return shot_urls[file]
+    return f"evidence/shots/{file}"
+
+
+def render(run: dict, triage: dict | None, plan: dict | None, problems: list[str], check_requested: bool,
+           shot_urls: dict[str, str] | None = None, standalone: bool = False) -> str:
+    """渲染 HTML 报告。
+
+    shot_urls：文件名 → 图片 URL（默认 `evidence/shots/<file>`；单文件版传 data: URI）。
+    standalone：单文件分享版（页脚/徽标文案不同；截图已内嵌的说明）。
+    """
     s = run.get("summary") or {}
     f = run.get("fingerprint") or {}
     feature = (plan or {}).get("feature", "")
@@ -127,8 +217,8 @@ def render(run: dict, triage: dict | None, plan: dict | None, problems: list[str
         if not shots:
             continue
         figs = "".join(
-            f'<figure><a href="evidence/shots/{_e(sh.get("file"))}">'
-            f'<img src="evidence/shots/{_e(sh.get("file"))}" loading="lazy" alt="{_e(redact_label(sh.get("label") or ""))}"></a>'
+            f'<figure><a class="shot-link" href="{_e(_shot_url(sh, shot_urls))}">'
+            f'<img src="{_e(_shot_url(sh, shot_urls))}" loading="lazy" alt="{_e(redact_label(sh.get("label") or ""))}"></a>'
             f'<figcaption>{"断言前" if sh.get("step") == 99 else f"第 {sh.get(chr(115)+chr(116)+chr(101)+chr(112))} 步"} · {_e(redact_label(sh.get("label") or ""))}</figcaption></figure>'
             for sh in c.get("shotIndex") or []
         )
@@ -139,6 +229,15 @@ def render(run: dict, triage: dict | None, plan: dict | None, problems: list[str
     )
     setup = _setup_html(run)
     setup_block = f"\n{setup}" if setup else ""
+    if standalone:
+        footer = ('<footer>run-id <code>' + _e(run.get('runId')) + '</code> · 由 '
+                  '<code>aatpy report --html --standalone</code> 生成 · <strong>单文件分享版</strong>：'
+                  '截图已内嵌（base64）；trace / 事件流 / 原始 results 不在本文件，见原 test-report/ 目录。'
+                  '外发前请人工审阅截图内容。</footer>')
+    else:
+        footer = ('<footer>run-id <code>' + _e(run.get('runId')) + '</code> · 由 '
+                  '<code>aatpy report --html</code> 生成 · '
+                  '归档请整体打包 test-report/ 目录（HTML + evidence/）</footer>')
 
     return f"""<!DOCTYPE html>
 <html lang="zh-CN"><head><meta charset="utf-8">
@@ -167,6 +266,7 @@ def render(run: dict, triage: dict | None, plan: dict | None, problems: list[str
 <h2>证据</h2>
 {evidence_html}
 
-<footer>run-id <code>{_e(run.get('runId'))}</code> · 由 <code>aatpy report --html</code> 生成 ·
-归档请整体打包 test-report/ 目录（HTML + evidence/）</footer>
-</div></body></html>"""
+{footer}
+</div>{LIGHTBOX_HTML}
+<script>{LIGHTBOX_JS}</script>
+</body></html>"""

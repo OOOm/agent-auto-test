@@ -1,4 +1,5 @@
 """report —— 渲染交付物 + 交付闸门。"""
+import base64
 import json
 import shutil
 from pathlib import Path
@@ -11,7 +12,25 @@ from aatpy.core.report import check, render_markdown
 from aatpy.core.report_html import render as render_html
 from aatpy.core.runner import CASE_RE
 
-meta = {"name": "report", "summary": "渲染交付物 + --check", "usage": "aatpy report [--run <id>] [--check] [--html] [--json]"}
+meta = {"name": "report", "summary": "渲染交付物 + --check",
+        "usage": "aatpy report [--run <id>] [--check] [--html] [--xlsx] [--standalone] [--json]"}
+
+
+def _shot_data_uris(out_dir: Path, run_doc: dict) -> dict[str, str]:
+    """单文件分享版用：报告目录 evidence/shots/<file> → data: URI（base64，截图内嵌）。"""
+    urls: dict[str, str] = {}
+    for case in run_doc.get("cases") or []:
+        for sh in case.get("shotIndex") or []:
+            file = sh.get("file")
+            if not file or file in urls:
+                continue
+            path = out_dir / "evidence" / "shots" / str(file)
+            if not path.is_file():
+                continue
+            low = str(file).lower()
+            mime = "image/png" if low.endswith(".png") else ("image/jpeg" if low.endswith((".jpg", ".jpeg")) else "application/octet-stream")
+            urls[str(file)] = f"data:{mime};base64," + base64.b64encode(path.read_bytes()).decode("ascii")
+    return urls
 
 
 def _latest_run(root: Path) -> str | None:
@@ -159,17 +178,43 @@ def run(ctx):
     html_notice = None
     target = out_dir / "report.html"
     had_html = target.exists()
-    if flags.get("html"):
+    # --standalone 也写 report.html（单文件版之外照常给一份普通 HTML）
+    if flags.get("html") or flags.get("standalone"):
         html_text = scrub_text(render_html(run_doc, triage, plan, problems, bool(flags.get("check"))),
                                report_secrets)
         target.write_text(html_text, encoding="utf-8")
-        html_path = str(target.relative_to(root).as_posix())
+        html_path = _rel(root, target)
     elif had_html:
         html_notice = "上一轮的 HTML 报告已移除（本轮证据已重建）。要网页版请加 --html。"
+
+    xlsx_path = None
+    if flags.get("xlsx"):
+        from aatpy.core.report_xlsx import build_xlsx
+        xb = build_xlsx(run_doc, triage, plan, problems,
+                        scrub=lambda t: scrub_text(t, report_secrets))
+        xp = out_dir / "report.xlsx"
+        xp.write_bytes(xb)
+        xlsx_path = _rel(root, xp)
+
+    standalone_path = None
+    standalone_bytes = None
+    if flags.get("standalone"):
+        shot_urls = _shot_data_uris(out_dir, run_doc)
+        st = scrub_text(render_html(run_doc, triage, plan, problems, bool(flags.get("check")),
+                                    shot_urls=shot_urls, standalone=True), report_secrets)
+        sp = out_dir / "report-share.html"
+        sp.write_text(st, encoding="utf-8")
+        standalone_path = _rel(root, sp)
+        standalone_bytes = len(st.encode("utf-8"))
 
     data = {"runId": run_id, "path": _rel(root, out_dir / "summary.md"), "problems": problems, "ok": not problems}
     if html_path:
         data["htmlPath"] = html_path
+    if xlsx_path:
+        data["xlsxPath"] = xlsx_path
+    if standalone_path:
+        data["standalonePath"] = standalone_path
+        data["standaloneBytes"] = standalone_bytes
     if notice:
         data["triageNotice"] = notice
     if html_notice:
@@ -181,6 +226,11 @@ def render(d):
     lines = [f"报告已生成：{d['path']}" + ("（交付闸门通过）" if d["ok"] else "")]
     if d.get("htmlPath"):
         lines.append(f"HTML：{d['htmlPath']}")
+    if d.get("xlsxPath"):
+        lines.append(f"Excel：{d['xlsxPath']}")
+    if d.get("standalonePath"):
+        mb = (d.get("standaloneBytes") or 0) / 1048576.0
+        lines.append(f"单文件 HTML：{d['standalonePath']}（{mb:.1f} MB，截图已内嵌，可直接分享）")
     if d.get("triageNotice"):
         lines.append(f"注意：{d['triageNotice']}")
     if d.get("htmlNotice"):

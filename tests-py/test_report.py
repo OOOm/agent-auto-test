@@ -464,3 +464,179 @@ class N7LabelRenderTest(unittest.TestCase):
             self.assertNotIn("完成：", r.stdout, "--json 不输出标签")
             self.assertIn("phone=13800138000", summary)
             self.assertIn("phone=13800138000", html)
+
+
+class LightboxTest(unittest.TestCase):
+    """v0.9.12 R1（#142）：图片灯箱预览（纯内联，无外链）。"""
+
+    def test_lightbox_markup_and_inline_script(self):
+        html = render_html(RUN, triage(), PLAN, [], True)
+        self.assertIn('id="lb"', html)
+        self.assertIn('class="shot-link"', html)
+        self.assertIn("ArrowLeft", html)
+        self.assertIn("ArrowRight", html)
+        self.assertIn("Escape", html)
+        self.assertIn("<script>", html)
+        self.assertNotIn("<script src", html)
+        self.assertNotIn("http://", html.replace("http://www.w3.org", ""))
+
+    def test_every_shot_is_a_lightbox_link(self):
+        html = render_html(RUN, triage(), PLAN, [], True)
+        self.assertEqual(html.count('class="shot-link"'), 2, "两张截图都应可点开灯箱")
+        self.assertIn('href="evidence/shots/CASE-01-01-001.png"', html)
+
+    def test_shot_urls_override(self):
+        urls = {"CASE-01-01-001.png": "data:image/png;base64,AAAA",
+                "CASE-02-99-001.png": "data:image/png;base64,BBBB"}
+        html = render_html(RUN, triage(), PLAN, [], True, shot_urls=urls, standalone=True)
+        self.assertIn('href="data:image/png;base64,AAAA"', html)
+        self.assertIn('src="data:image/png;base64,BBBB"', html)
+        self.assertNotIn("evidence/shots", html)
+        self.assertIn("单文件分享版", html)
+
+
+def _read_xlsx(data: bytes):
+    """极简 xlsx 读回（仅 inlineStr/数字）：返回 {sheet 名: [[cell 文本...], ...]}。"""
+    import io as _io
+    import xml.etree.ElementTree as ET
+    import zipfile as _zipfile
+    z = _zipfile.ZipFile(_io.BytesIO(data))
+    ns = {"m": "http://schemas.openxmlformats.org/spreadsheetml/2006/main"}
+    wb = ET.fromstring(z.read("xl/workbook.xml"))
+    names = [sh.get("name") for sh in wb.findall(".//m:sheet", ns)]
+    out = {}
+    for i, name in enumerate(names, start=1):
+        root = ET.fromstring(z.read(f"xl/worksheets/sheet{i}.xml"))
+        rows = []
+        for row in root.findall(".//m:sheetData/m:row", ns):
+            vals = []
+            for c in row.findall("m:c", ns):
+                if c.get("t") == "inlineStr":
+                    vals.append("".join(t.text or "" for t in c.findall(".//m:t", ns)))
+                else:
+                    v = c.find("m:v", ns)
+                    vals.append(v.text if v is not None else "")
+            rows.append(vals)
+        out[name] = rows
+    return out
+
+
+class XlsxReportTest(unittest.TestCase):
+    """v0.9.12 R2（#142）：report --xlsx（纯标准库 xlsx）。"""
+
+    def test_sheets_and_numbers(self):
+        from aatpy.core.report_xlsx import SHEETS, build_xlsx
+        data = build_xlsx(RUN, triage(), PLAN, [], scrub=None)
+        book = _read_xlsx(data)
+        self.assertEqual(list(book), list(SHEETS))
+        summ = dict((r[0], r[1]) for r in book["汇总"][1:] if len(r) >= 2)
+        self.assertEqual(book["汇总"][0], ["字段", "值"])
+        self.assertEqual(summ["run-id"], RUN_ID)
+        self.assertEqual(summ["功能"], "演示")
+        self.assertEqual(summ["总数"], "2")
+        self.assertEqual(summ["通过"], "1")
+        self.assertEqual(summ["失败"], "1")
+        self.assertEqual(summ["交付闸门"], "通过")
+
+    def test_detail_triage_cover_evidence(self):
+        from aatpy.core.report_xlsx import build_xlsx
+        run = json.loads(json.dumps(RUN))
+        run["cases"][1]["error"] = {"message": "expect 失败：没看到 列表"}
+        book = _read_xlsx(build_xlsx(run, triage(), PLAN, ["有 1 条失败未定性"], scrub=None))
+        self.assertEqual(book["用例明细"][0], ["用例", "标题", "状态", "耗时(ms)", "证据数", "错误"])
+        rows = book["用例明细"][1:]
+        self.assertEqual(rows[0][0], "CASE-01")
+        self.assertEqual(rows[1][5], "expect 失败：没看到 列表")
+        self.assertEqual(rows[1][4], "1", "证据数 = artifacts.shots 数")
+        self.assertEqual(book["失败归因"][0], ["用例", "定性", "依据", "建议动作"])
+        self.assertIn("CASE-02", [r[0] for r in book["失败归因"][1:]])
+        self.assertEqual(book["覆盖"][0], ["没测什么", "原因"])
+        self.assertEqual(book["覆盖"][1][0], "审批")
+        ev = book["证据索引"]
+        self.assertEqual(ev[0], ["用例", "step", "label", "图片相对路径", "事件流", "trace"])
+        flat = " ".join(" ".join(r) for r in ev[1:])
+        self.assertIn("evidence/shots/CASE-01-01-001.png", flat)
+        self.assertIn("断言前", flat)
+
+    def test_problems_and_scrub(self):
+        from aatpy.core.report_xlsx import build_xlsx
+        data = build_xlsx(RUN, triage(), PLAN, ["有 1 条失败未定性"], scrub=lambda t: t.replace("未定性", "***"))
+        summ = dict((r[0], r[1]) for r in _read_xlsx(data)["汇总"][1:] if len(r) >= 2)
+        self.assertEqual(summ["交付闸门"], "未通过（1 项）")
+        self.assertEqual(summ["问题 1"], "有 1 条失败***")
+
+    def test_zip_entries(self):
+        import io as _io
+        import zipfile as _zipfile
+        from aatpy.core.report_xlsx import build_xlsx
+        data = build_xlsx(RUN, triage(), PLAN, [], scrub=None)
+        z = _zipfile.ZipFile(_io.BytesIO(data))
+        self.assertIsNone(z.testzip())
+        names = z.namelist()
+        for need in ("[Content_Types].xml", "_rels/.rels", "xl/workbook.xml", "xl/_rels/workbook.xml.rels",
+                     "xl/styles.xml", "xl/worksheets/sheet1.xml", "xl/worksheets/sheet5.xml"):
+            self.assertIn(need, names)
+
+
+class ReportExportCliTest(unittest.TestCase):
+    """v0.9.12 R2/R3：report --xlsx / --html --standalone 端到端。"""
+
+    def _root(self, d):
+        root = Path(d)
+        run_dir = root / ".aat" / "runs" / RUN_ID
+        (run_dir / "shots").mkdir(parents=True)
+        (run_dir / "shots" / "CASE-01-01-001.png").write_bytes(b"\x89PNG\r\n\x1a\n" + b"1" * 3000)
+        (run_dir / "shots" / "CASE-02-99-001.png").write_bytes(b"\x89PNG\r\n\x1a\n" + b"2" * 3000)
+        (run_dir / "results.json").write_text(json.dumps(RUN), encoding="utf-8")
+        (root / ".aat/triage.json").write_text(json.dumps(triage()), encoding="utf-8")
+        (root / "plan.json").write_text(json.dumps(PLAN), encoding="utf-8")
+        return root
+
+    def test_xlsx_and_standalone_end_to_end(self):
+        with tempfile.TemporaryDirectory() as d:
+            root = self._root(d)
+            r = subprocess.run([sys.executable, "-m", "aatpy", "report", "--html", "--standalone", "--xlsx",
+                                "--check", "--json"], cwd=root, capture_output=True, text=True,
+                               env={"PYTHONPATH": str(ROOT)})
+            self.assertEqual(r.returncode, 0, r.stderr)
+            data = json.loads(r.stdout)
+            self.assertTrue(data["ok"])
+            self.assertEqual(data["xlsxPath"], "test-report/report.xlsx")
+            self.assertEqual(data["standalonePath"], "test-report/report-share.html")
+            self.assertGreater(data["standaloneBytes"], 1000)
+            self.assertTrue((root / "test-report/report.html").exists())
+            self.assertTrue((root / "test-report/report.xlsx").exists())
+
+            share = (root / "test-report/report-share.html").read_text(encoding="utf-8")
+            self.assertIn("data:image/png;base64,", share)
+            self.assertNotIn("evidence/shots/", share, "单文件版不能依赖 evidence/ 相对路径")
+            self.assertIn("单文件分享版", share)
+
+            book = _read_xlsx((root / "test-report/report.xlsx").read_bytes())
+            self.assertEqual(len(book), 5)
+
+    def test_standalone_survives_copy_without_evidence(self):
+        with tempfile.TemporaryDirectory() as d:
+            root = self._root(d)
+            r = subprocess.run([sys.executable, "-m", "aatpy", "report", "--standalone", "--json"],
+                               cwd=root, capture_output=True, text=True, env={"PYTHONPATH": str(ROOT)})
+            self.assertEqual(r.returncode, 0, r.stderr)
+            data = json.loads(r.stdout)
+            self.assertEqual(data["standalonePath"], "test-report/report-share.html")
+            other = root / "elsewhere"
+            other.mkdir()
+            moved = other / "share.html"
+            moved.write_text((root / "test-report/report-share.html").read_text(encoding="utf-8"), encoding="utf-8")
+            self.assertIn("data:image/png;base64,", moved.read_text(encoding="utf-8"))
+
+    def test_xlsx_only_does_not_write_html(self):
+        with tempfile.TemporaryDirectory() as d:
+            root = self._root(d)
+            r = subprocess.run([sys.executable, "-m", "aatpy", "report", "--xlsx", "--json"],
+                               cwd=root, capture_output=True, text=True, env={"PYTHONPATH": str(ROOT)})
+            self.assertEqual(r.returncode, 0, r.stderr)
+            data = json.loads(r.stdout)
+            self.assertEqual(data.get("xlsxPath"), "test-report/report.xlsx")
+            self.assertNotIn("htmlPath", data)
+            self.assertTrue((root / "test-report/report.xlsx").exists())
+            self.assertFalse((root / "test-report/report.html").exists())
