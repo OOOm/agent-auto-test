@@ -250,7 +250,7 @@ p{margin:0;line-height:1.56;color:#cbd5e1}
         <li>执行、截图 / 日志 / trace 留证、审计日志</li>
         <li>报告导出、两次运行对比、检查闸门、资产校验</li>
       </ul>
-      <p style="font-size:12.2px;color:#99f6e4;margin-top:6px">自动不等于无人：人确认点、硬停、登录 / 验证码仍要人。</p>
+      <p style="font-size:12.2px;color:#99f6e4;margin-top:6px">自动不等于无人：人确认点、硬停、登录兜底（读不清/扫码/短信/超时）、试点范围仍要人。</p>
     </div>
   </div>
   <div class="note" style="margin-top:11px"><b>四个硬停：</b>① 环境缺件（退出码 3）；② 登录待验证码/超时（退出码 4，模型读图或人兜底后按 fix 重跑）；③ 待问锚点（人回编号）；④ report --check 不过或 plan lint 同类两次。停下后按规则处理，不猜测、不绕过。</div>
@@ -462,7 +462,7 @@ p{margin:0;line-height:1.56;color:#cbd5e1}
   <div class="footnote">场景来自 0.9.6 / 0.9.10 的真实复跑反馈（docs/12）；表中“之后”为 0.9.13 已实现的能力，真实性能收益与真机结果由目标机验收。</div>
 </div>
 
-<aside class="notes-data">用一个真实场景说明变化：探索从逐页变成批量+过滤；交接从手工拷贝变成资产目录和校验；结果来源能说清，还能对比两次运行；旧锚点错位会直接拦。同时最后一列“仍需人工”要讲：简单图片验证码优先由模型读图，读不清/扫码/短信/超时再请人；首轮探索仍需人；真实耗时收益没验收。</aside>
+<aside class="notes-data">用一个真实场景说明变化：探索从逐页变成批量+过滤；交接从手工拷贝变成资产目录和校验；结果来源能说清，还能对比两次运行；旧锚点错位会直接拦。同时最后一列“仍需人兜底”要讲：简单图片验证码优先由模型读图，读不清/扫码/短信/超时再请人；首轮探索仍需人；真实耗时收益没验收。</aside>
 </section>
 <section class="slide ">
 <div class="topline"><div class="brand">agent-auto-test · 下一步</div><div class="chapter">计划</div></div>
