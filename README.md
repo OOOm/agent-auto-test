@@ -8,7 +8,7 @@
 ```
 
 - 当前版本 **v0.9.12**（`python3 -m aatpy version`），变更见 [`CHANGELOG.md`](CHANGELOG.md)
-- 唯一实现是 **`aatpy/`**（Python 3.10+）；21 个命令全部已实现，787 项 unittest 全绿，26 个测试文件
+- 唯一实现是 **`aatpy/`**（Python 3.10+）；22 个命令全部已实现，834 项 unittest 全绿，26 个测试文件
 - 第一次用看 [`docs/09-USAGE.md`](docs/09-USAGE.md)；要改工具看 [`docs/08-IMPLEMENTATION.md`](docs/08-IMPLEMENTATION.md)
 
 ## 是什么
@@ -76,13 +76,22 @@ python3 -m aatpy pipeline --check    # gen → verify → run → [triage] → r
 自检：
 
 ```bash
-python3 tools/check.py           # 语法编译 + 全部 unittest（787 项）
+python3 tools/check.py           # 语法编译 + 全部 unittest（834 项）
 python3 tools/check_docs.py      # 文档编号/链接/过时说法 + 漂移检查（命令/参数/词表/事件/SKILL/版本）
 python3 tools/check_drift.py     # 只跑漂移检查（代码 vs 契约文档/README/SKILL）
 python3 tools/check_install.py   # 离线包自检（无 dist/ 时跳过）
 python3 tools/check_labels.py    # 标签自检（gh 未登录时跳过）
-python3 -m aatpy version         # 0.9.0 / 21 个命令
+python3 -m aatpy version         # 0.9.12 / 22 个命令
 ```
+
+## 资产目录与运行对比（v0.9.12 / #146）
+
+- **资产导出/导入/校验（第 22 命令 `assets`）**：`aatpy assets export --to <dir>` 只导出白名单（`plan.json`、`.aat/config.json`、`.aat/plan.lock.json`、`.aat/decisions/<scope>.json`、可选 `.aat/sources/{cases,manual,index}.json`、`.aat/facts/*.json` + 生成的 `README.md`/`_meta.json`）；**不含登录态（auth-state/login）、runs/logs/explore/questions/evidence/test-report、截图 PNG、tests/support/node_modules**；`browser.authState` 导出时剔除 + warning；允许内容/资产目录出现凭据 → `content.asset-credential`（不回显值）；目标必须不存在或空（无 `--force`、不覆盖/不删）；先完整校验再临时目录落盘 + rename。
+- **摘要/绑定**：`sha256-manifest-v1`（内容文件排除 README/_meta；config 规范 JSON、其余原样字节）；`_meta.sources` 绑定 `.aat/sources/index.json inputs[].sha256`；`_meta.pages` 按 facts 锚点 `{id: locator}` sha256（导出时计算；过滤 facts 按保留锚点）；lock 原样带入、保留 `lockedAt`、不重算/不自动 lock（导出要求已 lock + scope + `lock.hash==plan_hash(plan)`）；`assets verify --from <dir>` 只读校验；`assets import --from <dir> [--into <dir>]` 导入到空目录/不存在目标或仅含 `.aat/logs` 的项目根（保留 logs）；`gen` 对 `.aat/assets-meta.json` 已有页失配/缺失拦截、新页 fresh 允许、旧会话无 meta 不变。
+- **`session new --from-assets <dir>`**：先完整校验资产再建会话；`--name` 可省（默认资产目录名去 `.assets`）；`--base-url` 与 `--from-assets` 互斥（baseUrl 来自资产 config）；`session.json` 增 `assetSource{assetDir,assetDigest,importedAt,pages}`；**资产不含登录态，仍需按既有流程 `aatpy login`**。
+- **来源（provenance）**：`run`（Node/pytest/smoke/pipeline/`--no-log`）写 results additive `provenance{mode:fresh|from-assets|mixed, assetDigest, importedAt, freshReconPages}`；旧 results 无 provenance 不改写、旧报告 md/html/xlsx/standalone/json 逐字节不变；新 run 报告增来源行（`fresh` / `from-assets · 资产 sha256:…` / `mixed · 资产 sha256:… · 新增/变化页：…`；覆盖范围声明，非质量标签），`report --json` 增 `provenance`。
+- **运行对比 `report --compare <baseRunId>`**：独立 `test-report/compare.md` + `--json` `comparePath`/`compare`；默认 summary/html/xlsx/standalone 逐字节不变；差异不失败（`--check` 仍只看当前 problems）；缺/坏 run → `content.run-not-found`/`content.run-bad-json`；只输出状态迁移（fixed/regressed/new/removed/unchanged/changed）/汇总/来源/collectError 布尔，不含原始 error/stderr/title/凭据；不传 `--compare` 不写/不删旧 compare.md。
+- **rest/延后**：多环境 `--env`、页面指纹、ingest/gen 过期提示、压缩/大产物、截图入资产、稳定派生 anchor ID、来源过期检测、compare 进 HTML/xlsx 延后；O4/默认不开窗、#141 prepare-lite 不做；版本保持 0.9.12；无 tag/Release/dist。
 
 ## 探索加速（v0.9.12 / #140）
 
@@ -92,7 +101,7 @@ python3 -m aatpy version         # 0.9.0 / 21 个命令
 - **pytest `--headed`（O5）**：`run --headed` / `runner.options.headed` / `smoke --headed` 在 `runner.kind=pytest` 下真正传 `--headed`（追加末尾；`--no-ask` 优先）；非 headed pytest 命令逐字节不变；Node/`--workers`/`--trace` 不变；真桌面窗口属 T14。
 - **residual**：O4（snapshot 与 recon 合并）/探索默认不开窗、#141 prepare-lite、#146 assets 目录另行排期；不做并行/多页 JS/worker；不改 plan/results/facts 既有契约；详见 [`docs/06-ROADMAP.md`](docs/06-ROADMAP.md)。
 
-## 命令一览（21 个）
+## 命令一览（22 个）
 
 | 命令 | 一句话 | 关键参数 | 退出码 |
 |---|---|---|---|
@@ -105,18 +114,19 @@ python3 -m aatpy version         # 0.9.0 / 21 个命令
 | `run` | 执行用例并归一结果 | `--smoke` `--run <run-id>` `--driver` `--headed` `--no-ask` | 1 = 有用例失败；3 = 环境不满足 |
 | `triage` | 失败归因：规则初判 + 合并决策 | `--run <run-id>` `--apply` | 1 = `--apply` 后仍有未定性 |
 | `decide` | 落一条决策（唯一写入口） | `--kind` `--file` `--run` | 2 = 决策字段不合法 |
-| `report` | 渲染报告 + 交付闸门 | `--html` `--check` `--run <run-id>` | 1 = `--check` 不过 |
+| `report` | 渲染报告 + 交付闸门 + 独立运行对比 | `--html` `--xlsx` `--standalone` `--check` `--run <run-id>` `--compare <baseRunId>` | 1 = `--check` 不过 / compare 缺或坏 run（content 1）；2 = 用法 |
 | `pipeline` | 一条命令跑完 gen → verify → run → [triage] → report | `--smoke` `--check` | 1 = 有失败或闸门不过 |
 | `recon` | 探查页面，产出锚点事实卡（单 URL 或 `--from-pages` 批量；`--only-text`/页面 `targets` 按文案过滤；两驱动均支持 `--auth-state` / `browser.authState`；`--session` 仅 CLI） | `--url <url>` `--name <page>` `--from-pages <file>` `--only-text <文案,...>` `--session <名>` `--driver` `--auth-state <文件>` `--headed` | 3 = 缺驱动 / 打不开页面 / 登录态缺失 / 批量有失败页；2 = 用法/重名/URL/清单/`--only-text` |
 | `log` | 查审计日志 | `list [--session <名\|id>]` / `show <run-id>` / `decisions [--kind k]` | 1 = run-id 不存在 |
 | `replay` | 回放某次运行的 trace | `[run-id]` `--case` `--list` `--print` | 1 = 没有 trace |
 | `init` | 初始化测试工程 | `--dir <目录>` `--force` | 1 = 已有工程 |
-| `session` | 工作目录会话（多会话并行） | `new --name <任务>` / `adopt --name <任务>` `--dir <sessions 根>` | 1 = 目录已存在 |
+| `session` | 工作目录会话（多会话并行；`--from-assets` 从资产包建） | `new [--name <任务>]` / `adopt --name <任务>` `--dir <sessions 根>` `--base-url` `--from-assets <dir>` | 1 = 目录已存在 / 资产错误；2 = 用法/`--base-url` 冲突 |
 | `install` | 装到 skills 目录 | `--dsh` / `--codebuddy` / `--to <目录>` `--name` `--with-venv` `--force` | 1 = 已存在且没 `--force` |
 | `do` | 探索动作（9 个动作，跨命令续用浏览器会话） | `goto\|attach\|click\|fill\|press\|shot\|snapshot\|dialog\|close` `--session <名>` `--headed` `--url <url>` | 2 = 用法；3 = 动作/会话失败 |
 | `login` | 登录：验证码续跑 / 密码安全 / --save-only | `--url` `--session` `--save` `--password-env`/`--password-stdin`/`--password` `--captcha-selector`/`--captcha-input`/`--submit`/`--captcha` `--save-only` … | 4 = 待验证码 / 登录超时；3 = 会话/CLI 失败 |
 | `smoke` | 页面清单 → 生成用例 → 跑 → 报告 | `--pages <json>` `--from-facts <page>` `--name` `--smoke` `--headed` | 1 = 有页面失败；2 = 用法 |
 | `status` | 当前进度 + 下一步 + 跑偏警告 | `--json` | 0 |
+| `assets` | 用例资产目录：export / import / verify（白名单；不含登录态/运行产物） | `export --to <dir>` / `import --from <dir> [--into <dir>]` / `verify --from <dir>` | 1 = 资产/凭据/摘要/锚点/lock/目标错误；2 = 用法/子命令 |
 
 全局参数：`--json`（stdout 单行 JSON）、`--cwd <dir>`（项目根，默认当前目录）、`--no-log`（不写审计日志）、`--help`（不带命令打印帮助；带命令只打印用法、不执行）。
 每个命令**只接受上表列出的参数**：写错或未实现的 flag 会报 `usage.unknown-flag`（exit 2）并列出可用参数，不会静默忽略。
@@ -145,12 +155,12 @@ session new ─→ doctor ─→ ingest（有 Excel 时）─→ login（需要�
 agent-auto-test/
 ├── aatpy/                    唯一实现
 │   ├── __main__.py           入口：python -m aatpy
-│   ├── cli/                  main（解析/分发/收口）· args · registry · commands/（21 个命令）
+│   ├── cli/                  main（解析/分发/收口）· args · registry · commands/（22 个命令）
 │   ├── core/                 领域逻辑：plan/gen/gen_node/verify/runner/node_runner/report/audit/
 │   │                         anchors/clidriver/browser_session/setup_refs/triage…
 │   ├── ingest/               xlsx/docx 零依赖解析（zip + XML）
 │   └── templates/            evidence.py / evidence.ts（拷进项目的证据层模板）
-├── tests-py/                 26 个测试文件、787 项 unittest（离线可跑，不需要浏览器）
+├── tests-py/                 26 个测试文件、834 项 unittest（离线可跑，不需要浏览器）
 ├── docs/                     00–12 文档（本文末有地图）
 ├── scaffold/                 可跑的测试工程样例（demo 站点）
 ├── tools/                    check.py · check_docs.py · check_drift.py · check_labels.py · build_doc.py …
@@ -194,7 +204,7 @@ agent-auto-test/
 |---|---|
 | [`docs/00-ARCHITECTURE.md`](docs/00-ARCHITECTURE.md) | 五层实际结构、真实边界（哪里会碰浏览器/网络/子进程）、失败模型 |
 | [`docs/01-WORKFLOW.md`](docs/01-WORKFLOW.md) | 从 `session new` 到 `report` 的流水线，每阶段谁决策/产物/退回 |
-| [`docs/02-CLI-CONTRACT.md`](docs/02-CLI-CONTRACT.md) | 21 个命令的参数、`--json`、退出码、错误码全表（以 `aatpy/cli/` 为准） |
+| [`docs/02-CLI-CONTRACT.md`](docs/02-CLI-CONTRACT.md) | 22 个命令的参数、`--json`、退出码、错误码全表（以 `aatpy/cli/` 为准） |
 | [`docs/03-DATA-MODEL.md`](docs/03-DATA-MODEL.md) | `.aat/` 各产物的真实结构、断言词表、证据格式、`setup` / `unmappedValues` |
 | [`docs/04-AUDIT-LOG.md`](docs/04-AUDIT-LOG.md) | 审计事件词表（6 类）、`browser.action` 粒度、脱敏规则、`log` 怎么查 |
 | [`docs/05-ADAPTERS.md`](docs/05-ADAPTERS.md) | 执行器与驱动（Node 执行器 / CLI 驱动 / Python 栈）现状与换栈点 |
@@ -208,4 +218,4 @@ agent-auto-test/
 | [`CHANGELOG.md`](CHANGELOG.md) | 版本变更（历史与新栈相关的记录都在这里） |
 | [`DELIVERY-PROFILE.md`](DELIVERY-PROFILE.md) | 交付/CI 事实与规则 |
 
-> 最后核对：v0.9.12 · 2026-12-16 · 对应 aatpy 21 命令 / 787 测试
+> 最后核对：v0.9.12 · 2026-12-16 · 对应 aatpy 22 命令 / 834 测试

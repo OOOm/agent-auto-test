@@ -12,6 +12,7 @@ from pathlib import Path
 from aatpy.core import runner
 from aatpy.core.config import load_config, shot_env
 from aatpy.core.errors import EXIT, content, env, usage
+from aatpy.core.assets import compute_provenance
 from aatpy.core.facts import load_facts
 from aatpy.core.plan import PlanError, load_plan
 from aatpy.core.redact import redact_label, scrub_text, url_secrets
@@ -170,6 +171,8 @@ def run(ctx):
             raise usage(f"--trace 只支持 {' / '.join(TRACE_MODES)}：{trace_flag!r}", code="usage.bad-value",
                         fix="aatpy run --trace off")
         trace = str(trace_flag)
+    # 资产来源（additive provenance）：先算并校验；meta 坏/缺/不一致 → content 1，不跑/不写结果
+    provenance = compute_provenance(root)
     early_node = (driver_flag == "node" or (
         driver_flag is None and (config.get("runner") or {}).get("kind", "playwright-node") == "playwright-node"))
     if workers is not None and not early_node:
@@ -227,6 +230,7 @@ def run(ctx):
         from aatpy.core.node_runner import run_node
         results, code = run_node(root, run_dir, config, headed=headed, workers=workers, trace=trace)
         results = _scrub_run_doc(results, base_secrets)
+        results["provenance"] = provenance
         setup = collect_setup(root, plan)
         if setup:
             results["setup"] = setup
@@ -299,6 +303,7 @@ def run(ctx):
         "fingerprint": runner.fingerprint(config),
         "evidence": {"enabled": evidence["enabled"], "source": "runner"},
         "summary": parts["summary"],
+        "provenance": provenance,
         "cases": parts["cases"],
     }
     if collect_error is not None:

@@ -2,7 +2,7 @@
 from html import escape
 
 from aatpy.core.redact import redact_label
-from aatpy.core.report import env_summary, python_version
+from aatpy.core.report import env_summary, provenance_summary, python_version
 
 CSS = """
 :root{--fg:#1f2328;--muted:#57606a;--line:#d8dee4;--soft:#f6f8fa;--ok:#1a7f37;--bad:#cf222e}
@@ -168,14 +168,17 @@ def render(run: dict, triage: dict | None, plan: dict | None, problems: list[str
     f = run.get("fingerprint") or {}
     feature = (plan or {}).get("feature", "")
 
+    meta_rows = [
+        ("run-id", run.get("runId")),
+        ("功能", feature),
+        ("环境", env_summary(run)),
+        ("开始时间", run.get("startedAt")),
+    ]
+    if isinstance(run.get("provenance"), dict):
+        meta_rows.append(("来源", provenance_summary(run["provenance"])))
     meta = "".join(
         f'<div class="meta"><span>{_e(k)}</span><b>{_e(v)}</b></div>'
-        for k, v in [
-            ("run-id", run.get("runId")),
-            ("功能", feature),
-            ("环境", env_summary(run)),
-            ("开始时间", run.get("startedAt")),
-        ]
+        for k, v in meta_rows
     )
     nums = "".join(
         f'<div class="num"><b>{_e(v)}</b><span>{_e(k)}</span></div>'

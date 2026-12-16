@@ -397,6 +397,549 @@ class SmokeHeadedPassTest(unittest.TestCase):
             self.assertEqual(seen["flags"].get("headed"), True, "smoke 必须把 --headed 透传给 run")
 
 
+
+
+# ================================================================ ATO-2026-009（#146）：assets export/import/verify
+
+import contextlib
+import hashlib
+import io
+import os
+import shutil
+
+from aatpy.cli.main import main as cli_main
+from aatpy.core.plan import plan_hash
+
+
+def _asset_invoke(args, cwd):
+    out, err = io.StringIO(), io.StringIO()
+    with contextlib.redirect_stdout(out), contextlib.redirect_stderr(err):
+        rc = cli_main([*args, "--cwd", str(cwd)])
+    return rc, out.getvalue(), err.getvalue()
+
+
+def asset_plan(case_count=1):
+    cases = [{"id": f"CASE-0{i + 1}", "title": "可用", "priority": "P0", "category": "render",
+              "steps": [{"action": "goto", "value": "/"}],
+              "assert": {"type": "visible", "anchorId": "anchor-home-1"}} for i in range(case_count)]
+    return {"schemaVersion": 1, "feature": "演示", "notCovered": [{"what": "x", "reason": "y"}],
+            "cases": cases}
+
+
+def asset_facts(page="home", anchors=None, **extra):
+    anchors = anchors if anchors is not None else [
+        {"id": "anchor-home-1", "locator": "getByRole('button', { name: '查询', exact: true })",
+         "role": "button", "name": "查询"}]
+    doc = {"schemaVersion": 1, "page": page, "url": "http://h/", "anchors": anchors,
+           "stats": {"nodes": len(anchors), "anchors": len(anchors)}}
+    doc.update(extra)
+    return doc
+
+
+def make_asset_project(root, *, plan=None, config=None, scope=None, facts=None,
+                       sources=True, auth=False, artifacts=False, page="home"):
+    root = Path(root)
+    for d in (".aat/decisions", ".aat/facts", ".aat/sources"):
+        (root / d).mkdir(parents=True, exist_ok=True)
+    plan = plan if plan is not None else asset_plan()
+    (root / "plan.json").write_text(json.dumps(plan, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
+    lock = {"schemaVersion": 1, "hash": plan_hash(plan), "cases": len(plan["cases"]),
+            "lockedAt": "2026-12-16T20:00:00+08:00"}
+    (root / ".aat" / "plan.lock.json").write_text(json.dumps(lock) + "\n", encoding="utf-8")
+    scope = scope if scope is not None else {"kind": "scope", "decisionId": "scope-x",
+                                             "payload": {"url": "http://h/", "env": "测试",
+                                                         "account": "张三", "acceptance": "通过"},
+                                             "rationale": "测试"}
+    (root / ".aat" / "decisions" / "scope-x.json").write_text(json.dumps(scope, ensure_ascii=False) + "\n", encoding="utf-8")
+    cfg = {"baseUrl": "http://h/", "browser": {"driver": "cli", "authState": "auth-state.json"},
+           "unknownTop": 1, "runner": {"options": {"unknownOpt": 2}}}
+    if config is not None:
+        cfg = config
+    (root / ".aat" / "config.json").write_text(json.dumps(cfg, ensure_ascii=False) + "\n", encoding="utf-8")
+    facts = facts if facts is not None else [asset_facts(page)]
+    for f in facts:
+        (root / ".aat" / "facts" / f"{f['page']}.json").write_text(
+            json.dumps(f, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
+    if sources:
+        (root / ".aat" / "sources" / "index.json").write_text(json.dumps({
+            "schemaVersion": 1, "inputs": [
+                {"path": "cases/订单.xlsx", "bytes": 3, "sha256": "abc123", "kind": "cases"}]}) + "\n", encoding="utf-8")
+        (root / ".aat" / "sources" / "cases.json").write_text(json.dumps({"schemaVersion": 1, "cases": []}) + "\n", encoding="utf-8")
+    if auth:
+        (root / "auth-state.json").write_text(json.dumps({"cookies": [], "origins": []}), encoding="utf-8")
+        (root / ".aat" / "login").mkdir(parents=True, exist_ok=True)
+        (root / ".aat" / "login" / "state.json").write_text("{}", encoding="utf-8")
+    if artifacts:
+        (root / ".aat" / "runs" / "R1").mkdir(parents=True, exist_ok=True)
+        (root / ".aat" / "runs" / "R1" / "results.json").write_text("{}", encoding="utf-8")
+        (root / "tests").mkdir(exist_ok=True)
+        (root / "test-report").mkdir(exist_ok=True)
+        (root / "node_modules").mkdir(exist_ok=True)
+    return root
+
+
+def asset_tree(root):
+    root = Path(root)
+    return sorted(p.relative_to(root).as_posix() for p in root.rglob("*") if p.is_file())
+
+
+class AssetsCliTest(unittest.TestCase):
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.root = make_asset_project(self.tmp.name)
+
+    def tearDown(self):
+        self.tmp.cleanup()
+
+    def test_usage_missing_unknown_subcommand_and_bad_flags(self):
+        cases = [
+            ([], 2, "usage.missing-arg"),
+            (["bogus"], 2, "usage.unknown-subcommand"),
+            (["export"], 2, "usage.missing-arg"),
+            (["export", "--to"], 2, "usage.bad-value"),
+            (["export", "--to", ""], 2, "usage.bad-value"),
+            (["export", "--from", "x"], 2, "usage.bad-value"),
+            (["import"], 2, "usage.missing-arg"),
+            (["import", "--from"], 2, "usage.bad-value"),
+            (["import", "--from", "x", "--to", "y"], 2, "usage.bad-value"),
+            (["verify"], 2, "usage.missing-arg"),
+            (["verify", "--from", "x", "--into", "y"], 2, "usage.bad-value"),
+            (["export", "--to", "x", "extra"], 2, "usage.bad-value"),
+            (["export", "--to", "x", "--force"], 2, "usage.unknown-flag"),
+        ]
+        for args, want_rc, want_code in cases:
+            with self.subTest(args=args):
+                rc, out, err = _asset_invoke(["assets", *args, "--json", "--no-log"], self.root)
+                self.assertEqual(rc, want_rc, err)
+                self.assertEqual(json.loads(out)["error"]["code"], want_code)
+
+    def test_export_json_shape_full_whitelist_and_warnings(self):
+        make_asset_project(self.root, auth=True, artifacts=True)
+        # 非白名单产物：PNG、explore、questions、evidence、plan.draft、未知文件
+        (self.root / ".aat" / "facts" / "home.png").write_bytes(b"PNG")
+        for d in (".aat/explore", ".aat/questions", ".aat/evidence", "evidence"):
+            (self.root / d).mkdir(parents=True, exist_ok=True)
+            (self.root / d / "x.json").write_text("{}", encoding="utf-8")
+        (self.root / "plan.draft.json").write_text("{}", encoding="utf-8")
+        (self.root / "scope.example.json").write_text("{}", encoding="utf-8")
+        rc, out, err = _asset_invoke(["assets", "export", "--to", "out.assets", "--json", "--no-log"], self.root)
+        self.assertEqual(rc, 0, err)
+        data = json.loads(out)
+        asset = self.root / "out.assets"
+        tree = asset_tree(asset)
+        for rel in ("README.md", "_meta.json", "plan.json", ".aat/config.json",
+                    ".aat/plan.lock.json", ".aat/decisions/scope-x.json",
+                    ".aat/sources/cases.json", ".aat/sources/index.json", ".aat/facts/home.json"):
+            self.assertIn(rel, tree)
+        self.assertNotIn(".aat/facts/home.png", tree)
+        self.assertNotIn("auth-state.json", tree)
+        self.assertFalse(any("login" in t or "runs" in t or "explore" in t or "test-report" in t for t in tree))
+        self.assertEqual(data["assetDir"], "out.assets")
+        self.assertEqual(data["digestAlgorithm"], "sha256-manifest-v1")
+        self.assertRegex(data["assetDigest"], r"^sha256:[0-9a-f]{64}$")
+        self.assertEqual(data["pages"], [{"page": "home", "file": ".aat/facts/home.json",
+                                          "anchors": 1, "anchorDigest": data["pages"][0]["anchorDigest"]}])
+        self.assertRegex(data["pages"][0]["anchorDigest"], r"^sha256:[0-9a-f]{64}$")
+        self.assertEqual(data["sources"], [{"path": "cases/订单.xlsx", "sha256": "abc123",
+                                            "bytes": 3, "kind": "cases"}])
+        self.assertEqual(data["lock"]["lockedAt"], "2026-12-16T20:00:00+08:00")
+        self.assertEqual(data["lock"]["cases"], 1)
+        self.assertEqual(data["files"], sorted(data["files"]))
+        for w in ("browser-authState-stripped", "config-unknown-key-stripped",
+                  "login-or-run-artifacts-skipped", "facts-non-json-skipped"):
+            self.assertIn(w, data["warnings"])
+        meta = json.loads((asset / "_meta.json").read_text(encoding="utf-8"))
+        self.assertEqual(meta["assetDigest"], data["assetDigest"])
+        self.assertEqual(meta["digestAlgorithm"], "sha256-manifest-v1")
+        self.assertEqual(meta["files"], [{"path": p, "bytes": (asset / p).stat().st_size,
+                                          "sha256": "sha256:" + hashlib.sha256((asset / p).read_bytes()).hexdigest()}
+                                         for p in data["files"]])
+        readme = (asset / "README.md").read_text(encoding="utf-8")
+        self.assertIn(data["assetDigest"], readme)
+        self.assertIn("cases/订单.xlsx", readme)
+        self.assertIn("abc123", readme)
+        self.assertIn("内部信息", readme)
+        self.assertNotIn(str(self.root), readme)
+
+    def test_export_config_canonical_whitelist_and_authstate_strip(self):
+        rc, out, err = _asset_invoke(["assets", "export", "--to", "out.assets", "--json", "--no-log"], self.root)
+        self.assertEqual(rc, 0, err)
+        cfg_text = (self.root / "out.assets" / ".aat" / "config.json").read_text(encoding="utf-8")
+        cfg = json.loads(cfg_text)
+        self.assertEqual(cfg_text, json.dumps(cfg, ensure_ascii=False, sort_keys=True, indent=2) + "\n")
+        self.assertNotIn("authState", cfg["browser"])
+        self.assertNotIn("unknownTop", cfg)
+        self.assertNotIn("unknownOpt", cfg["runner"].get("options", {}))
+        self.assertEqual(cfg["browser"]["driver"], "cli")
+        self.assertEqual(cfg["runner"]["kind"], "playwright-node")
+        self.assertEqual(cfg["baseUrl"], "http://h/")
+        self.assertEqual(json.loads(out)["warnings"].count("config-unknown-key-stripped"), 1)
+
+    def test_export_determinism_and_content_changes(self):
+        rc, out, _ = _asset_invoke(["assets", "export", "--to", "a.assets", "--json", "--no-log"], self.root)
+        self.assertEqual(rc, 0)
+        rc, out2, _ = _asset_invoke(["assets", "export", "--to", "b.assets", "--json", "--no-log"], self.root)
+        self.assertEqual(rc, 0)
+        self.assertEqual(json.loads(out)["assetDigest"], json.loads(out2)["assetDigest"], "同内容同 digest")
+        self.assertEqual((self.root / "a.assets" / "plan.json").read_bytes(),
+                         (self.root / "b.assets" / "plan.json").read_bytes())
+        # 只改 README/meta 时间不影响 digest；改 facts 则变
+        before = json.loads(out)["assetDigest"]
+        facts = asset_facts()
+        facts["title"] = "改标题（非 anchor 字段，不改 anchor digest）"
+        (self.root / ".aat" / "facts" / "home.json").write_text(json.dumps(facts, ensure_ascii=False) + "\n")
+        rc, out3, _ = _asset_invoke(["assets", "export", "--to", "c.assets", "--json", "--no-log"], self.root)
+        self.assertEqual(rc, 0)
+        self.assertNotEqual(json.loads(out3)["assetDigest"], before)
+
+    def test_export_targets_invalid_nonempty_and_no_partial(self):
+        (self.root / "nonempty").mkdir()
+        (self.root / "nonempty" / "x.txt").write_text("x")
+        (self.root / "afile").write_text("x")
+        os.symlink(self.root / "nonempty", self.root / "linkdir")
+        cases = [
+            (["--to", "nonempty"], "content.asset-target-not-empty"),
+            (["--to", "afile"], "content.asset-target-invalid"),
+            (["--to", "linkdir"], "content.asset-target-invalid"),
+            (["--to", "."], "content.asset-target-invalid"),
+            (["--to", ".aat/sub"], "content.asset-target-invalid"),
+            (["--to", "test-report/sub"], "content.asset-target-invalid"),
+        ]
+        (self.root / "test-report").mkdir(exist_ok=True)
+        for args, want in cases:
+            with self.subTest(args=args):
+                rc, out, err = _asset_invoke(["assets", "export", *args, "--json", "--no-log"], self.root)
+                self.assertEqual(rc, 1, err)
+                self.assertEqual(json.loads(out)["error"]["code"], want)
+        # 空目录允许；内容失败不产生半成品目标
+        (self.root / "empty").mkdir()
+        rc, out, err = _asset_invoke(["assets", "export", "--to", "empty", "--json", "--no-log"], self.root)
+        self.assertEqual(rc, 0, err)
+        bad = make_asset_project(Path(self.tmp.name) / "badproj")
+        bad.joinpath(".aat/decisions/scope-x.json").write_text(json.dumps(
+            {"kind": "scope", "payload": {"token": "CANARY_EXPORT_009"}}), encoding="utf-8")
+        rc, out, err = _asset_invoke(["assets", "export", "--to", "should-not-exist", "--json", "--no-log"], bad)
+        self.assertEqual(rc, 1)
+        self.assertEqual(json.loads(out)["error"]["code"], "content.asset-credential")
+        self.assertFalse((bad / "should-not-exist").exists(), "失败不留半成品目标")
+        self.assertNotIn("CANARY_EXPORT_009", out + err)
+
+    def test_export_lock_scope_plan_source_errors(self):
+        # 无 plan / 坏 plan
+        (self.root / "plan.json").unlink()
+        rc, out, _ = _asset_invoke(["assets", "export", "--to", "x.assets", "--json", "--no-log"], self.root)
+        self.assertEqual((rc, json.loads(out)["error"]["code"]), (1, "content.plan-missing"))
+        (self.root / "plan.json").write_text("{bad", encoding="utf-8")
+        rc, out, _ = _asset_invoke(["assets", "export", "--to", "x.assets", "--json", "--no-log"], self.root)
+        self.assertEqual((rc, json.loads(out)["error"]["code"]), (1, "content.plan-bad-json"))
+        # 恢复并测 lock 缺失/失配、scope 缺失
+        make_asset_project(self.root)
+        (self.root / ".aat" / "plan.lock.json").unlink()
+        rc, out, _ = _asset_invoke(["assets", "export", "--to", "x.assets", "--json", "--no-log"], self.root)
+        self.assertEqual((rc, json.loads(out)["error"]["code"]), (1, "content.asset-lock-mismatch"))
+        make_asset_project(self.root)
+        plan = asset_plan()
+        plan["feature"] = "改了没重新 lock"
+        (self.root / "plan.json").write_text(json.dumps(plan, ensure_ascii=False), encoding="utf-8")
+        rc, out, _ = _asset_invoke(["assets", "export", "--to", "x.assets", "--json", "--no-log"], self.root)
+        self.assertEqual((rc, json.loads(out)["error"]["code"]), (1, "content.asset-lock-mismatch"))
+        make_asset_project(self.root)
+        for f in (self.root / ".aat" / "decisions").glob("*.json"):
+            f.unlink()
+        rc, out, _ = _asset_invoke(["assets", "export", "--to", "x.assets", "--json", "--no-log"], self.root)
+        self.assertEqual((rc, json.loads(out)["error"]["code"]), (1, "content.scope-missing"))
+
+    def test_export_canary_matrix_and_no_values_leak(self):
+        canaries = []
+        cases = [
+            ("url-userinfo", lambda r: r.joinpath(".aat/decisions/scope-x.json").write_text(json.dumps(
+                {"kind": "scope", "payload": {"url": "https://alice:CANARY_PASS_009@h/x"}}), encoding="utf-8"),
+             "content.asset-credential"),
+            ("url-query", lambda r: r.joinpath(".aat/decisions/scope-x.json").write_text(json.dumps(
+                {"kind": "scope", "payload": {"url": "https://h/x?token=CANARY_TOK_009"}}), encoding="utf-8"),
+             "content.asset-credential"),
+            ("nested-key", lambda r: r.joinpath(".aat/decisions/scope-x.json").write_text(json.dumps(
+                {"kind": "scope", "payload": {"nested": {"password": "CANARY_PW_009"}}}), encoding="utf-8"),
+             "content.asset-credential"),
+            ("authstate-struct", lambda r: r.joinpath(".aat/decisions/scope-x.json").write_text(json.dumps(
+                {"kind": "scope", "payload": {"cookies": [], "origins": []}}), encoding="utf-8"),
+             "content.asset-credential"),
+            ("cred-filename", lambda r: r.joinpath(".aat/facts/auth-state.json").write_text("{}", encoding="utf-8"),
+             "content.asset-credential"),
+            ("cookie-filename", lambda r: r.joinpath(".aat/facts/cookie.json").write_text(
+                json.dumps(asset_facts("cookie")), encoding="utf-8"), "content.asset-credential"),
+            ("config-cred-key", lambda r: r.joinpath(".aat/config.json").write_text(json.dumps(
+                {"browser": {"token": "CANARY_CFG_009"}}), encoding="utf-8"), "content.asset-credential"),
+            ("config-url-cred", lambda r: r.joinpath(".aat/config.json").write_text(json.dumps(
+                {"baseUrl": "https://u:CANARY_BASE_009@h/x"}), encoding="utf-8"), "content.asset-credential"),
+        ]
+        for name, mutate, want in cases:
+            with self.subTest(name=name):
+                root = make_asset_project(Path(self.tmp.name) / f"p-{name}")
+                mutate(root)
+                rc, out, err = _asset_invoke(["assets", "export", "--to", "x.assets", "--json", "--no-log"], root)
+                self.assertEqual(rc, 1, err)
+                self.assertEqual(json.loads(out)["error"]["code"], want)
+                self.assertFalse((root / "x.assets").exists())
+                for bad in ("alice", "CANARY_PASS_009", "CANARY_TOK_009", "CANARY_PW_009",
+                            "CANARY_CFG_009", "CANARY_BASE_009"):
+                    self.assertNotIn(bad, out + err)
+        # symlink 白名单目录 → asset-invalid
+        root = make_asset_project(Path(self.tmp.name) / "p-symlink")
+        (root / ".aat/facts/link.json").symlink_to(root / ".aat/facts/home.json")
+        rc, out, err = _asset_invoke(["assets", "export", "--to", "x.assets", "--json", "--no-log"], root)
+        self.assertEqual((rc, json.loads(out)["error"]["code"]), (1, "content.asset-invalid"))
+
+    def test_export_false_positive_negatives_allowed(self):
+        root = make_asset_project(Path(self.tmp.name) / "neg", config={
+            "baseUrl": "http://h/", "browser": {"driver": "cli"}})
+        scope = {"kind": "scope", "decisionId": "scope-neg",
+                 "payload": {"account": "张三", "url": "https://***@h/x?token=***&phone=13800000000",
+                             "acceptance": "密码错误 不出现；passwordPolicy 允许；tokenCount=2"},
+                 "rationale": "custom 变量与业务文本合法"}
+        (root / ".aat/decisions/scope-x.json").write_text(json.dumps(scope, ensure_ascii=False), encoding="utf-8")
+        facts = asset_facts(title="密码错误", hint="https://h/x?phone=13800000000")
+        (root / ".aat/facts/home.json").write_text(json.dumps(facts, ensure_ascii=False), encoding="utf-8")
+        rc, out, err = _asset_invoke(["assets", "export", "--to", "neg.assets", "--json", "--no-log"], root)
+        self.assertEqual(rc, 0, err)
+        data = json.loads(out)
+        self.assertNotIn("browser-authState-stripped", data["warnings"])
+        cfg = json.loads((root / "neg.assets" / ".aat" / "config.json").read_text(encoding="utf-8"))
+        self.assertNotIn("authState", cfg.get("browser", {}))
+
+    def test_export_no_sources_no_facts_empty_plan_and_login_only_skip(self):
+        root = make_asset_project(Path(self.tmp.name) / "emptyish", facts=[], sources=False,
+                                  plan={**asset_plan(), "cases": []})
+        # make_asset_project already wrote home facts; remove them
+        for f in (root / ".aat/facts").glob("*.json"):
+            f.unlink()
+        (root / "auth-state.json").write_text('{"secret":"CANARY_NOT_COPIED"}', encoding="utf-8")
+        rc, out, err = _asset_invoke(["assets", "export", "--to", "e.assets", "--json", "--no-log"], root)
+        self.assertEqual(rc, 0, err)
+        data = json.loads(out)
+        for w in ("no-facts", "no-sources", "empty-plan", "login-or-run-artifacts-skipped"):
+            self.assertIn(w, data["warnings"])
+        self.assertEqual(data["pages"], [])
+        self.assertEqual(data["sources"], [])
+        self.assertNotIn("CANARY_NOT_COPIED", (root / "e.assets" / "README.md").read_text(encoding="utf-8"))
+        self.assertNotIn("CANARY_NOT_COPIED", (root / "e.assets" / "_meta.json").read_text(encoding="utf-8"))
+
+    def test_export_audit_only_command_events_and_path_argv_masked(self):
+        rc, out, err = _asset_invoke(["assets", "export", "--to", "aud.assets", "--json"], self.root)
+        self.assertEqual(rc, 0, err)
+        logs = list((self.root / ".aat" / "logs").glob("*.jsonl"))
+        self.assertEqual(len(logs), 1)
+        events = [json.loads(l) for l in logs[0].read_text(encoding="utf-8").splitlines() if l.strip()]
+        self.assertEqual([e["event"] for e in events], ["command.start", "command.end"])
+        start = events[0]
+        argv = start["argv"]
+        idx = argv.index("--to")
+        self.assertEqual(argv[idx + 1], "***", "资产路径 argv 打码，日志不落资产目录/绝对路径")
+        self.assertNotIn("aud.assets", json.dumps(start, ensure_ascii=False))
+        self.assertNotIn(str(self.root / "aud.assets"), json.dumps(events, ensure_ascii=False))
+
+
+
+
+class AssetsVerifyImportTest(unittest.TestCase):
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.root = make_asset_project(self.tmp.name, auth=True)
+        rc, out, err = _asset_invoke(["assets", "export", "--to", "base.assets", "--json", "--no-log"], self.root)
+        self.assertEqual(rc, 0, err)
+        self.asset = self.root / "base.assets"
+        self.export_data = json.loads(out)
+
+    def tearDown(self):
+        self.tmp.cleanup()
+
+    def _copy_asset(self):
+        dst = Path(self.tmp.name) / f"copy-{os.urandom(3).hex()}"
+        shutil.copytree(self.asset, dst)
+        return dst
+
+    def _verify(self, asset_dir):
+        return _asset_invoke(["assets", "verify", "--from", str(asset_dir), "--json", "--no-log"], self.root)
+
+    def test_verify_ok_and_read_only(self):
+        before = {p.relative_to(self.asset).as_posix(): p.read_bytes()
+                  for p in self.asset.rglob("*") if p.is_file()}
+        rc, out, err = _asset_invoke(["assets", "verify", "--from", "base.assets", "--json", "--no-log"], self.root)
+        self.assertEqual(rc, 0, err)
+        data = json.loads(out)
+        self.assertTrue(data["ok"])
+        self.assertEqual(data["assetDigest"], self.export_data["assetDigest"])
+        self.assertEqual(data["pages"], self.export_data["pages"])
+        self.assertEqual(data["lock"], self.export_data["lock"])
+        self.assertEqual(data["assetDir"], "base.assets")
+        after = {p.relative_to(self.asset).as_posix(): p.read_bytes()
+                 for p in self.asset.rglob("*") if p.is_file()}
+        self.assertEqual(before, after, "verify 只读")
+        # 文本 render
+        rc, text, err = _asset_invoke(["assets", "verify", "--from", "base.assets", "--no-log"], self.root)
+        self.assertEqual(rc, 0)
+        self.assertIn("资产校验通过：base.assets", text)
+        self.assertIn("digest sha256:", text)
+        self.assertIn("文件 / 1 页 / 1 来源", text)
+
+    def test_verify_tamper_matrix(self):
+        def run_case(name, mutate, want):
+            dst = self._copy_asset()
+            mutate(dst)
+            rc, out, err = self._verify(dst)
+            self.assertEqual(rc, 1, f"{name}: {err}")
+            self.assertEqual(json.loads(out)["error"]["code"], want, f"{name}: {out}")
+
+        run_case("config-space", lambda d: (d / ".aat/config.json").write_bytes((d / ".aat/config.json").read_bytes() + b" "),
+                 "content.asset-digest-mismatch")
+        run_case("facts-title", lambda d: (d / ".aat/facts/home.json").write_text(json.dumps(
+            asset_facts(title="改标题"), ensure_ascii=False) + "\n", encoding="utf-8"),
+            "content.asset-digest-mismatch")
+        run_case("anchor-locator", lambda d: (d / ".aat/facts/home.json").write_text(json.dumps(
+            asset_facts(anchors=[{"id": "anchor-home-1", "locator": "getByRole('button', { name: '新增', exact: true })"}]
+                        ), ensure_ascii=False) + "\n", encoding="utf-8"),
+            "content.asset-anchor-mismatch")
+        run_case("facts-extra", lambda d: (d / ".aat/facts/extra.json").write_text(json.dumps(
+            asset_facts("extra")) + "\n", encoding="utf-8"), "content.asset-anchor-mismatch")
+        run_case("facts-missing", lambda d: (d / ".aat/facts/home.json").unlink(), "content.asset-anchor-mismatch")
+        run_case("plan-changed", lambda d: (d / "plan.json").write_text(json.dumps(
+            {**asset_plan(), "feature": "改 plan"}), encoding="utf-8"), "content.asset-lock-mismatch")
+        run_case("lock-changed", lambda d: (d / ".aat/plan.lock.json").write_text(json.dumps(
+            {**json.loads((d / ".aat/plan.lock.json").read_text()), "lockedAt": "2026-12-17T00:00:00+08:00"}),
+            encoding="utf-8"), "content.asset-lock-mismatch")
+        run_case("scope-missing", lambda d: (d / ".aat/decisions/scope-x.json").unlink(), "content.asset-lock-mismatch")
+        run_case("config-unknown", lambda d: (d / ".aat/config.json").write_text(json.dumps(
+            {"schemaVersion": 1, "baseUrl": "http://h/", "evil": 1}), encoding="utf-8"), "content.asset-invalid")
+        run_case("config-authstate", lambda d: (d / ".aat/config.json").write_text(json.dumps(
+            {"schemaVersion": 1, "browser": {"authState": "a.json"}}), encoding="utf-8"), "content.asset-credential")
+        run_case("meta-missing", lambda d: (d / "_meta.json").unlink(), "content.asset-missing")
+        run_case("readme-missing", lambda d: (d / "README.md").unlink(), "content.asset-invalid")
+        run_case("digest-field", lambda d: (d / "_meta.json").write_text(
+            (d / "_meta.json").read_text().replace(json.loads((d / "_meta.json").read_text())["assetDigest"],
+                                                   "sha256:" + "0" * 64), encoding="utf-8"),
+            "content.asset-digest-mismatch")
+        run_case("files-list", lambda d: (d / "_meta.json").write_text(
+            (d / "_meta.json").read_text().replace('"plan.json"', '"plan-x.json"', 1), encoding="utf-8"),
+            "content.asset-invalid")
+        run_case("sources-index", lambda d: (d / ".aat/sources/index.json").write_text(json.dumps(
+            {"schemaVersion": 1, "inputs": [{"path": "cases/other.xlsx", "bytes": 1, "sha256": "zz", "kind": "cases"}]}),
+            encoding="utf-8"), "content.asset-digest-mismatch")
+        run_case("meta-sources", lambda d: (d / "_meta.json").write_text(json.dumps(
+            {**json.loads((d / "_meta.json").read_text()), "sources": [
+                {"path": "cases/订单.xlsx", "sha256": "tampered", "bytes": 3, "kind": "cases"}]}), encoding="utf-8"),
+            "content.asset-invalid")
+        run_case("plan-missing", lambda d: (d / "plan.json").unlink(), "content.asset-digest-mismatch")
+        run_case("config-missing", lambda d: (d / ".aat/config.json").unlink(), "content.asset-digest-mismatch")
+        run_case("index-missing", lambda d: (d / ".aat/sources/index.json").unlink(), "content.asset-digest-mismatch")
+        run_case("lock-missing", lambda d: (d / ".aat/plan.lock.json").unlink(), "content.asset-lock-mismatch")
+        run_case("readme-tamper", lambda d: (d / "README.md").write_text("# tampered\n", encoding="utf-8"),
+                 "content.asset-invalid")
+        run_case("totally-invalid-json", lambda d: (d / "plan.json").write_text("{bad", encoding="utf-8"),
+                 "content.asset-invalid")
+
+    def test_verify_unknown_credential_symlink_and_canary(self):
+        dst = self._copy_asset()
+        (dst / "evil.txt").write_text("x")
+        rc, out, _ = self._verify(dst)
+        self.assertEqual((rc, json.loads(out)["error"]["code"]), (1, "content.asset-invalid"))
+        dst = self._copy_asset()
+        (dst / "cookie.json").write_text("{}")
+        rc, out, _ = self._verify(dst)
+        self.assertEqual((rc, json.loads(out)["error"]["code"]), (1, "content.asset-credential"))
+        dst = self._copy_asset()
+        (dst / "sub").mkdir()
+        (dst / "sub" / "x").write_text("x")
+        rc, out, _ = self._verify(dst)
+        self.assertEqual((rc, json.loads(out)["error"]["code"]), (1, "content.asset-invalid"))
+        dst = self._copy_asset()
+        os.symlink(dst / "plan.json", dst / ".aat" / "facts" / "link.json")
+        rc, out, _ = self._verify(dst)
+        self.assertEqual((rc, json.loads(out)["error"]["code"]), (1, "content.asset-invalid"))
+        # canary：改 scope 塞凭据 URL → credential，错误不含值
+        dst = self._copy_asset()
+        (dst / ".aat/decisions/scope-x.json").write_text(json.dumps(
+            {"kind": "scope", "payload": {"url": "https://alice:CANARY_VERIFY_009@h/x"}}), encoding="utf-8")
+        rc, out, err = self._verify(dst)
+        self.assertEqual((rc, json.loads(out)["error"]["code"]), (1, "content.asset-credential"))
+        for bad in ("alice", "CANARY_VERIFY_009"):
+            self.assertNotIn(bad, out + err)
+        # 目录不存在/文件 → asset-missing
+        rc, out, _ = self._verify(self.root / "nope.assets")
+        self.assertEqual((rc, json.loads(out)["error"]["code"]), (1, "content.asset-missing"))
+        rc, out, _ = _asset_invoke(["assets", "verify", "--from", "plan.json", "--json", "--no-log"], self.root)
+        self.assertEqual((rc, json.loads(out)["error"]["code"]), (1, "content.asset-missing"))
+
+    def test_import_empty_nonexistent_and_metadata(self):
+        rc, out, err = _asset_invoke(["assets", "import", "--from", "base.assets", "--into", "out", "--json", "--no-log"], self.root)
+        self.assertEqual(rc, 0, err)
+        data = json.loads(out)
+        outd = self.root / "out"
+        self.assertEqual(data["into"], "out")
+        self.assertEqual(data["assetDigest"], self.export_data["assetDigest"])
+        tree = asset_tree(outd)
+        for rel in ("README.md", "plan.json", ".aat/config.json", ".aat/plan.lock.json",
+                    ".aat/decisions/scope-x.json", ".aat/facts/home.json", ".aat/assets-meta.json"):
+            self.assertIn(rel, tree)
+        self.assertNotIn("_meta.json", tree)
+        self.assertNotIn(".aat/session.json", tree)
+        self.assertFalse((outd / "tests").exists(), "assets import 不写 scaffold/tests")
+        self.assertFalse((outd / "auth-state.json").exists())
+        am = json.loads((outd / ".aat" / "assets-meta.json").read_text(encoding="utf-8"))
+        self.assertEqual(am["assetDigest"], data["assetDigest"])
+        self.assertEqual(am["assetDir"], "base.assets")
+        self.assertEqual(am["importedAt"], data["importedAt"])
+        self.assertEqual((outd / "plan.json").read_bytes(), (self.asset / "plan.json").read_bytes())
+        self.assertEqual((outd / ".aat/plan.lock.json").read_bytes(), (self.asset / ".aat/plan.lock.json").read_bytes())
+        self.assertEqual(json.loads((outd / ".aat/plan.lock.json").read_text())["lockedAt"], "2026-12-16T20:00:00+08:00")
+        # 已有空目录也可；重复导入拒绝
+        (self.root / "empty").mkdir()
+        rc, out, err = _asset_invoke(["assets", "import", "--from", "base.assets", "--into", "empty", "--json", "--no-log"], self.root)
+        self.assertEqual(rc, 0, err)
+        rc, out, err = _asset_invoke(["assets", "import", "--from", "base.assets", "--into", "out", "--json", "--no-log"], self.root)
+        self.assertEqual((rc, json.loads(out)["error"]["code"]), (1, "content.asset-target-not-empty"))
+
+    def test_import_root_special_only_logs_and_nonempty_rejections(self):
+        root = Path(self.tmp.name) / "rootimport"
+        (root / ".aat" / "logs").mkdir(parents=True)
+        (root / ".aat" / "logs" / "old.jsonl").write_text('{"old":1}\n', encoding="utf-8")
+        rc, out, err = _asset_invoke(["assets", "import", "--from", str(self.asset), "--json", "--no-log"], root)
+        self.assertEqual(rc, 0, err)
+        data = json.loads(out)
+        self.assertEqual(data["into"], ".")
+        self.assertTrue((root / "plan.json").is_file())
+        self.assertTrue((root / ".aat" / "assets-meta.json").is_file())
+        self.assertEqual((root / ".aat" / "logs" / "old.jsonl").read_text(encoding="utf-8"), '{"old":1}\n',
+                         "root 仅 .aat/logs 时保留 logs")
+        self.assertFalse((root / "sessions").exists())
+        # root 有其他内容 → 拒绝且不写
+        root2 = Path(self.tmp.name) / "rootimport2"
+        root2.mkdir()
+        (root2 / "README.md").write_text("keep")
+        rc, out, err = _asset_invoke(["assets", "import", "--from", str(self.asset), "--json", "--no-log"], root2)
+        self.assertEqual((rc, json.loads(out)["error"]["code"]), (1, "content.asset-target-not-empty"))
+        self.assertFalse((root2 / "plan.json").exists())
+        self.assertEqual((root2 / "README.md").read_text(), "keep")
+        # --into 文件/符号链接/重叠 → target-*；坏资产不留目标文件
+        (root2 / "afile").write_text("x")
+        os.symlink(root2 / "afile", root2 / "ln")
+        cases = [
+            (["--into", "afile"], "content.asset-target-invalid"),
+            (["--into", "ln"], "content.asset-target-invalid"),
+            (["--into", str(self.asset)], "content.asset-target-invalid"),
+        ]
+        for args, want in cases:
+            with self.subTest(args=args):
+                rc, out, err = _asset_invoke(["assets", "import", "--from", str(self.asset), *args, "--json", "--no-log"], root2)
+                self.assertEqual(rc, 1, err)
+                self.assertEqual(json.loads(out)["error"]["code"], want)
+        bad = self._copy_asset()
+        (bad / "README.md").unlink()
+        target = root2 / "badout"
+        rc, out, err = _asset_invoke(["assets", "import", "--from", str(bad), "--into", "badout", "--json", "--no-log"], root2)
+        self.assertEqual(rc, 1)
+        self.assertFalse(target.exists(), "坏资产不创建目标")
+
+
 if __name__ == "__main__":
     unittest.main()
 

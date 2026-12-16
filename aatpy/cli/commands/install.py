@@ -78,10 +78,10 @@ PYTHONPATH=<本 skill 目录> <本 skill 目录>/.venv/bin/python -m aatpy <comm
 PYTHONPATH=<本 skill 目录> python3 -m aatpy <command>
 ```
 
-**命令全集（21 个，与 `aatpy version` 一致；`aatpy <命令> --help` 只看用法、不执行）：**
+**命令全集（22 个，与 `aatpy version` 一致；`aatpy <命令> --help` 只看用法、不执行）：**
 
 <!-- AATPY:COMMANDS -->
-`version` `doctor` `ingest` `plan` `gen` `verify` `run` `triage` `decide` `report` `pipeline` `recon` `log` `replay` `init` `session` `install` `do` `login` `smoke` `status`
+`version` `doctor` `ingest` `plan` `gen` `verify` `run` `triage` `decide` `report` `pipeline` `recon` `log` `replay` `init` `session` `install` `do` `login` `smoke` `status` `assets`
 <!-- /AATPY:COMMANDS -->
 
 **并行任务先 `session new`**：两个任务同时开工时，先 `aatpy session new --name <任务>` 建独立会话目录，再 `cd` 进去干活——各自 `.aat/`、`tests/`、`test-report/` 互不覆盖。不在会话目录里也能跑（老工程兼容），`doctor` / `pipeline` 只会多一行提示。
@@ -193,6 +193,19 @@ PYTHONPATH=<本 skill 目录> python3 -m aatpy doctor   # 核心零依赖，默�
 - 第 7 问的答案直接决定 `run` 带不带 `--headed`（Node 与 pytest 两执行器都生效：pytest 命令末尾追加 `--headed`；`--no-ask` 优先于 `runner.options.headed`）；用户没说就默认后台（headless），别自己开窗口；`smoke --headed` 同样透传
 - 问完用一条 scope 决策把它们记下来：`decide --kind scope`，payload 带 `url/env/account/scope/acceptance/canWriteData/headed`
 - 中途换环境、换范围、换账号，**重新问一遍**并补一条 scope 决策
+
+## 资产目录：跨会话复用（`assets`，v0.9.12 / #146）
+
+- **第 22 命令 `assets`**：
+  - `aatpy assets export --to <dir> [--json]`：把当前项目导出为白名单资产包（`README.md`、`_meta.json`、`plan.json`、`.aat/config.json`、`.aat/plan.lock.json`、`.aat/decisions/<scope>.json`、可选 `.aat/sources/{cases,manual,index}.json`、`.aat/facts/*.json`）；**不含**登录态（auth-state/login）、runs/logs/explore/questions/evidence/test-report、截图 PNG、tests/support/node_modules；目标必须不存在或空目录（无 `--force`、不覆盖/不删）；先完整校验再落盘。
+  - `aatpy assets verify --from <dir> [--json]`：只读校验（白名单/凭据/摘要/锚点/lock/sources/README）；`aatpy assets import --from <dir> [--into <dir>] [--json]`：导入到空目录/不存在的 `--into`，或仅含 `.aat/logs` 的项目根（保留 logs）；不写 scaffold/tests；写 `README.md` 与 `.aat/assets-meta.json`。
+  - `aatpy session new --from-assets <dir> [--name <任务>] [--dir <sessions 根>]`：先完整校验资产再建会话；`--name` 可省（默认资产目录名去 `.assets`）；`--base-url` 与 `--from-assets` 互斥（baseUrl 来自资产 config）；`session.json` 增 `assetSource{assetDir,assetDigest,importedAt,pages}`；写完 `.aat/assets-meta.json` 与 scaffold；**仍需按既有流程 `aatpy login` 获取登录态**（资产不含凭据/登录态）。
+- **凭据红线**：允许内容/白名单目录/资产目录出现凭据 → `content.asset-credential`（URL userinfo/敏感 query、`token`/`password`/`cookie`/`authState` 等键、`cookies+origins` 结构、凭据文件名/symlink）；`browser.authState` **导出时剔除 + warning `browser-authState-stripped`**（资产内若仍含则拒）；错误/日志/argv/JSON/README/meta/compare 不回显凭据值或绝对 home；`assets` 的 `--to/--from/--into` 与 `session --from-assets` 在 audit argv 打码。
+- **摘要/绑定**：`sha256-manifest-v1`（内容文件排除 README/_meta；config 规范 JSON、其余原样字节）；`_meta.sources` 绑定 `.aat/sources/index.json inputs[].sha256`；`_meta.pages` 按 facts 锚点 `{id: locator}` 规范 JSON sha256（导出时计算；过滤 facts 按保留锚点、字节不变）；lock 原样带入、保留 `lockedAt`、不重算/不自动 lock；导出要求已有 lock+scope 且 `lock.hash==plan_hash(plan)`；失配 → `content.asset-{digest,anchor,lock}-mismatch`（不自动重绑）；`gen` 对 `.aat/assets-meta.json` 中已有页失配/缺失拦截，不在 meta 的新页允许 fresh；旧会话无 meta 行为不变。
+- **来源（provenance）**：`run`（Node/pytest/smoke/pipeline/`--no-log`）写 results additive `provenance{mode:fresh|from-assets|mixed, assetDigest, importedAt, freshReconPages}`；无资产信息=fresh（仍写 provenance）；from-assets 后新增/变化页 → mixed 并列出页；**旧 results 无 provenance 不改写，旧报告 md/html/xlsx/standalone/json 逐字节不变**；新 run 报告增来源行（fresh / from-assets · 资产 sha256:… / mixed · 资产 sha256:… · 新增/变化页：…；覆盖范围声明，非质量标签），`report --json` 增 `provenance`。
+- **对比**：`aatpy report --compare <baseRunId>` 读 current（`--run` 或最近）与基准 results，写独立 `test-report/compare.md`；`--json` 增 `comparePath`/`compare`；**默认 summary.html/xlsx/standalone 零变化**；差异不失败（`--check` 仍只看当前 problems）；缺/坏 run → `content.run-not-found`/`content.run-bad-json`；无值 → `usage.bad-value`；只输出状态迁移/汇总/来源/collectError 布尔，不含原始 error/stderr/title/凭据；不传 `--compare` 不写/不删旧 compare.md。
+- **错误码**：`content.asset-{missing,invalid,credential,digest-mismatch,anchor-mismatch,lock-mismatch,target-invalid,target-not-empty}`、`content.run-bad-json`、`usage.unknown-subcommand`；复用 `content.plan-missing`/`plan-bad-json`/`scope-missing`/`config-bad`/`content.no-run`/`run-not-found`。
+- **延后**：多环境 `--env`、页面指纹、ingest/gen 过期提示、压缩/大产物、截图入资产、稳定派生 anchor ID、来源过期检测、compare 进 HTML/xlsx；O4/默认不开窗、#141 prepare-lite 不做。
 
 ## 目录命名：一开始就用 session new，不要自己 mkdir
 

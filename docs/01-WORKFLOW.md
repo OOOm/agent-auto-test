@@ -74,7 +74,7 @@ session → doctor → ingest → login → recon → plan           → gen+ver
 | 项 | 内容 |
 |---|---|
 | 模型决策 | 探哪些页面、页面名（`--name`）怎么取；探完觉得锚点不够就再探；要不要复用登录会话 |
-| 命令 | `aatpy recon (--url <url> [--name <page>] \| --from-pages <file>) [--only-text <文案,...>] [--session <名>] [--driver <cli\|pytest>] [--auth-state <文件>] [--headed]`（`--from-pages` 批量；`--only-text`/页面 `targets` 按文案过滤；无锚点快路径见 docs/09） |
+| 命令 | `aatpy recon (--url <url> [--name <page>] \| --from-pages <file>) [--only-text <文案,...>] [--session <名>] [--driver <cli\|pytest>] [--auth-state <文件>] [--headed]`（`--from-pages` 批量；`--only-text`/页面 `targets` 按文案过滤；无锚点快路径见 docs/09）；跨会话复用资产见 `assets export/import/verify` / `session new --from-assets`（docs/09） |
 | 产物 | `.aat/facts/<page>.json`（锚点 + 截图 + `driver`/`runId`/`browserSessionId`/`browserSession`）、`.aat/facts/<page>.png` |
 | 日志 | `browser.session` + 按实际动作写 `browser.action`（`open`/`goto`/`state-apply`/`collect`/`shot`/`close`）；有 auth-state 时 CLI 为 `state-apply`→`collect`→`shot`、pytest 为 `state-apply`→`collect`→`shot`→`close`（无 `open`）；锚点明细不在日志里 |
 | 失败退回 | CLI 驱动失败 → `env.cli-failed`（exit 3）；`--auth-state` / `browser.authState` 缺失 → `env.auth-state-missing`、存在但坏/不可读/非法 → `env.auth-state-bad`（均 exit 3，写 `state-apply` `ok:false`、不写任何 facts（JSON/PNG））；`--auth-state` 无值/空 → `usage.bad-value`（exit 2）；`browser.authState` 非字符串 → `content.config-bad`（exit 1）；pytest 驱动缺依赖/打不开浏览器 → `env.playwright-missing`/`env.browser-launch`；**需要登录的页面**：CLI 驱动可用已登录 `--session` 或 `--auth-state`，pytest 驱动用 `--auth-state` / `browser.authState`（`--session` 仅 CLI） |
@@ -223,4 +223,4 @@ CLI 驱动默认**保持会话打开**（成功与失败都不 close）：已开
 我不想动的东西：[例如"不装依赖""不改 .aat/config.json 的账号"]
 ```
 
-> 最后核对：v0.9.12 · 2026-12-16 · 对应 aatpy 21 命令 / 787 测试
+> 最后核对：v0.9.12 · 2026-12-16 · 对应 aatpy 22 命令 / 834 测试

@@ -4,16 +4,17 @@ import json
 import shutil
 from pathlib import Path
 
+from aatpy.core.compare import build_compare, render_markdown as render_compare_md, validate_run_doc
 from aatpy.core.config import load_config
-from aatpy.core.errors import EXIT, content
+from aatpy.core.errors import EXIT, content, usage
 from aatpy.core.plan import PlanError, load_plan
 from aatpy.core.redact import redact_jsonl, redact_label, scrub_text, url_secrets
 from aatpy.core.report import check, render_markdown
 from aatpy.core.report_html import render as render_html
 from aatpy.core.runner import CASE_RE
 
-meta = {"name": "report", "summary": "渲染交付物 + --check",
-        "usage": "aatpy report [--run <id>] [--check] [--html] [--xlsx] [--standalone] [--json]"}
+meta = {"name": "report", "summary": "渲染交付物 + --check + --compare（独立 compare.md）",
+        "usage": "aatpy report [--run <id>] [--compare <baseRunId>] [--check] [--html] [--xlsx] [--standalone] [--json]"}
 
 
 def _shot_data_uris(out_dir: Path, run_doc: dict) -> dict[str, str]:
@@ -47,6 +48,33 @@ def _rel(root: Path, path: Path) -> str:
         return path.relative_to(root).as_posix()
     except ValueError:
         return str(path)
+
+
+def _scrub_obj(obj, secrets):
+    if isinstance(obj, dict):
+        return {k: _scrub_obj(v, secrets) for k, v in obj.items()}
+    if isinstance(obj, list):
+        return [_scrub_obj(v, secrets) for v in obj]
+    if isinstance(obj, str):
+        return scrub_text(obj, secrets)
+    return obj
+
+
+def _read_compare_run(path: Path, label: str, run_id: str) -> dict:
+    """compare 的 base/current results 读取：缺文件用 run-not-found；坏 JSON/根/ cases 用 run-bad-json。"""
+    if not path.is_file():
+        raise content(f"没有这次运行的结果：{run_id}", code="content.run-not-found",
+                      fix="去掉 --compare 用最近一次；run-id 用 aatpy log list 查，或先跑 aatpy run")
+    try:
+        doc = json.loads(path.read_text(encoding="utf-8"))
+    except (json.JSONDecodeError, OSError, UnicodeDecodeError):
+        raise content(f"{label}运行结果不是合法 JSON：{run_id}", code="content.run-bad-json",
+                      fix="修复或换一次 run；results.json 应为一个 JSON 对象且 cases 为数组")
+    if not validate_run_doc(doc):
+        raise content(f"{label}运行结果形状无效（根须为对象，cases 须为数组）：{run_id}",
+                      code="content.run-bad-json",
+                      fix="修复或换一次 run；results.json 应为一个 JSON 对象且 cases 为数组")
+    return doc
 
 
 def _copy_shots_index(src_path: Path, dst_path: Path, secrets) -> None:
@@ -105,6 +133,12 @@ def _archive_traces(root: Path, src: Path, ev_dst: Path, run_doc: dict) -> list[
 def run(ctx):
     root = Path(ctx["root"])
     flags = ctx["flags"]
+    compare_flag = flags.get("compare")
+    if compare_flag is not None:
+        if isinstance(compare_flag, bool) or not isinstance(compare_flag, str) or not compare_flag.strip():
+            raise usage("--compare 需要一个基准 run-id", code="usage.bad-value",
+                        fix="aatpy report --compare 20261216-101010-abcd（基准 run-id 用 aatpy log list 查）")
+        compare_flag = compare_flag.strip()
     run_id = flags.get("run") or _latest_run(root)
     if not run_id:
         raise content("没有可交付的运行结果", code="content.no-run", fix="先跑 aatpy run")
@@ -113,7 +147,12 @@ def run(ctx):
     if not results_path.is_file():
         raise content(f"没有这次运行的结果：{run_id}", code="content.run-not-found",
                       fix="去掉 --run 用最近一次；run-id 用 aatpy log list 查，或先跑 aatpy run")
-    run_doc = json.loads(results_path.read_text(encoding="utf-8"))
+    if compare_flag is not None:
+        run_doc = _read_compare_run(results_path, "当前", run_id)
+        base_doc = _read_compare_run(root / ".aat" / "runs" / compare_flag / "results.json", "基准", compare_flag)
+    else:
+        run_doc = json.loads(results_path.read_text(encoding="utf-8"))
+        base_doc = None
     triage = None
     triage_file = root / ".aat" / "triage.json"
     notice = None
@@ -134,6 +173,11 @@ def run(ctx):
     # 证据跟着报告走：事件流复制前再脱敏一次（老 run 里可能已有脏数据，
     # 不能只指望采集端；截图属于页面内容，外发前仍需人工审查）
     base_secrets = url_secrets(config.get("baseUrl") or "")
+    compare_data = None
+    compare_path = None
+    if compare_flag is not None:
+        compare_data = _scrub_obj(build_compare(base_doc, run_doc, compare_flag, run_id), base_secrets)
+        compare_path = _rel(root, out_dir / "compare.md")
     ev_dst = out_dir / "evidence"
     # 不批量删除：IDE/回收站的 safe-delete 会拦住整批删除，导致报告这一步直接失败。
     # 直接覆盖本轮文件即可；上一轮多出来的旧文件留在原地（不影响本轮链接）。
@@ -207,6 +251,10 @@ def run(ctx):
         standalone_path = _rel(root, sp)
         standalone_bytes = len(st.encode("utf-8"))
 
+    if compare_data is not None:
+        cm = scrub_text(render_compare_md(compare_data), base_secrets)
+        (out_dir / "compare.md").write_text(cm, encoding="utf-8")
+
     data = {"runId": run_id, "path": _rel(root, out_dir / "summary.md"), "problems": problems, "ok": not problems}
     if html_path:
         data["htmlPath"] = html_path
@@ -219,6 +267,11 @@ def run(ctx):
         data["triageNotice"] = notice
     if html_notice:
         data["htmlNotice"] = html_notice
+    if isinstance(run_doc.get("provenance"), dict):
+        data["provenance"] = run_doc["provenance"]
+    if compare_data is not None:
+        data["comparePath"] = compare_path
+        data["compare"] = compare_data
     return {"data": data, "exitCode": EXIT["CONTENT"] if (flags.get("check") and problems) else EXIT["OK"]}
 
 
@@ -231,6 +284,8 @@ def render(d):
     if d.get("standalonePath"):
         mb = (d.get("standaloneBytes") or 0) / 1048576.0
         lines.append(f"单文件 HTML：{d['standalonePath']}（{mb:.1f} MB，截图已内嵌，可直接分享）")
+    if d.get("comparePath"):
+        lines.append(f"对比：{d['comparePath']}")
     if d.get("triageNotice"):
         lines.append(f"注意：{d['triageNotice']}")
     if d.get("htmlNotice"):

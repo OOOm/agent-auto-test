@@ -280,6 +280,164 @@ class SessionHintTest(unittest.TestCase):
         self.assertNotIn("不是会话目录", pipeline_cmd.render(ok["data"]))
 
 
+
+
+# ================================================================ ATO-2026-009（#146）：session new --from-assets
+
+from aatpy.core.assets import export_asset
+from aatpy.core.plan import plan_hash as _plan_hash
+from aatpy.core.errors import AatError
+from aatpy.cli.commands import gen as gen_cmd
+
+
+def _asset_session_project(root):
+    root = Path(root)
+    (root / ".aat/decisions").mkdir(parents=True, exist_ok=True)
+    (root / ".aat/facts").mkdir(exist_ok=True)
+    plan = {"schemaVersion": 1, "feature": "资产会话", "notCovered": [{"what": "x", "reason": "y"}],
+            "cases": [{"id": "CASE-01", "title": "可用", "priority": "P0", "category": "render",
+                       "steps": [{"action": "goto", "value": "/"}],
+                       "assert": {"type": "visible", "anchorId": "anchor-home-1"}}]}
+    (root / "plan.json").write_text(json.dumps(plan, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
+    (root / ".aat/plan.lock.json").write_text(json.dumps({
+        "schemaVersion": 1, "hash": _plan_hash(plan), "cases": 1,
+        "lockedAt": "2026-12-16T20:00:00+08:00"}) + "\n", encoding="utf-8")
+    (root / ".aat/decisions/scope-x.json").write_text(json.dumps({
+        "kind": "scope", "decisionId": "scope-x",
+        "payload": {"url": "http://h/", "env": "测试", "account": "张三"}, "rationale": "r"},
+        ensure_ascii=False) + "\n", encoding="utf-8")
+    (root / ".aat/config.json").write_text(json.dumps({
+        "baseUrl": "http://h/", "browser": {"driver": "cli", "authState": "auth-state.json"},
+        "runner": {"kind": "pytest"}, "extraKey": "drop"}) + "\n", encoding="utf-8")
+    (root / ".aat/facts/home.json").write_text(json.dumps({
+        "schemaVersion": 1, "page": "home", "url": "http://h/",
+        "anchors": [{"id": "anchor-home-1", "locator": "getByRole('button', { name: '查询', exact: true })",
+                     "role": "button", "name": "查询"}]}, ensure_ascii=False) + "\n", encoding="utf-8")
+    (root / "auth-state.json").write_text('{"cookies":[{"value":"CANARY_SESSION_009"}]}', encoding="utf-8")
+    (root / ".aat/login").mkdir(exist_ok=True)
+    (root / ".aat/login/state.json").write_text('{"cookies":[]}', encoding="utf-8")
+    return root
+
+
+class SessionFromAssetsTest(unittest.TestCase):
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.root = _asset_session_project(Path(self.tmp.name) / "proj")
+        self.asset_dir = self.root / "order.assets"
+        r = export_asset(self.root, "order.assets", now=NOW)
+        self.asset_digest = r["assetDigest"]
+        self.asset_info = r
+
+    def tearDown(self):
+        self.tmp.cleanup()
+
+    def _new(self, **flags):
+        return session_cmd.run(ctx(self.root, flags=flags))
+
+    def test_from_assets_overlay_asset_source_and_no_forbidden(self):
+        r = self._new(**{"from-assets": "order.assets"})
+        self.assertEqual(r["exitCode"], 0)
+        data = r["data"]
+        target = Path(data["path"])
+        self.assertEqual(data["name"], "order")
+        for rel in ("plan.json", ".aat/config.json", ".aat/plan.lock.json",
+                    ".aat/decisions/scope-x.json", ".aat/facts/home.json",
+                    "README.md", ".aat/assets-meta.json", ".aat/session.json", "pytest.ini"):
+            self.assertTrue((target / rel).is_file(), f"缺 {rel}")
+        self.assertFalse((target / "auth-state.json").exists())
+        self.assertFalse((target / ".aat/login").exists())
+        self.assertFalse((target / "tests/test_example.py").exists())
+        sj = json.loads((target / ".aat/session.json").read_text(encoding="utf-8"))
+        self.assertEqual(sj["assetSource"], {"assetDir": "order.assets", "assetDigest": self.asset_digest,
+                                             "importedAt": sj["assetSource"]["importedAt"], "pages": ["home"]})
+        self.assertNotIn(str(self.root), sj["assetSource"]["assetDir"])
+        cfg = json.loads((target / ".aat/config.json").read_text(encoding="utf-8"))
+        self.assertNotIn("authState", cfg["browser"])
+        self.assertNotIn("extraKey", cfg)
+        self.assertEqual(cfg["baseUrl"], "http://h/")
+        am = json.loads((target / ".aat/assets-meta.json").read_text(encoding="utf-8"))
+        self.assertEqual(am["assetDigest"], self.asset_digest)
+        self.assertEqual(am["importedAt"], sj["assetSource"]["importedAt"])
+        self.assertEqual(am["assetDir"], "order.assets")
+        self.assertEqual(data["assetInfo"]["assetDigest"], self.asset_digest)
+        self.assertEqual(data["assetInfo"]["pages"], ["home"])
+        # 资产里的 login 文件未带入、无 canary
+        for p in target.rglob("*"):
+            if p.is_file():
+                self.assertNotIn("CANARY_SESSION_009", p.read_text(encoding="utf-8", errors="ignore"))
+        # session 建好后 gen 可跑（lock 守卫/资产 meta 校验通过）
+        g = gen_cmd.run({"root": target, "flags": {}, "sub": None, "positional": ["gen"], "command": "gen"})
+        self.assertEqual(g["exitCode"], 0)
+        self.assertTrue((target / "tests").is_dir())
+
+    def test_from_assets_name_default_dir_and_target_exists(self):
+        r = self._new(**{"from-assets": "order.assets", "name": "自定义任务"})
+        self.assertEqual(r["data"]["name"], "自定义任务")
+        r2 = self._new(**{"from-assets": "order.assets", "name": "另一个", "dir": "custom"})
+        self.assertEqual(Path(r2["data"]["sessionsRoot"]), (self.root / "custom").resolve())
+        # 目标已存在（同一秒同名）→ content.session-exists
+        with self.assertRaises(AatError) as caught:
+            self._new(**{"from-assets": "order.assets", "name": "自定义任务"})
+        self.assertEqual(caught.exception.code, "content.session-exists")
+
+    def test_from_assets_base_url_conflict_and_bad_asset_no_dir(self):
+        with self.assertRaises(AatError) as caught:
+            self._new(**{"from-assets": "order.assets", "base-url": "http://x"})
+        self.assertEqual((caught.exception.code, caught.exception.exit_code), ("usage.bad-value", 2))
+        self.assertFalse((self.root / "sessions").exists(), "冲突不得建目录")
+        bad = Path(self.tmp.name) / "bad.assets"
+        bad.mkdir()
+        with self.assertRaises(AatError) as caught:
+            self._new(**{"from-assets": str(bad)})
+        self.assertEqual(caught.exception.code, "content.asset-invalid")
+        self.assertFalse((self.root / "sessions").exists())
+        with self.assertRaises(AatError) as caught:
+            self._new(**{"from-assets": "missing.assets"})
+        self.assertEqual(caught.exception.code, "content.asset-missing")
+
+    def test_from_assets_three_times_hash_equal(self):
+        r1 = self._new(**{"from-assets": "order.assets", "name": "a"})
+        r2 = self._new(**{"from-assets": "order.assets", "name": "b"})
+        r3 = self._new(**{"from-assets": "order.assets", "name": "c"})
+        datas = [Path(x["data"]["path"]) for x in (r1, r2, r3)]
+        digests = []
+        for t in datas:
+            sj = json.loads((t / ".aat/session.json").read_text(encoding="utf-8"))
+            digests.append(sj["assetSource"]["assetDigest"])
+            self.assertEqual((t / "plan.json").read_bytes(), (self.asset_dir / "plan.json").read_bytes())
+            self.assertEqual((t / ".aat/plan.lock.json").read_bytes(),
+                             (self.asset_dir / ".aat/plan.lock.json").read_bytes())
+            lock = json.loads((t / ".aat/plan.lock.json").read_text(encoding="utf-8"))
+            self.assertEqual(lock["lockedAt"], "2026-12-16T20:00:00+08:00")
+        self.assertEqual(len(set(digests)), 1)
+        # 正常登录资产可用：scaffold + 资产都已就位；不需要 auth-state
+        self.assertTrue((datas[0] / "pytest.ini").is_file())
+        self.assertTrue((datas[0] / "support/evidence.py").is_file())
+
+    def test_from_assets_no_name_sanitizes_asset_dir(self):
+        weird = self.root / "订单.assets"
+        export_asset(self.root, "订单.assets", now=NOW)
+        r = self._new(**{"from-assets": "订单.assets"})
+        self.assertEqual(r["data"]["name"], "订单")
+        dot = self.root / ".assets"
+        export_asset(self.root, ".assets", now=NOW)
+        r2 = self._new(**{"from-assets": ".assets"})
+        self.assertEqual(r2["data"]["name"], "from-assets")
+
+    def test_without_from_assets_unchanged(self):
+        with self.assertRaises(AatError) as caught:
+            self._new()
+        self.assertEqual(caught.exception.code, "usage.name-required")
+        r = new_session(self.root, name="普通会话")
+        self.assertEqual(r["exitCode"], 0)
+        self.assertNotIn("assetInfo", r["data"])
+        sj = json.loads((Path(r["data"]["path"]) / ".aat/session.json").read_text(encoding="utf-8"))
+        self.assertNotIn("assetSource", sj)
+        with self.assertRaises(AatError) as caught:
+            self._new(**{"from-assets": "", "name": "x"})
+        self.assertEqual(caught.exception.code, "usage.bad-value")
+
+
 if __name__ == "__main__":
     unittest.main()
 

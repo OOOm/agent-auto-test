@@ -83,7 +83,7 @@ class DriftCleanTest(unittest.TestCase):
     def test_repo_has_no_drift(self):
         counts, errors = check_drift.check(ROOT)
         self.assertEqual(errors, [], messages(errors))
-        self.assertEqual(counts["commands"], 21)
+        self.assertEqual(counts["commands"], 22)
         self.assertEqual(counts["asserts"], 11)
         self.assertEqual(counts["actions"], 9)
         self.assertEqual(counts["events"], 6)
@@ -94,7 +94,7 @@ class DriftCleanTest(unittest.TestCase):
         self.assertEqual(errors, [], messages(errors))
         self.assertGreater(checked["files"], 10)
         self.assertIn("drift", checked)
-        self.assertEqual(drift["commands"], 21)
+        self.assertEqual(drift["commands"], 22)
         self.assertEqual(checked["drift"], drift)
         self.assertIn("check_drift", Path(check_docs.__file__).read_text(encoding="utf-8"))
 
@@ -188,8 +188,8 @@ class DriftMutationTest(unittest.TestCase):
         self.assert_caught(errors, "SKILL_MD", "notContains")
 
     def test_7_readme_command_count(self):
-        errors = self.mutate("README.md", lambda t: t.replace("21 个命令", "17 个命令", 1))
-        self.assert_caught(errors, "README.md", "命令数应为 21")
+        errors = self.mutate("README.md", lambda t: t.replace("22 个命令", "17 个命令", 1))
+        self.assert_caught(errors, "README.md", "命令数应为 22")
 
     def test_8_footer_version(self):
         from aatpy import __version__ as current

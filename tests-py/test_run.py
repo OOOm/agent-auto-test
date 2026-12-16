@@ -328,6 +328,166 @@ class FingerprintWriteTest(unittest.TestCase):
             self.assertNotIn("fingerprint.node", json.dumps(doc, ensure_ascii=False))
 
 
+
+
+# ================================================================ ATO-2026-009（#146）：provenance → results
+
+from aatpy.core.assets import export_asset, import_asset, compute_provenance
+from aatpy.core.plan import plan_hash as _assets_plan_hash
+
+
+def _prov_facts(page="home", locator="getByRole('button', { name: '查询', exact: true })"):
+    return {"schemaVersion": 1, "page": page, "url": "http://h/",
+            "anchors": [{"id": f"anchor-{page}-1", "locator": locator, "role": "button", "name": "查询"}],
+            "stats": {"nodes": 1, "anchors": 1}}
+
+
+def _make_asset_import_project(root):
+    """空目录导入资产（含 plan/lock/scope/facts/config），加 tests 目录供 run。"""
+    root = Path(root)
+    src = root / "src"
+    (src / ".aat/decisions").mkdir(parents=True)
+    (src / ".aat/facts").mkdir()
+    plan = {"schemaVersion": 1, "feature": "来源", "notCovered": [{"what": "x", "reason": "y"}],
+            "cases": [{"id": "CASE-01", "title": "可用", "priority": "P0", "category": "render",
+                       "steps": [{"action": "goto", "value": "/"}],
+                       "assert": {"type": "visible", "anchorId": "anchor-home-1"}}]}
+    (src / "plan.json").write_text(json.dumps(plan, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
+    (src / ".aat/plan.lock.json").write_text(json.dumps({
+        "schemaVersion": 1, "hash": _assets_plan_hash(plan), "cases": 1,
+        "lockedAt": "2026-12-16T20:00:00+08:00"}) + "\n", encoding="utf-8")
+    (src / ".aat/decisions/scope-x.json").write_text(json.dumps({
+        "kind": "scope", "decisionId": "scope-x", "payload": {"url": "http://h/"}, "rationale": "r"}) + "\n",
+        encoding="utf-8")
+    (src / ".aat/config.json").write_text(json.dumps({
+        "runner": {"kind": "pytest"}, "browser": {"driver": "pytest"}}) + "\n", encoding="utf-8")
+    (src / ".aat/facts/home.json").write_text(json.dumps(_prov_facts(), ensure_ascii=False) + "\n", encoding="utf-8")
+    exp = export_asset(src, "bundle.assets", now=None)
+    proj = root / "proj"
+    proj.mkdir()
+    imp = import_asset(proj, src / "bundle.assets", now=None)
+    (proj / "tests").mkdir()
+    return proj, exp, imp
+
+
+class ProvenanceRunTest(unittest.TestCase):
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.root = Path(self.tmp.name)
+
+    def tearDown(self):
+        self.tmp.cleanup()
+
+    def _run(self, root, **flags):
+        (Path(root) / "tests").mkdir(exist_ok=True)
+        seen = {}
+
+        def capture(cmd, **kwargs):
+            seen["cmd"] = cmd
+            return _fake_pytest([{"nodeid": "tests/test_x.py::test_case_01_ok", "outcome": "passed",
+                                  "duration": 0.1}], 0)(cmd, **kwargs)
+
+        with patch("aatpy.cli.commands.run.subprocess.run", side_effect=capture):
+            r = run_cmd.run(_ctx(root, **flags))
+        res = _results(root)
+        return r, res, seen
+
+    def test_fresh_run_writes_provenance_fresh(self):
+        r, res, seen = self._run(self.root)
+        self.assertEqual(r["exitCode"], 0)
+        self.assertEqual(res["provenance"], {"mode": "fresh", "assetDigest": None,
+                                             "importedAt": None, "freshReconPages": []})
+        self.assertEqual(res["runId"], r["data"]["runId"])
+
+    def test_from_assets_run_writes_digest_and_imported_at(self):
+        proj, exp, imp = _make_asset_import_project(self.root)
+        r, res, _ = self._run(proj)
+        self.assertEqual(r["exitCode"], 0)
+        prov = res["provenance"]
+        self.assertEqual(prov["mode"], "from-assets")
+        self.assertEqual(prov["assetDigest"], exp["assetDigest"])
+        self.assertEqual(prov["importedAt"], imp["importedAt"])
+        self.assertEqual(prov["freshReconPages"], [])
+        self.assertNotIn("assetDir", prov)
+
+    def test_mixed_run_reports_new_and_changed_pages_sorted(self):
+        proj, exp, _ = _make_asset_import_project(self.root)
+        # 新页 + 改页（home locator 变化）→ freshReconPages 升序 [home, new]
+        (proj / ".aat/facts/home.json").write_text(json.dumps(
+            _prov_facts(locator="getByRole('button', { name: '新增', exact: true })"), ensure_ascii=False) + "\n",
+            encoding="utf-8")
+        (proj / ".aat/facts/new.json").write_text(json.dumps(_prov_facts("new"), ensure_ascii=False) + "\n",
+                                                  encoding="utf-8")
+        r, res, _ = self._run(proj)
+        self.assertEqual(r["exitCode"], 0)
+        prov = res["provenance"]
+        self.assertEqual(prov["mode"], "mixed")
+        self.assertEqual(prov["freshReconPages"], ["home", "new"])
+        self.assertEqual(prov["assetDigest"], exp["assetDigest"])
+
+    def test_new_page_only_is_mixed(self):
+        proj, _, _ = _make_asset_import_project(self.root)
+        (proj / ".aat/facts/new.json").write_text(json.dumps(_prov_facts("new"), ensure_ascii=False) + "\n",
+                                                  encoding="utf-8")
+        _, res, _ = self._run(proj)
+        self.assertEqual(res["provenance"]["mode"], "mixed")
+        self.assertEqual(res["provenance"]["freshReconPages"], ["new"])
+
+    def test_smoke_and_no_log_still_write_provenance(self):
+        proj, exp, _ = _make_asset_import_project(self.root)
+        r, res, seen = self._run(proj, smoke=True, **{"no-log": True})
+        self.assertEqual(r["exitCode"], 0)
+        self.assertEqual(res["provenance"]["mode"], "from-assets")
+        self.assertIn("-m", seen["cmd"])
+        self.assertIn("smoke", seen["cmd"])
+        self.assertFalse((proj / ".aat/logs").exists(), "--no-log 不写日志")
+        self.assertEqual(res["provenance"]["assetDigest"], exp["assetDigest"])
+
+    def test_corrupt_meta_and_digest_mismatch_block_before_run(self):
+        proj, exp, _ = _make_asset_import_project(self.root)
+        meta_path = proj / ".aat/assets-meta.json"
+        good = meta_path.read_text(encoding="utf-8")
+        meta_path.write_text("{bad", encoding="utf-8")
+        with self.assertRaises(AatError) as caught:
+            self._run(proj)
+        self.assertEqual(caught.exception.code, "content.asset-invalid")
+        self.assertFalse((proj / ".aat/runs").exists(), "provenance 失败不写结果")
+        # session 与 meta digest 不一致
+        meta_path.write_text(good, encoding="utf-8")
+        sj_path = proj / ".aat/session.json"
+        sj = json.loads(sj_path.read_text(encoding="utf-8")) if sj_path.exists() else {}
+        sj["assetSource"] = {"assetDir": "bundle.assets", "assetDigest": "sha256:" + "0" * 64,
+                             "importedAt": "2026-12-16T20:00:00+08:00", "pages": ["home"]}
+        sj_path.write_text(json.dumps(sj, ensure_ascii=False), encoding="utf-8")
+        with self.assertRaises(AatError) as caught:
+            self._run(proj)
+        self.assertEqual(caught.exception.code, "content.asset-digest-mismatch")
+
+    def test_collect_error_results_carry_provenance(self):
+        proj, exp, _ = _make_asset_import_project(self.root)
+        def fake(cmd, **kwargs):
+            return _Proc(5, "no tests collected")
+        with patch("aatpy.cli.commands.run.subprocess.run", side_effect=fake):
+            with self.assertRaises(AatError) as caught:
+                run_cmd.run(_ctx(proj))
+        self.assertEqual(caught.exception.code, "content.run-failed")
+        res = _results(proj)
+        self.assertEqual(res["provenance"]["mode"], "from-assets")
+        self.assertEqual(res["provenance"]["assetDigest"], exp["assetDigest"])
+        self.assertIn("collectError", res)
+
+    def test_old_results_without_provenance_untouched_and_not_added(self):
+        """旧 results 没有 provenance：不因 run 代码改变；compute_provenance 对无资产为 fresh。"""
+        self.assertEqual(compute_provenance(self.root),
+                         {"mode": "fresh", "assetDigest": None, "importedAt": None, "freshReconPages": []})
+        old = {"schemaVersion": 1, "runId": "OLD", "cases": []}
+        p = self.root / ".aat/runs/OLD/results.json"
+        p.parent.mkdir(parents=True)
+        p.write_text(json.dumps(old), encoding="utf-8")
+        self._run(self.root)
+        self.assertEqual(json.loads(p.read_text(encoding="utf-8")), old, "旧 results 不被改写")
+
+
 if __name__ == "__main__":
     unittest.main()
 
