@@ -295,7 +295,10 @@ class NodeRenderTest(unittest.TestCase):
         self.assertIn("  // custom 断言（needsHumanReview）：原样来自 plan.assert.snippet", spec)
         self.assertIn("  const title = await page.title();", spec)
         self.assertIn("  await expect(page.locator('#ok')).toHaveText('ok');", spec)
-        self.assertNotIn("\n    await expect(page.locator('#ok'))", spec, "Node custom 用 2 空格缩进")
+        # v0.9.9：Node 用例主体包了 try { } → 原来 2 空格的片段整体缩进一级（4 空格）
+        self.assertIn("\n    await expect(page.locator('#ok'))", spec, "try 里的 Node custom 缩进一级")
+        self.assertIn("\n    const title = await page.title();", spec)
+        self.assertIn("  } catch (e) {", spec)
         self.assertIn('断言前：custom', spec)
 
     def test_python_custom_rejected_by_node_with_actionable_fix(self):

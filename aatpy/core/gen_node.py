@@ -109,24 +109,39 @@ def step_lines(step: dict, anchors: dict, case_id: str, index: int) -> list[str]
     raise GenError(f"用例 {case_id} 第 {index + 1} 步的动作 {action} 在 Node 执行器里还不支持")
 
 
+def _indent_block(text: str, prefix: str = "  ") -> str:
+    """给多行代码块整体加缩进（custom JS 片段是多行的，逐行加才不破语法）。"""
+    return "\n".join(prefix + line if line.strip() else "" for line in text.splitlines())
+
+
 def render_case(case: dict, anchors: dict) -> str:
     case_id = case["id"]
-    lines = [
-        f"test({js_str(case_id + ' ' + case['title'] + (' @smoke' if is_smoke(case) else ''))}, async ({{ page }}) => {{",
-    ]
+    body = []
     for i, step in enumerate(case.get("steps") or []):
-        lines += step_lines(step, anchors, case_id, i)
+        body += step_lines(step, anchors, case_id, i)
         label = f"完成：{step.get('action')} {step.get('anchorId') or step.get('value') or ''}".strip()
-        lines.append(f"  await shot(page, {js_str(case_id)}, {i + 1}, {js_str(label)});")
+        body.append(f"  await shot(page, {js_str(case_id)}, {i + 1}, {js_str(label)});")
     assertions = case_asserts(case)
     if not assertions:
         raise GenError(f"用例 {case_id} 没有断言",
                        fix="给 case 写 assert（对象或非空数组），没有断言的用例不算用例")
     kinds = "+".join(str(one.get("type") or "assert") for one in assertions)
-    lines.append(f"  await shot(page, {js_str(case_id)}, 99, {js_str('断言前：' + kinds)});")
+    body.append(f"  await shot(page, {js_str(case_id)}, 99, {js_str('断言前：' + kinds)});")
     for one in assertions:
-        lines.append(assert_code(one, anchors, case_id))
-    lines.append("});")
+        body.append(assert_code(one, anchors, case_id))
+
+    # v0.9.9（T2）：整个主体包 try/catch —— 动作/断言抛错时先补一张「失败」截图（step=100）再 throw。
+    # 用 try/catch 而不是 `.catch(`（verify 禁用词）。
+    lines = [
+        f"test({js_str(case_id + ' ' + case['title'] + (' @smoke' if is_smoke(case) else ''))}, async ({{ page }}) => {{",
+        "  try {",
+        _indent_block("\n".join(body)),
+        "  } catch (e) {",
+        f"    await shot(page, {js_str(case_id)}, 100, {js_str('失败')});",
+        "    throw e;",
+        "  }",
+        "});",
+    ]
     return "\n".join(lines)
 
 

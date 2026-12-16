@@ -342,6 +342,15 @@ class AnchorTest(unittest.TestCase):
         self.assertIn("exact=True", anchor_expr(out[1]))
         self.assertNotIn("exact", anchor_expr(out[2]))
 
+    def test_same_name_anchors_stay_ambiguous_after_dedupe(self):
+        """T4 结论（不改）：name 完全相同 → dedupe 只留第一个、exact 救不了（exact 只解子串冲突）。"""
+        a = to_anchor({"tag": "button", "text": "查询"}, 1, "p")
+        b = to_anchor({"tag": "button", "text": "查询"}, 2, "p")
+        out = disambiguate_exact(dedupe([a, b]))
+        self.assertEqual(len(out), 1, "dedupe 只留第一个")
+        self.assertEqual(out[0]["locator"], "getByRole('button', { name: '查询' })")
+        self.assertNotIn("exact", out[0], "同名加 exact 也没用（还是匹配 2 个）")
+
     def test_dedupe_same_locator(self):
         a = to_anchor({"tag": "button", "text": "登录"}, 1, "index")
         b = to_anchor({"tag": "button", "text": "登录"}, 2, "index")

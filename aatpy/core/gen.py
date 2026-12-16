@@ -193,26 +193,39 @@ def is_smoke(case: dict) -> bool:
     return any(str(t).strip().lstrip("@").lower() == "smoke" for t in tags)
 
 
+def _indent_block(text: str, prefix: str = "    ") -> str:
+    """给多行代码块整体加缩进（custom 片段是多行的，逐行加才不破 Python 语法）。"""
+    return "\n".join(prefix + line if line.strip() else "" for line in text.splitlines())
+
+
 def render_case(case: dict, anchors: dict) -> str:
     cid = case["id"]
     title = case.get("title") or cid
     fn = "test_" + re.sub(r"[^A-Za-z0-9]+", "_", f"{cid}_{title}").strip("_")[:80].lower()
-    lines = []
-    if is_smoke(case):
-        lines.append("@pytest.mark.smoke")  # 每个用例只打一次，run --smoke（-m smoke）才跑得到
-    lines += [f"def {fn}(page):", f'    """{title}"""']
+    body = []
     for i, step in enumerate(case.get("steps") or []):
         code, label = step_code(step, anchors, cid)
-        lines.append(code)
-        lines.append(f"    shot(page, {py_str(cid)}, {i + 1}, {py_str('完成：' + label)})")
+        body.append(code)
+        body.append(f"    shot(page, {py_str(cid)}, {i + 1}, {py_str('完成：' + label)})")
     assertions = case_asserts(case)
     if not assertions:
         raise UnsupportedAssert(f"用例 {cid} 没有断言",
                                 fix="给 case 写 assert（对象或非空数组），没有断言的用例不算用例")
     kinds = "+".join(str(one.get("type") or "assert") for one in assertions)
-    lines.append(f"    shot(page, {py_str(cid)}, 99, {py_str('断言前：' + kinds)})")
+    body.append(f"    shot(page, {py_str(cid)}, 99, {py_str('断言前：' + kinds)})")
     for one in assertions:
-        lines.append(assert_code(one, anchors, cid))
+        body.append(assert_code(one, anchors, cid))
+
+    # v0.9.9（T2）：整个主体包 try —— 动作/断言抛错时先补一张「失败」截图（step=100）再 raise。
+    # 之前 `goto` 一抛错，后面的 shot 还没执行 → 失败用例没有截图；safe-delete 环境 trace 还被关掉。
+    lines = []
+    if is_smoke(case):
+        lines.append("@pytest.mark.smoke")  # 每个用例只打一次，run --smoke（-m smoke）才跑得到
+    lines += [f"def {fn}(page):", f'    """{title}"""', "    try:"]
+    lines.append(_indent_block("\n".join(body)))
+    lines += ["    except Exception:",
+              f"        shot(page, {py_str(cid)}, 100, {py_str('失败')})",
+              "        raise"]
     return "\n".join(lines)
 
 

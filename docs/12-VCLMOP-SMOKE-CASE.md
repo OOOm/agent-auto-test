@@ -141,6 +141,37 @@
 
 **未验证**：v0.9.8 的 exact 消歧只有离线单测（`disambiguate_exact` / `anchor_expr` / Node 生成物），未在真实页面复跑。
 
+## 十、v0.9.9 收口（Mission ATO-2026-012）：遗留项 + 下一轮真机验收清单
+
+> 来源：Mission `ATO-2026-012`（issue #133，2026-12-16 16:20 经 Human Owner「确认」批准；draft 见 `missions/ATO-2026-012/`）。今天五轮反馈（#127–#131）已修；本 Mission 只做**遗留项**。
+
+| 项 | 结论（v0.9.9） |
+|---|---|
+| T2 失败路径兜底截图 | **已做**：生成的 Python / Node 用例把主体包进 try/except（Node try/catch）；动作/断言抛错时先 `shot(page, caseId, 100, "失败")` 再 re-raise。`step=100` = 「失败」。之前 `goto` 一抛错，后面的 shot 还没执行 → 失败没截图 |
+| T3 Excel 冒烟话术 | **已写**：`docs/07-INPUTS.md`「冒烟用例怎么写（Excel 话术）」（步骤 / 预期 / 空态 / 路径 / 边界 + 照抄示例） |
+| T4 同名锚点 strict 残留 | **不改**（结论）：`disambiguate_exact` 只解「name 是别的锚点 name 子串」；name 完全相同的两个元素，`dedupe` 只留第一个、`exact` 救不了。自动 `.first()`/`.nth()` 是替用户猜元素（技能硬规则：同名/近似不许自己挑一个）→ 手工换锚点 / 加限定。测试钉住行为 |
+| T5 `recon --auth-state` 注入未定位 | **维持未定位**：R4 安全口径把 CLI 原文隐去（可能回显含 auth-state 的 JS）、本机连不上测试环境 → 无证据，不编造修复 |
+
+### 下一轮真机复测验收清单（0.9.4–0.9.9 修复逐项勾）
+
+复测前：safe-delete 机器在 `.aat/config.json` 设 `"runner": {"options": {"tracing": "off"}}`，用 0.9.9 包。
+
+- [ ] `aatpy version` = 0.9.9；`doctor` 通过
+- [ ] login：`--user` + `--password-env`（不带 selector）→ 自动识别 → exit 4 读图 → 同会话续跑成功（0.9.4）
+- [ ] `session new --base-url <测试环境>` → `.aat/config.json` 的 baseUrl 正确（0.9.5）
+- [ ] login 成功后 config 自动有 `browser.authState`（0.9.5）
+- [ ] 大 auth-state（>30 KB）下 `recon` 不报 `env.cli-missing`（0.9.7）；锚点带 `css` 字段（0.9.5）
+- [ ] 「查询」锚点 locator 带 `exact: true`（当页面有「查询派工人员信息」时）（0.9.8）
+- [ ] `pipeline` 一轮：`run` 全绿、`report --check` 通过；无 30 s teardown 超时（tracing off，0.9.7）
+- [ ] 故意造一个失败用例：报告里有 `CASE-xx-100-*.png`「失败」截图（0.9.9）
+- [ ] `log show <runId>` 不再 `content.run-not-found`；能看到事件 + `results` + `cases[].error`（0.9.5 + 0.9.7）
+- [ ] `--json` 错误输出带 `exitCode`（0.9.7）；PowerShell 退出码不对时以它为准
+- [ ] 断言前截图非白屏（load → iframe → DOM 稳定，0.9.5 / 0.9.6）
+- [ ] 报告头 `环境：<baseUrl> · <os> · chrome · playwright-node`，无 `Python -`（0.9.5）
+- [ ] teardown 红时 triage 有 `teardown-timeout` C 候选（0.9.5）；`decide --kind triage` 后 `report --check` 过
+
+> 未做 / 不在本轮：teardown 慢的根因在本机 safe-delete（环境，不是 aatpy）；`new_page` / `list_pages` 是 chrome-devtools MCP 行为；`plan lock` 前显式人确认属技能流程。
+
 ## 五、v0.9.3 验证范围
 
 - 新增回归测试覆盖：Node error 形状/ANSI、旧字符串 error triage、`triage --apply` 兼容嵌套 payload、
@@ -149,4 +180,4 @@
 - 本地用真 `@playwright/cli` 0.1.26 + Chrome（系统 Chrome）复现并验证了 #3、#4 的真实 CLI 行为；#8 仅静态/模板验证（无 Windows 机器）。
 - **没有**在用户的测试环境真机复跑；**没有**验证修复后 8 条是否变绿 —— 这需要用户侧网络。
 
-> 最后核对：v0.9.8 · 2026-12-16 · 对应 aatpy 21 命令 / 709 测试
+> 最后核对：v0.9.9 · 2026-12-16 · 对应 aatpy 21 命令 / 713 测试

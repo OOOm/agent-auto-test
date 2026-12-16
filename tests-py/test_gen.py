@@ -72,6 +72,17 @@ class FilesTest(unittest.TestCase):
         self.assertIn('shot(page, "CASE-01", 1', spec)
         self.assertIn("support/evidence.py", files)
 
+    def test_failure_path_takes_screenshot_before_raise(self):
+        """v0.9.9 T2：动作/断言抛错时先 shot(..., 100, "失败") 再 raise（goto 抛错也能留证据）。"""
+        spec = {f["path"]: f["content"] for f in plan_files(PLAN, FACTS)}["tests/test_登录与任务列表.py"]
+        self.assertIn("    try:", spec)
+        self.assertIn("    except Exception:", spec)
+        self.assertIn('shot(page, "CASE-01", 100, "失败")', spec)
+        self.assertIn("        raise", spec)
+        compile(spec, "gen.py", "exec")  # 包了 try 之后语法仍必须合法
+        self.assertLess(spec.index("to_have_text"), spec.index('shot(page, "CASE-01", 100, "失败")'))
+        self.assertLess(spec.index('shot(page, "CASE-01", 100, "失败")'), spec.index("        raise"))
+
     def test_smoke_tag_gets_one_marker(self):
         import copy
         plan = copy.deepcopy(PLAN)
@@ -165,6 +176,16 @@ class AssertRenderTest(unittest.TestCase):
         self.assertIn('断言前：url+contains+notContains+visible', spec)
         self.assertEqual(spec.count('shot(page, "CASE-01", 99'), 1)
         self.assertLess(spec.index("to_contain_text"), spec.index("not_to_contain_text"))
+
+    def test_custom_snippet_indented_inside_try(self):
+        """多行 custom 片段要整体多缩进一级，否则 try 里的 Python 缩进会坏。"""
+        plan = self.plan_with({"type": "custom", "anchorId": "anchor-1",
+                               "snippet": "t = page.title()\nassert t == 'x'"},
+                              needsHumanReview=True)
+        spec = self.spec(plan)
+        compile(spec, "gen.py", "exec")
+        self.assertIn("        t = page.title()", spec)
+        self.assertIn("        assert t == 'x'", spec)
 
     def test_js_custom_refused_with_actionable_fix(self):
         plan = self.plan_with({"type": "custom", "language": "js",
