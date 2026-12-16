@@ -25,6 +25,16 @@ ACTIONS = ("goto", "attach", "click", "fill", "press", "shot", "snapshot", "dial
 ACTION_FIX = ("aatpy do goto <url> | attach [--url <url>] | click <文字> | fill <标签> <值> | "
               "press [键] | shot [名] | snapshot | dialog dismiss|accept | close")
 
+# snapshot 的采集 JS。注意括号要配平：v0.9.2 多了一个 `)` → CLI 报
+# `SyntaxError: Unexpected token ')'`，do snapshot 一直不可用。
+_SNAPSHOT_JS = (
+    "async page => JSON.stringify(await page.evaluate(() => "
+    "[...document.querySelectorAll('a,button,input,select,[role],table,h1,h2,h3')]"
+    ".filter(e => e.offsetWidth || e.offsetHeight)"
+    ".map(e => ({tag: e.tagName.toLowerCase(), "
+    "text: (e.innerText || e.getAttribute('placeholder') || '').trim().slice(0, 40)}))))"
+)
+
 meta = {"name": "do", "summary": "探索动作（goto/attach/click/fill/press/shot/snapshot/dialog/close）",
         "usage": "aatpy do <goto|attach|click|fill|press|shot|snapshot|dialog|close> [参数...] "
                  "[--session <名>] [--headed] [--url <url>] [--json]"}
@@ -271,11 +281,7 @@ def run(ctx):
             try:
                 url = ensure_open(lambda: cli.run_code("async page => await page.url()")) or ""
                 title = cli.run_code("async page => await page.title()") or ""
-                nodes = cli.run_code(
-                    "async page => JSON.stringify(await page.evaluate(() => "
-                    "[...document.querySelectorAll('a,button,input,select,[role],table,h1,h2,h3')]"
-                    ".filter(e => e.offsetWidth || e.offsetHeight)"
-                    ".map(e => ({tag: e.tagName.toLowerCase(), text: (e.innerText || e.getAttribute('placeholder') || '').trim().slice(0, 40)})))))") or []
+                nodes = cli.run_code(_SNAPSHOT_JS) or []
             except Exception as e:
                 safe = safe_exc(e)
                 audit.action("snapshot", ok=False, error=scrub(str(safe)))

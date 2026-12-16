@@ -76,6 +76,51 @@ class TriageRunTest(unittest.TestCase):
         self.assertEqual(merged["stillUndetermined"], ["CASE-02"])
 
 
+class NodeErrorShapeTest(unittest.TestCase):
+    """Node 执行器旧结果把 cases[].error 写成裸字符串 → triage 曾 AttributeError。"""
+
+    def test_string_error_is_tolerated_and_classified(self):
+        doc = triage_run({"runId": "R2", "cases": [
+            {"id": "CASE-01", "title": "URL 断言失败", "status": "failed",
+             "error": "Error: \x1b[2mexpect(\x1b[22mpage\x1b[2m).\x1b[22mtoHaveURL\x1b[2m(\x1b[22mexpected\x1b[2m)\x1b[22m failed\n  Expected pattern: /x/"},
+        ]})
+        it = doc["items"][0]
+        self.assertEqual(it["caseId"], "CASE-01")
+        self.assertEqual(it["errorSignature"], "Error: expect(page).toHaveURL(expected) failed")
+        self.assertIn("assertion-failed", it["ruleHits"])
+
+    def test_ansi_dict_error_is_stripped_for_rules(self):
+        doc = triage_run({"runId": "R3", "cases": [
+            {"id": "CASE-02", "title": "等待超时", "status": "failed",
+             "error": {"message": "Timeout \x1b[2m5000ms\x1b[22m exceeded", "stackFirstLine": "", "signature": "s"}},
+        ]})
+        self.assertIn("timeout-no-network", doc["items"][0]["ruleHits"])
+        self.assertEqual(doc["items"][0]["errorSignature"], "s")
+
+    def test_none_or_weird_error_does_not_crash(self):
+        doc = triage_run({"runId": "R4", "cases": [
+            {"id": "CASE-03", "title": "无 error", "status": "failed"},
+            {"id": "CASE-04", "title": "数字 error", "status": "failed", "error": 7},
+        ]})
+        self.assertEqual([i["caseId"] for i in doc["items"]], ["CASE-03", "CASE-04"])
+        self.assertEqual(doc["items"][0]["errorSignature"], "")
+
+
+class ApplyNestedDecisionTest(unittest.TestCase):
+    """旧输入把业务字段包在 payload.payload 里落盘的决策也要能合并（兼容已写好的记录）。"""
+
+    def test_nested_payload_is_merged(self):
+        doc = triage_run({"runId": "R9", "cases": [
+            {"id": "CASE-01", "title": "x", "status": "failed", "error": {"message": "boom"}}]})
+        decisions = [{"kind": "triage", "decisionId": "triage-CASE-01-abcd", "rationale": "r",
+                      "payload": {"payload": {"caseId": "CASE-01", "class": "C", "action": "重跑",
+                                              "runId": "R9"}, "runId": "R9"}}]
+        merged = apply_decisions(doc, decisions)
+        self.assertEqual(merged["items"][0]["class"], "C")
+        self.assertEqual(merged["items"][0]["action"], "重跑")
+        self.assertEqual(merged["stillUndetermined"], [])
+
+
 class DecideTest(unittest.TestCase):
     def setUp(self):
         self.tmp = tempfile.TemporaryDirectory()

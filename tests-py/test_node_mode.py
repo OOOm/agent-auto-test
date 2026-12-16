@@ -88,6 +88,36 @@ class GenNodeTest(unittest.TestCase):
             self.assertIn('language: "js"', caught.exception.fix)
 
 
+class NodeTraceArtifactsTest(unittest.TestCase):
+    """Node 执行器的 trace.zip 要挂回 cases[].artifacts.trace（报告 trace 列 + 闸门证据）。"""
+
+    def test_failed_node_case_gets_trace_artifact(self):
+        import json
+        import tempfile
+        from unittest import mock
+        from aatpy.core import node_runner
+        with tempfile.TemporaryDirectory() as d:
+            root = Path(d)
+            (root / "tests").mkdir()
+            run_dir = root / ".aat" / "runs" / "R-TRACE"
+            report = {"suites": [{"specs": [{
+                "title": "CASE-01 查询", "tests": [{"results": [
+                    {"status": "failed", "duration": 10, "error": {"message": "boom"}}]}]}]}]}
+
+            def fake(cmd, **kw):
+                t = run_dir / "test-results" / "spec-CASE-01-query" / "trace.zip"
+                t.parent.mkdir(parents=True, exist_ok=True)
+                t.write_bytes(b"zip")
+                return mock.Mock(returncode=1, stdout=json.dumps(report), stderr="")
+
+            with mock.patch.object(node_runner.subprocess, "run", side_effect=fake):
+                res, code = node_runner.run_node(root, run_dir, {})
+            self.assertEqual(code, 1)
+            trace = res["cases"][0]["artifacts"]["trace"]
+            self.assertFalse(Path(trace).is_absolute(), trace)
+            self.assertTrue(trace.endswith("spec-CASE-01-query/trace.zip"), trace)
+
+
 class ReportMapTest(unittest.TestCase):
     REPORT = {"suites": [{"specs": [
         {"title": "CASE-01 登录页", "tests": [{"results": [{"status": "passed", "duration": 120}]}]},
@@ -101,8 +131,23 @@ class ReportMapTest(unittest.TestCase):
         self.assertEqual([c["id"] for c in cases], ["CASE-01", "CASE-02", "未命名的用例"])
         self.assertEqual(cases[0]["status"], "passed")
         self.assertEqual(cases[1]["status"], "failed")
-        self.assertEqual(cases[1]["error"], "boom")
+        # docs/03：cases[].error 是 {message, stackFirstLine, signature}（不是裸字符串）
+        self.assertEqual(cases[1]["error"], {"message": "boom", "stackFirstLine": "boom",
+                                             "signature": "boom"})
         self.assertEqual(cases[2]["status"], "skipped")
+
+    def test_error_strips_ansi_and_normalizes_signature(self):
+        """Node 的 error.message 带 ANSI 颜色码；不洗掉 triage 的断言规则匹配不上。"""
+        raw = "\x1b[2mexpect(\x1b[22mpage\x1b[2m).\x1b[22mtoHaveURL failed\n  Expected pattern: /x/"
+        err = _cases_from_report({"suites": [{"specs": [{"title": "CASE-03 查询", "tests": [
+            {"results": [{"status": "failed", "error": {"message": raw}}]}]}]}]})[0]["error"]
+        self.assertEqual(err["message"], "expect(page).toHaveURL failed")
+        self.assertEqual(err["stackFirstLine"], "expect(page).toHaveURL failed")
+        self.assertEqual(err["signature"], "expect(page).toHaveURL failed")
+        import re as _re
+        numbered = _cases_from_report({"suites": [{"specs": [{"title": "CASE-04 等待", "tests": [
+            {"results": [{"status": "failed", "error": {"message": "Timeout 5000ms exceeded"}}]}]}]}]})[0]["error"]
+        self.assertEqual(numbered["signature"], _re.sub(r"\d+", "N", "Timeout 5000ms exceeded"))
 
     def test_empty_report(self):
         self.assertEqual(_cases_from_report({}), [])

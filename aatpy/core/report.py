@@ -154,9 +154,12 @@ def check(run: dict, triage: dict | None, plan: dict | None, report_text: str) -
     if custom_unreviewed:
         problems.append(f"custom 断言未人审：{', '.join(c['id'] for c in custom_unreviewed)}")
 
-    # 失败用例必须有证据：不看 evidence.enabled，关掉采集也不能让闸门放行
-    no_shots = [c for c in failed if not (c.get("artifacts") or {}).get("shots")]
-    if no_shots:
+    # 失败用例必须有证据：截图或 trace 至少要有一样；不看 evidence.enabled，
+    # 关掉采集也不能让闸门放行（skill 口径：证据 = 截图 / 事件流 / trace）。
+    no_evidence = [c for c in failed
+                   if not (c.get("artifacts") or {}).get("shots")
+                   and not (c.get("artifacts") or {}).get("trace")]
+    if no_evidence:
         tail = "" if run.get("evidence", {}).get("enabled") else "（本轮 evidence.enabled=false，完全没采证据）"
-        problems.append(f"有失败用例没有截图：{', '.join(c['id'] for c in no_shots)}（必须给证据）{tail}")
+        problems.append(f"有失败用例没有证据（截图/trace 至少要有一样）：{', '.join(c['id'] for c in no_evidence)}（必须给证据）{tail}")
     return problems

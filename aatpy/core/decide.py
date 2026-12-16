@@ -49,6 +49,15 @@ def write_decision(root: Path, kind: str, payload: dict, rationale: str, evidenc
             payload["runId"] = run_id
         if payload.get("payload") and isinstance(payload["payload"], dict) and not payload["payload"].get("runId"):
             payload["payload"]["runId"] = run_id
+        eff = payload["payload"] if isinstance(payload.get("payload"), dict) else payload
+        if not str(eff.get("caseId") or "").strip():
+            raise DecideError("triage 决策缺 caseId（要定性哪条用例？）", code="usage.bad-decision",
+                              fix='把 caseId/class/action 写在 --file JSON 的顶层（不是再包一层）：'
+                                  ' {"caseId":"CASE-01","class":"C","action":"…"}')
+        if str(eff.get("class") or "") not in ("A", "B", "C", "未定性"):
+            raise DecideError(f"triage 的 class 只能是 A/B/C/未定性（收到：{eff.get('class')!r}）",
+                              code="usage.bad-decision",
+                              fix="class 写 A（用例/锚点）、B（断言/产品）、C（环境）或 未定性（先挂起问人）")
 
     for e in evidence:
         if not isinstance(e, str) or Path(e).is_absolute():

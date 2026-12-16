@@ -1,0 +1,70 @@
+# 12 · 用户案例复盘：vclmop 查询类冒烟（2026-12-16）
+
+> 来源：用户导出的独立会话 `sessions/20261216-110037-vclmop查询冒烟`（zip：`20261216-110037-vclmop查询冒烟.zip`，
+> 含 `测试过程复盘.md`、`.aat/`、`test-report/`、生成物与 `.playwright-cli/` 日志）。
+> 本文件是复盘与 v0.9.3 处置记录；不改用户会话产物。
+
+## 任务与结果
+
+| 项 | 内容 |
+|---|---|
+| 目标 | 在测试环境 `http://test-vclmop-www.dev.veh` 用账号 `010400` 重跑 Excel 中 8 条查询类冒烟 |
+| 边界 | 独立会话、后台 headless、只读不写业务数据；不测其余 80 条菜单 / 写入类 / 验证点 sheet / 数据正确性 / 分页 |
+| 结果 | 8 条全红（0 通过 / 8 失败），两轮全量耗时约 **6.6 min / 6.3 min** |
+| 真因 | 不是页面功能失败：执行器的新浏览器上下文**没有登录态**（落在 `#/login`）；随后 `triage` / `pipeline` / `triage --apply` 又因 `AttributeError` 崩，归因只能手工构造 `.aat/triage.json` 才能过报告闸门 |
+
+## 一、问题清单（现象 → 根因 → v0.9.3 处置）
+
+| # | 现象（证据） | 根因 | v0.9.3 处置 |
+|---|---|---|---|
+| 1 | `aatpy pipeline --check`、`aatpy triage`、`aatpy triage --apply` 都报 `internal.unexpected: AttributeError: 'str' object has no attribute 'get'`（日志 run `20261216-110838-371f` / `112400-62d3` / `112643-68fb`） | Node 执行器把 `cases[].error` 写成**裸字符串**（还带 ANSI 颜色码），`docs/03` 的契约是 `{message, stackFirstLine, signature}`；`triage_run()` 按 dict 调 `err.get()` → `str.get` 崩。**ANSI 是独立缺陷**：15 条 `toHaveURL/toContainText` error 带 `\x1b[22m` 色码，不洗掉时断言规则一条都命中不了 | `node_runner._cases_from_report` 归一为 dict（去 ANSI、`signature` 数字归一）；`triage_run` 兼容旧结果的字符串 error；`classify` 先 strip ANSI。旧 `.aat/runs/*/results.json` 不重跑也能 triage |
+| 2 | `.aat/decisions/*` 里 `scope`/`triage` 记录的 payload 是**嵌套的** `payload.payload`；8 条 triage 决策落盘后 `apply` 仍“未定性”；第一次 8 条决策因 PowerShell 写出的 UTF-8 **BOM** 全部 `usage.bad-json` | `decide --file` 用 `utf-8` 读文件（BOM 直接抛）；输入文件照 decision 记录形状写了 `{payload:{...}, rationale, evidence}`，被整个当 payload 本体 → 落盘的 payload 没有 `caseId`/`class` | 读文件改 `utf-8-sig`；`decide` 自动解包 decision 记录形状（payload + rationale + evidence）；`apply_decisions` 兼容历史嵌套记录；triage 决策缺 `caseId` 或 `class∉{A,B,C,未定性}` → `usage.bad-decision`，不再静默写废决策 |
+| 3 | `aatpy do snapshot` 报 `env.do-failed: 动作失败：### Error / SyntaxError: Unexpected token ')'`，只能改用 `do shot` + `recon` | `do.py` 里 snapshot 的 run-code JS **多了一个右括号**（12 个 `(` / 13 个 `)`） | 修正括号并抽成模块常量 `_SNAPSHOT_JS`；回归测试用 Node 做 JS 语法解析（无 node 时 skip） |
+| 4 | `login` 保存的 `auth-state.json` 里 `cookies=[]`、`localStorage=userInfo,vmp_version`、**`sessionStorage` 永远为空**（源码注释声称会补抓）；`run` 的 8 条全落在 `#/login`；`recon --auth-state` 新会话也进不了登录态 | `CliDriver.save_state()` 的 sessionStorage dump 是 run-code 的 JS：它跑在 **CLI 的 Node vm 上下文**里（只暴露 `page`），直接引用 `location`/`sessionStorage` → `ReferenceError` 被 `try/catch` 吞掉 → 返回 `{}` → `extra.get("session")` 空 → 静默不合并 | dump 改到 `page.evaluate(() => ...)` 的**页面上下文**里读 origin + sessionStorage，再合并回 auth-state.json。已用真 `@playwright/cli` 0.1.26 + Chrome 本地复现：旧 JS 返回 `"{}"`，新 JS 返回 `{origin, session:[…]}` |
+| 5 | `recon --url … --auth-state auth-state.json --session check1/freshcheck` 报 `env.cli-failed: auth-state 注入失败（addInitScript 步骤）：CLI 报错，原文已隐去…`；已登录会话（`--session login`）同样注入却成功 | **未定位**：CLI 原始报错按 R4 安全口径被隐去；本地真 CLI 复现同一段 addInitScript JS 可以成功，说明是当时环境相关的瞬时/CLI 内部失败（机制上 CLI 的 run-code 会对 daemon 进程级 unhandledRejection 敏感，但无实据证明本次就是它） | 未改（没有证据不乱改；重试只算防御，没证实前不写成已修）。修复 #4 后 auth-state 会带上 sessionStorage，建议真机复跑时再观察 |
+| 6 | 首轮 `report --check` 拒：`有失败用例没有截图：CASE-01（必须给证据）`；但 CASE-01 有 `test-results/…/trace.zip`（15 KB）。报告「证据」表的 trace 列对 Node 轮次也全是 `—` | ① `node_runner` 只挂 `shots`，从不把 `test-results/**/trace.zip` 挂回 `cases[].artifacts.trace`（pytest 路径有 `collect_traces`，Node 路径没有）；② `report --check` 的失败用例证据闸门**只认截图**，与 skill 口径「证据 = 截图 / 事件流 / trace」不一致 | Node 路径也 `collect_traces` 并按项目根相对路径挂 `artifacts.trace`；闸门改为「截图或 trace 至少要有一样」（`evidence.enabled=false` 仍拒）。报告 trace 列从此有链接 |
+| 7 | `recon` 探 `pendingCase` 得到 0 锚点，写了一张 `stats={nodes:0,anchors:0}` 的事实卡；但 2.4 秒后截的图里整页已渲染（菜单/表单都在） | CLI 路径 `navigate` 后**立即** `run_code(COLLECT_JS)`，SPA 路由刚跳转时 DOM 还没渲染完 → 静默落 0 锚点卡 | collect 结果为空时短轮询重试（最多 3 次 × 1 s）；仍为空就认 0（不编锚点）。fake CLI 加 `nodes_sequence` 模拟慢首屏并加回归测试 |
+| 8 | 案例里 39 条 `execute_command` 的 `exitCode` **全是 0**，但 audit 记录有 exit 1/2/3/4（如 `plan lint` 1、`auth-state-missing` 3、验证码 4、`triage` 1） | Windows `aatpy.cmd` 模板在 `if (...)` 括号块里写 `exit /b %errorlevel%`：块内的 `%errorlevel%` 在**解析期**就展开（恒为 0），把 aatpy 的退出码吞了 → SKILL 的「exit 3 / exit 4 停下问人」在 Windows 失效 | `LAUNCHER_CMD`（`install.py`）与离线包 `AATPY_CMD`（`build-offline-bundle.py`）两块模板都改成**块内 `goto <label>`、块外 `exit /b %errorlevel%`**；加防回退测试（`%errorlevel%` 不得再出现在缩进块里）。**真机复核待做**（本轮无 Windows 环境） |
+
+## 二、为什么 8 条全红（证据链）
+
+- 两轮 `.aat/runs/*/results.json`：8 条 `failed`，7 条 URL 收到 `http://test-vclmop-www.dev.veh/#/login`，CASE-05 到达 `#/handWork` 但正文无“手工立案”；`test-results/*/error-context.md` 的页面快照是登录页；CASE-05 的 trace 末帧也是 Login（并入登录态失败，不是独立渲染 bug）。
+- 生成物 `support/auth.ts` 里的 `context.addInitScript` **执行了**（trace `test.trace` 有 “Add init script”），注入参数里有完整的 `localStorage.userInfo`（含 accessToken），但同页 console 仍是 `OriToken: undefined` 并挂载 `<Login>`；已登录 CLI 会话的 console 是 `OriToken: Bearer eyJ…`（`.playwright-cli/console-…03-08-21-784Z.log:1`）。→ 缺的不是 localStorage，而是**会话态**（最可能 sessionStorage）。
+- 同一个 CLI 会话里连续 `goto`（`--session login`）能保持登录；换一个新 context（Node 执行器）或新 CLI 会话就回到登录页 —— 与「sessionStorage 没有被保存」一致（Playwright storageState 只带 cookies + localStorage）。但案例里没有 sessionStorage 的转储，**严格说这是高置信推断，需真机复跑确认**。
+- 因此修复 #4 是「登录态交接」的关键修复；**仍需在能访问 `test-vclmop-www.dev.veh` 的机器上真机复跑 8 条**确认（本机网络不通，不能虚构已验证）。
+
+## 三、观察到但本轮不改的点
+
+- **每个失败用例约 36–42 s**：其中 teardown 约 27 s（`Tearing down "context" exceeded the test timeout of 30000ms`），两轮合计浪费约 13 min。本地用同 config + `support/auth.ts` 的 context override + trace retain-on-failure 跑 1 条失败只 8.5 s，不重现 → 偏站点/环境层，`aatpy` 侧没有可直接改的代码点；建议另立需求：`run` 开跑前做登录态预检（落到登录页就 fail fast）。
+- **`report --check` 在 `triage --apply` 崩后拒绝出报告**：设计内（没有归因不给过），修好 #1/#2 后无需手工补 `.aat/triage.json`。
+- **`decide` 的输入格式误解**：文档已补“输入就是 payload 本体；也接受 decision 记录形状的包装”两说（见 [`docs/02-CLI-CONTRACT.md`](02-CLI-CONTRACT.md)）。
+
+## 四、待办（另一用户 v0.8.0 反馈，本轮只记录、不修）
+
+> 来源：另一用户用 **v0.8.0** 做冒烟后的反馈（聊天截图 + Excel 例子）。
+> 他提到「报告里有些截图的时机不对，基本都是空白」，并说自己本地改了一版 0.8.1（他自述改了什么：
+> 两个证据模板 `shot()` 截图前等 load + iframe ready、3 秒超时兜底；`config` 加 `evidence` 段；
+> `run`/`node_runner` 透传 `AAT_SHOT_*`；同步文档等）。**那是他本地自己的修复，与本仓库 main 无关**，
+> 不当作本仓库已修，也不作为必须照搬的方案；他发来的 zip / 发版说明 / 复测报告也是他本地产物。
+> 本仓库 main 这边只记「另一用户看到了截图时机不对」这个反馈：v0.9.2 的 `shot()` 无任何等待
+> （`grep AAT_SHOT|iframe|networkidle aatpy` 只有 `AAT_SHOTS_DIR`），本案例 CASE-05「断言前」截图同样空白。
+> **本轮不修。**
+
+- **T1 截图时机偏早 / 空白**：报告里部分截图为空白（另一用户 v0.8.0 反馈 + 本案例 CASE-05 同症状）。
+  待办（方案未定，等排期）：`shot()` 截图前等待页面就绪（等什么、等多久我们自己定；总预算可配、超时兜底不打断用例）。
+- **T2 失败截图盲区**：`goto` 抛错时 `shot()` 还没执行 → 失败用例无截图（修 #6 后已有 trace 可当证据，
+  但仍值得在失败路径兜底截图，或给闸门补事件流证据）。
+- **T3 Excel 冒烟话术**（非工具 bug，写给用例作者）：另一用户的示例把「步骤」写成 1) 登录；2) 点一级菜单「车险」；
+  3) 点二级菜单「报价单查询」；4) 查看列表首屏；「预期」写成可观察判据（如“页面出现「查询」按钮与报价单列表表头
+  （报价单号/投保人/保费/状态…），且列表有数据（或明确允许为空但表头存在）”）；并写明条件分支/豁免
+  （“如果没有可『继续支付』的数据忽略，没数据不代表错误”）。可作为写 plan / Excel 用例的参考。
+
+## 五、v0.9.3 验证范围
+
+- 新增回归测试覆盖：Node error 形状/ANSI、旧字符串 error triage、`triage --apply` 兼容嵌套 payload、
+  `decide` 的 BOM/包装/校验、`do snapshot` JS 语法、`save_state` 的 sessionStorage 页面上下文读取、
+  Node trace 挂回 + 闸门接受 trace、recon 0 锚点重试、Windows 启动器退出码模板。
+- 本地用真 `@playwright/cli` 0.1.26 + Chrome（系统 Chrome）复现并验证了 #3、#4 的真实 CLI 行为；#8 仅静态/模板验证（无 Windows 机器）。
+- **没有**在用户的测试环境真机复跑；**没有**验证修复后 8 条是否变绿 —— 这需要用户侧网络。
+
+> 最后核对：v0.9.3 · 2026-12-16 · 对应 aatpy 21 命令 / 678 测试

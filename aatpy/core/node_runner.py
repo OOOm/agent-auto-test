@@ -12,8 +12,22 @@ import time
 from pathlib import Path
 
 from aatpy.core.errors import env
+from aatpy.core.runner import collect_traces
+from aatpy.core.triage import strip_ansi
 
 CASE_RE = re.compile(r"CASE[-_]?(\d+)", re.I)
+
+
+def _error_doc(message: str) -> dict:
+    """把 Playwright 的 error.message 归一成 docs/03 的 cases[].error。
+
+    Node 执行器曾经把它写成裸字符串（带 ANSI 颜色码）：docs 说是
+    {message, stackFirstLine, signature}，triage 也按 dict 读 → 崩。
+    """
+    text = strip_ansi(message).strip()
+    first = text.splitlines()[0][:800] if text else ""
+    return {"message": first[:500], "stackFirstLine": first,
+            "signature": re.sub(r"\d+", "N", first)[:200]}
 
 
 def _cases_from_report(report: dict) -> list[dict]:
@@ -36,11 +50,11 @@ def _cases_from_report(report: dict) -> list[dict]:
                     status = "passed"
                 else:
                     status = "failed"
-                error = ""
+                error = None
                 for r in results:
                     err = r.get("error") or {}
                     if err.get("message"):
-                        error = str(err["message"]).splitlines()[0][:300]
+                        error = _error_doc(str(err["message"]))
                         break
                 out.append({
                     "id": case_id,
@@ -161,8 +175,17 @@ def run_node(root: Path, run_dir: Path, config: dict, timeout: int = 1800,
         if entries:
             c["artifacts"] = {"shots": [f".aat/runs/{run_dir.name}/shots/{e['file']}" for e in entries]}
             c["shotIndex"] = entries
-        if c.get("error"):
-            c["error"] = c["error"]
+    # trace 也要挂回 cases[].artifacts.trace：以前只有 pytest 路径收 trace，Node 的
+    # trace.zip 落在 run 目录里却没人认领 → 报告 trace 列全是 —，失败用例「没截图」
+    # 时闸门也无证据可认（案例：CASE-01 goto 抛错，没截图但有 trace）。
+    collect_traces(test_results, cases)
+    for c in cases:
+        trace = (c.get("artifacts") or {}).get("trace")
+        if trace:
+            try:
+                c["artifacts"]["trace"] = Path(trace).resolve().relative_to(root.resolve()).as_posix()
+            except ValueError:
+                pass
     summary = {
         "total": len(cases),
         "passed": sum(1 for c in cases if c["status"] == "passed"),

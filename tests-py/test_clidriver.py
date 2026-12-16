@@ -1,6 +1,9 @@
 """CLI 驱动（@playwright/cli）：不依赖 greenlet 的那条路。"""
 import json
+import shutil
+import subprocess
 import sys
+import tempfile
 import unittest
 from pathlib import Path
 from unittest import mock
@@ -293,6 +296,28 @@ class StorageStateTest(unittest.TestCase):
 class SessionStorageTest(unittest.TestCase):
     """Playwright 的 storageState 不含 sessionStorage——这正是"登录态复用过不去"的常见原因。"""
 
+    def _save_state_dump_js(self):
+        """跑一次 save_state（state-save 走桩），返回喂给 run_code 的 dump JS。"""
+        with tempfile.TemporaryDirectory() as d:
+            p = Path(d) / "auth.json"
+            drv = CliDriver(["fake"])
+            seen = {}
+
+            def fake_run(*args, **kw):
+                if args and args[0] == "state-save":
+                    Path(args[1]).write_text(json.dumps({"cookies": [], "origins": []}),
+                                             encoding="utf-8")
+                return ""
+
+            def fake_run_code(js, **kw):
+                seen["js"] = js
+                return {"origin": "http://h", "session": [{"name": "token", "value": "t"}]}
+
+            with mock.patch.object(drv, "_run", side_effect=fake_run), \
+                 mock.patch.object(drv, "run_code", side_effect=fake_run_code):
+                drv.save_state(p)
+            return seen["js"]
+
     def test_save_state_merges_session_storage(self):
         import json
         import tempfile
@@ -314,6 +339,69 @@ class SessionStorageTest(unittest.TestCase):
             saved = json.loads(p.read_text(encoding="utf-8"))
             self.assertEqual(saved["origins"][0]["sessionStorage"], [{"name": "token", "value": "t"}])
             self.assertEqual(saved["origins"][0]["localStorage"][0]["name"], "userInfo")
+
+    def test_save_state_dump_reads_session_storage_in_page_context(self):
+        """回归：dump JS 必须在 page.evaluate 的页面上下文里读 location/sessionStorage。
+
+        run-code 的 JS 跑在 CLI 的 Node vm 里，只暴露 `page`；旧写法直接引用
+        location/sessionStorage，ReferenceError 被自己的 catch 吞掉 → 永远返回 "{}"。
+        原用例用 mock 的 canned 返回值，抓不到这个 bug；这里直接检查喂给 CLI 的 JS。
+        """
+        js = self._save_state_dump_js()
+        self.assertIn("page.evaluate(", js, "必须在页面上下文读 storage")
+        node_ctx, _, page_ctx = js.partition("page.evaluate(")
+        self.assertNotIn("location", node_ctx, "Node 上下文没有 location，不得直接引用")
+        self.assertNotIn("sessionStorage", node_ctx, "Node 上下文没有 sessionStorage，不得直接引用")
+        self.assertIn("location.origin", page_ctx)
+        self.assertIn("Object.entries(sessionStorage)", page_ctx)
+
+    @unittest.skipUnless(shutil.which("node"), "需要 node 才能做 run-code 的 vm 语义验证")
+    def test_save_state_dump_js_works_in_node_vm_context(self):
+        """在只暴露 `page` 的 Node vm 里真跑 dump JS（复刻 run-code 语义）。
+
+        page.evaluate 像真实浏览器一样把回调序列化后在“页面上下文”执行；旧 JS 在
+        Node 上下文引用 location/sessionStorage → ReferenceError → "{}"。这里断言
+        真读到 origin + session，旧实现必挂。
+        """
+        js = self._save_state_dump_js()
+        harness = "\n".join([
+            'const vm = require("node:vm");',
+            'const fs = require("node:fs");',
+            'const dump = fs.readFileSync(0, "utf8");',
+            'const page = {',
+            '  evaluate: async (fn) => {',
+            '    const pageCtx = vm.createContext({',
+            '      location: { origin: "http://h" },',
+            '      sessionStorage: { token: "t", role: "admin" },',
+            '    });',
+            '    const pageFn = vm.runInContext("(" + fn.toString() + ")", pageCtx);',
+            '    return await pageFn();',
+            '  },',
+            '};',
+            '(async () => {',
+            '  const runner = vm.runInContext("(" + dump + ")", vm.createContext({ page }));',
+            '  process.stdout.write(JSON.stringify(await runner(page)));',
+            '})().catch((e) => { console.error(String(e)); process.exit(1); });',
+        ])
+        proc = subprocess.run(["node", "-e", harness], input=js, capture_output=True,
+                              text=True, timeout=30)
+        self.assertEqual(proc.returncode, 0, proc.stderr)
+        extra = json.loads(proc.stdout)
+        self.assertIsInstance(extra, dict, "dump JS 要返回对象，不能是字符串")
+        self.assertEqual(extra.get("origin"), "http://h")
+        self.assertEqual(extra.get("session"), [{"name": "token", "value": "t"},
+                                                 {"name": "role", "value": "admin"}])
+
+        # 负对照：旧写法（Node 上下文直接读）在同一 harness 里确实只得到 "{}"，
+        # 证明这个语义测试能抓住这次回归。
+        old = ("async page => { const out = {};"
+               " try { out.origin = location.origin;"
+               " out.session = Object.entries(sessionStorage).map(([name, value]) => ({name, value})); }"
+               " catch { } return JSON.stringify(out); }")
+        old_proc = subprocess.run(["node", "-e", harness], input=old, capture_output=True,
+                                  text=True, timeout=30)
+        self.assertEqual(old_proc.returncode, 0, old_proc.stderr)
+        self.assertEqual(json.loads(old_proc.stdout), "{}")
 
     def test_apply_uses_init_script_for_session_storage(self):
         import json

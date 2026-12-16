@@ -12,6 +12,7 @@
   `env.auth-state-bad`（exit 3）；flag/config 语法错误在 browser.session 之前拦下。
 """
 import json
+import time
 from pathlib import Path
 
 from aatpy.core.anchors import COLLECT_JS, dedupe, page_name_from_url, page_slug, to_anchor
@@ -306,8 +307,16 @@ def _recon_cli(root: Path, url: str, page_name: str, browser_cfg: dict, *, heade
         audit.action("open" if opened else "goto", target=shown_url, opened=opened)
 
     try:
-        nodes = cli.run_code(
-            f"async page => {{ return JSON.stringify(await page.evaluate({COLLECT_JS})); }}") or []
+        collect_js = f"async page => {{ return JSON.stringify(await page.evaluate({COLLECT_JS})); }}"
+        nodes = cli.run_code(collect_js) or []
+        # 慢首屏：SPA 路由刚跳转时 DOM 还没渲染完，立即 collect 会拿到 0 节点，静默写出
+        # 一张 0 锚点的事实卡（案例：pendingCase 的截图已渲染、facts 却是 0 锚点）。
+        # 短轮询重试几次再认账；真的要不到就是 0 锚点（不编锚点）。
+        for _ in range(3):
+            if nodes:
+                break
+            time.sleep(1.0)
+            nodes = cli.run_code(collect_js) or []
         title = cli.run_code("async page => await page.title()") or ""
     except (CliError, AatError) as e:
         raise cli_error("collect", e, target=shown_url) from None

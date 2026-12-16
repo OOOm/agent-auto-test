@@ -335,29 +335,35 @@ rem 安装时写入的模式文件：决定解释器与随包 Node 依赖
 if exist "%~dp0aatpy-mode.cmd" call "%~dp0aatpy-mode.cmd"
 
 rem 每个候选解释器都先"试跑"一次：被应用控制拦的 exe 会直接失败（4551），跳过它
+rem 注意：不要在 if (...) 块里写 `exit /b %errorlevel%` —— 块里的 %errorlevel% 在解析时
+rem 就展开（恒为 0），会把 aatpy 的退出码吞掉。这里用 goto 跳出块，块外用 %errorlevel%。
 if defined AATPY_DEPS (
   set "PYTHONPATH=%~dp0;%AATPY_DEPS%;%PYTHONPATH%"
   python -c "import sys" >nul 2>nul
-  if not errorlevel 1 (
-    python -m aatpy %*
-    exit /b %errorlevel%
-  )
+  if not errorlevel 1 goto aatpy_run_deps
 )
 if defined AATPY_PY (
   "%AATPY_PY%" -c "import sys" >nul 2>nul
-  if not errorlevel 1 (
-    "%AATPY_PY%" -m aatpy %*
-    exit /b %errorlevel%
-  )
+  if not errorlevel 1 goto aatpy_run_py
 )
 if exist "%~dp0.venv\\Scripts\\python.exe" (
   "%~dp0.venv\\Scripts\\python.exe" -c "import sys" >nul 2>nul
-  if not errorlevel 1 (
-    "%~dp0.venv\\Scripts\\python.exe" -m aatpy %*
-    exit /b %errorlevel%
-  )
+  if not errorlevel 1 goto aatpy_run_venv
 )
 python -m aatpy %*
+exit /b %errorlevel%
+
+:aatpy_run_deps
+python -m aatpy %*
+exit /b %errorlevel%
+
+:aatpy_run_py
+"%AATPY_PY%" -m aatpy %*
+exit /b %errorlevel%
+
+:aatpy_run_venv
+"%~dp0.venv\\Scripts\\python.exe" -m aatpy %*
+exit /b %errorlevel%
 """
 
 

@@ -7,8 +7,8 @@
 命令负责：登录与会话 · 探查 · 渲染用例 · 执行 · 归因初判 · 出报告 · 记日志
 ```
 
-- 当前版本 **v0.9.2**（`python3 -m aatpy version`），变更见 [`CHANGELOG.md`](CHANGELOG.md)
-- 唯一实现是 **`aatpy/`**（Python 3.10+）；21 个命令全部已实现，662 项 unittest 全绿，26 个测试文件
+- 当前版本 **v0.9.3**（`python3 -m aatpy version`），变更见 [`CHANGELOG.md`](CHANGELOG.md)
+- 唯一实现是 **`aatpy/`**（Python 3.10+）；21 个命令全部已实现，678 项 unittest 全绿，26 个测试文件
 - 第一次用看 [`docs/09-USAGE.md`](docs/09-USAGE.md)；要改工具看 [`docs/08-IMPLEMENTATION.md`](docs/08-IMPLEMENTATION.md)
 
 ## 是什么
@@ -76,7 +76,7 @@ python3 -m aatpy pipeline --check    # gen → verify → run → [triage] → r
 自检：
 
 ```bash
-python3 tools/check.py           # 语法编译 + 全部 unittest（662 项）
+python3 tools/check.py           # 语法编译 + 全部 unittest（678 项）
 python3 tools/check_docs.py      # 文档编号/链接/过时说法 + 漂移检查（命令/参数/词表/事件/SKILL/版本）
 python3 tools/check_drift.py     # 只跑漂移检查（代码 vs 契约文档/README/SKILL）
 python3 tools/check_install.py   # 离线包自检（无 dist/ 时跳过）
@@ -142,8 +142,8 @@ agent-auto-test/
 │   │                         anchors/clidriver/browser_session/setup_refs/triage…
 │   ├── ingest/               xlsx/docx 零依赖解析（zip + XML）
 │   └── templates/            evidence.py / evidence.ts（拷进项目的证据层模板）
-├── tests-py/                 26 个测试文件、662 项 unittest（离线可跑，不需要浏览器）
-├── docs/                     00–11 文档（本文末有地图）
+├── tests-py/                 26 个测试文件、678 项 unittest（离线可跑，不需要浏览器）
+├── docs/                     00–12 文档（本文末有地图）
 ├── scaffold/                 可跑的测试工程样例（demo 站点）
 ├── tools/                    check.py · check_docs.py · check_drift.py · check_labels.py · build_doc.py …
 ├── test/fixtures/svn-repo/   真实样例：Excel 用例表 + Word 手册
@@ -196,7 +196,8 @@ agent-auto-test/
 | [`docs/09-USAGE.md`](docs/09-USAGE.md) | 使用说明：登录/验证码、会话、弹窗、怎么说、会拿到什么 |
 | [`docs/10-PARALLEL.md`](docs/10-PARALLEL.md) | 工作目录会话 vs 浏览器会话；多会话并行 |
 | [`docs/11-FIELD-FEEDBACK.md`](docs/11-FIELD-FEEDBACK.md) | 公司机实测反馈与处置状态（v0.9.2 更新） |
+| [`docs/12-VCLMOP-SMOKE-CASE.md`](docs/12-VCLMOP-SMOKE-CASE.md) | 用户案例复盘：vclmop 查询类冒烟 8 条全红（2026-12-16，v0.9.3） |
 | [`CHANGELOG.md`](CHANGELOG.md) | 版本变更（历史与新栈相关的记录都在这里） |
 | [`DELIVERY-PROFILE.md`](DELIVERY-PROFILE.md) | 交付/CI 事实与规则 |
 
-> 最后核对：v0.9.2 · 2026-12-15 · 对应 aatpy 21 命令 / 662 测试
+> 最后核对：v0.9.3 · 2026-12-16 · 对应 aatpy 21 命令 / 678 测试

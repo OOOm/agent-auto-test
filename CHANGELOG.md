@@ -2,6 +2,52 @@
 
 本项目按 [SemVer](https://semver.org/lang/zh-CN/) 打 tag：`0.x` 阶段 **次版本号**用于新能力，**修订号**用于修 bug。
 
+## v0.9.3（2026-12-16）· vclmop 查询冒烟案例的工具缺陷修复
+
+来源：用户导出的 `20261216-110037-vclmop查询冒烟` 会话（复盘见 [`docs/12-VCLMOP-SMOKE-CASE.md`](docs/12-VCLMOP-SMOKE-CASE.md)）。
+8 条查询类冒烟两轮全红（0/8），主因是登录态交接与归因/报告链路的工具缺陷，不是页面功能失败。
+
+- **Node 执行器 `cases[].error` 回归契约**：`_cases_from_report` 之前写裸字符串（带 ANSI），
+  `triage` 按 dict 读 → `AttributeError: 'str' object has no attribute 'get'`
+  （`pipeline --check` / `triage` / `triage --apply` 全崩）。现在归一为
+  `{message, stackFirstLine, signature}`（去 ANSI、`signature` 数字归一）；`triage_run` 兼容旧
+  results 的字符串 error；`classify` 先 strip ANSI（不洗色码断言规则 0 命中）。旧 results 不重跑也能 triage。
+- **`save_state` 的 sessionStorage 真的能抓到了**：原 dump JS 跑在 CLI `run-code` 的 Node vm
+  上下文里（只暴露 `page`），直接引用 `location`/`sessionStorage` → ReferenceError 被
+  `try/catch` 吞掉 → 恒返回 `{}` → auth-state.json 永远没有 sessionStorage →
+  Node 执行器的新 context 落 `#/login`。改成 `page.evaluate(...)` 在页面上下文读
+  origin + sessionStorage。已用真 `@playwright/cli` 0.1.26 + Chrome 本地复现验证。
+- **`do snapshot` 恢复可用**：run-code JS 多一个 `)` → `SyntaxError: Unexpected token ')'`；
+  修正并抽 `_SNAPSHOT_JS` 常量（回归测试用 Node 做 JS 语法解析，无 node skip）。
+- **`decide --file` 容错**：按 `utf-8-sig` 读（PowerShell 的 UTF-8 BOM 不再 `usage.bad-json`）；
+  接受 decision 记录形状 `{schemaVersion, payload:{...}, rationale, evidence}`（自动解包）；
+  triage 决策缺 `caseId` 或 `class∉{A,B,C,未定性}` → `usage.bad-decision`；`triage --apply` 兼容历史
+  嵌套 payload 的决策记录。
+- **失败用例证据：Node trace 挂回 + 闸门认 trace**：Node 执行器也 `collect_traces` 把
+  `test-results/**/trace.zip` 挂到 `cases[].artifacts.trace`（报告 trace 列不再全是 `—`）；
+  `report --check` 的失败证据闸门从「必须有截图」改为「截图或 trace 至少要有一样」
+  （与 skill「证据 = 截图/事件流/trace」口径一致；`evidence.enabled=false` 仍拒）。
+- **`recon` 慢首屏 0 锚点**：CLI 路径 collect 为空时短轮询重试（最多 3 次 × 1s），不再静默落
+  `stats={nodes:0,anchors:0}` 事实卡；fake CLI 加 `nodes_sequence` 支持慢首屏用例。
+- **Windows 启动器丢退出码**：`if (...)` 块里的 `exit /b %errorlevel%` 解析期展开恒 0
+  （案例里 39 条命令 exitCode 全 0、audit 却有 1/2/3/4）。`install.py` 的 `LAUNCHER_CMD` 与
+  `build-offline-bundle.py` 的 `AATPY_CMD` 都改成块内 `goto` + 块外 `exit /b %errorlevel%`；
+  加模板防回退测试（真机复核待做）。
+- **docs**：新增 `docs/12-VCLMOP-SMOKE-CASE.md`（问题清单/根因/证据/待办）；docs/01 闸门口径、
+  docs/02 decide 输入契约、docs/03 `cases[].error` 形状与 Node trace、README 文档地图、
+  版本页脚、设计文档 HTML 同步（0.9.3 / 2026-12-16）。
+
+待办（docs/12 第四节，**本轮只记录不修**）：另一用户 v0.8.0 反馈「报告里截图时机不对、基本空白」——
+`shot()` 截图前等待就绪 + `config.evidence.shotWaitMs` + `AAT_SHOT_WAIT_MS` 透传（这些不在当前 main）；
+失败路径兜底截图；Excel 冒烟话术建议。
+
+未改（见 docs/12 第三节）：`recon --auth-state` 新会话 addInitScript 失败（CLI 原始报错被安全摘要
+隐去、本机真 CLI 复现同一 JS 可成功，原因未定性，不盲目加重试）；失败用例 teardown ≈27s 的耗时
+（另立需求：run 前登录态预检，fail fast）。
+
+678 测试（26 个测试文件）。真机复跑 8 条仍需在可访问 `test-vclmop-www.dev.veh` 的机器上做，
+本机网络不通，不宣称已验证。
+
 ## v0.9.2（2026-12-16）· 原地安装不再删掉自己
 
 公司机更新 0.9.1 时踩到：把新包解压进技能目录后直接跑 `install.cmd`，
