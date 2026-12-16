@@ -123,8 +123,10 @@ def main(argv=None) -> int:
         if fix:
             print(f"修复：{fix}", file=sys.stderr)
         if flags.get("json"):
-            print(json.dumps({"error": {"code": e.code, "message": message, "fix": fix}},
-                             ensure_ascii=False))
+            # exitCode 也写进 stdout：PowerShell 等外壳可能把进程退出码吞成 0（0.9.6 实测），
+            # 调用方可以从 JSON 里拿到真实退出码，不必只靠解析 code。
+            print(json.dumps({"error": {"code": e.code, "message": message, "fix": fix},
+                              "exitCode": e.exit_code}, ensure_ascii=False))
         return e.exit_code
     except Exception as e:  # 意料外：按 internal.unexpected 收口，不让 traceback 裸奔
         code, msg = "internal.unexpected", _safe_output(f"{type(e).__name__}: {e}")
@@ -133,5 +135,6 @@ def main(argv=None) -> int:
         print(f"{code}: {msg}", file=sys.stderr)
         print("修复：这是 bug，请附上 .aat/logs/ 下的日志提 issue", file=sys.stderr)
         if flags.get("json"):
-            print(json.dumps({"error": {"code": code, "message": msg, "fix": ""}}, ensure_ascii=False))
+            print(json.dumps({"error": {"code": code, "message": msg, "fix": ""},
+                              "exitCode": EXIT["CONTENT"]}, ensure_ascii=False))
         return EXIT["CONTENT"]

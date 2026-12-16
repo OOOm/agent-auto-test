@@ -267,6 +267,14 @@ aatpy.cmd login --url <登录页> --session login \
 `run` 把这三个值透传成 `AAT_SHOT_WAIT_MS` / `AAT_SHOT_STABILIZE` / `AAT_SHOT_FULL_PAGE` 给 Python / Node 两套执行器（行为一致）。
 注意：生成物里不能出现 `wait_for_timeout` / `networkidle` / `.catch(`（`verify` 会拦）；改模板后要 `aatpy gen --force` 重新生成。
 
+**本机有 safe-delete 钩子时**（0.9.6 实测）：Playwright 的 trace 清理会被拦 → context 关闭拖到超时（`Tearing down "context" exceeded the test timeout of 30000ms` / `browserContext.close: [safe-delete] ...`，断言其实已经通过）。在 `.aat/config.json` 设：
+
+```json
+{ "runner": { "options": { "tracing": "off" } } }
+```
+
+Node 执行器会把它写进 `playwright.config.ts` 的 `trace: "off"`；**写在 config 里，`gen`/`pipeline` 不会覆盖**（手改生成物才会被下次 gen 冲掉）。实测：关 trace 后 8 条从 451 s（8 条全红）→ 43 s、8/8 全绿。
+
 ## 浏览器会话与弹窗：跨命令续用（不用手工 CLI）
 
 `do` / `login` / `recon` 默认共用命名会话 `default`（`--session <名>` 或 `.aat/config.json` 的 `browser.cliSession` 可改）。同一 `--session` 的命令接同一个浏览器；**成功与失败都不隐式关闭**，所以出错后下一步还能继续。
@@ -325,6 +333,8 @@ aatpy.cmd recon --url <登录后页面> --session login
 - `run`/`smoke` 执行期不接实时 CLI 会话：登录态经 `auth-state.json` 交接；准备步骤引用记在 `results.json.setup` 与报告「准备步骤」一节（**最近准备步骤引用**：最近一次成功 `login`（含 `--save-only`）的 `state.json`；不校验本轮 `browser.authState`；不代表本轮实际使用）
 
 > `auth-state.json` 里有登录凭据，**不要提交到版本库**。
+
+**大 auth-state（几十 KB，sessionStorage 多）**：0.9.7 起 `run-code` 的 JS 超过 6000 字符会自动写临时文件、用 `run-code --filename=` 传，不再撑爆 Windows 命令行（此前 72 KB 会 WinError 206 → 误报「找不到 CLI 命令：node」）。还可考虑：登录后 `login` 会把 `browser.authState` 写回 config，若 `recon` 注入太慢/出错，可临时加 `--auth-state` 显式指定或先用同会话 `do goto` / `do snapshot` 探查。
 
 ## 启动器选哪个解释器（顺序很重要）
 
@@ -389,6 +399,8 @@ Node 栈下 `plan` / `ingest` / `gen` / `verify` / `run` / `report` / `recon` / 
 
 打包发回来就行。
 
+**PowerShell 下退出码看着是 0？** 0.9.6 实测 `& aatpy.cmd ...` 时 `human.captcha-required`（应 4）、`env.cli-missing`（应 3）的进程退出码可能被外壳吞成 0。别信它：看 stderr 第一行 `code:`，或 `--json` 的输出（v0.9.7 起错误 JSON 带 `exitCode` 字段）——错误码 → 退出码的映射见 [`docs/02-CLI-CONTRACT.md`](02-CLI-CONTRACT.md) 错误码表。
+
 ---
 
 ## 附：如果你要自己跑（可选）
@@ -416,4 +428,4 @@ aatpy.cmd pipeline --check                :: 一条命令：gen → verify → r
 
 退出码：`0` 通过 · `1` 内容不达标 · `2` 用法错 · `3` 环境问题 · `4` 需要人工（`login` 的待验证码 `human.captcha-required` / 登录超时 `human.login-timeout`）。
 
-> 最后核对：v0.9.6 · 2026-12-16 · 对应 aatpy 21 命令 / 700 测试
+> 最后核对：v0.9.7 · 2026-12-16 · 对应 aatpy 21 命令 / 707 测试

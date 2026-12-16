@@ -2,6 +2,18 @@
 
 本项目按 [SemVer](https://semver.org/lang/zh-CN/) 打 tag：`0.x` 阶段 **次版本号**用于新能力，**修订号**用于修 bug。
 
+## v0.9.7（2026-12-16）· 0.9.6 复测反馈：大 auth-state / runId 对齐 / trace 开关 / 退出码
+
+来源：用户 0.9.6 复测截图（工具 bug 3 条 + 环境冲突 + 慢点 + 流程性卡点）。关键实证：**把 trace 设 off → 8/8 全绿、43 s**（此前 451 s、8 条全红，全是 safe-delete 拦 trace 清理导致 teardown 超时）。
+
+- **大 auth-state 不再撑爆命令行**：`CliDriver.run_code` 的 JS 超 6000 字符 → 写临时文件 + `run-code --filename=`；WinError 206 不再误报 `env.cli-missing`（找不到 node），改报 `env.cli-too-long`。
+- **runId 对齐**：`run` 的 `results.json` runId = 本次命令的审计 runId（`--no-log` 才自生成）→ `log show <runId>` 不再 `content.run-not-found`，能看事件 + results。
+- **Node 执行器的 trace 可配**：`runner.options.tracing` 对 Node 也生效（gen 写 `playwright.config.ts` 的 `use.trace`，缺省 `retain-on-failure`，可 `off` / `on` / …）；写在 config 里，gen/pipeline 不再覆盖手改。triage `teardown-timeout` 提示里带这个开关。
+- **PowerShell 退出码被吞**：`--json` 错误输出新增 `exitCode` 字段；文档写明看 stderr `code:` / `error.code` / `exitCode`。
+- docs：docs/02（错误输出/退出码说明/config tracing/env.cli-too-long/runId 对齐）、docs/09（safe-delete trace 开关、大 auth-state、PowerShell 退出码）、docs/12 §八（本轮反馈复盘）；测试 700 → 707。
+
+未验证：仅离线测试，未在真实 Windows/测试环境复跑。
+
 ## v0.9.6（2026-12-16）· 采纳另一用户 0.8.1 的截图等待开关
 
 评估了 `agent-auto-test-0.8.1-变更说明.md`（另一用户基于 0.8.0 的本地修复：截图前稳定等待）。方向与 0.9.5 一致，采纳 3 点：

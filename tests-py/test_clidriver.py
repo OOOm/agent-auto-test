@@ -30,6 +30,43 @@ class CliDriverTest(unittest.TestCase):
         with mock.patch("subprocess.run", return_value=fake_run(stdout=json.dumps("hello") + "\n")):
             self.assertEqual(d.run_code("async page => 'hello'"), "hello")
 
+    def test_large_run_code_goes_through_filename_file(self):
+        """0.9.6 实测：72 KB auth-state 的 JS 拼在 argv 里 → WinError 206 → 误报缺 node。长 JS 走文件。"""
+        d = CliDriver("fake-cli")
+        js = "async page => ({" + "x" * 7000 + "})"
+        seen = {}
+
+        def fake(cmd, **kw):
+            seen["cmd"] = cmd
+            path = next((a.split("=", 1)[1] for a in cmd if a.startswith("--filename=")), None)
+            seen["path"] = path
+            if path:
+                seen["content"] = Path(path).read_text(encoding="utf-8")
+            return fake_run(stdout=json.dumps("ok") + "\n")
+
+        with mock.patch("subprocess.run", side_effect=fake):
+            out = d.run_code(js)
+        self.assertEqual(out, "ok")
+        self.assertTrue(any(a.startswith("--filename=") for a in seen["cmd"]), "长 JS 走 --filename")
+        self.assertEqual(seen["content"], js)
+        self.assertFalse(Path(seen["path"]).exists(), "临时文件用完即删")
+
+    def test_small_run_code_still_inline(self):
+        d = CliDriver("fake-cli")
+        with mock.patch("subprocess.run", return_value=fake_run(stdout=json.dumps(1) + "\n")) as m:
+            self.assertEqual(d.run_code("async page => 1"), 1)
+        self.assertNotIn("--filename", " ".join(m.call_args[0][0]))
+
+    def test_winerror_206_maps_to_cli_too_long_not_missing_cli(self):
+        d = CliDriver("fake-cli")
+        err = FileNotFoundError("[WinError 206] 文件名或扩展名太长")
+        err.winerror = 206
+        with mock.patch("subprocess.run", side_effect=err):
+            with self.assertRaises(AatError) as caught:
+                d.open("http://x/")
+        self.assertEqual(caught.exception.code, "env.cli-too-long")
+        self.assertNotIn("找不到 CLI 命令", caught.exception.message)
+
     def test_nonzero_exit_raises(self):
         d = CliDriver("fake-cli")
         with mock.patch("subprocess.run", return_value=fake_run(returncode=1, stderr="boom")):

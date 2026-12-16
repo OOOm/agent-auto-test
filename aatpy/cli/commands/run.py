@@ -150,14 +150,25 @@ def run(ctx):
         raise usage(f"--driver 只支持 node 或 pytest，实际 {driver_flag!r}", code="usage.bad-value",
                     fix="aatpy run --driver node（Node 执行器）或 --driver pytest（Python 执行器）；"
                         "省略则按 .aat/config.json 的 runner.kind")
-    run_id = (requested or "").strip() or _run_id()
+    # runId 与本次命令的审计 runId 对齐（docs/04：一次命令调用一个 runId）：
+    # 否则 results.json 里的 runId 在 .aat/logs/ 下没有同名日志，`log show <runId>` 报
+    # content.run-not-found（0.9.6 实测）。--no-log（无 logger）时仍自己生成。
+    log = ctx.get("log")
+    logger_run_id = getattr(log, "run_id", None) if log is not None else None
+    if (requested or "").strip():
+        run_id = requested.strip()
+    elif isinstance(logger_run_id, str) and logger_run_id.strip():
+        run_id = logger_run_id.strip()
+    else:
+        run_id = _run_id()
     run_dir = root / ".aat" / "runs" / run_id
     if not requested:
-        # 同一秒 + 同 4 位随机可能撞上已有 run 目录：换一个，别覆盖上一轮结果
+        # 已有同名 run 目录（同一秒撞号 / 旧 run）：换一个，别覆盖上一轮结果
         for _ in range(100):
             if not run_dir.exists():
                 break
-            run_id = _run_id()
+            run_id = (logger_run_id.strip() + "-" + _run_id()[-4:]
+                      if isinstance(logger_run_id, str) and logger_run_id.strip() else _run_id())
             run_dir = root / ".aat" / "runs" / run_id
     raw = run_dir / "raw"
     raw.mkdir(parents=True, exist_ok=True)

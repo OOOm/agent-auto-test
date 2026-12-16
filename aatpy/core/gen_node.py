@@ -193,7 +193,20 @@ def evidence_ts() -> str:
     return (Path(__file__).resolve().parents[1] / "templates" / "evidence.ts").read_text(encoding="utf-8")
 
 
-def config_ts(base_url: str, auth_state: str | None = None) -> str:
+# Playwright 的 trace 模式（Node 执行器写进 playwright.config.ts 的 use.trace）
+TRACE_MODES = ("off", "on", "retain-on-failure", "on-first-retry", "on-all-retries",
+               "retain-on-first-failure")
+
+
+def config_ts(base_url: str, auth_state: str | None = None,
+              tracing: str | None = "retain-on-failure") -> str:
+    """生成 playwright.config.ts。
+
+    tracing 来自 `.aat/config.json` 的 `runner.options.tracing`（缺省 retain-on-failure）。
+    本机有 safe-delete 钩子时 trace 清理会把 context 关闭拖到超时（0.9.6 实测）→ 设 "off"；
+    写在 config 里，gen/pipeline 不会覆盖（手改生成物才会被下次 gen 冲掉）。
+    """
+    trace = tracing if tracing in TRACE_MODES else "retain-on-failure"
     state_line = (f"    storageState: {js_str(auth_state)},\n" if auth_state else "")
     return f"""// 由 aatpy gen 生成（Node 执行器）—— 改了会被下次 gen 覆盖
 import {{ defineConfig }} from '@playwright/test';
@@ -203,7 +216,7 @@ export default defineConfig({{
   use: {{
     baseURL: {js_str(base_url)},
     channel: process.env.AAT_BROWSER_CHANNEL || 'chrome',
-    trace: 'retain-on-failure',
+    trace: {js_str(trace)},
 {state_line}  }},
   reporter: [['json', {{ outputFile: 'test-results/report.json' }}]],
 }});

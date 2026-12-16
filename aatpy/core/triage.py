@@ -16,7 +16,7 @@ RULES = [
     # （v0.9.3 实测：safe-delete / genie-trash ETIMEDOUT → `Tearing down "context" exceeded...`）
     {"id": "teardown-timeout", "re": r"Tearing down .*exceeded the test timeout|browserContext\.close|safe-delete|genie-trash|ETIMEDOUT",
      "class": "C", "confidence": 0.8,
-     "why": "context teardown 超时 / 关闭浏览器失败（本机安全删除钩子等环境问题），断言可能已通过"},
+     "why": "context teardown 超时 / 关闭浏览器失败（本机安全删除钩子等环境问题），断言可能已通过；Node 执行器可设 runner.options.tracing=off 绕过 trace 清理冲突"},
     {"id": "rate-limit", "re": r"\b(429|502|503)\b|rate limit|too many requests",
      "class": "C", "confidence": 0.8, "why": "被限流或网关错误，不是产品逻辑问题"},
     {"id": "locator-missing", "re": r"strict mode violation|located? [^\n]*not found|waiting for (locator|selector)|resolved to 0 elements|element\(s\) not found",

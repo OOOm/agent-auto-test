@@ -132,6 +132,24 @@ def only_results(root: Path) -> dict:
 # ---------------------------------------------------------------- run
 
 
+class ErrorJsonExitCodeTest(unittest.TestCase):
+    """0.9.6 实测：PowerShell 下 process exitCode 可能被吞成 0 → --json 的 error 也带真实 exitCode。"""
+
+    def test_error_json_carries_exit_code(self):
+        with tempfile.TemporaryDirectory() as d:
+            rc, out, err = run_cli(["log", "show", "--cwd", d, "--no-log", "--json"])
+            self.assertEqual(rc, 2, err)
+            doc = json.loads(out)
+            self.assertEqual(doc["exitCode"], 2)
+            self.assertEqual(doc["error"]["code"], "usage.missing-arg")
+        with tempfile.TemporaryDirectory() as d:
+            rc, out, err = run_cli(["plan", "lint", "--cwd", d, "--no-log", "--json"])
+            self.assertEqual(rc, 1, err)
+            doc = json.loads(out)
+            self.assertEqual(doc["exitCode"], 1)
+            self.assertIn("error", doc)
+
+
 class RunCommandCliTest(unittest.TestCase):
     def test_missing_tests_dir_is_env_error(self):
         """run ①：没有 tests 目录 → exit 3 env.tests-missing，不启动 pytest。"""
@@ -173,6 +191,30 @@ class RunCommandCliTest(unittest.TestCase):
             self.assertEqual(doc["summary"]["total"], 0)
             self.assertIn("0 条用例", doc["collectError"]["message"])
             self.assertEqual(doc["collectError"]["exitCode"], 0)
+
+    def test_run_id_links_audit_log_for_log_show(self):
+        """0.9.6 实测：results.json 的 runId 在 .aat/logs/ 下没有同名日志 → log show 报 run-not-found。
+
+        现在 run 用本次命令的审计 runId → log show <runId> 能看事件 + results。
+        """
+        with tempfile.TemporaryDirectory() as d:
+            force_pytest(d)
+            root = Path(d)
+            (root / "tests").mkdir()
+            tests = [{"nodeid": "tests/test_x.py::test_case_01_ok", "outcome": "passed",
+                      "duration": 0.1}]
+            with patch("aatpy.cli.commands.run.subprocess.run", side_effect=fake_pytest(tests, 0)):
+                rc, out, err = run_cli(["run", "--cwd", d, "--json"])
+            self.assertEqual(rc, 0, err)
+            run_id = json.loads(out)["runId"]
+            self.assertTrue((root / ".aat" / "logs" / f"{run_id}.jsonl").is_file(),
+                            "results.json 的 runId 要有同名审计日志")
+            rc2, out2, err2 = run_cli(["log", "show", run_id, "--cwd", d, "--json"])
+            self.assertEqual(rc2, 0, err2)
+            shown = json.loads(out2)
+            self.assertEqual(shown["runId"], run_id)
+            self.assertEqual(shown["results"]["summary"]["passed"], 1)
+            self.assertTrue(any(e.get("event") == "command.end" for e in shown["events"]))
 
     def test_results_structure_and_exit_code_mapping(self):
         """run ④：正常跑 + mock pytest → results.json 结构 + exitCode 0/1 映射。"""
