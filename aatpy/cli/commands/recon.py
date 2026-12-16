@@ -15,7 +15,8 @@ import json
 import time
 from pathlib import Path
 
-from aatpy.core.anchors import COLLECT_JS, dedupe, page_name_from_url, page_slug, to_anchor
+from aatpy.core.anchors import (COLLECT_JS, dedupe, disambiguate_exact, page_name_from_url,
+                                page_slug, to_anchor)
 from aatpy.core.audit import BrowserAudit
 from aatpy.core.browser_session import resolve_session
 from aatpy.core.config import load_config
@@ -328,7 +329,7 @@ def _recon_cli(root: Path, url: str, page_name: str, browser_cfg: dict, *, heade
         raise cli_error("shot", e, target=shot_rel) from None
     audit.action("shot", target=shot_rel, evidence=shot_rel)
 
-    anchors = dedupe([to_anchor(n, i + 1, page_name) for i, n in enumerate(nodes)])
+    anchors = disambiguate_exact(dedupe([to_anchor(n, i + 1, page_name) for i, n in enumerate(nodes)]))
     facts = {
         "schemaVersion": 1,
         "page": page_name,
@@ -348,7 +349,7 @@ def _recon_cli(root: Path, url: str, page_name: str, browser_cfg: dict, *, heade
 def _pytest_facts(root: Path, url: str, page_name: str, title, nodes,
                   audit: BrowserAudit, shot_rel: str) -> dict:
     """pytest 驱动成功事实卡：字段与旧行为一致（driver=pytest、session 字段 null）。"""
-    anchors = dedupe([to_anchor(n, i + 1, page_name) for i, n in enumerate(nodes)])
+    anchors = disambiguate_exact(dedupe([to_anchor(n, i + 1, page_name) for i, n in enumerate(nodes)]))
     facts = {
         "schemaVersion": 1,
         "page": page_name,

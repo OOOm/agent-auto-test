@@ -10,7 +10,7 @@ from aatpy.cli.commands import init as init_cmd
 from aatpy.cli.commands import install as install_cmd
 from aatpy.cli.commands import log as log_cmd
 from aatpy.cli.commands import replay as replay_cmd
-from aatpy.core.anchors import dedupe, to_anchor
+from aatpy.core.anchors import dedupe, disambiguate_exact, to_anchor
 
 ROOT = Path(__file__).resolve().parents[1]
 
@@ -321,6 +321,26 @@ class AnchorTest(unittest.TestCase):
         self.assertEqual(d["css"], "button")
         e = to_anchor({"tag": "input", "nameAttr": "loginName", "id": "x y"}, 5, "login")
         self.assertEqual(e["css"], '[id="x y"]')
+
+    def test_disambiguate_exact_for_substring_names(self):
+        """0.9.6 实测：「查询」与「查询派工人员信息」→ getByRole name 子串命中 2 个 → strict violation。
+
+        短 name 是别的锚点 name 子串时，给短的加 exact: true（并把 exact 写给 Python gen）。
+        """
+        from aatpy.core.gen import anchor_expr, js_locator_to_py
+        a = to_anchor({"tag": "button", "text": "查询派工人员信息"}, 1, "p")
+        b = to_anchor({"tag": "button", "text": "查询"}, 2, "p")
+        c = to_anchor({"tag": "button", "text": "新增"}, 3, "p")
+        out = disambiguate_exact([a, b, c])
+        self.assertEqual(out[0]["locator"], "getByRole('button', { name: '查询派工人员信息' })")
+        self.assertNotIn("exact", out[0])
+        self.assertEqual(out[1]["locator"], "getByRole('button', { name: '查询', exact: true })")
+        self.assertTrue(out[1]["exact"])
+        self.assertNotIn("exact", out[2], "无子串冲突的锚点保持原样")
+        self.assertEqual(js_locator_to_py(out[1]["locator"]),
+                         'page.get_by_role("button", name="查询", exact=True)')
+        self.assertIn("exact=True", anchor_expr(out[1]))
+        self.assertNotIn("exact", anchor_expr(out[2]))
 
     def test_dedupe_same_locator(self):
         a = to_anchor({"tag": "button", "text": "登录"}, 1, "index")

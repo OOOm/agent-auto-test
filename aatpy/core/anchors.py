@@ -124,6 +124,28 @@ def to_anchor(node: dict, index: int, page: str) -> dict:
     return anchor
 
 
+def disambiguate_exact(anchors: list[dict]) -> list[dict]:
+    """getByRole 的 name 默认是**子串**匹配：若某个锚点的 name 是另一个锚点 name 的子串
+    （如「查询」⊂「查询派工人员信息」），`getByRole('button', { name: '查询' })` 会命中 2 个
+    元素 → strict mode violation（0.9.6 实测）。
+
+    只在真有子串冲突时给短的那个加 `exact: true`（并写 `exact: True` 供 Python gen 用），
+    无冲突的锚点保持原来的宽松匹配，避免改变既有行为。
+    """
+    names = {a.get("name") for a in anchors if a.get("role") and a.get("name")}
+    for a in anchors:
+        name = a.get("name")
+        if not a.get("role") or not isinstance(name, str) or not name or a.get("exact"):
+            continue
+        if any(other != name and name in other for other in names):
+            loc = a.get("locator") or ""
+            suffix = " })"
+            if loc.startswith("getByRole(") and loc.endswith(suffix):
+                a["locator"] = loc[: -len(suffix)] + ", exact: true })"
+                a["exact"] = True
+    return anchors
+
+
 def dedupe(anchors: list[dict]) -> list[dict]:
     """同一个 locator 只留第一个（避免同一按钮多个锚点）。"""
     seen, out = set(), []
