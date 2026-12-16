@@ -75,6 +75,20 @@ class GenNodeTest(unittest.TestCase):
         self.assertIn("断言前：contains+notContains+visible", spec)
         self.assertEqual(spec.count('await shot(page, "CASE-06", 99'), 1)
 
+    def test_failure_path_takes_screenshot_before_throw(self):
+        """v0.9.9 T2：Node 生成物异常时先 shot(..., 100, "失败") 再 throw（try/catch，不是 .catch(）。"""
+        files = gen_node.plan_files(self._plan({
+            "id": "CASE-01", "title": "可见", "steps": [{"action": "goto", "value": "/index.html"}],
+            "assert": {"type": "visible", "anchorId": "a1"}}), [{"anchors": list(ANCHORS.values())}], "")
+        spec = files[0]["content"]
+        self.assertIn("  try {", spec)
+        self.assertIn("  } catch (e) {", spec)
+        self.assertIn('await shot(page, "CASE-01", 100, "失败");', spec)
+        self.assertIn("    throw e;", spec)
+        self.assertNotIn(".catch(", spec, "verify 禁用词")
+        self.assertLess(spec.index("toBeVisible()"), spec.index('await shot(page, "CASE-01", 100, "失败")'))
+        self.assertLess(spec.index('await shot(page, "CASE-01", 100, "失败")'), spec.index("throw e;"))
+
     def test_js_custom_rendered_with_two_space_indent(self):
         files = gen_node.plan_files(self._plan({
             "id": "CASE-07", "title": "js custom", "steps": [],

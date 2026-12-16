@@ -275,6 +275,8 @@ aatpy.cmd login --url <登录页> --session login \
 
 Node 执行器会把它写进 `playwright.config.ts` 的 `trace: "off"`；**写在 config 里，`gen`/`pipeline` 不会覆盖**（手改生成物才会被下次 gen 冲掉）。实测：关 trace 后 8 条从 451 s（8 条全红）→ 43 s、8/8 全绿。
 
+**失败时也会补一张截图（v0.9.9）**：生成的用例把主体包了 try/except（Node 是 try/catch）——动作或断言抛错时，会先 `shot(page, caseId, 100, "失败")` 再 re-raise；报告里多一张 `CASE-xx-100-*.png`。这样 `goto` 抛错（以往后面的 `shot` 还没执行 → 没截图）也有失败那一刻的页面；`step=100` 是失败、`99` 是断言前。
+
 ## 浏览器会话与弹窗：跨命令续用（不用手工 CLI）
 
 `do` / `login` / `recon` 默认共用命名会话 `default`（`--session <名>` 或 `.aat/config.json` 的 `browser.cliSession` 可改）。同一 `--session` 的命令接同一个浏览器；**成功与失败都不隐式关闭**，所以出错后下一步还能继续。
@@ -428,4 +430,4 @@ aatpy.cmd pipeline --check                :: 一条命令：gen → verify → r
 
 退出码：`0` 通过 · `1` 内容不达标 · `2` 用法错 · `3` 环境问题 · `4` 需要人工（`login` 的待验证码 `human.captcha-required` / 登录超时 `human.login-timeout`）。
 
-> 最后核对：v0.9.8 · 2026-12-16 · 对应 aatpy 21 命令 / 709 测试
+> 最后核对：v0.9.9 · 2026-12-16 · 对应 aatpy 21 命令 / 713 测试
