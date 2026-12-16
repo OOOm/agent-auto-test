@@ -4,7 +4,7 @@
 
 ## v0.9.0（2026-12-14）· #92 公司机剩余项：会话 / 登录 / 审计 / 断言 / doctor / 漂移
 
-对应 `OOOm/agent-auto-test#92`「五、待办」剩余 P0/P1/P2 与「四、共同问题」四项设计方向。**不创建 tag / GitHub Release**（发布由人决定）。
+对应 `OOOm/agent-auto-test#92`「五、待办」剩余 P0/P1/P2 与「四、共同问题」四项设计方向。**v0.9.0 已发布**（tag + GitHub Release + 离线包，发布由 Human Owner 决定）。
 
 ### M1 会话连续 + 原语封装
 
