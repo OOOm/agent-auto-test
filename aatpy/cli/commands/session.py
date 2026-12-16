@@ -109,6 +109,9 @@ def run(ctx):
     flags = ctx["flags"]
 
     if ctx.get("sub") == "adopt":
+        if flags.get("from-assets") is not None:
+            raise usage("session adopt 不支持 --from-assets", code="usage.bad-value",
+                        fix="用 session new --from-assets <dir> 从资产包新建会话；adopt 只规整已有目录")
         return _adopt(root, flags)
 
     if ctx.get("sub") != "new":
@@ -211,17 +214,24 @@ def _run_from_assets(ctx) -> dict:
     else:
         sessions_root = (root / "sessions").resolve()
     if sessions_root.exists() and not sessions_root.is_dir():
-        raise usage(f"--dir 不是目录：{sessions_root}", code="usage.dir-not-directory",
+        # B3：错误只用相对路径/基名（不打印绝对 home）
+        raise usage(f"--dir 不是目录：{_display_path(root, sessions_root)}", code="usage.dir-not-directory",
                     fix="换一个目录，或先删掉同名的文件")
     now = _now(ctx)
     session_id = f"{now.strftime('%Y%m%d-%H%M%S')}-{name}"
     target = sessions_root / session_id
     imported_at = now.isoformat(timespec="seconds")
+    # B2：目标/--dir 与资产目录重叠 → 在 mkdir 之前拒绝（不在资产目录内建会话/污染资产）
+    asset_r, sess_r, target_r = asset_dir.resolve(), sessions_root.resolve(), target.resolve()
+    if sess_r == asset_r or asset_r in sess_r.parents or target_r == asset_r or asset_r in target_r.parents:
+        raise content(f"--dir/目标与资产目录重叠，不能在资产目录内创建会话：{_display_path(root, sessions_root)}",
+                      code="content.asset-target-invalid",
+                      fix="换一个资产目录之外的 --dir（如 ./sessions）；资产目录必须保持不变")
     sessions_root.mkdir(parents=True, exist_ok=True)
     try:
         target.mkdir(exist_ok=False)
     except FileExistsError:
-        raise content(f"会话目录已存在：{target}", code="content.session-exists",
+        raise content(f"会话目录已存在：{_display_path(root, target)}", code="content.session-exists",
                       fix="同一秒同名会冲突：换一个任务名，或等一秒再试（现有会话不会被覆盖）")
     try:
         written = write_scaffold(target, with_example=False, base_url=None)

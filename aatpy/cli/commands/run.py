@@ -21,6 +21,18 @@ from aatpy.core.setup_refs import collect_setup
 meta = {"name": "run", "summary": "执行用例并归一结果", "usage": "aatpy run [--smoke] [--json]"}
 
 
+def _with_provenance(doc: dict, provenance: dict) -> dict:
+    """把 provenance 放在 summary 之后、cases 之前（Node 与 pytest 同键序；缺 summary 则追加尾部）。"""
+    out: dict = {}
+    for k, v in doc.items():
+        out[k] = v
+        if k == "summary":
+            out["provenance"] = provenance
+    if "provenance" not in out:
+        out["provenance"] = provenance
+    return out
+
+
 def _run_id() -> str:
     return datetime.now().strftime("%Y%m%d-%H%M%S") + "-" + "".join(random.choices(string.hexdigits.lower()[:16], k=4))
 
@@ -230,7 +242,7 @@ def run(ctx):
         from aatpy.core.node_runner import run_node
         results, code = run_node(root, run_dir, config, headed=headed, workers=workers, trace=trace)
         results = _scrub_run_doc(results, base_secrets)
-        results["provenance"] = provenance
+        results = _with_provenance(results, provenance)
         setup = collect_setup(root, plan)
         if setup:
             results["setup"] = setup

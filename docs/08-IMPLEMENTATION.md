@@ -58,7 +58,7 @@ agent-auto-test/
 │   └── templates/
 │       ├── evidence.py        拷进项目的证据层（shot / _Collector / install）
 │       └── evidence.ts        Node 执行器的证据层（shot 等）
-├── tests-py/                  26 个测试文件，834 项 unittest（离线可跑）
+├── tests-py/                  26 个测试文件，845 项 unittest（离线可跑）
 ├── docs/                      00–12 + assets/
 ├── scaffold/                  可跑的示例工程（本地 demo 站点 + 用例）
 ├── tools/                     check.py · check_docs.py · check_drift.py · check_labels.py
@@ -72,7 +72,7 @@ agent-auto-test/
 
 `docs/`、`scaffold/`、`tests-py/` 属于本仓库，不进安装产物；`install` 复制 `aatpy/`、技能说明（内嵌 `SKILL_MD`）与 `requirements.txt` / `requirements-pytest.txt` / 使用说明（USAGE）——这三项是**必需资产**（缺失即 `content.source-missing`）；数据模型（DATA-MODEL）/ 命令行契约（CLI-CONTRACT）存在时复制。**`install-python.cmd` 与 `wheels/` 只留在离线包根，不进 install/skill**（N6 映射 install 7 / skill 7 / zip=dist=bundle 10；skill 通过 `--with-venv` 或自动复制 `.deps` 获得 Python 环境）。
 
-> 2026-12-16 已重生成：三张图与 `architecture.html` 由 `tools/render_arch.py` 生成（v0.9.12 / 22 命令 / 834 测试 / 26 个测试文件），与 [`docs/00-ARCHITECTURE.md`](00-ARCHITECTURE.md) 同源（G5 关闭，见 [`docs/06-ROADMAP.md`](06-ROADMAP.md) 与 [`CHANGELOG.md`](../CHANGELOG.md)）；阶段顺序与 [`docs/01-WORKFLOW.md`](01-WORKFLOW.md) 一致（阶段 0 建目录 → 八阶段 + 可选 login 2.5 位于 ingest 与 recon 之间）。
+> 2026-12-16 已重生成：三张图与 `architecture.html` 由 `tools/render_arch.py` 生成（v0.9.12 / 22 命令 / 845 测试 / 26 个测试文件），与 [`docs/00-ARCHITECTURE.md`](00-ARCHITECTURE.md) 同源（G5 关闭，见 [`docs/06-ROADMAP.md`](06-ROADMAP.md) 与 [`CHANGELOG.md`](../CHANGELOG.md)）；阶段顺序与 [`docs/01-WORKFLOW.md`](01-WORKFLOW.md) 一致（阶段 0 建目录 → 八阶段 + 可选 login 2.5 位于 ingest 与 recon 之间）。
 
 ## 依赖规则
 
@@ -212,13 +212,13 @@ def render(data) -> str:       # 可选；没有就退回 indent=2 的 JSON
 | `test_gen.py` | **#146** `.aat/assets-meta.json` 已有页失配/缺页拦、新页 fresh 允许、旧会话无 meta 不变、过滤 facts 摘要、lock 守卫不变； 代码生成、幂等、dry-run、manifest | 否 |
 | `test_verify.py` | 五类违规、无清单报错、`forbidPatterns` | 否 |
 | `test_runner.py` | 拼命令、解析报告、trace 归档、指纹；**#140 O5** `build_command(headed)` 末尾追加/非 headed 逐元素不变 | 否 |
-| `test_run.py` | 空跑拦截、pytest 退出码、证据聚合；**#146** provenance fresh/from-assets/mixed/新页/改页/smoke/--no-log/collectError/meta 坏与 digest 不一致；G2 `--driver` 双向覆盖与非法值；**R7** 真实 `site-unreachable`/`collectError.stderr`/`cases[].error`/Node results 清洗；**#140 O5** pytest `--headed`/options/`--no-ask`/smoke/`--trace`/`--workers` 组合与非 headed 前缀一致 | 否（pytest 用假进程） |
+| `test_run.py` | 空跑拦截、pytest 退出码、证据聚合；**#146** provenance fresh/from-assets/mixed/新页/改页/smoke/--no-log/collectError/meta 坏与 digest 不一致；**O2** Node provenance 同键序（summary→provenance→cases）；G2 `--driver` 双向覆盖与非法值；**R7** 真实 `site-unreachable`/`collectError.stderr`/`cases[].error`/Node results 清洗；**#140 O5** pytest `--headed`/options/`--no-ask`/smoke/`--trace`/`--workers` 组合与非 headed 前缀一致 | 否（pytest 用假进程） |
 | `test_triage.py` | 规则命中、apply 只认本轮、决策落盘 | 否 |
 | `test_report.py` | **#146** 来源行 md/html/xlsx/standalone/json 与旧 run 不变、`--compare` schema/迁移/默认文件逐字节不变/缺坏 run/usage/无原始错误； 九条闸门、markdown 渲染、HTML、证据复制 | 否 |
 | `test_evidence.py` | 截图索引、事件脱敏、caseId 归一 | 否 |
 | `test_ingest.py` | probe/落盘、坏文件、警告码、CLI 退出码 | 否 |
-| `test_session.py` | **#146** `session new --from-assets`（overlay/assetSource/assets-meta/缺省名/--dir/--base-url 冲突/目标存在/三次一致/gen 可用/无资产不变）； 建目录、命名归一、已存在、提示 | 否 |
-| `test_commands.py` | init/install/log/replay 等命令级行为；**#146** `assets` 用法/白名单导出/目标/原子/凭据 canary 与误报负例/digest/anchor/lock/verify/import/root 仅 logs/argv 打码；R3 install 复制 `requirements-pytest.txt`、资产清单、`render` 文案；**R3b** `INSTALL_PYTHON_CMD` 静态流程（解释器探测/.venv 优先/.deps 回退/离线 pip/临时 doctor/mode 重写/刷新注册/失败码）、install 不复制 install-python/wheels、SKILL 不声称；**#140 O5** `smoke --headed` 透传 run | 否 |
+| `test_session.py` | **#146** `session new --from-assets`（overlay/assetSource/assets-meta/缺省名/--dir/--base-url 冲突/目标存在/三次一致/gen 可用/无资产不变）；**CODE-REVIEW-001** B2 重叠 mkdir 前拒（--dir 资产/资产 sessions）、B3 相对错误/JSON 例外/`--dir` argv 打码、adopt `--from-assets` 拒（O5）； 建目录、命名归一、已存在、提示 | 否 |
+| `test_commands.py` | init/install/log/replay 等命令级行为；**#146** `assets` 用法/白名单导出/目标/原子/凭据 canary 与误报负例/digest/anchor/lock/verify/import/root 仅 logs/argv 打码；**CODE-REVIEW-001** `sources.columns.*` 子树 e2e（B1）/源根 symlink 拒（O1）/extra decisions 拒/凭据文件名·键边界负例（O5）；R3 install 复制 `requirements-pytest.txt`、资产清单、`render` 文案；**R3b** `INSTALL_PYTHON_CMD` 静态流程（解释器探测/.venv 优先/.deps 回退/离线 pip/临时 doctor/mode 重写/刷新注册/失败码）、install 不复制 install-python/wheels、SKILL 不声称；**#140 O5** `smoke --headed` 透传 run | 否 |
 | `test_browser_session.py` | resolve_session / browserSessionId / BrowserAudit / redact_argv（含 `do fill` 位置值打码）/ --no-log | 否 |
 | `test_browser_commands.py` | 假 CLI/假 Playwright 端到端：会话/弹窗/登录续跑/审计链/setup/报告；**#140 O1/O2** `--from-pages` 批量（页文件/相对 URL/页名冲突/needsRecon/部分失败隔离/全跳过/一 session/auth/CLI pytest 两驱动/脱敏）、`--only-text`/页面 targets（语义/ID/顺序/0 匹配/>10/覆盖/脱敏/消费）；R1/R2/N3；R4 auth-state 超时/回显 JS（含 `--no-log`）；R5 原始文本分类；G8 URL 凭据脱敏；**R6** 默认 page 名矩阵；**R7** 4 命令 × 2 种无 scheme 片段 × 日志/`--no-log` 矩阵；**R8** fragment/hash query；**R9** explore 文本与 `do shot` URL 名；**R10** URL 形态敏感值回显零泄漏；**ATO-2026-003** recon pytest auth-state 成功/失败矩阵（FakePwEnv 捕获 `new_context(storage_state)`/`add_init_script` 顺序、cookies/localStorage/sessionStorage parity、优先级/路径、审计顺序、坏文件/缺失/不可读/目录/断链、flag/config 校验、`--no-log`、零泄漏） | 否 |
 | `test_asserts_multi.py` | 断言数组、contains/notContains、custom language、双渲染器、闸门、旧 plan hash | 否 |
@@ -242,8 +242,8 @@ def render(data) -> str:       # 可选；没有就退回 indent=2 的 JSON
 4. `aatpy/cli/args.py`：`COMMAND_FLAGS` 加一行白名单（否则任何 `--x` 都会被当成未知参数）
 5. `tests-py/test_commands.py`（或新文件）：至少一条命令级行为测试
 6. [`docs/02-CLI-CONTRACT.md`](02-CLI-CONTRACT.md) 与 [`README.md`](../README.md) 的命令表
-7. `README.md` 与本文里的"22 个命令 / 834 测试 / 26 个测试文件"数字（`tools/check_docs.py` 会报错对账）
+7. `README.md` 与本文里的"22 个命令 / 845 测试 / 26 个测试文件"数字（`tools/check_docs.py` 会报错对账）
 8. 跑 `python3 tools/check_docs.py` 与 `python3 tools/check_drift.py`：命令表/参数白名单/词表/事件/关键章节词/版本页脚必须与代码一致
 9. 加断言/动作/事件/参数时，同步 `docs/02`（参数白名单与章节）、`docs/03`（断言/动作表）、`docs/04`（事件表）与内嵌 `SKILL_MD`
 
-> 最后核对：v0.9.12 · 2026-12-16 · 对应 aatpy 22 命令 / 834 测试
+> 最后核对：v0.9.12 · 2026-12-16 · 对应 aatpy 22 命令 / 845 测试

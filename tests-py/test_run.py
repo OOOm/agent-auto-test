@@ -488,6 +488,62 @@ class ProvenanceRunTest(unittest.TestCase):
         self.assertEqual(json.loads(p.read_text(encoding="utf-8")), old, "旧 results 不被改写")
 
 
+
+
+class NodeProvenanceTest(unittest.TestCase):
+    """O2：Node 执行器也写 provenance，且与 pytest 同键序（summary → provenance → cases）。"""
+
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.root = Path(self.tmp.name)
+
+    def tearDown(self):
+        self.tmp.cleanup()
+
+    def _node_run(self, root):
+        (Path(root) / "tests").mkdir(exist_ok=True)
+        doc = {"schemaVersion": 1, "runId": "NODE-RUN", "startedAt": "2026-12-16T20:00:00+08:00",
+               "durationMs": 5, "fingerprint": {"runner": "playwright-node", "os": "mac"},
+               "evidence": {"enabled": False, "source": "runner"},
+               "summary": {"total": 1, "passed": 1, "failed": 0, "skipped": 0},
+               "cases": [{"id": "CASE-01", "title": "t", "status": "passed"}]}
+        with patch("aatpy.core.node_runner.run_node", return_value=(doc, 0)) as fake:
+            r = run_cmd.run({"root": Path(root), "flags": {}, "sub": None,
+                             "positional": ["run"], "command": "run"})
+        self.assertEqual(fake.call_count, 1)
+        return r, _results(root)
+
+    def test_node_fresh_provenance_key_order(self):
+        root = self.root / "fresh"
+        (root / ".aat").mkdir(parents=True)
+        (root / ".aat" / "config.json").write_text(json.dumps({
+            "runner": {"kind": "playwright-node"}, "browser": {"driver": "cli"}}), encoding="utf-8")
+        r, res = self._node_run(root)
+        self.assertEqual(r["data"]["runner"], "playwright-node")
+        self.assertEqual(res["provenance"], {"mode": "fresh", "assetDigest": None,
+                                             "importedAt": None, "freshReconPages": []})
+        keys = list(res)
+        self.assertEqual(keys.index("provenance"), keys.index("summary") + 1, "Node provenance 在 summary 后")
+        self.assertLess(keys.index("provenance"), keys.index("cases"), "Node provenance 在 cases 前（与 pytest 同键序）")
+
+    def test_node_from_assets_provenance(self):
+        proj, exp, imp = _make_asset_import_project(self.root / "node")
+        cfg_p = proj / ".aat" / "config.json"
+        cfg = json.loads(cfg_p.read_text(encoding="utf-8"))
+        cfg["runner"] = {"kind": "playwright-node"}
+        cfg["browser"] = {"driver": "cli"}
+        cfg_p.write_text(json.dumps(cfg), encoding="utf-8")
+        r, res = self._node_run(proj)
+        prov = res["provenance"]
+        self.assertEqual(prov["mode"], "from-assets")
+        self.assertEqual(prov["assetDigest"], exp["assetDigest"])
+        self.assertEqual(prov["importedAt"], imp["importedAt"])
+        self.assertEqual(prov["freshReconPages"], [])
+        keys = list(res)
+        self.assertLess(keys.index("summary"), keys.index("provenance"))
+        self.assertLess(keys.index("provenance"), keys.index("cases"))
+
+
 if __name__ == "__main__":
     unittest.main()
 

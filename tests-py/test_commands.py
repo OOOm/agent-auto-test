@@ -940,6 +940,119 @@ class AssetsVerifyImportTest(unittest.TestCase):
         self.assertFalse(target.exists(), "坏资产不创建目标")
 
 
+
+
+class AssetsReviewFixTest(unittest.TestCase):
+    """CODE-REVIEW-001 B1/O1/O5 回归。"""
+
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+
+    def tearDown(self):
+        self.tmp.cleanup()
+
+    def test_b1_sources_columns_subtree_end_to_end(self):
+        """B1：sources.columns.* 子树合法 → export 不误报、verify/import/from-assets/gen 全通。"""
+        root = make_asset_project(Path(self.tmp.name) / "cols", config={
+            "baseUrl": "http://h/", "browser": {"driver": "cli"},
+            "runner": {"kind": "pytest"},
+            "sources": {"columns": {"expected": ["实际结果"], "steps": ["复现步骤"]}}})
+        rc, out, err = _asset_invoke(["assets", "export", "--to", "cols.assets", "--json", "--no-log"], root)
+        self.assertEqual(rc, 0, err)
+        data = json.loads(out)
+        self.assertNotIn("config-unknown-key-stripped", data["warnings"], "sources.columns 不应误报未知键")
+        cfg = json.loads((root / "cols.assets/.aat/config.json").read_text(encoding="utf-8"))
+        self.assertEqual(cfg["sources"], {"columns": {"expected": ["实际结果"], "steps": ["复现步骤"]}})
+        rc, out, err = _asset_invoke(["assets", "verify", "--from", "cols.assets", "--json", "--no-log"], root)
+        self.assertEqual(rc, 0, err)
+        rc, out, err = _asset_invoke(["assets", "import", "--from", "cols.assets", "--into", "imp", "--json", "--no-log"], root)
+        self.assertEqual(rc, 0, err)
+        # import 后 gen（pytest 栈）
+        rc, out, err = _asset_invoke(["gen", "--json", "--no-log"], root / "imp")
+        self.assertEqual(rc, 0, err)
+        # session new --from-assets → gen；资产未被改动
+        rc, out, err = _asset_invoke(["session", "new", "--from-assets", "cols.assets", "--name", "cols",
+                                      "--json", "--no-log"], root)
+        self.assertEqual(rc, 0, err)
+        sess = Path(json.loads(out)["path"])
+        rc, out, err = _asset_invoke(["gen", "--json", "--no-log"], sess)
+        self.assertEqual(rc, 0, err)
+        rc, out, err = _asset_invoke(["assets", "verify", "--from", "cols.assets", "--json", "--no-log"], root)
+        self.assertEqual(rc, 0, err)
+
+    def test_o1_source_root_symlinks_rejected(self):
+        """O1：源项目 plan/config/lock/.aat 为 symlink → content.asset-invalid，不跟随。"""
+        cases = [("plan", "plan.json"), ("config", ".aat/config.json"), ("lock", ".aat/plan.lock.json")]
+        for name, rel in cases:
+            with self.subTest(name=name):
+                root = make_asset_project(Path(self.tmp.name) / f"sym-{name}")
+                real = root / (Path(rel).name + ".real")
+                (root / rel).rename(real)
+                os.symlink(real, root / rel)
+                rc, out, err = _asset_invoke(["assets", "export", "--to", "x.assets", "--json", "--no-log"], root)
+                self.assertEqual(rc, 1, err)
+                self.assertEqual(json.loads(out)["error"]["code"], "content.asset-invalid")
+                self.assertFalse((root / "x.assets").exists())
+        # .aat 根为 symlink
+        root = make_asset_project(Path(self.tmp.name) / "sym-dir")
+        real_aat = root / ".aat.real"
+        (root / ".aat").rename(real_aat)
+        os.symlink(real_aat, root / ".aat")
+        rc, out, err = _asset_invoke(["assets", "export", "--to", "x.assets", "--json", "--no-log"], root)
+        self.assertEqual((rc, json.loads(out)["error"]["code"]), (1, "content.asset-invalid"))
+        self.assertFalse((root / "x.assets").exists())
+
+    def test_o5_extra_decisions_file_denied_even_if_digest_consistent(self):
+        """O5：资产 .aat/decisions/ 只允许 _meta.scopeDecision 一个文件；多出即便重算 digest 也拒。"""
+        from aatpy.core.assets import _compute_manifest
+        root = make_asset_project(Path(self.tmp.name) / "extra")
+        rc, out, err = _asset_invoke(["assets", "export", "--to", "base.assets", "--json", "--no-log"], root)
+        self.assertEqual(rc, 0, err)
+        asset = root / "base.assets"
+        (asset / ".aat/decisions/extra-scope.json").write_text(json.dumps({
+            "kind": "scope", "decisionId": "extra", "payload": {"url": "http://h/"}}), encoding="utf-8")
+        meta_p = asset / "_meta.json"
+        meta = json.loads(meta_p.read_text(encoding="utf-8"))
+        content = {rel: (asset / rel).read_bytes() for rel in meta["files"] for rel in [rel["path"]]}
+        content[".aat/decisions/extra-scope.json"] = (asset / ".aat/decisions/extra-scope.json").read_bytes()
+        entries, digest = _compute_manifest(content)
+        old_digest = meta["assetDigest"]
+        meta["files"], meta["assetDigest"] = entries, digest
+        meta_p.write_text(json.dumps(meta, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
+        readme = (asset / "README.md").read_text(encoding="utf-8").replace(old_digest, digest)
+        (asset / "README.md").write_text(readme, encoding="utf-8")
+        rc, out, err = _asset_invoke(["assets", "verify", "--from", "base.assets", "--json", "--no-log"], root)
+        self.assertEqual(rc, 1, err)
+        self.assertEqual(json.loads(out)["error"]["code"], "content.asset-invalid")
+        self.assertIn("decisions", json.loads(out)["error"]["message"])
+
+    def test_o5_credential_filename_key_boundary_and_negatives(self):
+        """O5：凭据文件名/键按设计拒绝（page=token、cases key=password）；业务值 Token/Password 放行。"""
+        # 正例：page 名 token（文件名含 token）→ credential（边界：改 page 名）
+        root = make_asset_project(Path(self.tmp.name) / "page-token", page="token")
+        rc, out, err = _asset_invoke(["assets", "export", "--to", "x.assets", "--json", "--no-log"], root)
+        self.assertEqual((rc, json.loads(out)["error"]["code"]), (1, "content.asset-credential"))
+        self.assertFalse((root / "x.assets").exists())
+        # 正例：sources/cases.json 含凭据键 password → credential
+        root = make_asset_project(Path(self.tmp.name) / "col-key")
+        (root / ".aat/sources/cases.json").write_text(json.dumps(
+            {"schemaVersion": 1, "columns": {"password": "密码列"}}), encoding="utf-8")
+        rc, out, err = _asset_invoke(["assets", "export", "--to", "x.assets", "--json", "--no-log"], root)
+        self.assertEqual((rc, json.loads(out)["error"]["code"]), (1, "content.asset-credential"))
+        # 负例：业务文本/列名值 Token/Password（不是键/URL/文件名）放行；sources.columns 值允许
+        root = make_asset_project(Path(self.tmp.name) / "neg-boundary", config={
+            "baseUrl": "http://h/", "browser": {"driver": "cli"},
+            "sources": {"columns": {"expected": ["Token", "Password"], "steps": ["复现步骤"]}}})
+        facts = asset_facts(title="Token / Password 页面", hint="密码错误 不出现")
+        (root / ".aat/facts/home.json").write_text(json.dumps(facts, ensure_ascii=False) + "\n", encoding="utf-8")
+        scope = json.loads((root / ".aat/decisions/scope-x.json").read_text(encoding="utf-8"))
+        scope["payload"]["account"] = "Password"
+        (root / ".aat/decisions/scope-x.json").write_text(json.dumps(scope, ensure_ascii=False) + "\n", encoding="utf-8")
+        rc, out, err = _asset_invoke(["assets", "export", "--to", "neg.assets", "--json", "--no-log"], root)
+        self.assertEqual(rc, 0, err)
+        self.assertNotIn("config-unknown-key-stripped", json.loads(out)["warnings"])
+
+
 if __name__ == "__main__":
     unittest.main()
 

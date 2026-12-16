@@ -438,6 +438,111 @@ class SessionFromAssetsTest(unittest.TestCase):
         self.assertEqual(caught.exception.code, "usage.bad-value")
 
 
+
+
+class SessionFromAssetsReviewFixTest(unittest.TestCase):
+    """CODE-REVIEW-001 B2/B3/O5 回归。"""
+
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.root = _asset_session_project(Path(self.tmp.name) / "proj")
+        self.asset_dir = self.root / "order.assets"
+        r = export_asset(self.root, "order.assets", now=NOW)
+        self.asset_digest = r["assetDigest"]
+
+    def tearDown(self):
+        self.tmp.cleanup()
+
+    def _new(self, **flags):
+        return session_cmd.run(ctx(self.root, flags=flags))
+
+    def _snapshot(self, base):
+        return {p.relative_to(base).as_posix(): p.read_bytes() for p in Path(base).rglob("*") if p.is_file()}
+
+    def test_b2_overlap_dir_rejected_before_mkdir(self):
+        before = self._snapshot(self.asset_dir)
+        for bad_dir in ("order.assets", "order.assets/sessions", str(self.asset_dir), str(self.asset_dir / "sessions")):
+            with self.subTest(bad_dir=bad_dir):
+                with self.assertRaises(AatError) as caught:
+                    self._new(**{"from-assets": "order.assets", "dir": bad_dir, "name": "inside"})
+                self.assertEqual((caught.exception.code, caught.exception.exit_code),
+                                 ("content.asset-target-invalid", 1))
+                self.assertNotIn(str(self.root), caught.exception.message, "错误不回显绝对 home")
+                self.assertIn("资产目录", caught.exception.fix)
+        self.assertEqual(self._snapshot(self.asset_dir), before, "资产不得被新增会话目录/文件")
+        self.assertFalse((self.asset_dir / "sessions").exists(), "拒绝前不得创建 sessions 子目录")
+        self.assertFalse((self.root / "sessions").exists(), "拒绝前不得创建任何会话目录")
+        # 资产仍可 verify
+        from aatpy.core.assets import verify_asset
+        self.assertTrue(verify_asset(self.root, "order.assets")["ok"])
+
+    def test_b3_relative_errors_no_absolute_home(self):
+        # 同秒同名 → content.session-exists；错误只显示相对路径
+        self._new(**{"from-assets": "order.assets", "name": "dup"})
+        with self.assertRaises(AatError) as caught:
+            self._new(**{"from-assets": "order.assets", "name": "dup"})
+        self.assertEqual(caught.exception.code, "content.session-exists")
+        msg = caught.exception.message
+        self.assertNotIn(str(self.root), msg, "from-assets 错误不得回显绝对 home")
+        self.assertIn("sessions/", msg)
+        self.assertIn("-dup", msg)
+        # --dir 指向文件 → usage.dir-not-directory；错误相对路径
+        (self.root / "afile").write_text("x", encoding="utf-8")
+        with self.assertRaises(AatError) as caught:
+            self._new(**{"from-assets": "order.assets", "dir": "afile", "name": "x"})
+        self.assertEqual((caught.exception.code, caught.exception.exit_code), ("usage.dir-not-directory", 2))
+        self.assertNotIn(str(self.root), caught.exception.message)
+        self.assertIn("afile", caught.exception.message)
+
+    def test_b3_success_json_path_exception_asset_fields_relative(self):
+        r = self._new(**{"from-assets": "order.assets", "name": "jsonok"})
+        data = r["data"]
+        # 既有 session 兼容字段 path/sessionsRoot 允许绝对（docs/02 例外），资产/相对字段不含绝对 home
+        self.assertTrue(str(Path(data["path"])).startswith(str(self.root.resolve())))
+        self.assertTrue(str(Path(data["sessionsRoot"])).startswith(str(self.root.resolve())))
+        self.assertFalse(Path(data["relativePath"]).is_absolute())
+        self.assertNotIn(str(self.root), json.dumps(data["assetInfo"], ensure_ascii=False))
+        sj = json.loads((Path(data["path"]) / ".aat/session.json").read_text(encoding="utf-8"))
+        self.assertNotIn(str(self.root), json.dumps(sj["assetSource"], ensure_ascii=False))
+        self.assertEqual(sj["assetSource"]["assetDir"], "order.assets")
+        for rel in data["assetInfo"]["files"]:
+            self.assertFalse(Path(rel).is_absolute())
+        # 错误也不得回显绝对 home（重复）
+        with self.assertRaises(AatError) as caught:
+            self._new(**{"from-assets": "order.assets", "name": "jsonok"})
+        self.assertNotIn(str(self.root), caught.exception.message)
+
+    def test_o5_adopt_with_from_assets_rejected(self):
+        with self.assertRaises(AatError) as caught:
+            session_cmd.run(ctx(self.root, sub="adopt", flags={"from-assets": "order.assets", "name": "x"},
+                                positional=["session", "adopt"]))
+        self.assertEqual((caught.exception.code, caught.exception.exit_code), ("usage.bad-value", 2))
+        self.assertIn("adopt", caught.exception.message)
+        self.assertFalse((self.root / "sessions").exists())
+
+    def test_b3_audit_masks_dir_and_from_assets(self):
+        import contextlib
+        import io
+        from aatpy.cli.main import main as cli_main
+        out, err = io.StringIO(), io.StringIO()
+        with contextlib.redirect_stdout(out), contextlib.redirect_stderr(err):
+            rc = cli_main(["session", "new", "--from-assets", "order.assets", "--dir", "sessions2",
+                           "--name", "auditx", "--json", "--cwd", str(self.root)])
+        self.assertEqual(rc, 0, err.getvalue())
+        logs = list((self.root / ".aat" / "logs").glob("*.jsonl"))
+        self.assertEqual(len(logs), 1)
+        events = [json.loads(l) for l in logs[0].read_text(encoding="utf-8").splitlines() if l.strip()]
+        self.assertEqual([e["event"] for e in events], ["command.start", "command.end"])
+        argv = events[0]["argv"]
+        self.assertEqual(argv[argv.index("--from-assets") + 1], "***")
+        self.assertEqual(argv[argv.index("--dir") + 1], "***", "--dir 绝对/目录路径在 argv 打码")
+        self.assertNotIn("order.assets", argv)
+        self.assertNotIn("sessions2", argv)
+        # --cwd 为既有全局参数（audit cwd/argv 记录既有行为，002 明文 residual）；除 --cwd 外 argv 不含绝对 home/资产目录
+        argv_no_cwd = [v for i, v in enumerate(argv) if not (i > 0 and argv[i - 1] == "--cwd")]
+        self.assertNotIn(str(self.root), argv_no_cwd)
+
+
 if __name__ == "__main__":
     unittest.main()
 

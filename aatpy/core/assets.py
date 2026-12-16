@@ -204,6 +204,9 @@ def _config_allowed_path(path: str) -> bool:
     if path in CFG_TOP or path in ("browser", "runner", "runner.options", "report",
                                    "guards", "evidence", "sources"):
         return True
+    # sources.columns 是列名的不透明映射（expected/steps 等任意列名层都合法；值仍做凭据扫描）
+    if path.startswith("sources.columns."):
+        return True
     parts = path.split(".")
     if len(parts) == 2:
         return (parts[0] == "browser" and parts[1] in CFG_BROWSER) or \
@@ -304,14 +307,20 @@ def _resolve_input(root: Path, raw) -> Path:
 
 
 def _display_path(root: Path, path: Path) -> str:
-    """相对 root 的 POSIX 路径；root 外 → 基名（绝不输出绝对 home）。"""
+    """相对 root 的 POSIX 路径；root 外 → 基名（绝不输出绝对 home）。
+
+    两侧都 resolve：macOS `/tmp`→`/private/tmp`、`/var`→`/private/var` 等符号链接根下
+    sessions_root 已 resolve，若直接用未 resolve 的 root 计算会退化/泄露绝对路径。
+    """
     try:
-        rel = os.path.relpath(str(path), str(root)).replace(os.sep, "/")
+        rr = Path(root).resolve()
+        pr = Path(path).resolve()
+        rel = os.path.relpath(str(pr), str(rr)).replace(os.sep, "/")
         if rel == "." or rel.startswith("../") or rel == "..":
-            return path.name or "."
+            return pr.name or "."
         return rel
-    except ValueError:
-        return path.name or "."
+    except (ValueError, OSError):
+        return Path(path).name or "."
 
 
 def _is_within(child: Path, parent: Path) -> bool:
@@ -913,6 +922,10 @@ def inspect_asset(root: Path, asset_dir: Path) -> dict:
     scope_obj = parsed.get(scope_rel)
     if not isinstance(scope_obj, dict) or scope_obj.get("kind") != "scope":
         raise _bad_lock("资产 scope 决策无效（kind 必须为 scope）")
+    extra_scope = sorted(rel for rel in content_files
+                         if rel.startswith(".aat/decisions/") and rel != scope_rel)
+    if extra_scope:
+        raise _bad_invalid(extra_scope[0], "资产 .aat/decisions/ 只允许 _meta.scopeDecision 指定一个文件")
 
     # facts → 当前页集合与 anchor digest；与 _meta.pages 逐页比对
     facts: dict[str, dict] = {}
@@ -1015,6 +1028,11 @@ def _atomic_write_dir(target: Path, file_map: dict[str, bytes]) -> None:
 def export_asset(root: Path, to_raw, now=None) -> dict:
     target = _validate_export_target(root, to_raw)
     root = Path(root)
+    # O1：源项目 plan/config/lock（以及 .aat 根）符号链接一律拒绝，不跟随
+    for rel in (".aat", "plan.json", ".aat/config.json", ".aat/plan.lock.json"):
+        p = root / rel
+        if p.is_symlink():
+            raise _bad_invalid(rel, "符号链接不允许（源项目白名单文件也不跟随）")
     warnings: set[str] = set()
     raw_cfg = _raw_config(root)
     effective = load_config(root)

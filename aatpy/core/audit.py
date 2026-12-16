@@ -157,7 +157,7 @@ EVENTS = ("command.start", "command.end", "file.write",
 BOOL_SENSITIVE_FLAGS = frozenset({"password-stdin"})
 
 # 资产路径类参数：argv 里打码（路径可能含绝对 home/含 canary 的临时目录名；002 要求日志/argv 不落）
-_PATH_MASK_FLAGS = {"assets": ("to", "from", "into"), "session": ("from-assets",)}
+_PATH_MASK_FLAGS = {"assets": ("to", "from", "into"), "session": ("from-assets", "dir")}
 
 # browser.action 允许的载荷（其余字段丢弃，防止把填充值/页面文本顺手写进日志）。
 ACTION_FIELDS = ("target", "evidence", "field", "mode", "opened", "count",
