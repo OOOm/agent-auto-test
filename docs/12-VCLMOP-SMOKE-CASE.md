@@ -4,6 +4,16 @@
 > 含 `测试过程复盘.md`、`.aat/`、`test-report/`、生成物与 `.playwright-cli/` 日志）。
 > 本文件是复盘与 v0.9.3 处置记录；不改用户会话产物。
 
+## 反馈 issue 索引（2026-12-16）
+
+| issue | 轮次 | 修复版本 |
+|---|---|---|
+| [#127](https://github.com/OOOm/agent-auto-test/issues/127) | v0.9.2 首轮 vclmop 查询冒烟（8 个工具缺陷） | v0.9.3（PR #115） |
+| [#128](https://github.com/OOOm/agent-auto-test/issues/128) | v0.9.3 复测：卡点/慢点/bug + 从 skill 掉出去 | v0.9.4–v0.9.5（PR #117 / #119） |
+| [#129](https://github.com/OOOm/agent-auto-test/issues/129) | 另一用户 0.8.1 变更说明评估（截图稳定等待） | v0.9.6（PR #121） |
+| [#130](https://github.com/OOOm/agent-auto-test/issues/130) | v0.9.6 复测（一）：大 auth-state / runId / 退出码 / safe-delete trace | v0.9.7（PR #123） |
+| [#131](https://github.com/OOOm/agent-auto-test/issues/131) | v0.9.6 复测（二）：锚点模糊定位 strict mode | v0.9.8（PR #125） |
+
 ## 任务与结果
 
 | 项 | 内容 |
