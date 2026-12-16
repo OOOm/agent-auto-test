@@ -1,9 +1,9 @@
 # 10 · 并行与多会话（需求）
 
-> 状态：**已实现**（v0.8.0 起可用；v0.9.1 起与「浏览器会话」明确区分），跟踪：[#55](https://github.com/OOOm/agent-auto-test/issues/55)
+> 状态：**已实现**（v0.8.0 起可用；v0.9.2 起与「浏览器会话」明确区分），跟踪：[#55](https://github.com/OOOm/agent-auto-test/issues/55)
 > 目标读者：决定"要不要开新会话"的人；以及将来维护它的人。
 >
-> ⚠️ 先分清两种「会话」（v0.9.1）：
+> ⚠️ 先分清两种「会话」（v0.9.2）：
 > - **工作目录会话**（本篇）：`aatpy session new/adopt`，一次任务一个目录，解决"文件互相覆盖"。
 > - **浏览器会话**：`--session <名>` / `browser.cliSession`（默认 `default`），解决"跨命令续用同一个浏览器"（`do`/`login`/`recon` 共用；成功失败都不隐式 close，收尾 `aatpy do close`）。
 > 两者互不影响：一个工作目录会话里可以有多个命名浏览器会话（例如 `login` 与 `smoke` 各一个）。
@@ -139,7 +139,7 @@ aatpy session new --name 订单冒烟
 | A1 | `session new` 两次（不同任务名）→ 两个目录，各含 `session.json` |
 | A2 | 两会话同时 `pipeline` → 都成功，各自 `test-report/` 与 `.aat/runs/` 互不可见（**未自动化验证**：`tests-py` 里只有隔离的单会话用例，没有真实并发集成测试） |
 | A3 | 在无 `session.json` 的目录跑 `doctor` → 有一行提示；提示不改变退出码 |
-| A4 | `python tools/check.py` 全绿（661 项）；浏览器会话与工作目录会话互不混淆（`--session` 只影响浏览器，`session new/adopt` 语义不变；pytest 驱动 `recon` 不使用 `--session`） |
+| A4 | `python tools/check.py` 全绿（662 项）；浏览器会话与工作目录会话互不混淆（`--session` 只影响浏览器，`session new/adopt` 语义不变；pytest 驱动 `recon` 不使用 `--session`） |
 
 ## 8. Phase 2（不做）
 
@@ -147,7 +147,7 @@ aatpy session new --name 订单冒烟
 再补工程级互斥锁：工程被占用时拒绝并发写 + 锁过期自愈 + 审计事件。
 **当前不做**：没有这个需求，而且"一个会话一个目录"已经覆盖了并发场景。
 
-## 9. 浏览器会话（v0.9.1 起，与工作目录会话分开）
+## 9. 浏览器会话（v0.9.2 起，与工作目录会话分开）
 
 | 项 | 工作目录会话 | 浏览器会话 |
 |---|---|---|
@@ -178,4 +178,4 @@ aatpy session new --name 订单冒烟
 | 测试 | `tests-py/test_session.py`（建目录、命名归一、已存在、`--dir` 非目录、提示、schema、adopt） |
 | 浏览器会话 | 见 [`docs/02-CLI-CONTRACT.md`](02-CLI-CONTRACT.md) 的 `do` / `login` / `recon`；`browserSessionId = bs- + sha256(会话名)[:12]` 写入 `.aat/logs/<runId>.jsonl` |
 
-> 最后核对：v0.9.1 · 2026-12-15 · 对应 aatpy 21 命令 / 661 测试
+> 最后核对：v0.9.2 · 2026-12-15 · 对应 aatpy 21 命令 / 662 测试
