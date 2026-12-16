@@ -291,7 +291,8 @@ def lint(plan, facts=None, config=None) -> list[dict]:
     p0 = sum(1 for c in cases if isinstance(c, dict) and c.get("priority") == "P0")
     if p0 > max_p0:
         push("smoke.too-many", None, f"P0 用例 {p0} 条，超过冒烟上限 {max_p0}",
-             "把次要的降成 P1；冒烟集要能 5 分钟内跑完")
+             f"把次要的降成 P1；批量冒烟（Excel 整表全 P0）可在 .aat/config.json 把 guards.maxP0 调到 ≥{p0}；"
+             "冒烟集要能 5 分钟内跑完")
 
     return violations
 

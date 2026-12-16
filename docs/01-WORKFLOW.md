@@ -105,7 +105,7 @@ CLI 驱动默认**保持会话打开**（成功与失败都不 close）：已开
 - `api`/`poll` **显式拒绝**（`assert.unsupported`）：词表外，lint 放行只会让 gen 生成必红的占位代码
 - Python 渲染器只渲染 `python` custom、Node 渲染器只渲染 `js` custom；不匹配时 `gen` 报 `content.assert-unsupported` 并给可执行 fix
 - 覆盖类别（`render|search|paging|boundary|validation|permission|flow`）每类要么有用例，要么写进 `notCovered`
-- `P0` 数量 ≤ `guards.maxP0`（默认 8）
+- `P0` 数量 ≤ `guards.maxP0`（默认 8；批量冒烟全 P0 时在 `.aat/config.json` 把它调到 ≥ 条数，`smoke.too-many` 的 fix 会提示）
 - 带 `draft: true` 的用例一律拦（草稿不能冻结）
 
 断言/动作/事件/参数的**事实源**是代码与 [`docs/02-CLI-CONTRACT.md`](02-CLI-CONTRACT.md)、[`docs/03-DATA-MODEL.md`](03-DATA-MODEL.md)、[`docs/04-AUDIT-LOG.md`](04-AUDIT-LOG.md)；`python3 tools/check_docs.py`（向内调用 `tools/check_drift.py`）会核对文档与词表/表头/计数/版本是否漂移。
@@ -222,4 +222,4 @@ CLI 驱动默认**保持会话打开**（成功与失败都不 close）：已开
 我不想动的东西：[例如"不装依赖""不改 .aat/config.json 的账号"]
 ```
 
-> 最后核对：v0.9.9 · 2026-12-16 · 对应 aatpy 21 命令 / 713 测试
+> 最后核对：v0.9.10 · 2026-12-16 · 对应 aatpy 21 命令 / 728 测试

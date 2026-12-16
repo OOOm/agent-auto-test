@@ -64,8 +64,8 @@ def run(ctx):
         warnings.append("工具文件被改过：" + "、".join(tampered[:5]) +
                         "（不要改工具源码；把命令+报错告诉用户）")
 
-    # 下一步 = 第一个没完成的步骤
-    nxt = next((cmd for _, ok, cmd in steps if not ok), "aatpy report --html --check")
+    # 下一步 = 第一个没完成的步骤；全完成 → 空串（不再让已经出过报告的再去 report，0.9.6 反馈 3）
+    nxt = next((cmd for _, ok, cmd in steps if not ok), "")
     return {"data": {"root": str(root), "steps": [
         {"name": n, "done": ok, "command": cmd} for n, ok, cmd in steps],
         "next": nxt, "warnings": warnings}, "exitCode": EXIT["OK"]}
@@ -99,5 +99,8 @@ def render(d):
     if d["warnings"]:
         lines += ["", "需要注意："]
         lines += [f"  ! {w}" for w in d["warnings"]]
-    lines += ["", f"下一步：{d['next']}"]
+    if d.get("next"):
+        lines += ["", f"下一步：{d['next']}"]
+    else:
+        lines += ["", "全部步骤已完成：看 test-report/report.html；重跑复核用 aatpy pipeline --check"]
     return "\n".join(lines)

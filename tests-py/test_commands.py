@@ -10,7 +10,7 @@ from aatpy.cli.commands import init as init_cmd
 from aatpy.cli.commands import install as install_cmd
 from aatpy.cli.commands import log as log_cmd
 from aatpy.cli.commands import replay as replay_cmd
-from aatpy.core.anchors import dedupe, disambiguate_exact, to_anchor
+from aatpy.core.anchors import dedupe, to_anchor
 
 ROOT = Path(__file__).resolve().parents[1]
 
@@ -322,34 +322,43 @@ class AnchorTest(unittest.TestCase):
         e = to_anchor({"tag": "input", "nameAttr": "loginName", "id": "x y"}, 5, "login")
         self.assertEqual(e["css"], '[id="x y"]')
 
-    def test_disambiguate_exact_for_substring_names(self):
-        """0.9.6 实测：「查询」与「查询派工人员信息」→ getByRole name 子串命中 2 个 → strict violation。
+    def test_role_name_defaults_to_exact(self):
+        """v0.9.10（0.9.6 反馈 2.1）：role+name 默认 exact: true —— 隐藏/未入锚点的同名子串也挡得住。
 
-        短 name 是别的锚点 name 子串时，给短的加 exact: true（并把 exact 写给 Python gen）。
+        「查询」⊂「诉讼查询」（隐藏菜单项，不在锚点里）：0.9.8 只比锚点 name → 漏；现在直接 exact。
         """
         from aatpy.core.gen import anchor_expr, js_locator_to_py
         a = to_anchor({"tag": "button", "text": "查询派工人员信息"}, 1, "p")
         b = to_anchor({"tag": "button", "text": "查询"}, 2, "p")
-        c = to_anchor({"tag": "button", "text": "新增"}, 3, "p")
-        out = disambiguate_exact([a, b, c])
-        self.assertEqual(out[0]["locator"], "getByRole('button', { name: '查询派工人员信息' })")
-        self.assertNotIn("exact", out[0])
-        self.assertEqual(out[1]["locator"], "getByRole('button', { name: '查询', exact: true })")
-        self.assertTrue(out[1]["exact"])
-        self.assertNotIn("exact", out[2], "无子串冲突的锚点保持原样")
-        self.assertEqual(js_locator_to_py(out[1]["locator"]),
+        self.assertEqual(a["locator"], "getByRole('button', { name: '查询派工人员信息', exact: true })")
+        self.assertEqual(b["locator"], "getByRole('button', { name: '查询', exact: true })")
+        self.assertTrue(b["exact"])
+        self.assertEqual(js_locator_to_py(b["locator"]),
                          'page.get_by_role("button", name="查询", exact=True)')
-        self.assertIn("exact=True", anchor_expr(out[1]))
-        self.assertNotIn("exact", anchor_expr(out[2]))
+        self.assertIn("exact=True", anchor_expr(b))
+
+    def test_long_name_keeps_substring_match(self):
+        """name 超过 40 字被截断 → 不能 exact（对不上全文），保持子串匹配。"""
+        long_text = "这是一个非常非常非常非常非常非常非常非常非常非常非常非常非常长的按钮文案超过四十个字"
+        a = to_anchor({"tag": "button", "text": long_text}, 1, "p")
+        self.assertNotIn("exact", a)
+        self.assertNotIn("exact: true", a["locator"])
+        self.assertEqual(a["name"], long_text[:40])
+        self.assertIn("getByRole('button'", a["locator"])
+
+    def test_name_whitespace_is_normalized(self):
+        """name 空白归一成单空格（Playwright 的 accessible name 也归一）→ exact 才对得上。"""
+        a = to_anchor({"tag": "button", "text": "  登  录 \n 按钮 "}, 1, "p")
+        self.assertEqual(a["name"], "登 录 按钮")
+        self.assertIn("exact: true", a["locator"])
 
     def test_same_name_anchors_stay_ambiguous_after_dedupe(self):
-        """T4 结论（不改）：name 完全相同 → dedupe 只留第一个、exact 救不了（exact 只解子串冲突）。"""
+        """T4 结论（0.9.9，不改）：name 完全相同 → dedupe 只留第一个；exact 也救不了同名重复。"""
         a = to_anchor({"tag": "button", "text": "查询"}, 1, "p")
         b = to_anchor({"tag": "button", "text": "查询"}, 2, "p")
-        out = disambiguate_exact(dedupe([a, b]))
+        out = dedupe([a, b])
         self.assertEqual(len(out), 1, "dedupe 只留第一个")
-        self.assertEqual(out[0]["locator"], "getByRole('button', { name: '查询' })")
-        self.assertNotIn("exact", out[0], "同名加 exact 也没用（还是匹配 2 个）")
+        self.assertEqual(out[0]["locator"], "getByRole('button', { name: '查询', exact: true })")
 
     def test_dedupe_same_locator(self):
         a = to_anchor({"tag": "button", "text": "登录"}, 1, "index")

@@ -33,11 +33,16 @@ COLLECT_JS = """
 """
 
 
-def _display_name(node: dict) -> str:
+def _display_name_raw(node: dict) -> str:
+    """可见名（ariaLabel > label > placeholder > text > nameAttr > id > testid），空白归一成单空格。"""
     for key in ("ariaLabel", "label", "placeholder", "text", "nameAttr", "id", "testid"):
         if node.get(key):
-            return str(node[key]).strip()[:40]
-    return node.get("tag", "el")
+            return re.sub(r"\s+", " ", str(node[key]).strip())
+    return str(node.get("tag", "el"))
+
+
+def _display_name(node: dict) -> str:
+    return _display_name_raw(node)[:40]
 
 
 def _role(node: dict) -> str:
@@ -83,10 +88,17 @@ def _css_selector(node: dict) -> str:
 
 
 def to_anchor(node: dict, index: int, page: str) -> dict:
-    name = _display_name(node)
+    raw_name = _display_name_raw(node)
+    name = raw_name[:40]
     role = _role(node)
+    exact = False
     if role and name:
-        locator = f"getByRole('{role}', {{ name: '{name}' }})"
+        # v0.9.10（0.9.6 反馈 2.1）：getByRole 的 name 默认是**子串**匹配 —— 「查询」会命中
+        # 隐藏菜单项「诉讼查询」（它不在锚点里，0.9.8 的锚点间冲突检测看不到）→ 默认 exact: true。
+        # 只在 name 被截断（>40 字）时不能 exact（对不上全文），退回子串匹配。
+        exact = len(raw_name) <= 40
+        locator = (f"getByRole('{role}', {{ name: '{name}', exact: true }})" if exact
+                   else f"getByRole('{role}', {{ name: '{name}' }})")
         stability = "high"
     elif node.get("testid"):
         locator = f"getByTestId('{node['testid']}')"
@@ -114,6 +126,8 @@ def to_anchor(node: dict, index: int, page: str) -> dict:
         anchor["role"] = role
     if name:
         anchor["name"] = name
+    if exact:
+        anchor["exact"] = True
     if node.get("tag"):
         anchor["tag"] = node["tag"]
     css = _css_selector(node)
@@ -122,28 +136,6 @@ def to_anchor(node: dict, index: int, page: str) -> dict:
     if node.get("rect"):
         anchor["rect"] = node["rect"]
     return anchor
-
-
-def disambiguate_exact(anchors: list[dict]) -> list[dict]:
-    """getByRole 的 name 默认是**子串**匹配：若某个锚点的 name 是另一个锚点 name 的子串
-    （如「查询」⊂「查询派工人员信息」），`getByRole('button', { name: '查询' })` 会命中 2 个
-    元素 → strict mode violation（0.9.6 实测）。
-
-    只在真有子串冲突时给短的那个加 `exact: true`（并写 `exact: True` 供 Python gen 用），
-    无冲突的锚点保持原来的宽松匹配，避免改变既有行为。
-    """
-    names = {a.get("name") for a in anchors if a.get("role") and a.get("name")}
-    for a in anchors:
-        name = a.get("name")
-        if not a.get("role") or not isinstance(name, str) or not name or a.get("exact"):
-            continue
-        if any(other != name and name in other for other in names):
-            loc = a.get("locator") or ""
-            suffix = " })"
-            if loc.startswith("getByRole(") and loc.endswith(suffix):
-                a["locator"] = loc[: -len(suffix)] + ", exact: true })"
-                a["exact"] = True
-    return anchors
 
 
 def dedupe(anchors: list[dict]) -> list[dict]:

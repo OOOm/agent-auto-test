@@ -277,6 +277,13 @@ Node 执行器会把它写进 `playwright.config.ts` 的 `trace: "off"`；**写�
 
 **失败时也会补一张截图（v0.9.9）**：生成的用例把主体包了 try/except（Node 是 try/catch）——动作或断言抛错时，会先 `shot(page, caseId, 100, "失败")` 再 re-raise；报告里多一张 `CASE-xx-100-*.png`。这样 `goto` 抛错（以往后面的 `shot` 还没执行 → 没截图）也有失败那一刻的页面；`step=100` 是失败、`99` 是断言前。
 
+## `do click` / `do fill` 的定位规则（v0.9.10）
+
+- **`do click <文字>`**：精确文本+可见 → 精确文本 → 包含文本+可见 → 包含文本；**不再盲点第一个**（以前 `getByText().first()` 会点到隐藏菜单项、空等 30 s）。找不到 → 立刻报错并列出候选（`text` / `visible`）。
+- **`do fill <placeholder> <值>`**：只按 placeholder 找；可见的命中必须恰好 1 个（多个 → 报错 + 候选清单）；控件是 `readonly` → 明确提示改用 `do click` 点它再选选项。
+- **`--timeout <秒>`**：click / fill 的动作超时（默认 Playwright 30 s）；探索失败不再干等。
+- **`run --workers <n>` / `run --trace <mode>`**：本轮覆盖执行参数（不改 config / 生成物）；写在 `.aat/config.json` 的 `runner.options.workers` / `runner.options.tracing` 则由 `gen` 写进 `playwright.config.ts`。
+
 ## 浏览器会话与弹窗：跨命令续用（不用手工 CLI）
 
 `do` / `login` / `recon` 默认共用命名会话 `default`（`--session <名>` 或 `.aat/config.json` 的 `browser.cliSession` 可改）。同一 `--session` 的命令接同一个浏览器；**成功与失败都不隐式关闭**，所以出错后下一步还能继续。
@@ -401,7 +408,7 @@ Node 栈下 `plan` / `ingest` / `gen` / `verify` / `run` / `report` / `recon` / 
 
 打包发回来就行。
 
-**PowerShell 下退出码看着是 0？** 0.9.6 实测 `& aatpy.cmd ...` 时 `human.captcha-required`（应 4）、`env.cli-missing`（应 3）的进程退出码可能被外壳吞成 0。别信它：看 stderr 第一行 `code:`，或 `--json` 的输出（v0.9.7 起错误 JSON 带 `exitCode` 字段）——错误码 → 退出码的映射见 [`docs/02-CLI-CONTRACT.md`](02-CLI-CONTRACT.md) 错误码表。
+**PowerShell 下退出码看着是 0？** 0.9.6 实测 `& aatpy.cmd ...` 时 `human.captcha-required`（应 4）、`env.cli-missing`（应 3）的进程退出码可能被外壳吞成 0。别信它：看 stderr 第一行 `code:`，或 `--json` 的输出（v0.9.7 起错误 JSON 带 `exitCode` 字段）——错误码 → 退出码的映射见 [`docs/02-CLI-CONTRACT.md`](02-CLI-CONTRACT.md) 错误码表。另：PowerShell 用 `;` 串联多条命令时 `$LASTEXITCODE` 只反映**最后一条** → 逐条执行/逐条读；0.9.6 报告实测 `aatpy.cmd` 自己的 `$LASTEXITCODE` 是可信的（`do attach` 无会话 = 3）。
 
 ---
 
@@ -430,4 +437,4 @@ aatpy.cmd pipeline --check                :: 一条命令：gen → verify → r
 
 退出码：`0` 通过 · `1` 内容不达标 · `2` 用法错 · `3` 环境问题 · `4` 需要人工（`login` 的待验证码 `human.captcha-required` / 登录超时 `human.login-timeout`）。
 
-> 最后核对：v0.9.9 · 2026-12-16 · 对应 aatpy 21 命令 / 713 测试
+> 最后核对：v0.9.10 · 2026-12-16 · 对应 aatpy 21 命令 / 728 测试

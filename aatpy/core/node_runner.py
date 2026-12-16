@@ -124,7 +124,8 @@ def _ensure_node_modules(root: Path) -> None:
 
 
 def run_node(root: Path, run_dir: Path, config: dict, timeout: int = 1800,
-             headed: bool = False) -> tuple[dict, int]:
+             headed: bool = False, workers: int | None = None,
+             trace: str | None = None) -> tuple[dict, int]:
     root = Path(root)
     run_dir = Path(run_dir)
     shots = run_dir / "shots"
@@ -147,6 +148,10 @@ def run_node(root: Path, run_dir: Path, config: dict, timeout: int = 1800,
             else ["npx", "playwright", "test"])
     if headed:
         base.append("--headed")
+    if isinstance(workers, int) and not isinstance(workers, bool) and workers >= 1:
+        base.append(f"--workers={workers}")
+    if trace:
+        base.append(f"--trace={trace}")
     # 每轮输出到自己的目录：项目根的 test-results 会积累几千个旧文件，
     # 被 IDE 的 safe-delete 保护拦住后 Playwright 清理失败 → 收集到 0 条
     test_results = run_dir / "test-results"
