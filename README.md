@@ -7,8 +7,8 @@
 命令负责：登录与会话 · 探查 · 渲染用例 · 执行 · 归因初判 · 出报告 · 记日志
 ```
 
-- 当前版本 **v0.9.16**（`python3 -m aatpy version`；**候选·未发版**，最新已发布 v0.9.15；含 v0.9.15 全部内容），变更见 [`CHANGELOG.md`](CHANGELOG.md)
-- 唯一实现是 **`aatpy/`**（Python 3.10+）；22 个命令全部已实现，943 项 unittest 全绿，26 个测试文件
+- 当前版本 **v0.9.17**（`python3 -m aatpy version`；**候选·未发版**，最新已发布 v0.9.15；含 v0.9.15 全部内容），变更见 [`CHANGELOG.md`](CHANGELOG.md)
+- 唯一实现是 **`aatpy/`**（Python 3.10+）；22 个命令全部已实现，990 项 unittest 全绿，27 个测试文件
 - 第一次用看 [`docs/09-USAGE.md`](docs/09-USAGE.md)；要改工具看 [`docs/08-IMPLEMENTATION.md`](docs/08-IMPLEMENTATION.md)
 
 ## 是什么
@@ -76,12 +76,12 @@ python3 -m aatpy pipeline --check    # gen → verify → run → [triage] → r
 自检：
 
 ```bash
-python3 tools/check.py           # 语法编译 + 全部 unittest（943 项）
+python3 tools/check.py           # 语法编译 + 全部 unittest（990 项）
 python3 tools/check_docs.py      # 文档编号/链接/过时说法 + 漂移检查（命令/参数/词表/事件/SKILL/版本）
 python3 tools/check_drift.py     # 只跑漂移检查（代码 vs 契约文档/README/SKILL）
 python3 tools/check_install.py   # 离线包自检（无 dist/ 时跳过）
 python3 tools/check_labels.py    # 标签自检（gh 未登录时跳过）
-python3 -m aatpy version         # 0.9.16 / 22 个命令
+python3 -m aatpy version         # 0.9.17 / 22 个命令
 ```
 
 ## 0.9.13 实测三坑修复（v0.9.14 / #163）
@@ -110,6 +110,16 @@ Mission ATO-2026-018。三处已确认缺口：成功用例最后一张截图固
 - **C · `plan draft` 默认空态防护**：`draft_asserts` 从「至少 N 条数据行」抽到 `minRows` 且 `expected` 原文没提「暂无数据」→ 紧跟 `minRows` 补 `notContains "暂无数据"`（仍 `draft:true`，可改/删）；原文提到「暂无数据」不补/不重复/不自相矛盾；`至少 0 条` 不抽不补。**只做 draft**：`plan lint` 不加规则/warnings，`plan fill` 不改（仍按旧 `expected_to_assert` 重写 `assert`——要保留 draft 断言数组就别用 fill 覆盖）；`plan_hash`/lock 语义不变。
 - **D · 文档/计数/资产**：docs/01、02、03、06、09、13 + README + CHANGELOG + 内嵌 SKILL_MD 写清 99/100/101 截图时机、`minRows` 数据行口径与边界、draft 自动补与 `plan fill` 边界；版本 0.9.16 候选；docs/assets 由 `render_arch.py` 重生成。
 - **不做 / residual**：不判定 CASE-03 / CASE-13 当时最终态（0.9.13 run 无断言后截图，不追溯、不重跑真实环境）；旧 run / 旧生成物不迁移、不补 101；`report --check` 不要求 101；`minRows` 不是空态检测器；`plan fill` 不改；不发版/不打 tag/不构建离线包；`rowCount` 不改。
+
+## 语义适配层（v0.9.17 / #180 R1）
+
+Mission ATO-2026-019（issue #180 **只做 R1**；R2–R5 / #141 不做）。老系统页面里「看起来能点但没有 role」的 div/span 按钮、下拉项进不了锚点：默认关闭的 `browser.aria` 让页面脚本执行前补上 `role`，`getByRole` 才能定位。**默认不开启时旧 config / facts / 生成物 / 行为逐字节不变；命令 22 / flags 83 / 断言 11 / 动作 9 / 事件 6 不变；无新错误码/依赖；测试 943 → 990（27 个测试文件）；0.9.17 候选未发版。**
+
+- **配置（opt-in，无新 CLI flag）**：`.aat/config.json` 的 `browser.aria` 精确形状 `{"enabled": true, "presets": ["gwt"]}`；缺省 / `null` / `enabled:false` = 关；`enabled` 只接受 JSON bool；`presets` 当前只支持 `"gwt"`（数组、按首次出现去重；`enabled:true, presets:[]` = 只核心规则）。只要 `browser.aria` 是对象就做结构校验，类型错 / 未知 preset / 未知键 → 既有 `content.config-bad`（exit 1，字段路径，不回显 config）；不写进 `DEFAULTS`；`run`/`verify`/`doctor` 不读，改配置要重跑 `gen`。
+- **补丁（自写最小 core + gwt preset）**：`aatpy/templates/aria/core.js` 只给原本没有 role 的可见控件加 `role`（button/listbox/option）与 `data-aat-aria-patched="1"`——**不写 aria-label**、不改文字/class/style/事件/结构，名字一律取现有可访问名（空名不转正）；带共享守卫（已有 role/原生元素/含子交互/aria-hidden/不可见/表格 cursor-only 等跳过）与 MutationObserver childList 重扫；**核心零站点类名**。`presets/gwt.js` 仅 3 条 selector：`.gwt-FilterPopupPanel`→`listbox`、`.gwt-FilterPopupPanel .gwt-Label`→`option`、`.gwt-StackPanelItem`→`button`（参考实现无上游 LICENSE：只借鉴思想、clean-room 自写，来源/许可边界见 docs/14）。
+- **recon / gen 同注入**：`aria_init_script(config)` 把 preset(s) 在前、core 在后拼成**一个字符串**（不依赖多次 addInitScript 的未定义顺序），`recon` **一次** `addInitScript` 全帧注入——CLI 在既有 open/auth 成功后注册并再 `goto` 一次（已有 page 也重载；会话持续生效，`do close` 清）；pytest 无 auth 在 `new_page` 后、有 auth 在 context init 后 `goto` 前注入。`gen` 的 Node 生成 `support/aria.ts`（auto fixture，spec 改 import `../support/aria`；与 authState 组合继承 `./auth`）、pytest 生成 `support/aria.py`（autouse fixture + 测试 import `aat_aria_patch`），两栈内嵌**同一字符串**；默认关不新生成文件/不改 import。
+- **`semanticSource`**：`COLLECT_JS` 节点多内存布尔 `ariaPatched`（选择器不扩）；仅 recon 本次启用时 anchor 在 `stability` 后写 `semanticSource: "native" | "patched"`（按元素 marker 判定；关闭时 facts 无此键）；`anchor.id`/`anchorDigest` 仍只取 `{id: locator}`，语义来源不进摘要；补丁后 locator 变 → `anchor.stale`/`content.anchor-stale` 照常。
+- **边界 / residual**：启发式 opt-in 可能误伤/漏检；无 name 不转正、不补 label（规则 A/C）、不监属性变化/不刷新文案；全帧注入但 `COLLECT_JS` 仍只主文档（无 frame anchor/frameLocator，R4 不做）；CLI 启用多一次导航；页面自带 marker 可能误判 patched；真实 GWT 站点未验收（离线 GWT-style fixture + 合成 DOM 真 Chromium 矩阵；缺环境 skip）；不发版/无 tag/Release/离线包。详见 [docs/09](docs/09-USAGE.md) 与 [docs/14](docs/14-ARIA-PATCH-BENCHMARK.md)。
 
 ## 资产目录与运行对比（v0.9.13 / #146）
 
@@ -186,8 +196,8 @@ agent-auto-test/
 │   ├── core/                 领域逻辑：plan/gen/gen_node/verify/runner/node_runner/report/audit/
 │   │                         anchors/clidriver/browser_session/setup_refs/triage…
 │   ├── ingest/               xlsx/docx 零依赖解析（zip + XML）
-│   └── templates/            evidence.py / evidence.ts（拷进项目的证据层模板）
-├── tests-py/                 26 个测试文件、943 项 unittest（离线可跑，不需要浏览器）
+│   └── templates/            evidence.py / evidence.ts（拷进项目的证据层模板）；aria/core.js + aria/presets/gwt.js
+├── tests-py/                 27 个测试文件、990 项 unittest（离线可跑，不需要浏览器）
 ├── docs/                     00–12 文档（本文末有地图）
 ├── scaffold/                 可跑的测试工程样例（demo 站点）
 ├── tools/                    check.py · check_docs.py · check_drift.py · check_labels.py · build_doc.py …
@@ -247,4 +257,4 @@ agent-auto-test/
 | [`CHANGELOG.md`](CHANGELOG.md) | 版本变更（历史与新栈相关的记录都在这里） |
 | [`DELIVERY-PROFILE.md`](DELIVERY-PROFILE.md) | 交付/CI 事实与规则 |
 
-> 最后核对：v0.9.16 · 2026-12-17 · 对应 aatpy 22 命令 / 943 测试
+> 最后核对：v0.9.17 · 2026-12-17 · 对应 aatpy 22 命令 / 990 测试

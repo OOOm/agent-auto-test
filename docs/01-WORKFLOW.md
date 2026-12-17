@@ -84,6 +84,8 @@ session → doctor → ingest → login → recon → plan           → gen+ver
 事实卡的锚点 id 是 `anchor-<page>-<n>`，`locator` 形如 `getByRole('button', { name: '查询' })`。
 **后续 `plan` 只能引用 `anchor.id`，不能自己写 locator**——这是杜绝"猜选择器"的结构性手段。
 
+**ARIA 语义适配层（v0.9.17 / #180 R1，opt-in）**：`.aat/config.json` 配了 `browser.aria`（`{"enabled": true, "presets": ["gwt"]}`；缺省/`null`/`enabled:false` = 关；严格校验，非法 → `content.config-bad`）时，`recon` 在页面脚本执行前注入**同一份组合脚本**（preset(s) 文本在前、core 在后，一次 `addInitScript`；Context/Page 级、全帧）——CLI 在既有 open/auth 动作成功后注册并**再 goto 一次**（已有 page 也重载），pytest 无 auth 在 `new_page` 后、`goto` 前 `page.add_init_script`，有 auth 在 `context.add_init_script(sessionStorage)` 后、`new_page`/`goto` 前 `context.add_init_script`（不依赖 auth 与 aria 两个 init script 的执行先后）。核心只给原本没有 role 的可见控件加 `role`（button/listbox/option）与 `data-aat-aria-patched="1"`，不写 `aria-label`、不改文字/class/style/事件/结构；gwt preset 仅 3 条 selector（`.gwt-FilterPopupPanel`→listbox、其 `.gwt-Label`→option、`.gwt-StackPanelItem`→button）。启用时 anchor 才会在 `stability` 之后多 `semanticSource: "native" | "patched"`（按元素 marker 判定；additive）；`anchor.id` / `anchorDigest` / lock 摘要算法不变。`COLLECT_JS` 仍只读主文档（全帧注入 ≠ frame anchors；R4 不做）。关闭时旧 config/facts/生成物/行为逐字节不变。
+
 CLI 驱动默认**保持会话打开**（成功与失败都不 close）：已开用 `goto` 复用当前页（保留 `sessionStorage`），未开才 `open`；收尾用 `aatpy do close --session <名>`。需要登录的流程先 `login`（见 [`docs/09-USAGE.md`](09-USAGE.md)），再 `recon --session <名>` 复用已登录会话。
 
 ## 阶段 4 · 设计清单（唯一必须人确认的关）
@@ -125,11 +127,13 @@ CLI 驱动默认**保持会话打开**（成功与失败都不 close）：已开
 |---|---|
 | 模型决策 | 无（不创作）。只决定是否接受 `gen` 的产物 |
 | 命令 | `aatpy gen` → `aatpy verify`（`gen --dry-run` 只看清单不写盘） |
-| 产物 | 按 `runner.kind`：Node 栈 `tests/<slug>.spec.ts`、`support/evidence.ts`（+ `support/auth.ts`）、`playwright.config.ts`；pytest 栈 `tests/test_<slug>.py`、`support/evidence.py`、`support/pages/<slug>.py`；都写 `.aat/gen.json`（path + sha256 清单） |
+| 产物 | 按 `runner.kind`：Node 栈 `tests/<slug>.spec.ts`、`support/evidence.ts`（+ `support/auth.ts`）、`playwright.config.ts`；pytest 栈 `tests/test_<slug>.py`、`support/evidence.py`、`support/pages/<slug>.py`；都写 `.aat/gen.json`（path + sha256 清单）。**`browser.aria` 启用时**（v0.9.17 / #180 R1）Node 多 `support/aria.ts`、spec 改从 `../support/aria` 导入；pytest 多 `support/aria.py`、测试模块多 `from support.aria import aat_aria_patch`；两栈内嵌同一份 `aria_init_script(config)` 原文（Node auto fixture `page.addInitScript({content: ARIA_SCRIPT})` / pytest autouse fixture `page.add_init_script(script=ARIA_SCRIPT)`）；默认关不新增文件/import、旧输出逐字节不变 |
 | 日志 | 只记命令本身（写入清单在 `.aat/gen.json`） |
-| 失败退回 | `content.plan-missing` / `content.facts-missing` / `content.plan-changed`（改过 plan 没重新 lock）/ `content.anchor-stale`（facts 被引用锚点摘要与 `plan.lock.anchorDigest` 不一致；写生成物前拦，`--dry-run` 同样；不写 `tests/` 与 `.aat/gen.json`）/ `content.assert-unsupported` / `content.not-generated`（verify 没有清单）→ 回阶段 3/4/5，**不许直接手改生成物** |
+| 失败退回 | `content.plan-missing` / `content.facts-missing` / `content.plan-changed`（改过 plan 没重新 lock）/ `content.anchor-stale`（facts 被引用锚点摘要与 `plan.lock.anchorDigest` 不一致；写生成物前拦，`--dry-run` 同样；不写 `tests/` 与 `.aat/gen.json`）/ `content.assert-unsupported` / `content.config-bad`（`browser.aria` 非法；写生成物前拦、`--dry-run` 同样）/ `content.not-generated`（verify 没有清单）→ 回阶段 3/4/5，**不许直接手改生成物** |
 
 有 `.aat/assets-meta.json` 的会话（import / `session new --from-assets`）里，若当前 `.aat/sources/index.json` 的 sha 与 `meta.sources` 不一致，`gen` 仍 exit 0 照常生成，但 stderr/render 提示 `资产/plan 可能过期…重新导出资产`、JSON additive `warnings:[{code:"sources-stale",paths}]`（**非阻断**；无 assets-meta 不提示；不读源 Excel）。
+
+**改配置后重跑 `gen`**：`gen` 在 `load_config` 后读取并严格校验 `browser.aria`（校验先于构建/写任何生成物）；`run` / `verify` / `doctor` **不读**该字段，只是执行已生成的文件。因此改 `browser.aria` 后要重新 `aatpy gen`；旧 plan / 旧 lock 无需改、无需重新 lock（`semanticSource` 不进 plan_hash / lock / anchorDigest）。关闭 aria 后已生成的 `support/aria.*` 与注入 import 需重跑 `gen` 才会去掉；默认关的旧生成物不变。
 
 `gen` 已生成的用例打 `@pytest.mark.smoke` 的条件是 plan 的 `tags` 里含 `@smoke`。`run --smoke` 传的是 `-m smoke`：**没打标签的用例在冒烟里一条都不会跑**（那时 `run` 会以 `content.run-failed` 退出，不会假装成功）。
 
@@ -233,4 +237,4 @@ CLI 驱动默认**保持会话打开**（成功与失败都不 close）：已开
 我不想动的东西：[例如"不装依赖""不改 .aat/config.json 的账号"]
 ```
 
-> 最后核对：v0.9.16 · 2026-12-17 · 对应 aatpy 22 命令 / 943 测试
+> 最后核对：v0.9.17 · 2026-12-17 · 对应 aatpy 22 命令 / 990 测试

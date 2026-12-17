@@ -430,5 +430,41 @@ class DriverContractTest(unittest.TestCase):
         self.assertIn("cli", text)
 
 
+class AriaContractTest(unittest.TestCase):
+    """#180 R1：browser.aria 配置契约的 drift 变异必须被拦截。"""
+
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.dst = copy_docs(Path(self.tmp.name))
+
+    def tearDown(self):
+        self.tmp.cleanup()
+
+    def test_aria_contract_clean(self):
+        self.assertEqual(errors_for(self.dst), [], messages(errors_for(self.dst)))
+
+    def test_aria_doc_tokens_missing(self):
+        p = self.dst / "docs" / "02-CLI-CONTRACT.md"
+        original = p.read_text(encoding="utf-8")
+        for token in ("browser.aria", "browser.aria.enabled", "browser.aria.presets",
+                      "semanticSource"):
+            with self.subTest(token=token):
+                p.write_text(original.replace(token, "X-ARIA-TOKEN"), encoding="utf-8")
+                errors = errors_for(self.dst)
+                text = messages(errors)
+                self.assertIn("docs/02-CLI-CONTRACT.md", text)
+                self.assertIn(f"缺少 ARIA 配置契约说明：{token}", text)
+
+    def test_aria_readme_and_skill_missing(self):
+        p = self.dst / "README.md"
+        p.write_text(p.read_text(encoding="utf-8").replace("browser.aria", "browserXaria"),
+                     encoding="utf-8")
+        errors = errors_for(self.dst, skill_md=SKILL_MD.replace("browser.aria", "browserXaria"))
+        text = messages(errors)
+        self.assertIn("README.md", text)
+        self.assertIn("SKILL_MD", text)
+        self.assertIn("缺少 ARIA 配置契约说明：browser.aria", text)
+
+
 if __name__ == "__main__":
     unittest.main()

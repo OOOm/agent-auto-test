@@ -5,6 +5,7 @@
 import io
 import json
 import os
+import re
 import shlex
 import shutil
 import subprocess
@@ -2584,6 +2585,11 @@ class FakePwPage:
     def __init__(self, env: FakePwEnv):
         self.env = env
 
+    def add_init_script(self, script=None, **kwargs):
+        self.env.calls.append(("add_init_script", {"script": script, **kwargs}))
+        self.env.scripts.append(script)
+        self.env._trip("init")
+
     def goto(self, url, **kwargs):
         self.env.calls.append(("goto", {"url": url, **kwargs}))
         self.env.current_url = url
@@ -4334,6 +4340,297 @@ class FactsFreshnessFieldsTest(FakeCliBase):
         self.assertEqual(facts["anchorDigest"], anchor_digest([]))
         self.assertEqual(facts["anchorDigest"], "sha256:" + hashlib.sha256(b"{}").hexdigest())
         self.assert_collected_at(facts["collectedAt"])
+
+
+ARIA_ON_CFG = {"enabled": True, "presets": ["gwt"]}
+ARIA_PATCHED_NODES = [{
+    "tag": "div", "role": "button", "text": "查询", "visible": True,
+    "ariaPatched": True, "rect": {"x": 1, "y": 2, "w": 3, "h": 4},
+}]
+ARIA_CLI_JS_RE = re.compile(r"addInitScript\(\{ content: (.*) \}\); return true; \}", re.S)
+
+
+def _aria_cli_rows(case):
+    rows = []
+    for i, argv in enumerate(case.calls()):
+        rest = argv[1:] if argv and argv[0].startswith("-s=") else argv
+        rows.append((i, rest[0] if rest else "", rest))
+    return rows
+
+
+def _aria_cli_calls(case):
+    out = []
+    for i, cmd, rest in _aria_cli_rows(case):
+        if cmd == "run-code" and len(rest) > 1:
+            m = ARIA_CLI_JS_RE.search(rest[1])
+            if m:
+                out.append((i, json.loads(m.group(1)), rest[1]))
+    return out
+
+
+class ReconAriaCliTest(ReconAuthBase):
+    """V7/V8：CLI recon 的 ARIA 组合脚本注入、已有 page、auth 共存。"""
+
+    def set_aria(self, enabled=True):
+        self.set_browser_cfg("cli", aria={"enabled": enabled, "presets": ["gwt"]})
+
+    def expected_aria(self):
+        from aatpy.core.aria import aria_init_script
+        from aatpy.core.config import load_config
+        return aria_init_script(load_config(self.root))
+
+    def test_recon_aria_cli_injects_combined_script_before_final_goto(self):
+        self.set_aria()
+        self.patch_state(nodes=ARIA_PATCHED_NODES)
+        rc, out, err = self.invoke("recon", "--url", HOME_URL, "--name", "aria-page", "--json")
+        self.assertEqual(rc, 0, err)
+        calls = _aria_cli_calls(self)
+        self.assertEqual(len(calls), 1)
+        aria_idx, decoded, js = calls[0]
+        self.assertEqual(decoded, self.expected_aria())
+        self.assertLess(decoded.index("__aatAriaConfig"), decoded.index("__aatAriaPatchVersion"))
+        self.assertIn("page.context().addInitScript({ content:", js)
+        rows = _aria_cli_rows(self)
+        gotos = [i for i, cmd, _ in rows if cmd == "goto"]
+        self.assertTrue(gotos)
+        self.assertGreater(max(gotos), aria_idx)
+        collects = [i for i, cmd, rest in rows
+                    if cmd == "run-code" and len(rest) > 1
+                    and "JSON.stringify(await page.evaluate(" in rest[1]]
+        self.assertTrue(collects)
+        self.assertGreater(min(collects), max(gotos))
+        opens = [i for i, cmd, _ in rows if cmd == "open"]
+        self.assertTrue(opens and max(opens) < aria_idx)
+        facts = self.read_json(self.root / ".aat/facts/aria-page.json")
+        patched = [a for a in facts["anchors"] if a.get("semanticSource") == "patched"]
+        self.assertTrue(patched)
+        self.assertEqual(patched[0]["locator"],
+                         "getByRole('button', { name: '查询', exact: true })")
+
+    def test_recon_aria_cli_reuses_open_page_without_open(self):
+        self.set_aria()
+        self.patch_state(open=True, url=HOME_URL, nodes=ARIA_PATCHED_NODES)
+        rc, out, err = self.invoke("recon", "--url", HOME_URL, "--name", "aria-open", "--json")
+        self.assertEqual(rc, 0, err)
+        rows = _aria_cli_rows(self)
+        self.assertNotIn("open", [cmd for _, cmd, _ in rows])
+        self.assertEqual([cmd for _, cmd, _ in rows].count("goto"), 2)
+        aria = _aria_cli_calls(self)
+        self.assertEqual(len(aria), 1)
+        self.assertEqual(aria[0][1], self.expected_aria())
+        gotos = [i for i, cmd, _ in rows if cmd == "goto"]
+        self.assertGreater(max(gotos), aria[0][0])
+
+    def test_recon_aria_cli_disabled_unchanged(self):
+        self.set_aria(enabled=False)
+        rc, out, err = self.invoke("recon", "--url", HOME_URL, "--name", "aria-off", "--json")
+        self.assertEqual(rc, 0, err)
+        self.assertFalse(any("addInitScript" in js for _, _, rest in _aria_cli_rows(self)
+                             for js in rest[1:]))
+        self.assertEqual(_aria_cli_calls(self), [])
+        facts = self.read_json(self.root / ".aat/facts/aria-off.json")
+        self.assertFalse(any("semanticSource" in a for a in facts["anchors"]))
+
+    def test_recon_aria_cli_auth_state_registers_auth_then_aria_and_gotos(self):
+        self.write_auth_state()
+        self.set_browser_cfg("cli", aria=ARIA_ON_CFG)
+        self.patch_state(nodes=ARIA_PATCHED_NODES)
+        rc, out, err = self.invoke("recon", "--url", HOME_URL, "--name", "aria-auth",
+                                   "--auth-state", AUTH_FILE, "--json")
+        self.assertEqual(rc, 0, err)
+        rows = _aria_cli_rows(self)
+        add_cookies = [i for i, cmd, rest in rows
+                       if cmd == "run-code" and len(rest) > 1 and "addCookies" in rest[1]]
+        auth_init = [i for i, cmd, rest in rows
+                     if cmd == "run-code" and len(rest) > 1 and "const stores" in rest[1]]
+        aria = _aria_cli_calls(self)
+        self.assertEqual(len(add_cookies), 1)
+        self.assertEqual(len(auth_init), 1)
+        self.assertEqual(len(aria), 1)
+        self.assertLess(add_cookies[0], auth_init[0])
+        self.assertLess(auth_init[0], aria[0][0])
+        gotos = [i for i, cmd, _ in rows if cmd == "goto"]
+        self.assertTrue(gotos)
+        self.assertGreater(max(gotos), aria[0][0])
+        self.assertEqual(aria[0][1], self.expected_aria())
+        actions = self.actions(self.last_run_id)
+        self.assertEqual(actions[0]["action"], "state-apply")
+        self.assertEqual((actions[0]["ok"], actions[0]["target"]), (True, AUTH_FILE))
+        self.assertEqual(actions[0]["action"], "state-apply")
+        facts = self.read_json(self.root / ".aat/facts/aria-auth.json")
+        self.assertTrue(any(a.get("semanticSource") == "patched" for a in facts["anchors"]))
+
+    def test_recon_aria_cli_auth_state_no_session_storage_still_injects(self):
+        self.write_auth_state(doc={"cookies": AUTH_STATE["cookies"]})
+        self.set_browser_cfg("cli", aria=ARIA_ON_CFG, auth_state=AUTH_FILE)
+        rc, out, err = self.invoke("recon", "--url", HOME_URL, "--name", "aria-auth-nostore",
+                                   "--json")
+        self.assertEqual(rc, 0, err)
+        rows = _aria_cli_rows(self)
+        self.assertFalse(any("const stores" in rest[1] for _, cmd, rest in rows
+                             if cmd == "run-code" and len(rest) > 1))
+        aria = _aria_cli_calls(self)
+        self.assertEqual(len(aria), 1)
+        self.assertEqual(aria[0][1], self.expected_aria())
+        gotos = [i for i, cmd, _ in rows if cmd == "goto"]
+        self.assertTrue(gotos and max(gotos) > aria[0][0])
+
+    def test_recon_aria_cli_auth_state_open_page_injects_and_gotos(self):
+        self.write_auth_state()
+        self.set_browser_cfg("cli", aria=ARIA_ON_CFG)
+        self.patch_state(open=True, url=HOME_URL, nodes=ARIA_PATCHED_NODES)
+        rc, out, err = self.invoke("recon", "--url", HOME_URL, "--name", "aria-auth-open",
+                                   "--auth-state", AUTH_FILE, "--json")
+        self.assertEqual(rc, 0, err)
+        rows = _aria_cli_rows(self)
+        self.assertNotIn("open", [cmd for _, cmd, _ in rows])
+        aria = _aria_cli_calls(self)
+        self.assertEqual(len(aria), 1)
+        gotos = [i for i, cmd, _ in rows if cmd == "goto"]
+        self.assertGreater(max(gotos), aria[0][0])
+        facts = self.read_json(self.root / ".aat/facts/aria-auth-open.json")
+        self.assertTrue(any(a.get("semanticSource") == "patched" for a in facts["anchors"]))
+
+    def test_recon_aria_invalid_config_fails_before_session_and_browser(self):
+        cfg = self.read_json(self.root / ".aat" / "config.json")
+        cfg.setdefault("browser", {})["aria"] = {"enabled": "yes"}
+        self.write_json(self.root / ".aat" / "config.json", cfg)
+        pages = self.root / "pages.json"
+        self.write_json(pages, [{"url": HOME_URL, "name": "p1"}])
+        cases = [
+            ("single", ["recon", "--url", HOME_URL, "--name", "badaria", "--json"]),
+            ("batch", ["recon", "--from-pages", "pages.json", "--json"]),
+        ]
+        for label, argv in cases:
+            with self.subTest(label=label):
+                rc, out, err = self.invoke(*argv)
+                self.assertEqual(rc, 1, out + err)
+                err_doc = json.loads(out)["error"]
+                self.assertEqual(err_doc["code"], "content.config-bad")
+                self.assertIn("browser.aria.enabled", err_doc["message"])
+                self.assertEqual(self.calls(), [], "配置错误必须在任何 CLI/浏览器动作之前")
+                evs = self.browser_events(self.last_run_id) if self.last_run_id else []
+                self.assertNotIn("browser.session", [e.get("event") for e in evs])
+                self.assertFalse((self.root / ".aat/facts/badaria.json").exists())
+
+
+class AriaReconPytestTest(ReconAuthBase):
+    """V9：pytest 驱动的 page / context 注入路径。"""
+
+    def expected_aria(self):
+        from aatpy.core.aria import aria_init_script
+        from aatpy.core.config import load_config
+        return aria_init_script(load_config(self.root))
+
+    def test_pytest_no_auth_page_add_init_script_before_goto(self):
+        self.set_browser_cfg("pytest", aria=ARIA_ON_CFG)
+        env = FakePwEnv()
+        with _fake_pw_modules(env):
+            rc, out, err = self.invoke("recon", "--url", HOME_URL, "--name", "py-aria", "--json")
+        self.assertEqual(rc, 0, err)
+        names = env.names()
+        self.assertEqual(names.count("add_init_script"), 1)
+        self.assertLess(names.index("new_page_direct"), names.index("add_init_script"))
+        self.assertLess(names.index("add_init_script"), names.index("goto"))
+        self.assertEqual(env.scripts[0], self.expected_aria())
+        facts = self.read_json(self.root / ".aat/facts/py-aria.json")
+        self.assertTrue(all("semanticSource" in a for a in facts["anchors"]))
+        self.assertEqual(facts["anchors"][0]["semanticSource"], "native")
+
+    def test_pytest_auth_context_add_init_scripts_order(self):
+        self.write_auth_state()
+        self.set_browser_cfg("pytest", auth_state=AUTH_FILE, aria=ARIA_ON_CFG)
+        env = FakePwEnv()
+        with _fake_pw_modules(env):
+            rc, out, err = self.invoke("recon", "--url", HOME_URL, "--name", "py-aria-auth",
+                                       "--json")
+        self.assertEqual(rc, 0, err)
+        names = env.names()
+        self.assertEqual(names.count("add_init_script"), 2)
+        init_positions = [i for i, name in enumerate(names) if name == "add_init_script"]
+        self.assertLess(names.index("new_context"), init_positions[0])
+        self.assertLess(init_positions[1], names.index("new_page"))
+        self.assertLess(names.index("new_page"), names.index("goto"))
+        self.assertIn("const stores", env.scripts[0])
+        self.assertEqual(env.scripts[1], self.expected_aria())
+        self.assertNotIn("new_page_direct", names)
+
+    def test_pytest_aria_disabled_no_aria_init_script(self):
+        self.set_browser_cfg("pytest")
+        env = FakePwEnv()
+        with _fake_pw_modules(env):
+            rc, out, err = self.invoke("recon", "--url", HOME_URL, "--name", "py-off", "--json")
+        self.assertEqual(rc, 0, err)
+        self.assertNotIn("add_init_script", env.names())
+        facts = self.read_json(self.root / ".aat/facts/py-off.json")
+        self.assertFalse(any("semanticSource" in a for a in facts["anchors"]))
+
+
+class AriaReconFailureTest(ReconAuthBase):
+    """V10：注入失败沿用既有错误码/审计，不写/不覆盖 facts。"""
+
+    def test_cli_aria_add_init_script_failure_no_facts_and_existing_code(self):
+        self.set_browser_cfg("cli", aria=ARIA_ON_CFG)
+        # fake_cli 的 querySelectorAll 分支先于 addInitScript 分支；组合脚本文本里有
+        # querySelectorAll → 用该 URL 的 collect 失败开关让「aria add_init_script」那步失败。
+        self.patch_state(fail_collect_urls=[DIRTY_URL])
+        facts_path = self.root / ".aat" / "facts" / "aria-fail.json"
+        self.write_json(facts_path, {"sentinel": "old-facts"})
+        rc, out, err = self.invoke("recon", "--url", DIRTY_URL, "--name", "aria-fail", "--json")
+        self.assertEqual(rc, 3, out + err)
+        data = json.loads(out)["error"]
+        self.assertEqual(data["code"], "env.cli-failed")
+        self.assertEqual(self.read_json(facts_path), {"sentinel": "old-facts"})
+        self.assertFalse((self.root / ".aat/facts/aria-fail.png").exists())
+        actions = self.actions(self.last_run_id)
+        self.assertEqual(len(actions), 1, "注入失败前不应先记成功审计")
+        self.assertEqual(actions[-1]["action"], "open")
+        self.assertEqual(actions[-1]["ok"], False)
+        self.assertNotIn("alice", out + err)
+        self.assertNotIn("TOK", out + err)
+
+    def test_pytest_aria_init_failure_uses_safe_summary_and_no_facts(self):
+        # cookies-only → 无 sessionStorage init；第一个 add_init_script 就是 ARIA。
+        self.write_auth_state(doc={"cookies": AUTH_STATE["cookies"]})
+        self.set_browser_cfg("pytest", auth_state=AUTH_FILE, aria=ARIA_ON_CFG)
+        env = FakePwEnv(errors={"init": "boom script=SECRET_SCRIPT_VALUE url=" + DIRTY_URL})
+        facts_path = self.root / ".aat" / "facts" / "py-aria-fail.json"
+        self.write_json(facts_path, {"sentinel": "old-facts"})
+        with _fake_pw_modules(env):
+            rc, out, err = self.invoke("recon", "--url", DIRTY_URL, "--name", "py-aria-fail",
+                                       "--json")
+        self.assertEqual(rc, 3, out + err)
+        data = json.loads(out)["error"]
+        self.assertEqual(data["code"], "env.browser-launch")
+        self.assertIn("ARIA 语义适配层注入失败", data["message"])
+        self.assertIn("原文已隐去", data["message"])
+        self.assertNotIn("SECRET_SCRIPT_VALUE", out + err)
+        self.assertNotIn("alice", out + err)
+        self.assertEqual(self.read_json(facts_path), {"sentinel": "old-facts"})
+        self.assertFalse((self.root / ".aat/facts/py-aria-fail.png").exists())
+        actions = self.actions(self.last_run_id)
+        self.assertEqual([(a["action"], a["ok"]) for a in actions], [("state-apply", False)])
+        self.assertEqual(actions[0]["target"], AUTH_FILE)
+        self.assertIn("add_init_script", env.names())
+        self.assertNotIn("new_page", env.names())
+
+    def test_pytest_no_auth_aria_init_failure_existing_browser_launch(self):
+        self.set_browser_cfg("pytest", aria=ARIA_ON_CFG)
+        env = FakePwEnv(errors={"init": "boom " + DIRTY_URL})
+        facts_path = self.root / ".aat" / "facts" / "py-off-fail.json"
+        self.write_json(facts_path, {"sentinel": "old-facts"})
+        with _fake_pw_modules(env):
+            rc, out, err = self.invoke("recon", "--url", DIRTY_URL, "--name", "py-off-fail",
+                                       "--json")
+        self.assertEqual(rc, 3, out + err)
+        data = json.loads(out)["error"]
+        self.assertEqual(data["code"], "env.browser-launch")
+        self.assertEqual(self.read_json(facts_path), {"sentinel": "old-facts"})
+        self.assertFalse((self.root / ".aat/facts/py-off-fail.png").exists())
+        actions = self.actions(self.last_run_id)
+        self.assertEqual([(a["action"], a["ok"]) for a in actions], [("open", False)])
+        self.assertNotIn("alice", out + err)
+        self.assertNotIn("TOK", out + err)
 
 
 if __name__ == "__main__":

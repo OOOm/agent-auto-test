@@ -31,7 +31,8 @@ ALLOWED_SOURCES = (".aat/sources/cases.json", ".aat/sources/manual.json", ".aat/
 
 # 导出 config 白名单（D3）
 CFG_TOP = ("schemaVersion", "baseUrl")
-CFG_BROWSER = ("driver", "channel", "cli", "cliSession", "timeout")
+CFG_BROWSER = ("driver", "channel", "cli", "cliSession", "timeout", "aria")
+CFG_ARIA = ("enabled", "presets")
 CFG_RUNNER = ("kind", "testDir")
 CFG_RUNNER_OPTIONS = ("tracing", "workers", "trace", "headed")
 CFG_REPORT = ("kind", "outDir")
@@ -225,6 +226,8 @@ def _config_allowed_path(path: str) -> bool:
                (parts[0] == "sources" and parts[1] in CFG_SOURCES)
     if len(parts) == 3 and parts[0] == "runner" and parts[1] == "options":
         return parts[2] in CFG_RUNNER_OPTIONS
+    if len(parts) == 3 and parts[0] == "browser" and parts[1] == "aria":
+        return parts[2] in CFG_ARIA
     return False
 
 
@@ -267,7 +270,15 @@ def _filter_config(effective: dict, raw: dict, warnings: set[str]) -> dict:
     out["schemaVersion"] = effective.get("schemaVersion", 1)
     # browser（不含 authState）
     b_eff = effective.get("browser") or {}
-    b_out = {k: b_eff[k] for k in CFG_BROWSER if k in b_eff}
+    b_out = {k: b_eff[k] for k in CFG_BROWSER if k in b_eff and k != "aria"}
+    if "aria" in b_eff:
+        aria_eff = b_eff.get("aria")
+        if isinstance(aria_eff, dict):
+            aria_out = {k: aria_eff[k] for k in CFG_ARIA if k in aria_eff}
+            if aria_out:
+                b_out["aria"] = aria_out
+        elif aria_eff is None:
+            b_out["aria"] = None
     if b_out:
         out["browser"] = b_out
     # runner

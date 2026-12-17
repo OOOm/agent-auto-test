@@ -190,13 +190,34 @@ export const test = base.extend({
 """
 
 
+def aria_source(aria_script: str, auth_state: bool = False) -> str:
+    """Node 执行侧的 ARIA 注入：auto fixture + 与 recon 同一份组合脚本。"""
+    base = "./auth" if auth_state else "./evidence"
+    return (
+        "// 由 aatpy gen 生成 —— ARIA 语义适配层（browser.aria 启用时）；不要手改。\n"
+        + f"import {{ test as base, expect, shot }} from '{base}';\n"
+        + "export { expect, shot };\n"
+        + f"const ARIA_SCRIPT = {json.dumps(aria_script, ensure_ascii=False)};\n"
+        + "\n"
+        + "export const test = base.extend<{ ariaPatch: void }>({\n"
+        + "  ariaPatch: [async ({ page }, use) => {\n"
+        + "    await page.addInitScript({ content: ARIA_SCRIPT });\n"
+        + "    await use();\n"
+        + "  }, { auto: true }],\n"
+        + "});\n"
+    )
+
+
 def plan_files(plan: dict, facts: list[dict], evidence_source: str,
-               auth_state: bool = False) -> list[dict]:
+               auth_state: bool = False, aria_script: str | None = None) -> list[dict]:
     anchors = {}
     for f in facts:
         for a in f.get("anchors") or []:
             anchors[a["id"]] = a
-    source = "../support/auth" if auth_state else "../support/evidence"
+    if aria_script is not None:
+        source = "../support/aria"
+    else:
+        source = "../support/auth" if auth_state else "../support/evidence"
     header = "\n".join([
         "// 由 aatpy gen 生成（Node 执行器）—— 不要手改。改了 verify 会报“与 plan 不一致”。",
         f"import {{ test, expect, shot }} from '{source}';",
@@ -210,6 +231,9 @@ def plan_files(plan: dict, facts: list[dict], evidence_source: str,
     ]
     if auth_state:
         files.append({"path": "support/auth.ts", "content": AUTH_TS, "generated": True})
+    if aria_script is not None:
+        files.append({"path": "support/aria.ts", "content": aria_source(aria_script, auth_state),
+                      "generated": True})
     return files
 
 

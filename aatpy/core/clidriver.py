@@ -210,6 +210,17 @@ class CliDriver:
         self.open(url, headed=headed)
         return True
 
+    def add_init_script(self, script: str) -> None:
+        """注册页面脚本执行前的初始化脚本（Context 级 → 所有 frame）；只注册一份组合脚本。"""
+        js = ("async page => { await page.context().addInitScript({ content: "
+              + json.dumps(script, ensure_ascii=False) + " }); return true; }")
+        self.run_code(js, dialog_retry=True)
+
+    def goto(self, url: str) -> None:
+        """在当前会话页面 goto（与 navigate 的 goto 行为相同：被弹窗挡则 dismiss 后重试一次）。"""
+        self._run_dialog_safe("goto", url)
+        self.dismiss_dialog()
+
     def apply_storage_state(self, state_path: Path, url: str) -> None:
         """把登录态注入当前会话（比 Playwright 的 storageState 多支持 sessionStorage）。
 

@@ -151,6 +151,22 @@ class RenderParityTest(unittest.TestCase):
         self.assertIn(f"page.locator('{sel}').nth(0)", ts)
         self.assertEqual(gen_node.MIN_ROWS_SELECTOR, sel)
 
+    def test_aria_script_same_on_both(self):
+        """v0.9.17（#180 R1）：两栈生成物内嵌同一个 ARIA_SCRIPT 原文（可逆）。"""
+        import json
+        import re
+        script = 'var a = "b";\n// 中文\n'
+        case = case_with([{"action": "goto", "value": "/"}], {"type": "visible", "anchorId": "a1"})
+        py_files = gen.plan_files(plan_with(case), FACTS, aria_script=script)
+        ts_files = gen_node.plan_files(plan_with(case), FACTS, "", aria_script=script)
+        py_aria = next(f["content"] for f in py_files if f["path"] == "support/aria.py")
+        ts_aria = next(f["content"] for f in ts_files if f["path"] == "support/aria.ts")
+        py_lit = json.loads(re.search(r"ARIA_SCRIPT = (.*)\n", py_aria).group(1))
+        ts_lit = json.loads(re.search(r"const ARIA_SCRIPT = (.*);\n", ts_aria).group(1))
+        self.assertEqual(py_lit, script)
+        self.assertEqual(ts_lit, script)
+        self.assertEqual(py_lit, ts_lit)
+
 
 if __name__ == "__main__":
     unittest.main()

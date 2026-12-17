@@ -62,12 +62,15 @@ def run(ctx):
 
     from aatpy.core.config import load_config
     config = load_config(root)
+    from aatpy.core.aria import aria_init_script
+    aria_script = aria_init_script(config)
     runner_kind = (config.get("runner") or {}).get("kind", "playwright-node")
     try:
         if runner_kind == "playwright-node":
             from aatpy.core.gen_node import config_ts, evidence_ts, plan_files as plan_files_node
             files = plan_files_node(plan, facts, evidence_ts(),
-                                    auth_state=bool((config.get("browser") or {}).get("authState")))
+                                    auth_state=bool((config.get("browser") or {}).get("authState")),
+                                    aria_script=aria_script)
             node_opts = (config.get("runner") or {}).get("options") or {}
             files.append({"path": "playwright.config.ts",
                           "content": config_ts(config.get("baseUrl") or "http://127.0.0.1:4173",
@@ -76,7 +79,7 @@ def run(ctx):
                                                workers=node_opts.get("workers")),
                           "generated": True})
         else:
-            files = plan_files(plan, facts)
+            files = plan_files(plan, facts, aria_script=aria_script)
     except UnsupportedAssert as e:
         raise content(str(e), code="content.assert-unsupported",
                       fix=e.fix or "改 plan 里的断言类型，或先跑 aatpy recon 补锚点")

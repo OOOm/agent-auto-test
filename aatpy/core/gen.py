@@ -255,25 +255,46 @@ def render_case(case: dict, anchors: dict) -> str:
 EVIDENCE_HEADER = "# 由 aat gen 生成 —— 不要手改。改了 aat verify 会报「与 plan 不一致」。\n"
 
 
-def plan_files(plan: dict, facts: list[dict]) -> list[dict]:
+ARIA_HEADER = "# 由 aat gen 生成 —— ARIA 语义适配层（browser.aria 启用时）；不要手改。\n"
+
+
+def aria_source(aria_script: str) -> str:
+    """pytest 执行侧的 ARIA 注入：与 recon 同一份组合脚本 + autouse fixture。"""
+    return (ARIA_HEADER
+            + "import pytest\n"
+            + f"ARIA_SCRIPT = {json.dumps(aria_script, ensure_ascii=False)}\n"
+            + "\n"
+            + "@pytest.fixture(autouse=True)\n"
+            + "def aat_aria_patch(page):\n"
+            + "    page.add_init_script(script=ARIA_SCRIPT)\n")
+
+
+def plan_files(plan: dict, facts: list[dict], aria_script: str | None = None) -> list[dict]:
     anchors = anchor_map(facts)
     name = slug(plan.get("feature"))
-    header = "\n".join([
+    header_lines = [
         "# 由 aat gen 生成 —— 不要手改。改了 aat verify 会报「与 plan 不一致」。",
         "import re",
         "import pytest",
         "from playwright.sync_api import expect",
         "from support.evidence import shot",
+    ]
+    if aria_script is not None:
+        header_lines.append("from support.aria import aat_aria_patch  # noqa: F401")
+    header_lines += [
         "",
         f"FEATURE = {py_str(plan.get('feature') or 'feature')}",
         "",
         "",
-    ])
+    ]
+    header = "\n".join(header_lines)
     cases = "\n\n\n".join(render_case(c, anchors) for c in plan.get("cases") or [])
     files = [
         {"path": f"tests/test_{name}.py", "content": header + cases + "\n"},
         {"path": "support/evidence.py", "content": EVIDENCE_HEADER + _evidence_source(), "generated": True},
     ]
+    if aria_script is not None:
+        files.append({"path": "support/aria.py", "content": aria_source(aria_script), "generated": True})
 
     used_pages = {c.get("page") for c in plan.get("cases") or [] if c.get("page")}
     used_anchors = {s.get("anchorId") for c in plan.get("cases") or [] for s in (c.get("steps") or []) if s.get("anchorId")}
