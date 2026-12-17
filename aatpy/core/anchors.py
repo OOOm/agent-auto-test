@@ -38,6 +38,7 @@ COLLECT_JS = """
       label: label.trim(),
       text: (el.innerText || '').trim(),
       visible: !!(el.offsetWidth || el.offsetHeight || el.getClientRects().length),
+      ariaPatched: el.hasAttribute('data-aat-aria-patched'),
       rect: (() => { const r = el.getBoundingClientRect();
         return { x: Math.round(r.x), y: Math.round(r.y), w: Math.round(r.width), h: Math.round(r.height) }; })(),
     };
@@ -100,7 +101,7 @@ def _css_selector(node: dict) -> str:
     return tag or ""
 
 
-def to_anchor(node: dict, index: int, page: str) -> dict:
+def to_anchor(node: dict, index: int, page: str, *, semantic_source: bool = False) -> dict:
     raw_name = _display_name_raw(node)
     name = raw_name[:40]
     role = _role(node)
@@ -135,6 +136,8 @@ def to_anchor(node: dict, index: int, page: str) -> dict:
         "source": "recon",
         "stability": stability,
     }
+    if semantic_source:
+        anchor["semanticSource"] = "patched" if node.get("ariaPatched") else "native"
     if role:
         anchor["role"] = role
     if name:

@@ -189,6 +189,8 @@
 
 **`collectedAt` / `anchorDigest`（additive，v0.9.15 / #168，B）**：所有 facts 写入口（CLI 单页 / `--from-pages` 批量 / pytest 驱动）都汇聚到 `recon` 的 `_write_facts`：成功写盘时追加 `collectedAt`（ISO8601 **带本地时区偏移**、秒精度，如 `2026-12-17T09:30:12+08:00`；与 `lockedAt`/`startedAt`/`createdAt` 同格式，CI 在 UTC 时为 `+00:00`）与 `anchorDigest`（**写入的** `anchors` 的 `{id: locator}` 规范 JSON sha256，与 `_meta.pages[].anchorDigest` / `plan.lock.anchorDigest` 同一 `anchor_digest` 算法；`anchors: []` 时 = `anchor_digest([])` = sha256(`{}`)）。`--only-text` 过滤后按**保留的** anchors 算（`stats.anchors` 同源）；`--no-log`（`runId:null`）也写；失败/跳过页仍不写 facts（不覆盖旧 facts）；`schemaVersion` 仍为 1；旧 facts 无两字段照常（读取方不要求）。**`anchorDigest` 只是采集时的信息字段，不是判据**：`plan lint`/`gen`/`assets export` 一律按 `anchors` 现算（不读存储值）；`collectedAt` 不参与任何 pass/fail 判定（没有「多久算过期」规则）；`_meta.pages`/README 不加 `collectedAt`；`--from-pages` 的 `pages[]` 条目形状不变（仍 `{page,url,status,path,anchors,stats[,filter][,warnings]}`）；单页 `recon --json` 的 data 因 `{**facts, path}` 自然带两字段（additive）。
 
+**`semanticSource`（additive，v0.9.17 / #180 R1；仅 recon 本次启用 `browser.aria` 时写）**：anchor 在 `stability` 之后多一个 `"semanticSource": "native" | "patched"`。判定按**元素**：`COLLECT_JS` 每个节点多一个内存布尔 `ariaPatched: el.hasAttribute('data-aat-aria-patched')`（选择器集合不扩，仍 `[role]` 等；这个布尔只用于 `to_anchor`，不写进 facts）；核心补丁给**自己写了 role** 的元素打 `data-aat-aria-patched="1"` → 该元素的 anchor 为 `patched`；原本有 role / 原生元素 / 无 marker → `native`（patched listbox 里的原生 button 仍是 native）。`recon` 仅在本次 `aria_init_script(config)` 非 None 时把 `semantic_source=True` 传给 `to_anchor`；**关闭 aria 时 anchor/facts 完全不含该键**（旧 facts 逐字节不变）。`semanticSource` 不参与 `anchor.id` / `anchorDigest` / plan_hash / lock / assets 摘要（仍只取 `{id: locator}`）；补丁后 locator 变化 → `anchor.stale` / `content.anchor-stale` 照常。页面自定义同名 marker 可能被误判为 `patched`（已知边界）。
+
 `driver`（`cli`|`pytest`）、`runId`（对应 `.aat/logs/<runId>.jsonl`，`--no-log` 时为 `null`）、`browserSessionId` / `browserSession`（Python 驱动为 `null`）是 additive 字段：用来把事实卡与那一次 `recon`、那一个浏览器会话串起来。
 
 `recon --auth-state` / `browser.authState` 在**两个驱动**都生效：CLI 用 `apply_storage_state`（cookies + localStorage + sessionStorage）；pytest 用 `new_context(storage_state=<归一化 cookies+localStorage>)` + `add_init_script(<按 origin 恢复 sessionStorage>)`，自开自闭、`browserSessionId`/`browserSession` 仍为 `null`、`driver="pytest"`。注入成功会写浏览器审计 `state-apply`（`target` = 原样路径，不记内容）；缺失/坏文件/注入失败/`collect`/`shot` 失败**不写/不覆盖**事实卡（`.json`）；`shot` 已成功后 `close` 失败可能留下/覆盖 `<page>.png`，但无 `.json`。事实卡（`.json`）不新增字段、不写 auth-state 路径/值/JS；`url` 仍按 URL 凭据规则脱敏。
@@ -393,6 +395,8 @@ table tbody tr:not(.ant-table-placeholder):not(.ant-table-measure-row):not(.el-t
 ```
 
 `verify` 用它对账：文件不在 → `gen.missing`；sha256 不一致 → `gen.hand-edited`。
+
+**ARIA 生成物（v0.9.17 / #180 R1，仅 `browser.aria` 启用时）**：Node 栈多 `support/aria.ts`（`generated:true`；`ARIA_SCRIPT = <aria_init_script(config) 原文>` + auto fixture `ariaPatch` 调 `page.addInitScript({ content: ARIA_SCRIPT })`，spec 改从 `../support/aria` 导入且不直接 import `../support/auth`/`../support/evidence`；aria.ts 以 `./auth`（有 `browser.authState`）或 `./evidence` 为 base 继承 test，`support/auth.ts` 仍生成且内容不变）；pytest 栈多 `support/aria.py`（`generated:true`；同一 `ARIA_SCRIPT` + autouse fixture `aat_aria_patch(page)` 调 `page.add_init_script(script=ARIA_SCRIPT)`），测试模块多 `from support.aria import aat_aria_patch  # noqa: F401`（保留 `from support.evidence import shot`）。`support/pages/<slug>.py`、`support/evidence.py`、`playwright.config.ts` 不变；`.aat/gen.json` 自然包含新文件（沿用既有机制）；默认关时不生成这些文件、不改 import、旧输出逐字节不变。两栈内嵌同一字符串。
 
 **`content.anchor-stale`（v0.9.15 / #168，A）**：`gen` 在 `plan-changed` 检查之后、构建/写生成物之前调用 `anchor_stale(plan, facts, lock)`（与 `plan lint` 同一函数）：`lock.hash == plan_hash(plan)` 且被引用锚点摘要与 `lock.anchorDigest` 不一致 → `content.anchor-stale`（exit 1；不写任何生成物、不写 `.aat/gen.json`；`--dry-run` 同样；不自动重绑/不自动重 lock）。检查顺序：`check_gen_asset_meta` → `facts-missing` → `assert_lock_matches`（`content.plan-changed`）→ `anchor-stale` → 构建/写盘。旧 lock 无锚点字段、`anchor.unknown`（仅 lint）等边界同 `plan lint` 的 `anchor.stale`。
 
@@ -607,7 +611,7 @@ test-report/
 - **键名修正（`fingerprint.node` → `fingerprint.python`）**：值语义不变（都是 Python 版本），读取端兼容旧 `node`；**不升 `schemaVersion`**（`results.json` / `plan` 仍为 1）、不双写、不迁移旧 run；外部消费者优先 `python`、缺省回退旧 `node`（仅当未来改值语义/结构时才评估升版）
 - **没有 `migrate` 命令**，也没有证据格式迁移逻辑：升级工具后重跑 `aatpy gen` 刷新 `support/evidence.py` 即可
 
-> 最后核对：v0.9.16 · 2026-12-17 · 对应 aatpy 22 命令 / 943 测试
+> 最后核对：v0.9.17 · 2026-12-17 · 对应 aatpy 22 命令 / 990 测试
 
 ## 覆盖类别（`category`）与 `notCovered`
 
@@ -617,4 +621,4 @@ test-report/
 `notCovered[].what` **写中文也认**（`搜索` / `查询` 匹配 `search`，`分页` 匹配 `paging`，以此类推），
 不要求先查英文词表；`plan lint` 的错误提示会列出可选类别。
 
-> 最后核对：v0.9.16 · 2026-12-17 · 对应 aatpy 22 命令 / 943 测试
+> 最后核对：v0.9.17 · 2026-12-17 · 对应 aatpy 22 命令 / 990 测试

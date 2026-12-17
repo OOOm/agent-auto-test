@@ -246,6 +246,27 @@ cd sessions\20261214-101530-订单冒烟
 - **E · `assets verify` 只自洽校验**：verify 只校验资产包内 digest / 锚点摘要 / lock / sources 记录互相一致；**不对比线上页面、不读取源 Excel、不检测过期**（JSON additive `freshness:"not-checked"`；export/import 不加）；项目 index / 源 Excel 改了 verify 仍 OK（设计边界）；README 同口径。
 - **仍不做 / 未验证**：D `--require-fresh` 闸门（无新 flag）；页面指纹/稳定锚点（#146-P1b）→ 锚点腐化仍可能；按时间判过期；`anchor.stale` 是 plan 级摘要不一致，不能定位哪个锚点/哪页变了；旧 lock 不迁移（下次 `plan lock` 才绑定）；C2 只在有 `.aat/assets-meta.json` 的会话提示（源项目导出后 index 再变无提示，要重新 export 才知道）；`aatpy verify`（顶层）不查 lock/锚点；真 Chrome/真站点、真 Excel/WPS 保存后的 sha、Windows `..\..\`/跨盘符、多时区未验证（T14）。
 
+## 语义适配层（v0.9.17 / #180 R1，opt-in）
+
+老系统页面里常有「看起来能点、但没有任何 role」的 div/span 按钮或下拉项：`recon` 的 `COLLECT_JS` 只收带 `role`/原生语义的元素，这些控件进不了锚点。`browser.aria` 让 `recon` 与生成的用例在页面脚本执行前给它们补上 `role`，让 `getByRole(...)` 能定位；**默认不开启**，旧行为与旧生成物逐字节不变。
+
+**怎么开启**：编辑 `.aat/config.json`（无新 CLI flag / 无新命令 / 无新依赖）：
+
+```json
+{
+  "browser": {
+    "aria": { "enabled": true, "presets": ["gwt"] }
+  }
+}
+```
+
+- 缺省、`null`、`enabled:false` = 关；`enabled` 只接受 JSON 布尔值；`presets` 当前只支持 `"gwt"`（字符串数组，重复按首次出现去重；`enabled:true, presets:[]` = 只上核心通用规则）。**只要 `browser.aria` 是对象就做结构校验**（关着也校验拼写/未知 preset/未知键）→ 非法 `content.config-bad`（exit 1，消息带字段路径，不回显整个 config）。不要把它写进别处；`run` / `verify` / `doctor` 不读该字段。
+- 启用后：`recon` 在页面脚本前用**同一份组合脚本**（preset(s) 在前、core 在后，一次 `addInitScript`，全帧）注入；CLI 在既有 open/auth 动作成功后再 `goto` 一次（已有 page 也重载），pytest 在 `goto` 前对 page/context 注入；`gen` 生成的 Node `support/aria.ts`（auto fixture）与 pytest `support/aria.py`（autouse fixture）内嵌**同一个字符串**，让执行侧同样注入。**改了 `browser.aria` 要重跑 `aatpy gen`**（`run`/`verify` 不读配置）；旧 plan/lock 无需改、无需重新 lock。
+- 补丁只加 `role`（button / listbox / option）与来源标记 `data-aat-aria-patched="1"`；**不写 `aria-label`**、不改文字/class/style/事件/结构；名字一律取元素现有的 `aria-label` 或归一化 `innerText`，读不出名字不转正。核心没有站点类名；当前只有最小 **gwt** preset：`.gwt-FilterPopupPanel`→`listbox`、`.gwt-FilterPopupPanel .gwt-Label`→`option`、`.gwt-StackPanelItem`→`button`（其余 GWT 按钮靠通用伪按钮规则：onclick / class token `/btn|button/` / `cursor:pointer`）。其它站点需新 preset（R3 不做）或让 AI 改页面。
+- **`semanticSource` 怎么读**：仅 `recon` **本次启用** aria 时，facts 的每个 anchor 在 `stability` 之后多 `semanticSource: "native" | "patched"`（`patched` = 该元素被核心写了 role、有 marker；`native` = 原有 role/原生元素/无 marker；按元素判定，patched listbox 里的原生 button 仍是 native）。关闭 aria 时 facts 完全没有这个键；它只是 additive，不参与 `anchor.id`/`anchorDigest`/lock 摘要；补丁后 locator 变了 → 既有 `anchor.stale`/`content.anchor-stale` 照常报。
+- **关闭 / 回退**：把 `browser.aria` 设为 `{"enabled": false}`、`null` 或删掉，然后**重跑 `aatpy gen`** 去掉已生成的 `support/aria.*` 与 import；旧 facts 没有 `semanticSource` 照常使用，旧 plan/lock 不用改。
+- **已知边界（如实说）**：这是 opt-in 的启发式，可能误伤（例如把容器当按钮）或漏检；无名字的候选跳过；只监听 childList（不监听 class/onclick 属性变化），后改属性可能漏扫；不刷新已变文案；不补表单 label（规则 A）、不从 title/img alt/icon class 补名字（规则 C）、不写 `aria-required`；`cursor:pointer` 单独信号在 `table` 内保守跳过；table 内 div/span/li 若有 onclick/class 强信号仍可补。注入是**全帧**的，但 `COLLECT_JS` 仍只读主文档（不产 frame anchor/`frameLocator`，R4 不做）。CLI 启用 aria 时目标页会**多一次导航**（第一次文档可能未 patch、不用于采集）；该 CLI 会话的 init script 对后续页面持续生效（`do` 不读 aria 配置也会被 patch；要清用 `do close` / 新会话；`do`/`login` 不主动注入）。页面自己写 `data-aat-aria-patched` 可能被误判为 patched。真实 GWT 站点效果未验证（只用离线 GWT-style fixture + 合成 DOM）。
+
 ## 验证码：截下来交给模型自己读
 
 **登录表单会自动识别，selector 可省略**：`login` 打开登录页后会认出用户名 / 密码 / 验证码输入框、验证码图片、提交按钮，
@@ -501,4 +522,4 @@ aatpy.cmd pipeline --check                :: 一条命令：gen → verify → r
 
 退出码：`0` 通过 · `1` 内容不达标 · `2` 用法错 · `3` 环境问题 · `4` 需要人工（`login` 的待验证码 `human.captcha-required` / 登录超时 `human.login-timeout`）。
 
-> 最后核对：v0.9.16 · 2026-12-17 · 对应 aatpy 22 命令 / 943 测试
+> 最后核对：v0.9.17 · 2026-12-17 · 对应 aatpy 22 命令 / 990 测试

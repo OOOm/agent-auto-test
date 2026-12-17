@@ -440,6 +440,17 @@ def _compare(label: str, got, want, what: str, add) -> None:
         add(label, f"{what}多出（代码里没有）：{'、'.join(extra)}")
 
 
+def _check_aria_contract(d02: str, readme: str, skill: str, add) -> None:
+    """#180 R1：browser.aria 配置契约必须出现在 docs/02 / README / SKILL_MD。"""
+    for tok in ("browser.aria", "browser.aria.enabled", "browser.aria.presets", "semanticSource"):
+        if tok not in d02:
+            add("docs/02-CLI-CONTRACT.md", f"缺少 ARIA 配置契约说明：{tok}")
+    if "browser.aria" not in readme:
+        add("README.md", "缺少 ARIA 配置契约说明：browser.aria")
+    if "browser.aria" not in skill:
+        add("SKILL_MD", "缺少 ARIA 配置契约说明：browser.aria")
+
+
 def check(root: Path = ROOT, skill_md: str | None = None, *,
           install_contract=None, driver_contract=None) -> tuple[dict, list[dict]]:
     """返回 (counts, errors)；errors 形状与 check_docs 一致：{"file", "msg"}。
@@ -592,6 +603,7 @@ def check(root: Path = ROOT, skill_md: str | None = None, *,
     _check_install_assets(skill, install_contract, add)
     _check_n10(skill, d02 or "", add)
     _check_driver_contract(root, skill, driver_contract, add)
+    _check_aria_contract(d02 or "", readme or "", skill, add)
 
     # ---------------- docs/03：断言表/动作表 + 断言契约词
     d03 = read("docs/03-DATA-MODEL.md")
