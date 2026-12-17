@@ -7,7 +7,7 @@
 命令负责：登录与会话 · 探查 · 渲染用例 · 执行 · 归因初判 · 出报告 · 记日志
 ```
 
-- 当前版本 **v0.9.15**（`python3 -m aatpy version`；候选·未发版，已发布的最新版仍是 v0.9.13），变更见 [`CHANGELOG.md`](CHANGELOG.md)
+- 当前版本 **v0.9.15**（`python3 -m aatpy version`；**已发布**，含 v0.9.14 全部内容），变更见 [`CHANGELOG.md`](CHANGELOG.md)
 - 唯一实现是 **`aatpy/`**（Python 3.10+）；22 个命令全部已实现，908 项 unittest 全绿，26 个测试文件
 - 第一次用看 [`docs/09-USAGE.md`](docs/09-USAGE.md)；要改工具看 [`docs/08-IMPLEMENTATION.md`](docs/08-IMPLEMENTATION.md)
 
@@ -89,7 +89,7 @@ python3 -m aatpy version         # 0.9.15 / 22 个命令
 - **F1 批量 recon 弹窗 + 会话**：CLI 驱动 `open`/`state-apply` 后自动 `dialog-dismiss`；`is_open`/`current_url`、state-apply 的 run-code 步骤、`collect`/title 被 alert 挡（`run-code is blocked by an open … dialog`）→ dismiss 一次 + 重试一次（`run_code` 默认 opt-in，`do click/fill` 不会悄悄吞弹窗；pytest 驱动不动）。`--from-pages` 示例统一带 `--session <已登录会话>`（如 `--session login`；`default` ≠ `login`），自动 dismiss 是兜底，复用已登录会话仍是最稳路径。
 - **F2 assets 源路径允许相对 `..`**：`sources/index.json` 的 `inputs[].path` 与 `_meta.sources[].path` 允许 `../../x.xlsx`、`a/../b.xlsx`、`..\..\x.xlsx` 这类相对路径（来源元数据、绑定靠 `sha256`；不归一/不改写 index）；仍拒绝对路径 `/…`、`C:…`、UNC `\\…`（收紧：旧规则漏网的 UNC/单反斜杠根也拒）。`export → verify → import → session new --from-assets` 全通。
 - **F3 `--profile batch-smoke`**：`aatpy session new --name <任务> --profile batch-smoke` / `aatpy init --profile batch-smoke` 一次写好 `runner.options.tracing="off"` + `workers=1`（避开本机 safe-delete 钩子 trace 清理假红；可与 `--base-url` 同用）；不给 `--profile` 时 config 逐字节不变；非法/缺值/`--from-assets` 冲突/`session adopt --profile` → `usage.bad-value`（exit 2，不建目录）；只影响默认 Node 执行器（pytest 栈的 tracing 仍由 pytest.ini 决定）。
-- 不发版/不打 tag/不构建离线包；无新命令/错误码/事件/动作/断言/依赖（flags 81 → 83，测试 845 → 871）。
+- v0.9.14 为候选版本号（后并入 v0.9.15 发布）；无新命令/错误码/事件/动作/断言/依赖（flags 81 → 83，测试 845 → 871）。
 
 ## 测试资源新鲜度（v0.9.15 / #168）
 
