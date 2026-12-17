@@ -913,6 +913,67 @@ class AssetsVerifyImportTest(unittest.TestCase):
         self.assertIn("digest sha256:", text)
         self.assertIn("文件 / 1 页 / 1 来源", text)
 
+    # ---- #168 E：verify 只做自洽校验；freshness: not-checked ----
+
+    def test_verify_reports_freshness_not_checked_and_self_check_text(self):
+        rc, out, err = self._verify("base.assets")
+        self.assertEqual(rc, 0, err)
+        data = json.loads(out)
+        self.assertEqual(data["freshness"], "not-checked")
+        for key in ("ok", "assetDir", "assetDigest", "digestAlgorithm", "files", "pages",
+                    "sources", "lock", "warnings"):
+            self.assertIn(key, data, f"既有键 {key} 不能丢")
+        self.assertTrue(data["ok"])
+        self.assertEqual(data["assetDigest"], self.export_data["assetDigest"])
+        self.assertEqual(data["pages"], self.export_data["pages"])
+        self.assertEqual(data["lock"], self.export_data["lock"])
+        rc, text, err = _asset_invoke(["assets", "verify", "--from", "base.assets", "--no-log"], self.root)
+        self.assertEqual(rc, 0, err)
+        for token in ("资产校验通过：base.assets", "digest sha256:", "文件 / 1 页 / 1 来源",
+                      "仅自洽校验", "不对比线上页面", "不检测过期"):
+            self.assertIn(token, text)
+        self.assertIn("freshness: not-checked", text)
+        readme = (self.asset / "README.md").read_text(encoding="utf-8")
+        self.assertIn("自洽校验", readme)
+        self.assertIn("不检测", readme)
+        self.assertIn("不读取源 Excel", readme)
+        self.assertIn("不访问线上页面", readme)
+        # export / import 的 JSON 不加 freshness
+        self.assertNotIn("freshness", self.export_data)
+        rc, out, err = _asset_invoke(
+            ["assets", "import", "--from", "base.assets", "--into", "imp", "--json", "--no-log"], self.root)
+        self.assertEqual(rc, 0, err)
+        self.assertNotIn("freshness", json.loads(out))
+
+    def test_verify_does_not_compare_project_index_or_source_excel(self):
+        def snapshot():
+            return {p.relative_to(self.asset).as_posix(): p.read_bytes()
+                    for p in self.asset.rglob("*") if p.is_file()}
+        before = snapshot()
+        idx_path = self.root / ".aat" / "sources" / "index.json"
+        idx = json.loads(idx_path.read_text(encoding="utf-8"))
+        idx["inputs"][0]["sha256"] = "changed-sha-not-in-asset"
+        idx_path.write_text(json.dumps(idx, ensure_ascii=False), encoding="utf-8")
+        rc, out, err = self._verify("base.assets")
+        self.assertEqual(rc, 0, err)
+        data = json.loads(out)
+        self.assertTrue(data["ok"], "verify 不比较调用方项目 index")
+        self.assertEqual(data["freshness"], "not-checked")
+        self.assertEqual(snapshot(), before, "verify 仍只读")
+        idx_path.unlink()
+        rc, out, err = self._verify("base.assets")
+        self.assertEqual(rc, 0, err)
+        self.assertTrue(json.loads(out)["ok"], "项目 index 删掉也不影响 self-check")
+        self.assertEqual(snapshot(), before)
+        # 源 Excel 删掉/改也不影响（verify 不读源文件）
+        xlsx = self.root / "cases" / "订单.xlsx"
+        xlsx.parent.mkdir(parents=True, exist_ok=True)
+        xlsx.write_bytes(b"changed excel")
+        rc, out, err = self._verify("base.assets")
+        self.assertEqual(rc, 0, err)
+        self.assertTrue(json.loads(out)["ok"])
+        self.assertEqual(snapshot(), before)
+
     def test_verify_tamper_matrix(self):
         def run_case(name, mutate, want):
             dst = self._copy_asset()
@@ -999,6 +1060,47 @@ class AssetsVerifyImportTest(unittest.TestCase):
         self.assertEqual((rc, json.loads(out)["error"]["code"]), (1, "content.asset-missing"))
         rc, out, _ = _asset_invoke(["assets", "verify", "--from", "plan.json", "--json", "--no-log"], self.root)
         self.assertEqual((rc, json.loads(out)["error"]["code"]), (1, "content.asset-missing"))
+
+    def test_new_lock_with_anchor_fields_round_trips_assets(self):
+        """v0.9.15 新 lock（anchorDigest/anchorCount）→ export → verify → import → session --from-assets → gen 全通。"""
+        from aatpy.core.anchors import anchor_digest
+        with tempfile.TemporaryDirectory() as d:
+            root = make_asset_project(d, auth=True)
+            lock_path = root / ".aat" / "plan.lock.json"
+            lock = json.loads(lock_path.read_text(encoding="utf-8"))
+            anchors = json.loads((root / ".aat" / "facts" / "home.json").read_text(encoding="utf-8"))["anchors"]
+            lock["anchorDigest"] = anchor_digest(anchors)
+            lock["anchorCount"] = 1
+            lock_path.write_text(json.dumps(lock, ensure_ascii=False), encoding="utf-8")
+            rc, out, err = _asset_invoke(
+                ["assets", "export", "--to", "new.assets", "--json", "--no-log"], root)
+            self.assertEqual(rc, 0, err)
+            data = json.loads(out)
+            self.assertEqual(data["lock"], {"hash": lock["hash"], "lockedAt": lock["lockedAt"],
+                                            "cases": lock["cases"]}, "_meta.lock 仍只有三键")
+            self.assertEqual((root / "new.assets" / ".aat" / "plan.lock.json").read_bytes(),
+                             lock_path.read_bytes(), "新 lock 原样带入（含两个新字段）")
+            rc, out, err = _asset_invoke(
+                ["assets", "verify", "--from", "new.assets", "--json", "--no-log"], root)
+            self.assertEqual(rc, 0, err)
+            self.assertTrue(json.loads(out)["ok"], "verify 只认既有 lock 字段，不要求新字段形状")
+            rc, out, err = _asset_invoke(
+                ["assets", "import", "--from", "new.assets", "--into", "imported", "--json", "--no-log"], root)
+            self.assertEqual(rc, 0, err)
+            self.assertEqual((root / "imported" / ".aat" / "plan.lock.json").read_bytes(),
+                             lock_path.read_bytes())
+            rc, out, err = _asset_invoke(
+                ["session", "new", "--from-assets", "new.assets", "--name", "freshlock",
+                 "--json", "--no-log"], root)
+            self.assertEqual(rc, 0, err)
+            sess = Path(json.loads(out)["path"])
+            rc, out, err = _asset_invoke(["gen", "--json"], sess)
+            self.assertEqual(rc, 0, err)
+            self.assertTrue((sess / "tests").is_dir(), "新 lock 绑定页摘要与 facts 一致 → gen 通过")
+            rc, out, err = _asset_invoke(["plan", "lint", "--json"], sess)
+            rules = {v["rule"] for v in json.loads(out)["violations"]}
+            self.assertNotIn("anchor.stale", rules)
+            self.assertNotIn("anchor.unknown", rules)
 
     def test_import_empty_nonexistent_and_metadata(self):
         rc, out, err = _asset_invoke(["assets", "import", "--from", "base.assets", "--into", "out", "--json", "--no-log"], self.root)
@@ -1314,3 +1416,88 @@ class ProfileCliTest(unittest.TestCase):
             self.assertEqual(r.returncode, 2, r.stderr)
             self.assertIn("usage.bad-value", r.stderr)
             self.assertFalse((Path(d) / "sessions").exists())
+
+
+# ================================================================ ATO-2026-017（#168）：C2 from-assets 端到端
+
+FIXTURE_XLSX = ROOT / "test" / "fixtures" / "svn-repo" / "cases" / "采购订单-测试用例.xlsx"
+
+
+class FromAssetsFreshnessTest(unittest.TestCase):
+    """#168 C2/V13：资产会话改 Excel 并 ingest → gen 仍成功但提示 sources-stale。"""
+
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.base = Path(self.tmp.name)
+        self.src = self.base / "src"
+        plan = asset_plan()
+        plan["notCovered"] = [{"what": "search paging boundary validation permission flow",
+                               "reason": "本轮不测"}]
+        make_asset_project(self.src, plan=plan, sources=False,
+                           config={"baseUrl": "http://h/", "browser": {"driver": "pytest"},
+                                   "runner": {"kind": "pytest"}})
+        (self.src / "cases").mkdir()
+        shutil.copy(FIXTURE_XLSX, self.src / "cases" / "订单.xlsx")
+        self.xlsx_rel = "cases/订单.xlsx"
+        rc, out, err = _asset_invoke(["ingest", "--source", "cases", "--json", "--no-log"], self.src)
+        self.assertEqual(rc, 0, err)
+        rc, out, err = _asset_invoke(
+            ["assets", "export", "--to", "base.assets", "--json", "--no-log"], self.src)
+        self.assertEqual(rc, 0, err)
+        self.asset_dir = self.src / "base.assets"
+        self.work = self.base / "work"
+        rc, out, err = _asset_invoke(
+            ["assets", "import", "--from", str(self.asset_dir), "--into", str(self.work),
+             "--json", "--no-log"], self.base)
+        self.assertEqual(rc, 0, err)
+
+    def tearDown(self):
+        self.tmp.cleanup()
+
+    def _bump(self, path, token="v2"):
+        import zipfile
+        with zipfile.ZipFile(path) as zf:
+            entries = {name: zf.read(name) for name in zf.namelist()}
+        entries[f"xl/aat-changed-{token}.txt"] = token.encode("utf-8")
+        buf = io.BytesIO()
+        with zipfile.ZipFile(buf, "w") as zf:
+            for name, data in entries.items():
+                zf.writestr(name, data)
+        Path(path).write_bytes(buf.getvalue())
+
+    def test_from_assets_reingest_then_gen_warns_stale_sources(self):
+        # 未改 Excel：gen 无 warning
+        rc, out, err = _asset_invoke(["gen", "--json"], self.work)
+        self.assertEqual(rc, 0, err)
+        payload = json.loads(out)
+        self.assertNotIn("warnings", payload)
+        self.assertNotIn("资产/plan 可能过期", err)
+        self.assertTrue((self.work / "tests").is_dir())
+        # 源 Excel 放入工作目录（资产不携带源文件）→ 与 index 一致 → 无提示
+        (self.work / "cases").mkdir()
+        shutil.copy(self.src / "cases" / "订单.xlsx", self.work / "cases" / "订单.xlsx")
+        rc, out, err = _asset_invoke(["ingest", "--source", "cases", "--json", "--no-log"], self.work)
+        self.assertEqual(rc, 0, err)
+        self.assertNotIn("Excel 已变更", err)
+        self.assertNotIn("staleInputs", json.loads(out))
+        # 改 Excel 再 ingest：ingest 提示 Excel 已变更（旧 index vs 当前文件），并刷新 index
+        self._bump(self.work / "cases" / "订单.xlsx", token="e2e")
+        rc, out, err = _asset_invoke(["ingest", "--source", "cases", "--json", "--no-log"], self.work)
+        self.assertEqual(rc, 0, err)
+        self.assertIn("Excel 已变更", err)
+        self.assertEqual(json.loads(out)["staleInputs"], [self.xlsx_rel])
+        # gen：仍成功（rc0）但 index 与 assets-meta.sources 不一致 → sources-stale 警告
+        rc, out, err = _asset_invoke(["gen", "--json"], self.work)
+        self.assertEqual(rc, 0, err)
+        payload = json.loads(out)
+        warnings = payload["warnings"]
+        self.assertEqual(warnings[0]["code"], "sources-stale")
+        self.assertEqual(warnings[0]["paths"], [self.xlsx_rel])
+        self.assertIn("资产/plan 可能过期", err)
+        self.assertIn("重新导出资产", err)
+        text = _asset_invoke(["gen"], self.work)[1]
+        self.assertIn("警告：", text)
+        self.assertIn(self.xlsx_rel, text)
+        # plan lint 不因来源 sha 变化报错（来源只提示）
+        rc, out, err = _asset_invoke(["plan", "lint", "--json"], self.work)
+        self.assertEqual(rc, 0, out + err)

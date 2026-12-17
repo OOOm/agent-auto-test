@@ -3,8 +3,21 @@
 锚点 id 规则：`anchor-<page>-<n>`；优先用 role+name 做 locator（最稳），
 退回到 data-testid / label / css。
 """
+import hashlib
+import json
 import re
 from urllib.parse import urlsplit
+
+
+def _canon(obj) -> str:
+    return json.dumps(obj, ensure_ascii=False, sort_keys=True, separators=(",", ":"))
+
+
+def anchor_digest(anchors: list[dict]) -> str:
+    """每页锚点摘要：{id: locator} 的规范 JSON sha256（只取 id/locator，不含顺序/其它字段）。"""
+    mapping = {a["id"]: a["locator"] for a in anchors}
+    return "sha256:" + hashlib.sha256(_canon(mapping).encode("utf-8")).hexdigest()
+
 
 COLLECT_JS = """
 () => {

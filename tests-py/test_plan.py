@@ -313,5 +313,273 @@ class ErrorContractTest(unittest.TestCase):
         self.assertEqual(AatError("unknown", "x").exit_code, 1)
 
 
+class LockAnchorBindingTest(unittest.TestCase):
+    """#168 A：plan.lock 绑被引用锚点快照 + plan lint 的 anchor.stale。"""
+
+    DEFAULT_ANCHORS = [
+        {"id": "anchor-1", "locator": "getByRole('button', { name: '查询' })", "stability": "high"},
+        {"id": "anchor-2", "locator": "getByLabel('用户名')", "stability": "high"},
+        {"id": "anchor-3", "locator": "locator('#submit')", "stability": "high"},
+    ]
+    PLAN = {
+        "schemaVersion": 1, "feature": "演示",
+        "notCovered": [{"what": OTHER, "reason": "本轮不测"}],
+        "cases": [{"id": "CASE-01", "title": "可用", "priority": "P0", "category": "render",
+                   "steps": [{"action": "click", "anchorId": "anchor-1"}],
+                   "assert": {"type": "text", "anchorId": "anchor-2", "expected": "用户名"}}],
+    }
+
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.dir = Path(self.tmp.name)
+        (self.dir / ".aat/facts").mkdir(parents=True)
+        (self.dir / ".aat/config.json").write_text(
+            json.dumps({"runner": {"kind": "pytest"}}), encoding="utf-8")
+        self.write_anchors(self.DEFAULT_ANCHORS)
+        self.write(self.PLAN)
+        self.record_scope()
+
+    def tearDown(self):
+        self.tmp.cleanup()
+
+    def write(self, plan):
+        (self.dir / "plan.json").write_text(json.dumps(plan, ensure_ascii=False), encoding="utf-8")
+
+    def write_anchors(self, anchors, **extra):
+        doc = {"schemaVersion": 1, "page": "index", "url": "http://x/",
+               "anchors": anchors, **extra}
+        (self.dir / ".aat/facts/index.json").write_text(
+            json.dumps(doc, ensure_ascii=False), encoding="utf-8")
+
+    def record_scope(self):
+        d = self.dir / ".aat" / "decisions"
+        d.mkdir(parents=True, exist_ok=True)
+        (d / "scope-x.json").write_text(json.dumps({
+            "kind": "scope", "decisionId": "scope-x",
+            "payload": {"url": "http://x/", "env": "测试"},
+            "rationale": "这一轮只验证登录页与列表首屏，写入类操作留到下一轮。",
+        }, ensure_ascii=False), encoding="utf-8")
+
+    def lock_json(self):
+        r = run_cli(["plan", "lock", "--json"], self.dir)
+        return r, (json.loads(r.stdout) if r.stdout.strip() else None)
+
+    def lint_json(self):
+        r = run_cli(["plan", "lint", "--json"], self.dir)
+        return r, (json.loads(r.stdout) if r.stdout.strip() else None)
+
+    def lock_doc(self):
+        return json.loads((self.dir / ".aat/plan.lock.json").read_text(encoding="utf-8"))
+
+    def changed_anchors(self, **locators):
+        out = [dict(a) for a in self.DEFAULT_ANCHORS]
+        for anchor_id, locator in locators.items():
+            for a in out:
+                if a["id"] == anchor_id.replace("_", "-"):
+                    a["locator"] = locator
+        return out
+
+    def test_lock_writes_referenced_anchor_digest_and_count(self):
+        from aatpy.core.anchors import anchor_digest
+        from aatpy.core.plan import plan_hash
+        r, data = self.lock_json()
+        self.assertEqual(r.returncode, 0, r.stderr)
+        doc = self.lock_doc()
+        expected = anchor_digest([{"id": "anchor-1", "locator": self.DEFAULT_ANCHORS[0]["locator"]},
+                                  {"id": "anchor-2", "locator": self.DEFAULT_ANCHORS[1]["locator"]}])
+        self.assertEqual(doc["anchorDigest"], expected)
+        self.assertEqual(doc["anchorCount"], 2)
+        self.assertEqual(doc["hash"], plan_hash(self.PLAN), "hash 仍只算 plan")
+        self.assertEqual(doc["cases"], 1)
+        self.assertEqual(doc["schemaVersion"], 1)
+        self.assertEqual(data["anchorDigest"], expected)
+        self.assertEqual(data["anchorCount"], 2)
+        text = run_cli(["plan", "lock"], self.dir).stdout
+        self.assertIn("锚点摘要：" + expected, text)
+        self.assertIn("2 个被引用锚点", text)
+
+    def test_lock_anchor_count_dedupes_and_ignores_unreferenced(self):
+        from aatpy.core.anchors import anchor_digest
+        plan = json.loads(json.dumps(self.PLAN))
+        plan["cases"][0]["steps"] = [{"action": "click", "anchorId": "anchor-1"}]
+        plan["cases"][0]["assert"] = {"type": "visible", "anchorId": "anchor-1"}
+        self.write(plan)
+        r, data = self.lock_json()
+        self.assertEqual(r.returncode, 0, r.stderr)
+        self.assertEqual(data["anchorCount"], 1, "同锚点多处引用只计 1 次")
+        doc = self.lock_doc()
+        self.assertEqual(doc["anchorCount"], 1)
+        self.assertEqual(doc["anchorDigest"], anchor_digest([
+            {"id": "anchor-1", "locator": self.DEFAULT_ANCHORS[0]["locator"]}]))
+        # 未引用锚点 locator 改 → 不报 stale
+        changed = self.changed_anchors(anchor_3="getByRole('button', { name: '提交' })")
+        self.write_anchors(changed)
+        r, data = self.lint_json()
+        self.assertEqual(r.returncode, 0, r.stdout)
+        self.assertEqual(data["violations"], [])
+
+    def test_lock_without_anchor_refs_omits_anchor_fields(self):
+        plan = {"schemaVersion": 1, "feature": "无锚点",
+                "notCovered": [{"what": OTHER, "reason": "本轮不测"}],
+                "cases": [{"id": "CASE-01", "title": "t", "priority": "P0", "category": "render",
+                           "steps": [{"action": "goto", "value": "/"}],
+                           "assert": {"type": "contains", "expected": "订单列表"}}]}
+        self.write(plan)
+        r, data = self.lock_json()
+        self.assertEqual(r.returncode, 0, r.stderr)
+        self.assertNotIn("anchorDigest", data)
+        self.assertNotIn("anchorCount", data)
+        doc = self.lock_doc()
+        self.assertEqual(set(doc), {"schemaVersion", "hash", "cases", "lockedAt"})
+        text = run_cli(["plan", "lock"], self.dir).stdout
+        self.assertIn("已冻结：", text)
+        self.assertNotIn("锚点摘要", text)
+
+    def test_lint_reports_anchor_stale_after_recon_locator_change(self):
+        from aatpy.core.anchors import anchor_digest
+        from aatpy.core.plan import _short_digest
+        r, _ = self.lock_json()
+        self.assertEqual(r.returncode, 0, r.stderr)
+        locked_digest = self.lock_doc()["anchorDigest"]
+        changed = self.changed_anchors(anchor_1="getByRole('button', { name: '搜索' })")
+        self.write_anchors(changed)
+        r, data = self.lint_json()
+        self.assertEqual(r.returncode, 1, r.stderr)
+        stale = [v for v in data["violations"] if v["rule"] == "anchor.stale"]
+        self.assertEqual(len(stale), 1)
+        st = stale[0]
+        self.assertIsNone(st["caseId"], "anchor.stale 是 plan 级（caseId=null）")
+        self.assertNotIn("anchor.unknown", {v["rule"] for v in data["violations"]})
+        cur = anchor_digest([{"id": "anchor-1", "locator": changed[0]["locator"]},
+                             {"id": "anchor-2", "locator": changed[1]["locator"]}])
+        self.assertIn("锁定 " + _short_digest(locked_digest), st["message"])
+        self.assertIn("当前 " + _short_digest(cur), st["message"])
+        self.assertIn("2 个被引用锚点", st["message"])
+        self.assertNotIn(changed[0]["locator"], st["message"], "消息里不回显 locator 值")
+        self.assertIn("plan lock", st["fixHint"])
+        text = run_cli(["plan", "lint"], self.dir)
+        self.assertEqual(text.returncode, 1, text.stderr)
+        self.assertIn("[anchor.stale]", text.stdout)
+
+    def test_lint_stale_skips_when_anchor_unknown(self):
+        r, _ = self.lock_json()
+        self.assertEqual(r.returncode, 0, r.stderr)
+        changed = self.changed_anchors(anchor_2="getByLabel('账号')")
+        changed[0]["id"] = "anchor-gone"          # anchor-1 消失；anchor-2 locator 也变了
+        self.write_anchors(changed)
+        r, data = self.lint_json()
+        self.assertEqual(r.returncode, 1, r.stderr)
+        rules = {v["rule"] for v in data["violations"]}
+        self.assertIn("anchor.unknown", rules)
+        self.assertNotIn("anchor.stale", rules, "unknown 优先，不重复报 stale")
+        unknown = [v for v in data["violations"] if v["rule"] == "anchor.unknown"]
+        self.assertTrue(all(v["caseId"] == "CASE-01" for v in unknown))
+
+    def test_lint_stale_skips_when_plan_changed_since_lock(self):
+        from aatpy.core.anchors import anchor_digest
+        r, _ = self.lock_json()
+        self.assertEqual(r.returncode, 0, r.stderr)
+        changed = self.changed_anchors(anchor_1="getByRole('button', { name: '搜索' })")
+        self.write_anchors(changed)
+        plan = json.loads(json.dumps(self.PLAN))
+        plan["feature"] = "改过 plan 没重新 lock"
+        self.write(plan)
+        r, data = self.lint_json()
+        self.assertNotIn("anchor.stale", {v["rule"] for v in data["violations"]},
+                         "plan hash 不一致时不判 anchor.stale")
+        # 重新 lock 后绑定的是当前摘要；之后再改 locator 才 stale
+        r, data = self.lock_json()
+        self.assertEqual(r.returncode, 0, r.stderr)
+        self.assertEqual(data["anchorDigest"], anchor_digest([
+            {"id": "anchor-1", "locator": changed[0]["locator"]},
+            {"id": "anchor-2", "locator": changed[1]["locator"]}]))
+        changed2 = self.changed_anchors(anchor_1="getByRole('button', { name: '重置' })")
+        self.write_anchors(changed2)
+        r, data = self.lint_json()
+        self.assertEqual(r.returncode, 1, r.stderr)
+        self.assertIn("anchor.stale", {v["rule"] for v in data["violations"]})
+
+    def test_lint_skips_old_or_malformed_anchor_fields(self):
+        from aatpy.core.plan import plan_hash
+        r, _ = self.lock_json()
+        self.assertEqual(r.returncode, 0, r.stderr)
+        doc = self.lock_doc()
+        lock_file = self.dir / ".aat" / "plan.lock.json"
+        changed = self.changed_anchors(anchor_1="getByRole('button', { name: '搜索' })")
+        self.write_anchors(changed)
+        # (a) 旧 lock（无两字段）→ 完全旧行为
+        lock_file.write_text(json.dumps({k: doc[k] for k in
+                                         ("schemaVersion", "hash", "cases", "lockedAt")}),
+                             encoding="utf-8")
+        r, data = self.lint_json()
+        self.assertEqual(r.returncode, 0, r.stdout)
+        self.assertEqual(data["violations"], [])
+        # (b) 畸形字段 → 跳过（不崩、不算 stale）
+        base = {"schemaVersion": 1, "hash": plan_hash(self.PLAN), "cases": 1,
+                "lockedAt": "2026-12-17T12:00:00+08:00"}
+        for extra in ({"anchorDigest": "nope", "anchorCount": 2},
+                      {"anchorDigest": "sha256:" + "0" * 64, "anchorCount": "2"},
+                      {"anchorDigest": "sha256:" + "0" * 64, "anchorCount": True},
+                      {"anchorDigest": "sha256:" + "0" * 64},
+                      {"anchorCount": 2}):
+            with self.subTest(extra=extra):
+                lock_file.write_text(json.dumps({**base, **extra}), encoding="utf-8")
+                r, data = self.lint_json()
+                self.assertEqual(r.returncode, 0, r.stdout)
+                self.assertNotIn("anchor.stale", {v["rule"] for v in data["violations"]})
+
+    def test_lint_stale_with_old_facts_without_new_fields(self):
+        r, _ = self.lock_json()
+        self.assertEqual(r.returncode, 0, r.stderr)
+        changed = self.changed_anchors(anchor_2="getByLabel('账号')")
+        self.write_anchors(changed)
+        facts = json.loads((self.dir / ".aat/facts/index.json").read_text(encoding="utf-8"))
+        self.assertNotIn("collectedAt", facts)
+        self.assertNotIn("anchorDigest", facts)
+        r, data = self.lint_json()
+        self.assertEqual(r.returncode, 1, r.stderr)
+        self.assertIn("anchor.stale", {v["rule"] for v in data["violations"]},
+                      "旧 facts 也按 anchors 现算检出 stale")
+
+    def test_plan_lock_relocks_after_recon_stale(self):
+        from aatpy.core.anchors import anchor_digest
+        from aatpy.core.plan import plan_hash
+        r, first = self.lock_json()
+        self.assertEqual(r.returncode, 0, r.stderr)
+        changed = self.changed_anchors(anchor_1="getByRole('button', { name: '搜索' })")
+        self.write_anchors(changed)
+        r, data = self.lint_json()
+        self.assertEqual(r.returncode, 1, r.stderr)
+        r, relocked = self.lock_json()
+        self.assertEqual(r.returncode, 0, "stale 不得卡死重新 lock：" + r.stderr)
+        self.assertEqual(relocked["hash"], first["hash"])
+        self.assertEqual(relocked["hash"], plan_hash(self.PLAN))
+        doc = self.lock_doc()
+        self.assertEqual(doc["anchorDigest"], anchor_digest([
+            {"id": "anchor-1", "locator": changed[0]["locator"]},
+            {"id": "anchor-2", "locator": changed[1]["locator"]}]))
+        self.assertNotEqual(doc["anchorDigest"], first["anchorDigest"])
+        self.assertIn("lockedAt", doc)
+        r, data = self.lint_json()
+        self.assertEqual(r.returncode, 0, r.stdout)
+        g = run_cli(["gen", "--json"], self.dir)
+        self.assertEqual(g.returncode, 0, g.stderr)
+        self.assertTrue((self.dir / "tests").is_dir())
+
+    def test_anchor_digest_shared_with_assets(self):
+        import hashlib
+        from aatpy.core import anchors as anchors_mod
+        from aatpy.core import assets as assets_mod
+        self.assertIs(assets_mod.anchor_digest, anchors_mod.anchor_digest,
+                      "assets.anchor_digest 与 anchors.anchor_digest 是同一个函数")
+        anchors = [{"id": "a", "locator": "loc('x')", "stability": "high"}]
+        canon = json.dumps({"a": "loc('x')"}, ensure_ascii=False, sort_keys=True,
+                           separators=(",", ":"))
+        self.assertEqual(anchors_mod.anchor_digest(anchors),
+                         "sha256:" + hashlib.sha256(canon.encode("utf-8")).hexdigest())
+        self.assertEqual(anchors_mod.anchor_digest([]),
+                         "sha256:" + hashlib.sha256(b"{}").hexdigest())
+
+
 if __name__ == "__main__":
     unittest.main()

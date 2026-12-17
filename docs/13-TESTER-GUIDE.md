@@ -2,7 +2,7 @@
 
 > **给业务测试 / QA 看的一份手册**。不需要懂代码：你告诉 AI 要测什么，它调工具跑完，把报告交给你。
 >
-> 适用版本：**v0.9.14**（候选；最新已发布 v0.9.13 除 `--profile batch-smoke` 外同样适用）。
+> 适用版本：**v0.9.15**（候选；最新已发布 v0.9.13 除 `--profile batch-smoke`、测试资源新鲜度提示外同样适用）。
 > 读完你会：装好离线包 → 用一份 Excel 跑出一份可交付的测试报告 → 看懂报告、做两个必做的判断。
 > 更细的 AI 操作手册见 [09-USAGE.md](09-USAGE.md)；命令全集见 [02-CLI-CONTRACT.md](02-CLI-CONTRACT.md)；输入表怎么写见 [07-INPUTS.md](07-INPUTS.md)。
 
@@ -33,7 +33,7 @@
 
 ### 2.1 拿到安装包
 
-`agent-auto-test-v0.9.14-python-3.12-win_amd64.zip`（约 51 MB，离线可用）。
+`agent-auto-test-v0.9.15-python-3.12-win_amd64.zip`（约 51 MB，离线可用）。
 发布页：<https://github.com/OOOm/agent-auto-test/releases>（latest 以页面为准）。
 
 ### 2.2 装（两种方式任选）
@@ -43,7 +43,7 @@
 在 CodeBuddy 里说：
 
 ```
-这个包你装一下：D:\share\agent-auto-test-v0.9.14-python-3.12-win_amd64.zip
+这个包你装一下：D:\share\agent-auto-test-v0.9.15-python-3.12-win_amd64.zip
 装完把环境自检（doctor）结果给我。
 ```
 
@@ -174,23 +174,23 @@ AI 会先问/确认 **开工 6 问**：①测哪个流程/页面（URL）②哪�
 | 资源 | 是什么 | 存在哪 | 能跨会话复用吗 | 什么会让它过期 |
 |---|---|---|---|---|
 | **`plan.json`** | 这轮测什么：用例、步骤、断言、期望、notCovered | 会话根目录 | ✅（进资产）| 需求/页面变了 → 要改断言重建 |
-| **`.aat/plan.lock.json`** | 冻结的 plan hash（防清单被悄悄改）| `.aat/` | ✅（随资产原样带入）| 改 plan 后要重新 lock |
-| **`.aat/facts/*.json`** | **页面锚点快照**（元素 role/name/locator；录制时的截图路径）| `.aat/facts/` | ✅（随资产）| **页面一改版就可能失效**（锚点找不到 / 匹配到别的元素）|
+| **`.aat/plan.lock.json`** | 冻结的 plan hash + **被引用锚点的摘要**（`anchorDigest`/`anchorCount`；防清单被悄悄改，重采后 locator 变了也看得出来）| `.aat/` | ✅（随资产原样带入）| 改 plan 后要重新 lock；重采后 locator 变 → `plan lint` 报 `anchor.stale`，确认后重新 `plan lock` |
+| **`.aat/facts/*.json`** | **页面锚点快照**（元素 role/name/locator；录制时的截图路径）+ 采集时间 `collectedAt` + 本页锚点摘要 `anchorDigest` | `.aat/facts/` | ✅（随资产）| **页面一改版就可能失效**（锚点找不到 / 匹配到别的元素）；锚点 locator 变了 `plan lint` / `gen` 会提示（见 §7.3）|
 | **`.aat/decisions/*.json`** | 人的决策：scope（开工 6 问）、triage（A/B/C 定性）、改计划… | `.aat/decisions/` | scope 随资产；triage 属本次运行 | 范围/环境变了要重新记录 |
 | **`.aat/config.json`** | 执行策略：baseUrl、channel、runner 选项（tracing/workers…）| `.aat/` | ✅（白名单，去掉凭据相关）| 换环境/换执行器要改 |
-| **`.aat/sources/*.json`** | Excel 解析出来的用例（cases.json 等）| `.aat/sources/` | ✅（可选，随资产）| Excel 改了要重新 ingest |
+| **`.aat/sources/*.json`** | Excel 解析出来的用例（cases.json 等）+ `index.json` 里源文件的 sha256 | `.aat/sources/` | ✅（可选，随资产）| Excel 改了要重新 ingest；再跑 `ingest` 会提示「Excel 已变更」，资产会话里 `gen` 会提示重新导出资产（见 §7.3）|
 | **`*.assets/`（资产包）** | 上面这些的**白名单打包**：`plan.json`、lock、scope 决策、config、facts、可选 sources + `README.md` + `_meta.json`（摘要）| 你指定的目录 | ✅ **复用入口** | 见下（sha/摘要/lock 绑定）|
 | `test-report/`、`evidence/` | 报告 + 截图/trace/事件流 | 会话目录 | ❌ 不是资产（归档/交付用）| — |
 | `auth-state.json`、`.aat/login/` | 登录态 / 验证码 | 会话 | ❌ **永远不进资产** | 过期就重新 login |
 
 > **资产 = 可复用的测试资源**（通过 `aatpy assets export --to <目录>.assets` 导出）。
-> 里面绑了四类校验：**源 Excel 的 sha256**、**锚点摘要**（facts 的 `{id: locator}` 哈希）、**lock hash**（plan 的 hash）、**整包 digest**。
-> 它们只能证明「资产自己没变/没被改」——**不能证明被测系统没变**。
+> 里面绑了四类校验：**源 Excel 的 sha256**、**锚点摘要**（facts 的 `{id: locator}` 哈希）、**lock hash**（plan 的 hash）、**整包 digest**。v0.9.15 起 `plan.lock` 还绑**被引用锚点摘要**（`anchorDigest`/`anchorCount`）。
+> 它们只能证明「资产/快照自己没变/没被改」——**不能证明被测系统没变**；`assets verify` 也只做自洽校验（`freshness:not-checked`），不检测过期。
 
 ### 7.2 系统更新了，旧 plan / 旧资产还能用吗？
 
 > 一句话：**能跑，但不能盲信**。旧 `plan.json`（已 lock）和旧资产在机制上仍可用：
-> `plan lock` 只冻结 plan 内容的 hash；`assets verify` 只校验资产自洽——**它们都不知道你说要测的系统已经更新了。**
+> `plan lock` 冻结 plan 内容的 hash **并记下被引用锚点的 `{id: locator}` 摘要**；`assets verify` 只校验资产自洽——**它们都不知道你说要测的系统已经更新了**；摘要相等也只说明锚点 locator 字符串没变，**不等于**页面没变。
 
 系统更新后直接拿旧资源跑，可能：
 
@@ -208,37 +208,53 @@ aatpy login ... --session login
 # 2) 重新探查（批量记得带 --session login）
 aatpy recon --from-pages pages.json --session login --only-text "查询,重置"
 # 3) 看旧 plan 哪里失效
-aatpy plan lint        # anchor.unknown 等 → 旧锚点在新 facts 里找不到
+aatpy plan lint        # anchor.unknown（旧锚点在新 facts 里找不到）+ anchor.stale（锚点 id 还在但 locator 变了）
 # 4) 重绑锚点 / 改断言（人确认；别为了变绿乱改期望）
-# 5) 重新冻结
+# 5) 重新冻结（lock 会按当前 facts 刷新锚点摘要，不会被 anchor.stale 卡死）
 aatpy plan lint && aatpy plan lock
-# 6) 生成→跑→对比
+# 6) 生成→跑→对比（锚点摘要对不上时 gen 会先报 content.anchor-stale 并拒绝写生成物）
 aatpy gen && aatpy run
 aatpy report --html --xlsx --check --compare <上次 runId>
 # 7) 重新导出资产（旧资产作废，换新目录）
 aatpy assets export --to <新目录>.assets
 ```
 
-如果旧资产会话里直接 `recon` 后再 `gen`：会撞 `content.asset-anchor-mismatch`（资产记录的锚点摘要变了）——这正是「资产过期了」的信号：**重新导出**，别绕过。
+如果旧资产会话里直接 `recon` 后再 `gen`：会撞 `content.asset-anchor-mismatch`（资产记录的锚点摘要变了）——这正是「资产过期了」的信号：**重新导出**，别绕过。普通（非资产）会话里重采后直接 `gen` 则报 `content.anchor-stale`（**不写生成物**）——按 `plan lint` 更新 plan，确认无误后重新 `plan lock`，或重新导出资产。
 
 **什么时候旧资源还能直接用**：
 
 | 场景 | 旧资源 |
 |---|---|
 | 换人/换会话，**系统版本没变** | ✅ 可用（登录要重做）|
-| 只改 Excel 文字、页面没变 | facts 还能用；**plan 要改 → lint → lock → 重新导出资产** |
+| 只改 Excel 文字、页面没变 | facts 还能用；**plan 要改 → 重新 ingest（会提示 Excel 已变更）→ lint → lock → 重新导出资产** |
 | **系统更新**（页面结构/文案可能变）| ❌ 别直接复用 → 先 recon（fresh），再重出资产 |
 | 换环境（测试↔预发）| ❌ 未做 `--env`；重新 recon |
 
-### 7.3 目前没有「自动过期提醒」
+### 7.3 现在有哪些过期提示、哪些还没有（v0.9.15 / #168）
 
-- 没有页面指纹/过期检测：系统更新了它不会告诉你（要由你判断）；
-- `ingest` 不检测 Excel 是否变了（来源过期提示未做）；
-- `gen` 不提示 facts 的采集时间；
-- 旧 plan + 旧 facts 原样跑：**能跑，没有任何警告**。
+**已经会提示的**（都是「快照对账」，不是「保证页面没变」）：
 
-所以**「更新了没有」要由你判断**：系统发版了/页面改版了 → 就按 §7.2 走一遍 fresh。
-（后续可以加「页面指纹 + 采集时间 + Excel sha 提示」，属 #146 P1 延后项。）
+| 你做了什么 | 谁会发现 | 提示长什么样 | 拦不拦 |
+|---|---|---|---|
+| recon 重采后，被引用锚点的 locator 变了 | `plan lint` | `[anchor.stale]`（plan 级）：锁定/当前摘要短前缀 + 被引用锚点数；fix 提 `plan lock` | 拦（exit 1）|
+| 同上，直接 `gen` | `gen` | `content.anchor-stale`（写生成物前拦）；fix 提 `plan lint` / `plan lock` / 不写生成物 | 拦（exit 1，**不写** `tests/` 与 `.aat/gen.json`）|
+| 改了 Excel 没重新 ingest 又跑 `ingest` | `ingest` | stderr `warning: Excel 已变更，请重新 ingest：…` + JSON `staleInputs` + 文本「过期提示」 | 不拦（exit 0；本次 ingest 会按最新文件刷新）|
+| 资产会话里 index 与 `.aat/assets-meta.json` 的 sources 不一致（改 sha / 增删源）| `gen` | `warning: 资产/plan 可能过期：源 Excel 已变更…重新导出资产` + JSON `warnings` 的 `sources-stale` | 不拦（exit 0，照常生成）|
+| 采集时间 | facts 里的 `collectedAt` + `anchorDigest`（只是记录，不判过期）| — | 不拦 |
+
+⚠️ 下面这些**还不会**自动发现：
+
+- **页面改版但 anchor id 还在、locator 字符串没变**（锚点指到了别的元素）——没有页面指纹/稳定锚点，`anchor.stale` 查不出来；摘要相同 **≠** 页面没变。
+- **没有「N 天过期」/按时间判过期**：`collectedAt` 只是给人看的采集时间。
+- **没有 `--require-fresh` 强制闸门**（D 不做）：上面所有提示都不会让 `run` / `report --check` 失败；来源 sha 提示一律**非阻断**。
+- **`assets verify` 不检测过期**：只做自洽校验（`freshness:"not-checked"`），不对比线上页面、不读取源 Excel、不比较你项目里的 index。
+- 旧 `plan.lock`（没有 `anchorDigest`/`anchorCount`）**不会自动迁移** → 跳过 stale 检查，旧会话首次仍可能静默错位；下次 `plan lock` 才绑定。
+- 旧 facts 没有 `collectedAt`/`anchorDigest` 照常能跑（A 的比对按 anchors 现算，仍能检出 stale）。
+- 源项目导出资产后 index 再变：源项目没有 `.aat/assets-meta.json` → 无提示，要重新 export 才知道。
+- 源 Excel 已不在本机（换机器/资产导入）→ 不误报（不读文件）；`ingest --probe` 不提示。
+
+所以**「更新了没有」仍要由你判断**：系统发版了/页面改版了 → 就按 §7.2 走一遍 fresh。
+（页面指纹/稳定锚点、`--require-fresh` 仍属 #146 P1 延后项。）
 
 ### 7.4 怎么知道一轮是 fresh / from-assets / mixed
 
@@ -330,4 +346,4 @@ Windows 命令行里把 `aatpy` 换成 `aatpy.cmd`。
 | 出报告 | `aatpy report --html --xlsx --standalone --check [--compare <runId>]` |
 | 导出 / 复用资产 | `aatpy assets export --to X.assets` / `aatpy session new --from-assets X.assets` |
 
-> 最后核对：v0.9.14 · 2026-12-17 · 对应 aatpy 22 命令 / 871 测试
+> 最后核对：v0.9.15 · 2026-12-17 · 对应 aatpy 22 命令 / 908 测试

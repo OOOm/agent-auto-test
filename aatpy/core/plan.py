@@ -10,6 +10,7 @@ import re
 from pathlib import Path
 
 SCHEMA_VERSION = 1
+from aatpy.core.anchors import anchor_digest
 from aatpy.core.vocab import ASSERT_NAMES as ASSERT_TYPES
 # 这些断言必须落在具体元素上：没有 anchorId 时 gen 会渲染出 expect(None)
 from aatpy.core.vocab import ASSERTS as _A
@@ -102,6 +103,128 @@ def _anchor_ids(case: dict) -> list[str]:
     return ids
 
 
+# ---------------- #168 A：plan.lock 绑 facts 锚点快照 ----------------------
+_ANCHOR_DIGEST_RE = re.compile(r"^sha256:[0-9a-f]{64}$")
+
+
+def _short_digest(digest) -> str:
+    """摘要素短前缀：前 19 字符 + …（与 assets._short 观感一致；不回显 locator）。"""
+    s = str(digest)
+    return s[:19] + "…" if len(s) > 19 else s
+
+
+def _referenced_ids_raw(plan) -> list:
+    """plan 里所有被引用的 anchorId（steps + assert(s)，未去重、保持出现顺序）。"""
+    if not isinstance(plan, dict):
+        return []
+    ids: list = []
+    cases = plan.get("cases")
+    if not isinstance(cases, list):
+        return []
+    for c in cases:
+        if not isinstance(c, dict):
+            continue
+        steps = c.get("steps")
+        if isinstance(steps, list):
+            for s in steps:
+                if isinstance(s, dict) and s.get("anchorId"):
+                    ids.append(s["anchorId"])
+        for a in case_asserts(c):
+            if a.get("anchorId"):
+                ids.append(a["anchorId"])
+    return ids
+
+
+def referenced_anchor_ids(plan) -> list[str]:
+    """plan 引用的锚点 id：steps[].anchorId + assert(s).anchorId；去重 + 排序稳定。"""
+    out: list[str] = []
+    seen: set[str] = set()
+    for value in _referenced_ids_raw(plan):
+        if isinstance(value, str) and value and value not in seen:
+            seen.add(value)
+            out.append(value)
+    return sorted(out)
+
+
+def anchor_snapshot(plan, facts) -> dict | None:
+    """当前 facts 对「plan 被引用锚点」的快照：{"anchorDigest", "anchorCount"}。
+
+    无引用 / 任一被引用锚点缺 id、或 locator 不是非空字符串 / facts 不是 list（容错）→ None（不绑定/不比对）。
+    """
+    raw = _referenced_ids_raw(plan)
+    if not raw:
+        return None
+    if any(not isinstance(v, str) or not v for v in raw):
+        return None
+    ids = sorted(set(raw))
+    if not isinstance(facts, list):
+        return None
+    index: dict[str, dict] = {}
+    for f in facts:
+        if not isinstance(f, dict):
+            continue
+        anchors = f.get("anchors")
+        if not isinstance(anchors, list):
+            continue
+        for a in anchors:
+            if isinstance(a, dict) and isinstance(a.get("id"), str) and a["id"]:
+                index[a["id"]] = a          # 多页同 id → 后出现者（同 lint known 集合口径）
+    snapshot: list[dict] = []
+    for anchor_id in ids:
+        a = index.get(anchor_id)
+        if a is None:
+            return None
+        locator = a.get("locator")
+        if not isinstance(locator, str) or not locator:
+            return None
+        snapshot.append({"id": anchor_id, "locator": locator})
+    return {"anchorDigest": anchor_digest(snapshot), "anchorCount": len(snapshot)}
+
+
+def lock_anchor_binding(lock) -> tuple[str, int] | None:
+    """从 lock 取 (anchorDigest, anchorCount)；缺失/形状不对（含旧 lock 无字段）→ None（跳过，不崩）。"""
+    if not isinstance(lock, dict):
+        return None
+    digest = lock.get("anchorDigest")
+    count = lock.get("anchorCount")
+    if not isinstance(digest, str) or not _ANCHOR_DIGEST_RE.match(digest):
+        return None
+    if isinstance(count, bool) or not isinstance(count, int):
+        return None
+    return digest, count
+
+
+def anchor_stale(plan, facts, lock) -> dict | None:
+    """可判定且不一致 → {"lockedDigest","lockedCount","anchorDigest","anchorCount"}；否则 None。"""
+    binding = lock_anchor_binding(lock)
+    if binding is None:
+        return None
+    if not isinstance(lock, dict):
+        return None
+    try:
+        if lock.get("hash") != plan_hash(plan):
+            return None                      # plan 改过 → 由 gen 的 content.plan-changed 负责
+    except Exception:
+        return None
+    snap = anchor_snapshot(plan, facts)
+    if snap is None:
+        return None                          # 无引用 / 有未解析锚点 → 由既有 anchor.unknown 负责
+    if (snap["anchorDigest"], snap["anchorCount"]) == binding:
+        return None
+    return {"lockedDigest": binding[0], "lockedCount": binding[1],
+            "anchorDigest": snap["anchorDigest"], "anchorCount": snap["anchorCount"]}
+
+
+def load_plan_lock(root: Path) -> dict | None:
+    """宽容读 .aat/plan.lock.json（lint 用）：缺/不可读/坏 JSON/非对象 → None。"""
+    p = Path(root) / ".aat" / "plan.lock.json"
+    try:
+        doc = json.loads(p.read_text(encoding="utf-8"))
+    except (OSError, json.JSONDecodeError, UnicodeDecodeError):
+        return None
+    return doc if isinstance(doc, dict) else None
+
+
 def schema_violations(plan) -> list[dict]:
     """对齐 Node 的 validate(plan, plan.schema.json)：只查必填，够用且可解释。"""
     out = []
@@ -154,7 +277,7 @@ def schema_violations(plan) -> list[dict]:
     return out
 
 
-def lint(plan, facts=None, config=None) -> list[dict]:
+def lint(plan, facts=None, config=None, lock=None) -> list[dict]:
     """与 Node 的 lint() 同规则、同顺序、同 rule 名。"""
     facts = facts or []
     violations: list[dict] = []
@@ -299,6 +422,16 @@ def lint(plan, facts=None, config=None) -> list[dict]:
         push("smoke.too-many", None, f"P0 用例 {p0} 条，超过冒烟上限 {max_p0}",
              f"把次要的降成 P1；批量冒烟（Excel 整表全 P0）可在 .aat/config.json 把 guards.maxP0 调到 ≥{p0}；"
              "冒烟集要能 5 分钟内跑完")
+
+    if lock is not None:
+        st = anchor_stale(plan, facts, lock)
+        if st:
+            push("anchor.stale", None,
+                 f"facts 的锚点与 plan.lock 记录不一致：lock 之后 facts 被重采或页面可能已变"
+                 f"（锁定 {_short_digest(st['lockedDigest'])}，{st['lockedCount']} 个被引用锚点 / "
+                 f"当前 {_short_digest(st['anchorDigest'])}，{st['anchorCount']} 个）",
+                 "确认新 facts 是否还对得上 plan（必要时改 plan 的锚点/断言）；确认无误后 "
+                 "aatpy plan lock 重新冻结（刷新锚点摘要；plan lock 不会被这条卡死）")
 
     return violations
 

@@ -5,6 +5,7 @@
   - 列名没对上 → 列出未识别列，等人在 config 里补同义词
   - 行缺字段  → 记 row.incomplete，仍保留该行（人来决定补还是删）
 """
+import hashlib
 import json
 import os
 from datetime import datetime, timedelta, timezone
@@ -290,3 +291,42 @@ def ingest(source, out=".aat/sources", cwd=None, sheet=None) -> dict:
         "skipped": skipped,
         "inputs": inputs,
     }
+
+
+def stale_inputs(root) -> list[str]:
+    """ingest 用（#168 C1）：旧 .aat/sources/index.json inputs[].sha256 与按 inputs[].path 解析出的当前文件对比。
+
+    返回不一致的 inputs[].path（原样字符串，按 index 顺序去重）；缺/坏 index、缺文件、读不了 → 跳过（不报错）。
+    只读、宽容；不读 mtime、不修改 index、不读盘上 Excel 以外的东西。
+    """
+    root = Path(root)
+    index_path = root / ".aat" / "sources" / "index.json"
+    try:
+        doc = json.loads(index_path.read_text(encoding="utf-8"))
+    except (OSError, json.JSONDecodeError, UnicodeDecodeError):
+        return []
+    if not isinstance(doc, dict) or not isinstance(doc.get("inputs"), list):
+        return []
+    out: list[str] = []
+    seen: set[str] = set()
+    for item in doc["inputs"]:
+        if not isinstance(item, dict):
+            continue
+        path, recorded = item.get("path"), item.get("sha256")
+        if not isinstance(path, str) or not isinstance(recorded, str):
+            continue
+        p = Path(path)
+        if not p.is_absolute():
+            p = root / p
+        if not p.is_file():
+            continue                                  # 换机器 / 移走 / 目录 → 静默跳过
+        try:
+            current = hashlib.sha256(p.read_bytes()).hexdigest()
+        except OSError:
+            continue
+        if recorded.startswith("sha256:"):
+            recorded = recorded[len("sha256:"):]
+        if recorded != current and path not in seen:
+            seen.add(path)
+            out.append(path)
+    return out

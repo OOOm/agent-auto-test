@@ -628,5 +628,142 @@ class UnmappedValuesTest(unittest.TestCase):
             self.assertIn("--file", err)
 
 
+class IngestStaleTest(unittest.TestCase):
+    """#168 C1：ingest 旧 index vs 当前磁盘源文件 → 非阻断过期提示 + staleInputs。"""
+
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.root = Path(self.tmp.name)
+        (self.root / "cases").mkdir()
+        self.xlsx = self.root / "cases" / "采购订单.xlsx"
+        shutil.copy(XLSX, self.xlsx)
+
+    def tearDown(self):
+        self.tmp.cleanup()
+
+    def bump_xlsx(self, path=None, token="v2"):
+        """改 xlsx zip 内容（新增一个无害成员）→ 文件 sha 变，仍是合法 xlsx。"""
+        path = Path(path or self.xlsx)
+        with zipfile.ZipFile(path) as zf:
+            entries = {name: zf.read(name) for name in zf.namelist()}
+        entries[f"xl/aat-changed-{token}.txt"] = f"changed-{token}".encode("utf-8")
+        path.write_bytes(_zip_bytes(entries))
+
+    def ingest(self, *extra, cwd=None):
+        return _run_main(["ingest", "--source", "cases", "--cwd", str(cwd or self.root),
+                          *extra])
+
+    def test_ingest_warns_when_excel_changed_since_last_ingest(self):
+        import hashlib
+        code, out, err = self.ingest("--json", "--no-log")
+        self.assertEqual(code, 0, err)
+        first = json.loads(out)
+        self.assertNotIn("staleInputs", first, "首次 ingest 无旧 index → 不提示")
+        self.assertNotIn("Excel 已变更", err)
+        index_path = self.root / ".aat" / "sources" / "index.json"
+        index = json.loads(index_path.read_text(encoding="utf-8"))
+        rel = index["inputs"][0]["path"]
+        self.assertEqual(rel, "cases/采购订单.xlsx")
+        old_sha = index["inputs"][0]["sha256"]
+        self.bump_xlsx(token="v2")
+        new_sha = hashlib.sha256(self.xlsx.read_bytes()).hexdigest()
+        self.assertNotEqual(old_sha, new_sha)
+        # 改 xlsx 后再 ingest：stderr/JSON staleInputs 都提示，exit 0
+        code, out, err = self.ingest("--json", "--no-log")
+        self.assertEqual(code, 0, err)
+        self.assertIn("Excel 已变更", err)
+        self.assertIn("重新 ingest", err)
+        self.assertIn(rel, err)
+        payload = json.loads(out)
+        self.assertEqual(payload["staleInputs"], [rel])
+        index2 = json.loads(index_path.read_text(encoding="utf-8"))
+        self.assertEqual(index2["inputs"][0]["sha256"], new_sha, "本次 ingest 已刷新为新 sha")
+        # 未再改 → 幂等：不再提示
+        code, out, err = self.ingest("--json", "--no-log")
+        self.assertEqual(code, 0, err)
+        self.assertNotIn("staleInputs", json.loads(out))
+        self.assertNotIn("Excel 已变更", err)
+        # 文本 render 也带提示（再改一次）
+        self.bump_xlsx(token="v3")
+        code, text, err = self.ingest("--no-log")
+        self.assertEqual(code, 0, err)
+        self.assertIn("Excel 已变更", text)
+        self.assertIn("过期提示：", text)
+        self.assertIn("本次 ingest 已按最新文件刷新", text)
+
+    def test_ingest_stale_resolves_dotdot_input_paths(self):
+        proj = self.root / "proj"
+        proj.mkdir()
+        src = self.root / "cases-out"
+        src.mkdir()
+        xlsx = src / "订单.xlsx"
+        shutil.copy(XLSX, xlsx)
+        code, out, err = _run_main(["ingest", "--source", "../cases-out", "--cwd", str(proj),
+                                    "--json", "--no-log"])
+        self.assertEqual(code, 0, err)
+        index_path = proj / ".aat" / "sources" / "index.json"
+        index = json.loads(index_path.read_text(encoding="utf-8"))
+        rel = index["inputs"][0]["path"]
+        self.assertEqual(rel, "../cases-out/订单.xlsx")
+        self.bump_xlsx(xlsx, token="proj")
+        code, out, err = _run_main(["ingest", "--source", "../cases-out", "--cwd", str(proj),
+                                    "--json", "--no-log"])
+        self.assertEqual(code, 0, err)
+        self.assertIn("Excel 已变更", err)
+        self.assertEqual(json.loads(out)["staleInputs"], [rel],
+                         "../ 形态的 inputs[].path 按项目 root 解析成功")
+
+    def test_ingest_stale_skips_missing_file_and_bad_index(self):
+        code, out, err = self.ingest("--json", "--no-log")
+        self.assertEqual(code, 0, err)
+        index_path = self.root / ".aat" / "sources" / "index.json"
+        index = json.loads(index_path.read_text(encoding="utf-8"))
+        # (a) 旧 index 指向不存在的文件（换机器/移走）→ 静默跳过、不误报
+        index["inputs"][0]["path"] = "cases/已移走.xlsx"
+        index_path.write_text(json.dumps(index, ensure_ascii=False), encoding="utf-8")
+        code, out, err = self.ingest("--json", "--no-log")
+        self.assertEqual(code, 0, err)
+        self.assertNotIn("Excel 已变更", err)
+        self.assertNotIn("staleInputs", json.loads(out))
+        # (b) 坏 JSON / inputs 非 list / 项缺字段 → 静默跳过，ingest 照常
+        for raw in ("{bad", json.dumps({"inputs": "nope"}),
+                    json.dumps({"inputs": [{"path": "cases/采购订单.xlsx"}]})):
+            with self.subTest(raw=raw):
+                index_path.write_text(raw, encoding="utf-8")
+                code, out, err = self.ingest("--json", "--no-log")
+                self.assertEqual(code, 0, err)
+                self.assertNotIn("Excel 已变更", err)
+                self.assertNotIn("staleInputs", json.loads(out))
+                self.assertEqual(set(json.loads(index_path.read_text(encoding="utf-8"))),
+                                 INDEX_DOC_FIELDS)
+
+    def test_ingest_stale_nonblocking_and_shape(self):
+        code, out, err = self.ingest("--json", "--no-log")
+        self.assertEqual(code, 0, err)
+        first_payload = json.loads(out)
+        self.bump_xlsx(token="shape")
+        code, out, err = self.ingest("--json", "--no-log")
+        self.assertEqual(code, 0, "stale 绝不阻断 ingest")
+        payload = json.loads(out)
+        self.assertEqual(payload["staleInputs"], ["cases/采购订单.xlsx"])
+        self.assertEqual(payload["warnings"], first_payload["warnings"], "解析警告列表形状不变")
+        index = json.loads((self.root / ".aat" / "sources" / "index.json").read_text(encoding="utf-8"))
+        self.assertEqual(set(index), INDEX_DOC_FIELDS)
+        for item in index["inputs"]:
+            self.assertEqual(set(item), {"path", "bytes", "sha256", "mtime", "kind"})
+        # --probe 不检测、不提示、不落盘
+        self.bump_xlsx(token="probe")
+        before = (self.root / ".aat" / "sources" / "index.json").read_bytes()
+        code, out, err = _run_main(["ingest", "--source", "cases", "--probe", "--cwd", str(self.root),
+                                    "--json", "--no-log"])
+        self.assertEqual(code, 0, err)
+        self.assertNotIn("Excel 已变更", err)
+        self.assertNotIn("staleInputs", json.loads(out))
+        self.assertEqual((self.root / ".aat" / "sources" / "index.json").read_bytes(), before,
+                         "probe 不落盘、不刷新 index")
+
+
+
+
 if __name__ == "__main__":
     unittest.main()

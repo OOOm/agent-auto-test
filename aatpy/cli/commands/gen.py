@@ -1,11 +1,13 @@
 """gen —— 由已冻结的 plan + facts 生成 pytest 用例。"""
 import json
+import sys
 from pathlib import Path
 
 from aatpy.core.errors import EXIT, content, env
 from aatpy.core.facts import load_facts
 from aatpy.core.gen import UnsupportedAssert, assert_lock_matches, plan_files, preview_files, sha256, write_files
-from aatpy.core.plan import PlanBadJson, PlanMissing, PlanSchemaTooNew, case_asserts, load_plan
+from aatpy.core.plan import (PlanBadJson, PlanMissing, PlanSchemaTooNew, _short_digest,
+                             anchor_stale, case_asserts, load_plan)
 
 meta = {"name": "gen", "summary": "由 plan + facts 生成 pytest 用例", "usage": "aatpy gen [--force] [--json]"}
 
@@ -43,9 +45,20 @@ def run(ctx):
         raise env("没有事实卡，无法渲染 locator", code="content.facts-missing", fix="先跑 aat recon --url <url>")
 
     try:
-        assert_lock_matches(root, plan)
+        lock_doc = assert_lock_matches(root, plan)
     except ValueError as e:
         raise env(str(e), code="content.plan-changed", fix="重新 aat plan lock，或在 plan 里改回去")
+
+    # A：lock 之后被引用锚点的 {id: locator} 摘要变了 → 写生成物前拦（--dry-run 同样）
+    stale = anchor_stale(plan, facts, lock_doc)
+    if stale:
+        raise content(
+            f"facts 的锚点与 plan.lock 记录不一致：lock 之后 facts 被重采或页面可能已变"
+            f"（锁定 {_short_digest(stale['lockedDigest'])} / 当前 {_short_digest(stale['anchorDigest'])}；"
+            f"{stale['anchorCount']} 个被引用锚点）",
+            code="content.anchor-stale",
+            fix="先 aatpy plan lint 看失配：按新 facts 更新 plan 的锚点/断言，再 aatpy plan lock 刷新摘要；"
+                "gen 不写生成物（不会自动重绑/自动重 lock）")
 
     from aatpy.core.config import load_config
     config = load_config(root)
@@ -90,7 +103,21 @@ def run(ctx):
         }
         manifest_path.write_text(json.dumps(manifest, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
 
-    return {"data": {**result, "files": [f["path"] for f in files], "dryRun": dry_run}, "exitCode": EXIT["OK"]}
+    from aatpy.core.assets import stale_source_paths
+    stale_sources = stale_source_paths(root)
+    data = {**result, "files": [f["path"] for f in files], "dryRun": dry_run}
+    if stale_sources:
+        paths = "、".join(stale_sources)
+        print(f"warning: 资产/plan 可能过期：源 Excel 已变更（.aat/sources/index.json 与 "
+              f".aat/assets-meta.json 的 sources 不一致）：{paths}；"
+              f"请重新导出资产 aatpy assets export --to <新目录>.assets", file=sys.stderr)
+        data["warnings"] = [{
+            "code": "sources-stale",
+            "paths": stale_sources,
+            "message": "资产/plan 可能过期：源 Excel 已变更（.aat/sources/index.json 与 "
+                       ".aat/assets-meta.json 的 sources 不一致），请重新导出资产",
+        }]
+    return {"data": data, "exitCode": EXIT["OK"]}
 
 
 def render(d):
@@ -104,4 +131,7 @@ def render(d):
         lines.append(f"  + {w['path']}  ({w['bytes']} B)")
     for s in d["skipped"]:
         lines.append(f"  = {s['path']}  跳过：{s['reason']}")
+    for w in d.get("warnings") or []:
+        paths = "、".join(w.get("paths") or [])
+        lines.append(f"警告：{w.get('message', '')}（{paths}）")
     return "\n".join(lines)

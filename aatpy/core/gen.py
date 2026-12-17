@@ -301,14 +301,17 @@ def sha256(text: str) -> str:
     return "sha256:" + hashlib.sha256(text.encode("utf-8")).hexdigest()
 
 
-def assert_lock_matches(root: Path, plan: dict) -> None:
+def assert_lock_matches(root: Path, plan: dict) -> dict:
+    """plan 与 .aat/plan.lock.json 的 hash 一致则返回解析后的 lock dict（供 anchor-stale 复用）。"""
     lock_path = Path(root) / ".aat" / "plan.lock.json"
     if not lock_path.exists():
         raise ValueError("plan 还没有冻结：先跑 aat plan lock")
-    locked = json.loads(lock_path.read_text(encoding="utf-8")).get("hash")
+    lock = json.loads(lock_path.read_text(encoding="utf-8"))
+    locked = lock.get("hash")
     current = plan_hash(plan)
     if locked != current:
         raise ValueError(f"plan 在 lock 之后被改过（locked {locked} / current {current}）：重新 aat plan lock")
+    return lock
 
 
 def _skip_reason(f: dict, abs_path: Path, previous: dict, force: bool) -> str | None:
