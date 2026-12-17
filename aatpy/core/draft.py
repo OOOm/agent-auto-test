@@ -6,6 +6,7 @@ notContains（错误文案 / 「不出现「X」」）。抽不出的保留 `ass
 
 草稿带 `draft: true`，`plan lint` 会拦下，逼人或模型确认/补完锚点与期望再冻结。
 **只抽取、不发明**：判断不了的一律不写（宁可留占位）。
+唯一例外：`minRows` 的空态防护默认值（仍标 draft 待人确认）。
 """
 import json
 import re
@@ -58,6 +59,12 @@ def draft_asserts(case: dict) -> list[dict]:
         n = int(m.group(1))
         if n >= 1:
             add({"type": "minRows", "expected": n})
+            # v0.9.16（#176 C）：minRows 与空态防护成对（文档/SKILL 一直要求）。
+            # 原文没提「暂无数据」→ 紧跟 minRows 补默认防护（R4：等待型在前、notContains 在后）；
+            # 原文提到「暂无数据」→ 交给既有引号/错误词表抽取（避免重复，也不和「出现「暂无数据」」打架）。
+            # 只写进 draft（draft:true 仍要人确认）：页面空态文案不同就改成实际文案或删掉。
+            if "暂无数据" not in text:
+                add({"type": "notContains", "expected": "暂无数据"})
 
     # 3) 出现「功能名」→ 用 二级菜单 / 标题 去「查询」后缀 当功能名
     if "功能名" in text:

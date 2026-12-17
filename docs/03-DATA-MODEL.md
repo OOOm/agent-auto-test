@@ -279,7 +279,7 @@
 
 必填：`schemaVersion` / `feature` / `cases`；每条 case 必填 `id` / `title` / `priority` / `steps` / `assert`。
 
-`assert` 可以是**单个对象**，也可以是**非空对象数组**（按数组顺序渲染；`shot(..., 99, "断言前：type+type")` 只发一次）。旧 plan（单对象、`custom` 不带 `language`）继续有效且 `plan_hash` 逐字节不变；`schemaVersion` 仍为 1。数组为空 / 元素不是对象 / 元素缺 `type` 分别报 `schema` 违规。
+`assert` 可以是**单个对象**，也可以是**非空对象数组**（按数组顺序渲染；`shot(..., 99, "断言前：type+type")` 只发一次；**全部断言通过后**再发一次 `shot(..., 101, "断言后：全部断言通过")`，v0.9.16 / #176），详见下文「证据（`.aat/runs/<run-id>/`）」。旧 plan（单对象、`custom` 不带 `language`）继续有效且 `plan_hash` 逐字节不变；`schemaVersion` 仍为 1。数组为空 / 元素不是对象 / 元素缺 `type` 分别报 `schema` 违规。
 
 `assert.type` 词表（`aatpy/core/vocab.py` 的 `ASSERTS`，**唯一允许的断言自由度**）：
 
@@ -290,7 +290,7 @@
 | `text` | 是 | `anchorId` `expected` | `to_have_text("…")` / `toHaveText("…")` |
 | `count` | 是 | `anchorId` `expected` | `to_have_count(n)` / `toHaveCount(n)` |
 | `rowCount` | 是 | `anchorId` `expected` | 同 `count`（`int(expected)`） |
-| `minRows` | 否 | `expected`（≥1 的整数） | 页面表格**至少 N 行数据**（v0.9.11）：`expect(page.locator("table tbody tr").nth(N-1)).to_be_visible()` / `await expect(page.locator('table tbody tr').nth(N-1)).toBeVisible()`（自动等待；只认 `table tbody tr`） |
+| `minRows` | 否 | `expected`（≥1 的整数） | 页面表格**至少 N 行数据**（v0.9.11；v0.9.16 起只数「数据行」）：`expect(page.locator(MIN_ROWS_SELECTOR).nth(N-1)).to_be_visible()` / `await expect(page.locator(MIN_ROWS_SELECTOR).nth(N-1)).toBeVisible()`（自动等待；选择器见下「`minRows` 的『数据行』口径」；`rowCount` 不变） |
 | `value` | 是 | `anchorId` `expected` | `to_have_value("…")` / `toHaveValue("…")` |
 | `url` | 否 | `pattern`（没有就取 `expected`） | `to_have_url(re.compile("…"))` / `toHaveURL(new RegExp("…"))` |
 | `contains` | 否 | `expected`（非空字符串） | `expect(page.locator("body")).to_contain_text("…")` / `toContainText("…")` |
@@ -301,6 +301,20 @@
 - `needsHumanReview: true` 保持 **case 级**：case 里任一断言是 `custom`，就必须在 case 上标（否则 `assert.custom`）；数组里多条断言也一样
 - `custom` 不再强制 `anchorId`（写了也会被渲染器忽略）；JS 片段可用 `page` / `expect`，不要写 `import` 或闭合 `});`；`verify` 仍会拦空 `snippet`（`spec.custom-snippet`，数组逐条检查）
 - `hidden` 现在在词表内；`attribute` 不在词表（`gen` 里有历史分支，lint 会以 `assert.type` 拒掉，别用）
+
+**`minRows` 的「数据行」口径（v0.9.16 / #176）**：`minRows` 只数**数据行**——两渲染器共用同一个选择器常量 `aatpy/core/gen.py::MIN_ROWS_SELECTOR`（`gen_node` 从 `gen` 导入，不各写一份）：
+
+```text
+table tbody tr:not(.ant-table-placeholder):not(.ant-table-measure-row):not(.el-table__empty-row):not(.v-data-table__empty-wrapper):not(:has(td[colspan]:only-child))
+```
+
+- 排除：Ant Design 空态占位行 `.ant-table-placeholder`、Ant Design 滚动表格测量行 `.ant-table-measure-row`、Element 空态行 `.el-table__empty-row`、Vuetify 空态行 `.v-data-table__empty-wrapper`；以及**整行只有一个单元格且该单元格带 `colspan`** 的占位/分组/合计行（`td[colspan]:only-child` 启发式）。
+- 仍计入：正常多列数据行、单列数据行（无 `colspan`）、带 `rowspan` 的行、**多格数据行里某格带 `colspan`** 的合并数据行；嵌套表仍会把内表行计入（既有语义：`table tbody tr` 全局匹配）。
+- 已知取舍：整行只有一个 `td[colspan]` 的**合法数据行**（合并单元格 /「合计」/ 分组行）会被当非数据行排除 → `minRows` 会少数/失败（偏保守的 false red）；这类表格改用 `custom` 断言。
+- 不保证：未列出的组件把空态渲染成**多单元格** `tbody tr`（如 `<tr><td></td><td>暂无数据</td></tr>`）或带其它类名 → 仍可能被计入；未覆盖时用 `custom` 断言。
+- 不排除：隐藏数据行、展开行（单格 colspan 的会被启发式排除，多格则计入）、虚拟滚动占位行；不改变 `minRows` 的自动等待语义（仍 `expect(...).nth(N-1).toBeVisible()`，默认 5s）。
+- `rowCount` **不变**：仍是 `expect(page.getByRole('row')).toHaveCount(N)`，数所有 `row`（含表头/占位行）；与 `minRows` 的「数据行」是两套语义。
+- `minRows` 的 lint 规则不变：`expected` 必须是 ≥1 的整数（`assert.expected`）。
 
 `url` 的 `pattern` 三种写法（`aatpy/core/gen.py` 的 `glob_to_regex`）：glob（`*` 不吃斜杠、`**` 跨段）、`re:` 前缀正则、以 `http(s)://` 开头时按整串锚定；其它写法（如 `/order`）编译成 `^[a-z][a-z0-9+.-]*://[^/]+/order$`——**相对路径自动放宽 origin**。
 
@@ -451,7 +465,22 @@
 └── test-results/<用例>/trace.zip
 ```
 
-`shots` 由生成物里的 `shot(page, caseId, step, label)` 写（`step=99` 表示"断言前"；**`step=100` 表示"失败"**——v0.9.9 起生成物把用例主体包 try/except，动作或断言抛错时先补一张「失败」截图再 re-raise）；`events` 由 `support/evidence.py` 的 `_Collector` 写：
+`shots` 由生成物里的 `shot(page, caseId, step, label)` 写。**保留步号 99 / 100 / 101**（普通步骤是 `1..N`，不要把普通 steps 排到这些编号）：
+
+| step | 时机 | label | 何时拍 |
+|---|---|---|---|
+| `1..N` | 每步动作后 | `完成：<action> <anchorId\|value>` | 既有（不变） |
+| `99` | 断言前 | `断言前：<type+type…>` | 全部断言之前，只发一次（不变） |
+| `101` | **断言后**（v0.9.16 / #176） | **`断言后：全部断言通过`** | **全部断言通过之后**，`try` 块末尾；只在成功路径；通过用例的最后一张截图 |
+| `100` | 失败 | `失败` | 动作/断言抛错 → 异常分支补拍再 re-raise（v0.9.9 起，不变） |
+
+- 通过用例：`99 → 断言… → 101`（有 101、无 100）；断言失败：`99 → 断言抛错 → 100`（无 101）；动作就抛错（还没到 99）：只有 `100`（无 99、无 101）；`custom` 片段也算断言，101 在其之后。
+- `shot()` 模板自身吞异常（证据是记录不是断言）：截图失败不影响判定，可能缺 101，`report --check` 不因此拦。
+- **顺序看 `shotIndex` / `index.jsonl`（追加序 = 执行序：99 → 101 或 99 → 100），不要按文件名字典序**——`CASE-01-101-*.png` 按字典序排在 `CASE-01-99-*.png` 前面。
+- 文件名沿用 `<CASE>-<step>-<seq>.png`：`101` 是 3 位，`seq` 接在 99 之后（如 `CASE-01-99-002.png` → `CASE-01-101-003.png`）。
+- **旧 run / 旧生成物不追溯、不补 101**：≤0.9.15 的 run 只有 99（或 100），报告照常渲染、`report --check` 格式规则不变（不要求通过用例必须有 101）；旧会话重跑 `aatpy gen` 即得带 101 的生成物（不用改 plan、不用重新 `plan lock`）。
+
+`events` 由 `support/evidence.py` 的 `_Collector` 写：
 
 | `kind` | 字段 |
 |---|---|
@@ -578,7 +607,7 @@ test-report/
 - **键名修正（`fingerprint.node` → `fingerprint.python`）**：值语义不变（都是 Python 版本），读取端兼容旧 `node`；**不升 `schemaVersion`**（`results.json` / `plan` 仍为 1）、不双写、不迁移旧 run；外部消费者优先 `python`、缺省回退旧 `node`（仅当未来改值语义/结构时才评估升版）
 - **没有 `migrate` 命令**，也没有证据格式迁移逻辑：升级工具后重跑 `aatpy gen` 刷新 `support/evidence.py` 即可
 
-> 最后核对：v0.9.15 · 2026-12-17 · 对应 aatpy 22 命令 / 908 测试
+> 最后核对：v0.9.16 · 2026-12-17 · 对应 aatpy 22 命令 / 943 测试
 
 ## 覆盖类别（`category`）与 `notCovered`
 
@@ -588,4 +617,4 @@ test-report/
 `notCovered[].what` **写中文也认**（`搜索` / `查询` 匹配 `search`，`分页` 匹配 `paging`，以此类推），
 不要求先查英文词表；`plan lint` 的错误提示会列出可选类别。
 
-> 最后核对：v0.9.15 · 2026-12-17 · 对应 aatpy 22 命令 / 908 测试
+> 最后核对：v0.9.16 · 2026-12-17 · 对应 aatpy 22 命令 / 943 测试

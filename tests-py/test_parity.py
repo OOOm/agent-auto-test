@@ -111,6 +111,46 @@ class RenderParityTest(unittest.TestCase):
         self.assertFalse(py_ok)
         self.assertFalse(ts_ok)
 
+    def test_after_shot_label_and_order_agree(self):
+        """v0.9.16（#176 A）：两渲染器 101 文案、位置、次数一致。"""
+        from aatpy.core.gen import SHOT_AFTER_LABEL
+        from aatpy.core.vocab import SHOT_STEP_AFTER, SHOT_STEP_BEFORE, SHOT_STEP_FAILURE
+        case = case_with([{"action": "goto", "value": "/"}], [
+            {"type": "minRows", "expected": 2},
+            {"type": "contains", "expected": "订单列表"},
+        ])
+        py = next(f["content"] for f in gen.plan_files(plan_with(case), FACTS)
+                  if f["path"].startswith("tests/"))
+        ts = next(f["content"] for f in gen_node.plan_files(plan_with(case), FACTS, "")
+                  if f["path"].startswith("tests/"))
+        self.assertEqual((SHOT_STEP_BEFORE, SHOT_STEP_FAILURE, SHOT_STEP_AFTER), (99, 100, 101))
+        self.assertEqual(SHOT_AFTER_LABEL, "断言后：全部断言通过")
+        py_after = f'shot(page, "CASE-01", {SHOT_STEP_AFTER}, "{SHOT_AFTER_LABEL}")'
+        ts_after = f'await shot(page, "CASE-01", {SHOT_STEP_AFTER}, "{SHOT_AFTER_LABEL}");'
+        self.assertEqual(py.count(py_after), 1)
+        self.assertEqual(ts.count(ts_after), 1)
+        # 顺序：99 → 全部断言 → 101 → except/catch → 100
+        self.assertLess(py.index('shot(page, "CASE-01", 99'), py.rindex("expect("))
+        self.assertLess(py.rindex("expect("), py.index(py_after))
+        self.assertLess(py.index(py_after), py.index("except Exception:"))
+        self.assertLess(py.index("except Exception:"), py.index('shot(page, "CASE-01", 100'))
+        self.assertLess(ts.index('await shot(page, "CASE-01", 99'), ts.rindex("await expect("))
+        self.assertLess(ts.rindex("await expect("), ts.index(ts_after))
+        self.assertLess(ts.index(ts_after), ts.index("} catch (e) {"))
+        self.assertLess(ts.index("} catch (e) {"), ts.index('await shot(page, "CASE-01", 100'))
+
+    def test_min_rows_selector_same_on_both(self):
+        """v0.9.16（#176 B）：两渲染器嵌入同一 MIN_ROWS_SELECTOR（仅引号/语法不同）。"""
+        case = case_with([{"action": "goto", "value": "/"}], {"type": "minRows", "expected": 1})
+        py = next(f["content"] for f in gen.plan_files(plan_with(case), FACTS)
+                  if f["path"].startswith("tests/"))
+        ts = next(f["content"] for f in gen_node.plan_files(plan_with(case), FACTS, "")
+                  if f["path"].startswith("tests/"))
+        sel = gen.MIN_ROWS_SELECTOR
+        self.assertIn(f'page.locator("{sel}").nth(0)', py)
+        self.assertIn(f"page.locator('{sel}').nth(0)", ts)
+        self.assertEqual(gen_node.MIN_ROWS_SELECTOR, sel)
+
 
 if __name__ == "__main__":
     unittest.main()

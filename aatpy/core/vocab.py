@@ -6,6 +6,7 @@
 
 断言列表（`case.assert`）可以是单个对象，也可以是非空对象数组（按顺序渲染）；
 `custom` 通过 `language` 区分 Python / JS 片段，同一个 plan 内禁止混用。
+另含生成物/报告共用的截图保留步号（`SHOT_STEP_*`，见文末）。
 """
 
 # action: 是否需要锚点、是否需要 value
@@ -28,7 +29,7 @@ ASSERTS: dict[str, dict] = {
     "text": {"anchor": True, "expected": True, "pattern": False},
     "count": {"anchor": True, "expected": True, "pattern": False},
     "rowCount": {"anchor": True, "expected": True, "pattern": False},
-    # 至少 N 行数据（`table tbody tr` 的第 N 行可见 → 自动等待）；无锚点。
+    # 至少 N 行数据（过滤掉空态/占位行后的 `table tbody tr` 第 N 行可见 → 自动等待）；无锚点。
     "minRows": {"anchor": False, "expected": True, "pattern": False},
     "value": {"anchor": True, "expected": True, "pattern": False},
     "url": {"anchor": False, "expected": False, "pattern": True},
@@ -52,3 +53,9 @@ def action_needs(action: str) -> dict:
 
 def assert_needs(kind: str) -> dict:
     return ASSERTS.get(kind) or {}
+
+
+# 证据截图的保留步号（生成物 → index.jsonl → 报告共用；docs/03「证据」）。普通步骤是 1..N。
+SHOT_STEP_BEFORE = 99     # 断言前：全部断言之前，只发一次
+SHOT_STEP_FAILURE = 100   # 失败：动作/断言抛错时在异常分支补拍
+SHOT_STEP_AFTER = 101     # 断言后（v0.9.16）：全部断言通过之后（成功路径）

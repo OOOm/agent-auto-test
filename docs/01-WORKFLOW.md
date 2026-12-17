@@ -104,6 +104,8 @@ CLI 驱动默认**保持会话打开**（成功与失败都不 close）：已开
 - 有锚点：`visible`/`hidden`/`text`/`count`/`rowCount`/`value` 必须有 `anchorId`；`text`/`count`/`rowCount`/`value`/`minRows`/`contains`/`notContains` 必须有 `expected`（`minRows` 是 ≥1 的整数：表格至少 N 行），`contains`/`notContains` 的 `expected` 必须是非空**字符串**（页面正文文本）；`url` 必须有 `pattern`（或 `expected`）
 - 无锚点：`contains`、`notContains`、`url`、`custom`、`minRows`（`custom` 不再强制 `anchorId`）
 - 断言按数组顺序执行：**等待型断言放最前**（`minRows` / 轮询型 `custom`），`notContains「暂无数据」` 这类放后面，否则页面还在加载时会先失败（v0.9.11 R4）
+- **`minRows` 只数数据行（v0.9.16 / #176 B）**：排除已知空态/占位/测量行（`.ant-table-placeholder` / `.ant-table-measure-row` / `.el-table__empty-row` / `.v-data-table__empty-wrapper`）与单格 `td[colspan]` 行；`rowCount` 不变；未覆盖的组件或单格 colspan 合法数据行用 `custom`（边界见 [`docs/03-DATA-MODEL.md`](03-DATA-MODEL.md)）
+- **`plan draft` 的 minRows 默认补空态防护（v0.9.16 / #176 C）**：从「至少 N 条数据行」抽到 `minRows` 且 `expected` 原文没提「暂无数据」→ 紧跟 `minRows` 自动补 `notContains「暂无数据」`（仍 `draft:true`，空态文案不同就改/删；原文提到时不补；`plan lint` 不加规则、`plan fill` 不改）；空态算通过的用例别写「至少 N 条数据行」
 - `custom` 必须有非空 `snippet`；`language` 省略/空= `python`，只允许 `python` 或 `js`（否则 `assert.language`）；**同一 plan 的 `custom` 不能用两种语言**（`assert.custom-language`，`caseId=null`）；case 必须标 `needsHumanReview: true`（`assert.custom`，case 级，数组内任一 `custom` 都算）
 - `api`/`poll` **显式拒绝**（`assert.unsupported`）：词表外，lint 放行只会让 gen 生成必红的占位代码
 - Python 渲染器只渲染 `python` custom、Node 渲染器只渲染 `js` custom；不匹配时 `gen` 报 `content.assert-unsupported` 并给可执行 fix
@@ -141,7 +143,7 @@ CLI 驱动默认**保持会话打开**（成功与失败都不 close）：已开
 |---|---|
 | 模型决策 | 跑全量还是冒烟（`--smoke`）；红了以后要不要重跑（重跑必须记理由） |
 | 命令 | `aatpy run` / `aatpy run --smoke`（或整条 `aatpy pipeline`）；`--run` 只接受字符串 run-id；`--driver` 显式覆盖 `runner.kind`（`pytest`→Python、`node`→Node，省略按 `runner.kind`；只选执行器、不重新生成用例，语义以 [`docs/02-CLI-CONTRACT.md`](02-CLI-CONTRACT.md) 为准）；`--headed`、`--no-ask` |
-| 产物 | `.aat/runs/<run-id>/results.json`（可选 `setup`：最近准备步骤引用；不校验本轮 `browser.authState`）、`raw/`、`shots/`、`events/`、`test-results/`（trace）；Node 栈另有 `raw/playwright-report.json` |
+| 产物 | `.aat/runs/<run-id>/results.json`（可选 `setup`：最近准备步骤引用；不校验本轮 `browser.authState`）、`raw/`、`shots/`（每步 `1..N`、断言前 `99`、失败 `100`、断言后 `101`，见阶段 8）、`events/`、`test-results/`（trace）；Node 栈另有 `raw/playwright-report.json` |
 | 日志 | 只记命令本身（run-id 在产物路径里，`log list` 也能看到）；执行期证据在 `.aat/runs/<run-id>/`，不逐动作写 `browser.action` |
 | 失败退回 | exit 3 → 硬停（`env.site-unreachable` / `env.tests-missing` / `env.run-report-missing`）；exit 1 → 进阶段 7 |
 
@@ -180,7 +182,7 @@ CLI 驱动默认**保持会话打开**（成功与失败都不 close）：已开
 |---|---|
 | 模型决策 | 写"这一轮没测什么"、风险提示、下一步 |
 | 命令 | `aatpy report` → `aatpy report --html --check` |
-| 产物 | `test-report/summary.md`、`test-report/report.html`（加 `--html`）、`test-report/evidence/{shots,events,traces}/`；有 `setup` 时多一节「准备步骤」 |
+| 产物 | `test-report/summary.md`、`test-report/report.html`（加 `--html`）、`test-report/evidence/{shots,events,traces}/`；有 `setup` 时多一节「准备步骤」；截图时机：成功用例 `99` 断言前 → `101` 断言后（最后一张）；失败用例 `99` → `100`（动作就抛错时只有 `100`） |
 | 日志 | 只记命令本身（闸门问题在 `--json` 的 `problems` 里） |
 | 失败退回 | `--check` 有问题 → exit 1 并列出 `problems`；`--run` 指的 run-id 不存在 → `content.run-not-found`；改完 plan/证据再跑 `report` |
 
@@ -195,6 +197,8 @@ CLI 驱动默认**保持会话打开**（成功与失败都不 close）：已开
 7. 报告缺"这一轮没测什么"一节
 8. `custom` 断言未 `needsHumanReview`
 9. 失败用例没有证据：截图或 trace 至少要有一样（**不看** `evidence.enabled`，关掉采集也不能把失败洗成通过；v0.9.9 起生成的用例在异常时先补一张 `CASE-xx-100-*.png`「失败」截图，`goto` 抛错也有证据）
+
+截图与判定（v0.9.16 / #176 A）：通过用例在全部断言通过后多一张 `shot(..., 101, "断言后：全部断言通过")`（`try` 内、断言后）；报告把 `99` 标「断言前」、`101` 标「断言后」、`100` 仍是「第 100 步 · 失败」；旧 run（无 101）照常渲染、`report --check` **不要求**通过用例必须有 101（不新增闸门）；旧生成物重跑 `aatpy gen` 即得 101（不用改 plan / 不用重新 lock）。证据按 `shotIndex` 顺序（执行序）渲染，不按文件名字典序。
 
 ## 自由度地图
 
@@ -229,4 +233,4 @@ CLI 驱动默认**保持会话打开**（成功与失败都不 close）：已开
 我不想动的东西：[例如"不装依赖""不改 .aat/config.json 的账号"]
 ```
 
-> 最后核对：v0.9.15 · 2026-12-17 · 对应 aatpy 22 命令 / 908 测试
+> 最后核对：v0.9.16 · 2026-12-17 · 对应 aatpy 22 命令 / 943 测试

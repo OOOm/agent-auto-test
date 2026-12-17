@@ -578,6 +578,7 @@ class LabelPolicyTest(unittest.TestCase):
 
     def test_assertion_and_free_text_preserved(self):
         for clean in ("断言前：text", "断言前：url+contains+notContains+visible",
+                      "断言后：全部断言通过",
                       "登录页", "业务标签：订单 123", "订单列表-已审批"):
             self.assertEqual(core_redact.redact_label(clean), clean)
         dirty = "登录页 https://alice:secret@h/p?token=TOK&phone=13800138000"

@@ -314,18 +314,24 @@ Node 执行器会把它写进 `playwright.config.ts` 的 `trace: "off"`；**写�
 
 新会话更省事：直接 `aatpy session new --name <任务> --profile batch-smoke`（或 `aatpy init --profile batch-smoke`）一次写好 `runner.options.tracing="off"` + `workers=1`（并行关 context 容易撞 safe-delete 的批量阈值，串行执行稳）——等价于手动写 `"runner": {"options": {"tracing": "off", "workers": 1}}`；不自动探测 safe-delete，不给 `--profile` 时 config 不变。
 
-**失败时也会补一张截图（v0.9.9）**：生成的用例把主体包了 try/except（Node 是 try/catch）——动作或断言抛错时，会先 `shot(page, caseId, 100, "失败")` 再 re-raise；报告里多一张 `CASE-xx-100-*.png`。这样 `goto` 抛错（以往后面的 `shot` 还没执行 → 没截图）也有失败那一刻的页面；`step=100` 是失败、`99` 是断言前。
+**截图时机（v0.9.16 / #176）**：生成的用例（Python / Node 同）按下面的时机截图——`step=1..N` 是每步动作后的「完成」截图；`99` 是**断言前**（全部断言之前，只发一次）；**`101` 是断言后**（v0.9.16 起：全部断言通过后在 `try` 末尾补 `shot(page, caseId, 101, "断言后：全部断言通过")`）——**通过用例的最后一张截图就是它**；`100` 是**失败**（动作或断言抛错时在异常分支先 `shot(page, caseId, 100, "失败")` 再 re-raise，v0.9.9 起；这样 `goto` 抛错也有失败那一刻的页面）。失败用例只有 `99` + `100`、**没有 101**；动作就抛错（还没到 99）时只有 `100`。
+
+- **报告里每张截图都会标时机**：`第 N 步` / `断言前` / **`断言后`**（`summary.md` 是 `断言后 · 断言后：全部断言通过`；HTML 是 `<figcaption>断言后 · 断言后：全部断言通过</figcaption>`）/ `失败`（`第 100 步 · 失败`）。xlsx 证据索引仍是 step 数字 + label（`101` + `断言后：全部断言通过`）；standalone 单文件版同 HTML。**顺序看 `shotIndex` / `index.jsonl`（执行序：99 → 101 或 99 → 100），别按文件名字典序**（`CASE-xx-101-*.png` 按字典序排在 `CASE-xx-99-*.png` 前面）。
+- **只看旧版本（≤0.9.15）的报告**：通过用例没有「断言后」截图，最后一张是 `断言前`（99）——不能只凭这张截图判断断言通过后的最终状态（这正是 #176 A 要补的缺口）。
+- **旧 run 兼容**：`report --check` 不要求通过用例必须有 101（不新增闸门，旧 run 照常通过）；旧生成物重跑 `aatpy gen` 即得带 101 的新生成物（不用改 plan / 不用重新 `plan lock`；未手改自动覆盖）。每条通过用例多一次 `shot()`（最长约 3 s 的轻量等待预算 + 截图；把 `evidence.shotWaitMs` 设为 0 可关等待——config 里的值优先于同名环境变量 `AAT_SHOT_WAIT_MS`；无新开关）。
+- 截图 helper 自身失败会被吞掉（证据是记录不是断言）：可能缺 101，但不影响 `passed`、不新增 problem。
 
 ## 断言顺序与「至少 N 行」断言（v0.9.11）
 
 - `assert` 数组**按顺序执行**：等待数据出现的断言（`minRows`、轮询型 `custom`）放**最前**，`notContains「暂无数据」` 这类放后面——否则页面还在加载时会先失败。
-- 「表格至少 N 行数据」不再写 custom：`{"type":"minRows","expected":1}` → 生成 `expect(page.locator("table tbody tr").nth(0)).to_be_visible()`（Node 同）；自动等待（默认 expect 超时 5 s）。只认 `table tbody tr`；非表格列表用 `custom`。
-- `plan draft` 现在会从「通过标准」文本抽断言草案：`minRows`（至少 N 条数据行）、`url`（预期URL(hash) 列）、`contains`（功能名 / 引号文案）、`notContains`（错误文案 / 不出现「X」）——仍是 `draft:true`，要人确认；如果整案只用无锚点断言/动作（见上文“无锚点快路径”）可不补锚点，否则仍需 `recon` 补锚点。
+- 「表格至少 N 行数据」不再写 custom：`{"type":"minRows","expected":1}` → 生成 `expect(page.locator(MIN_ROWS_SELECTOR).nth(0)).to_be_visible()`（Node 同）；自动等待（默认 expect 超时 5 s）。**v0.9.16 起只数「数据行」**：排除 `.ant-table-placeholder` / `.ant-table-measure-row` / `.el-table__empty-row` / `.v-data-table__empty-wrapper` 及单格 `td[colspan]:only-child` 行；正常多列/单列/`rowspan`/带其它单元格的 `colspan` 行仍计入；`rowCount` 不变（仍数所有 `row`，含表头/占位）。单格 `td[colspan]` 的合法数据行（合计/合并/分组）会被排除（偏保守的 false red），未覆盖的组件空态仍可能被数 → 用 `custom`。
+- `plan draft` 现在会从「通过标准」文本抽断言草案：`minRows`（至少 N 条数据行）、`url`（预期URL(hash) 列）、`contains`（功能名 / 引号文案）、`notContains`（错误文案 / 不出现「X」）——仍是 `draft:true`，要人确认；如果整案只用无锚点断言/动作（见上文“无锚点快路径”）可不补锚点，否则仍需 `recon` 补锚点。**v0.9.16 起**：抽到 `minRows` 且原文没提「暂无数据」→ 紧跟 `minRows` 自动补 `notContains "暂无数据"`（原文提到「暂无数据」不补/不重复/不自相矛盾；`至少 0 条` 不抽不补）；空态文案不同就在确认草稿时改/删，**空态算通过的用例别写「至少 N 条数据行」**。`plan lint` 不加新规则/warnings；**`plan fill` 不改**（仍按旧 `expected_to_assert` 重写 `assert`，会把 draft 的 `minRows` / `notContains "暂无数据"` 覆盖掉）——要保留 draft 断言数组，按标准流程手工补 `steps`/锚点，别用 `plan fill` 覆盖。
 - `ingest --sheet <名>`：只处理指定 sheet（如 `--sheet 用例`；`--probe --sheet` 同）；说明/备注类 sheet 不再被当用例表（表头须含 `id`/`title` 类列且是短词）。
 
 ## 报告：图片预览 / 导出 Excel / 单文件分享（v0.9.12）
 
 - **灯箱预览**：`report --html` 的 report.html 里，点截图缩略图 → 浮层放大；上一张/下一张、`←` `→`、`ESC` / 点遮罩关闭、caption（步骤 + label）；纯内联 JS，离线可用。
+- **截图时机 caption（v0.9.16 / #176）**：`99`→「断言前」、`101`→「断言后」、其它（含 `100`）→「第 N 步」+ label；xlsx 证据索引仍 step 数字 + label；`report --check` 不加规则、旧 run 兼容、按 `shotIndex` 顺序渲染。
 - **导出 Excel**：`aatpy.cmd report --xlsx` → `test-report/report.xlsx`，5 个 sheet：汇总 / 用例明细 / 失败归因 / 覆盖 / 证据索引；纯标准库生成，不新增依赖；不嵌截图（给相对路径）。
 - **单文件可分享 HTML**：`aatpy.cmd report --html --standalone` → `test-report/report-share.html`。
   - 截图 **base64 内嵌** + CSS/JS 内联 → 拷到任何地方 / 发微信 / 邮件，打开就能看图，不依赖 `evidence/` 目录；CLI 会报文件大小（MB）。
@@ -495,4 +501,4 @@ aatpy.cmd pipeline --check                :: 一条命令：gen → verify → r
 
 退出码：`0` 通过 · `1` 内容不达标 · `2` 用法错 · `3` 环境问题 · `4` 需要人工（`login` 的待验证码 `human.captcha-required` / 登录超时 `human.login-timeout`）。
 
-> 最后核对：v0.9.15 · 2026-12-17 · 对应 aatpy 22 命令 / 908 测试
+> 最后核对：v0.9.16 · 2026-12-17 · 对应 aatpy 22 命令 / 943 测试

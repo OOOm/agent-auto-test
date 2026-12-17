@@ -6,6 +6,19 @@
 """
 from aatpy.core.plan import PlanError, case_asserts  # noqa: F401
 from aatpy.core.redact import redact_label, redact_url
+from aatpy.core.vocab import SHOT_STEP_AFTER, SHOT_STEP_BEFORE
+
+
+def shot_step_label(step) -> str:
+    """截图时机显示名：99=断言前、101=断言后；其它（含 100=失败）仍显示「第 N 步」。
+
+    100 的 label 本来就是「失败」，保持既有 `第 100 步 · 失败` 展示，不改成 `失败 · 失败`。
+    """
+    if step == SHOT_STEP_BEFORE:
+        return "断言前"
+    if step == SHOT_STEP_AFTER:
+        return "断言后"
+    return f"第 {step} 步"
 
 
 def python_version(run: dict) -> str:
@@ -155,7 +168,7 @@ def render_markdown(run: dict, triage: dict | None, plan: dict | None, trace_ids
             continue
         lines += ["", f"### {c['id']}", ""]
         for s in c.get("shotIndex") or []:
-            where = "断言前" if s.get("step") == 99 else f"第 {s.get('step')} 步"
+            where = shot_step_label(s.get("step"))
             label = redact_label(s.get("label") or "")
             lines.append(f"- {where} · {label} · [看截图](evidence/shots/{s.get('file')})")
     return "\n".join(lines) + "\n"

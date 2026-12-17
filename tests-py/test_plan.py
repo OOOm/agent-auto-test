@@ -5,7 +5,7 @@ import sys
 import tempfile
 import unittest
 
-from aatpy.core.plan import lint
+from aatpy.core.plan import lint, plan_hash
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -299,6 +299,81 @@ class DraftTest(unittest.TestCase):
         doc = self.build({"cases": [{"key": "s#1", "title": "t", "priority": "P0"}]})
         rules = {v["rule"] for v in lint(doc, [])}
         self.assertIn("case.draft", rules)
+
+    # ---- v0.9.16（#176 C）：minRows 抽到时自动补 notContains「暂无数据」 ----
+    def test_min_rows_auto_adds_empty_state_guard(self):
+        doc = self.build({"cases": [{"key": "s#1", "title": "列表查询", "module": "m",
+                                     "expected": "查询结果表格至少返回 1 条数据行，页面正常"}]})
+        self.assertEqual(doc["cases"][0]["assert"],
+                         [{"type": "minRows", "expected": 1},
+                          {"type": "notContains", "expected": "暂无数据"}])
+
+    def test_min_rows_guard_right_after_min_rows(self):
+        a = self.build({"cases": [{"key": "s#1", "title": "查询", "module": "m",
+                                   "expected": "至少返回 2 条数据行，页面正文出现「公估行管理」"}]})["cases"][0]["assert"]
+        self.assertEqual(a[:3], [{"type": "minRows", "expected": 2},
+                                 {"type": "notContains", "expected": "暂无数据"},
+                                 {"type": "contains", "expected": "公估行管理"}])
+        self.assertLess(a.index({"type": "minRows", "expected": 2}),
+                        a.index({"type": "notContains", "expected": "暂无数据"}))
+        self.assertLess(a.index({"type": "notContains", "expected": "暂无数据"}),
+                        a.index({"type": "contains", "expected": "公估行管理"}))
+
+    def test_min_rows_guard_not_duplicated_when_text_mentions_empty_state(self):
+        a = self.build({"cases": [{"key": "s#1", "title": "查询", "module": "m",
+                                   "expected": "至少返回 1 条数据行（不出现「暂无数据」空态）"}]})["cases"][0]["assert"]
+        guards = [x for x in a if x == {"type": "notContains", "expected": "暂无数据"}]
+        self.assertEqual(len(guards), 1, "原文已提「暂无数据」→ 不重复自动补")
+        self.assertEqual([x["type"] for x in a], ["minRows", "notContains"])
+        self.assertLess(a.index({"type": "minRows", "expected": 1}),
+                        a.index({"type": "notContains", "expected": "暂无数据"}))
+
+    def test_min_rows_guard_skipped_when_text_mentions_empty_state(self):
+        a = self.build({"cases": [{"key": "s#1", "title": "查询", "module": "m",
+                                   "expected": "至少返回 1 条数据行；页面出现「暂无数据」时提示"}]})["cases"][0]["assert"]
+        self.assertIn({"type": "contains", "expected": "暂无数据"}, a)
+        self.assertNotIn({"type": "notContains", "expected": "暂无数据"}, a,
+                         "原文提到「暂无数据」→ 不自动补，避免自相矛盾")
+        self.assertEqual(a[0], {"type": "minRows", "expected": 1})
+
+    def test_no_guard_without_min_rows(self):
+        a = self.build({"cases": [{"key": "s#1", "title": "查询", "module": "m",
+                                   "expected": "页面出现「公估行管理」"}]})["cases"][0]["assert"]
+        self.assertNotIn("暂无数据", [x.get("expected") for x in a])
+        self.assertEqual(a, [{"type": "contains", "expected": "公估行管理"}])
+        self.assertEqual(self.build({"cases": [
+            {"key": "s#2", "title": "t", "expected": "页面正常"}]})["cases"][0]["assert"],
+            {"type": "visible"})
+
+    def test_min_rows_zero_adds_nothing(self):
+        a = self.build({"cases": [{"key": "s#1", "title": "查询", "module": "m",
+                                   "expected": "至少返回 0 条数据行"}]})["cases"][0]["assert"]
+        self.assertEqual(a, {"type": "visible"}, "「至少 0 条」不抽 minRows、不补 guard；仍 visible 占位")
+
+    def test_draft_still_blocked_by_lint(self):
+        doc = self.build({"cases": [{"key": "s#1", "title": "列表查询", "priority": "P0",
+                                     "expected": "至少返回 1 条数据行"}]})
+        self.assertTrue(doc["cases"][0]["draft"])
+        self.assertIn({"type": "notContains", "expected": "暂无数据"}, doc["cases"][0]["assert"])
+        rules = {v["rule"] for v in lint(doc, [])}
+        self.assertIn("case.draft", rules)
+
+    def test_draft_guard_does_not_change_other_asserts(self):
+        case = {
+            "key": "s#1", "title": "公估行管理查询", "module": "辅助人管理", "priority": "P0",
+            "expected": "至少返回 2 条数据行，页面正文出现「公估行管理」，且不含系统异常、操作失败",
+            "unmappedValues": {"二级菜单": "公估行管理", "预期URL(hash)": "#/auxiliary"},
+        }
+        a = self.build({"cases": [case]})["cases"][0]["assert"]
+        self.assertEqual(a[0], {"type": "url", "pattern": "**/#/auxiliary"})
+        self.assertEqual(a[1], {"type": "minRows", "expected": 2})
+        self.assertEqual(a[2], {"type": "notContains", "expected": "暂无数据"})
+        self.assertIn({"type": "contains", "expected": "公估行管理"}, a)
+        self.assertIn({"type": "notContains", "expected": "系统异常"}, a)
+        self.assertIn({"type": "notContains", "expected": "操作失败"}, a)
+        self.assertFalse(any(x.get("type") == "visible" for x in a))
+        self.assertEqual(plan_hash(self.build({"cases": [case]})),
+                         plan_hash(self.build({"cases": [case]})), "plan_hash 对同一输出稳定")
 
 
 class ErrorContractTest(unittest.TestCase):

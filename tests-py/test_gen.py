@@ -731,5 +731,93 @@ class FactsAnchorDigestExportTest(unittest.TestCase):
             self.assertNotEqual(meta2["pages"][0]["anchorDigest"], facts[0]["anchorDigest"])
 
 
+
+class AfterAssertionShotTest(unittest.TestCase):
+    """v0.9.16（#176 A）：全部断言通过后补 step=101「断言后」截图（try 内、断言后、except 前）。"""
+
+    AFTER = 'shot(page, "CASE-01", 101, "断言后：全部断言通过")'
+
+    def spec_of(self, plan=None):
+        plan = plan or PLAN
+        return {f["path"]: f["content"] for f in plan_files(plan, FACTS)}["tests/test_登录与任务列表.py"]
+
+    def test_passing_case_gets_after_shot_after_all_asserts(self):
+        spec = self.spec_of()
+        self.assertEqual(spec.count(self.AFTER), 1, "每条通过用例恰好一次 101 断言后截图")
+        self.assertIn('        shot(page, "CASE-01", 101, "断言后：全部断言通过")', spec)
+        last_expect = spec.rindex("expect(")
+        self.assertLess(spec.index('shot(page, "CASE-01", 99'), last_expect)
+        self.assertLess(last_expect, spec.index(self.AFTER))
+        self.assertLess(spec.index(self.AFTER), spec.index("except Exception:"))
+        compile(spec, "gen.py", "exec")
+
+    def test_after_shot_inside_try_before_except(self):
+        spec = self.spec_of()
+        try_at = spec.index("    try:")
+        after_at = spec.index(self.AFTER)
+        except_at = spec.index("    except Exception:")
+        self.assertLess(try_at, after_at)
+        self.assertLess(after_at, except_at)
+        catch = spec[except_at:]
+        self.assertNotIn("101", catch, "101 不能在 except 块里")
+        self.assertIn('shot(page, "CASE-01", 100, "失败")', catch)
+        self.assertLess(catch.index('shot(page, "CASE-01", 100, "失败")'), catch.index("        raise"))
+        self.assertEqual(spec.count(self.AFTER), 1)
+
+    def test_every_case_gets_after_shot(self):
+        plan = copy.deepcopy(PLAN)
+        plan["cases"][0]["tags"] = ["@smoke"]
+        plan["cases"].append({
+            "id": "CASE-02", "title": "第二条", "priority": "P1",
+            "steps": [{"action": "goto", "value": "/list"}],
+            "assert": [{"type": "url", "pattern": "**/list"}, {"type": "contains", "expected": "列表"}],
+        })
+        spec = self.spec_of(plan)
+        self.assertEqual(spec.count('shot(page, "CASE-01", 101, "断言后：全部断言通过")'), 1)
+        self.assertEqual(spec.count('shot(page, "CASE-02", 101, "断言后：全部断言通过")'), 1)
+        self.assertEqual(spec.count('"断言后：全部断言通过"'), 2)
+        self.assertEqual(spec.count("@pytest.mark.smoke"), 1, "smoke 标记不变")
+        self.assertLess(spec.index('shot(page, "CASE-02", 99'),
+                        spec.index('shot(page, "CASE-02", 101'))
+
+    def test_custom_assert_then_after_shot(self):
+        plan = copy.deepcopy(PLAN)
+        plan["cases"][0]["assert"] = [
+            {"type": "custom", "snippet": "expect(page.locator('#ok')).to_be_visible()"},
+        ]
+        plan["cases"][0]["needsHumanReview"] = True
+        spec = self.spec_of(plan)
+        snippet_at = spec.index("expect(page.locator('#ok')).to_be_visible()")
+        self.assertLess(snippet_at, spec.index(self.AFTER), "custom 片段之后才拍 101")
+        self.assertLess(spec.index(self.AFTER), spec.index("except Exception:"))
+        self.assertEqual(spec.count(self.AFTER), 1)
+        compile(spec, "gen.py", "exec")
+
+    def test_failure_path_keeps_100_and_no_101_in_catch(self):
+        spec = self.spec_of()
+        except_at = spec.index("    except Exception:")
+        catch = spec[except_at:]
+        self.assertEqual(spec.count('shot(page, "CASE-01", 100, "失败")'), 1)
+        self.assertIn('shot(page, "CASE-01", 100, "失败")', catch)
+        self.assertLess(catch.index('shot(page, "CASE-01", 100, "失败")'), catch.index("        raise"))
+        self.assertNotIn("101", catch)
+        self.assertEqual(spec.count("101"), 1, "101 只在 try 内出现一次")
+
+    def test_old_lock_generates_after_shot_without_relock(self):
+        """旧 lock（只有 hash）无需重新 lock：重跑 gen 即得带 101 的生成物。"""
+        with tempfile.TemporaryDirectory() as d:
+            force_pytest(d)
+            root = Path(d)
+            make_project(root, PLAN)
+            lock_before = (root / ".aat/plan.lock.json").read_text(encoding="utf-8")
+            r = gen_cmd.run(gen_ctx(root))
+            self.assertEqual(r["exitCode"], 0)
+            spec = (root / "tests" / "test_登录与任务列表.py").read_text(encoding="utf-8")
+            self.assertIn('shot(page, "CASE-01", 101, "断言后：全部断言通过")', spec)
+            self.assertIn("断言前：text", spec)
+            self.assertEqual((root / ".aat/plan.lock.json").read_text(encoding="utf-8"), lock_before,
+                             "gen 不得改写旧 lock")
+
+
 if __name__ == "__main__":
     unittest.main()
