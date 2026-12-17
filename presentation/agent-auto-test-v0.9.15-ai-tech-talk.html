@@ -109,7 +109,7 @@ p{margin:0;line-height:1.56;color:#cbd5e1}
   <div class="cover-meta">
     <span class="pill blue">Python 3.10+ 核心 · 零第三方依赖</span>
     <span class="pill teal">Playwright · Node / pytest 双执行器</span>
-    <span class="pill amber">v0.9.14 · 22 命令 · 871 测试</span>
+    <span class="pill amber">v0.9.15 · 22 命令 · 908 测试</span>
   </div>
 </div>
 <div class="cover-foot">内部分享 · docs/00–13 / presentation/ · 建议对照 docs/00、docs/01、docs/08 阅读</div>
@@ -242,7 +242,7 @@ p{margin:0;line-height:1.56;color:#cbd5e1}
       <div class="card soft"><div class="num">代码位置</div><p style="font-size:12.8px"><span class="mono">aatpy/core/anchors.py</span>（to_anchor / dedupe / anchor_digest）<br><span class="mono">aatpy/core/plan.py</span>（anchor.unknown / anchor.stale）<br><span class="mono">gen.py / gen_node.py</span>（anchor 展开）</p></div>
     </div>
   </div>
-  <div class="footnote">锚点 = 页面事实，不由模型编。0.9.15 在研：plan lock 绑定被引用锚点的 anchorDigest，防「同 id 换元素」的静默错位。</div>
+  <div class="footnote">锚点 = 页面事实，不由模型编。0.9.15：plan lock 绑定被引用锚点的 anchorDigest，防「同 id 换元素」的静默错位。</div>
 </div>
 <aside class="notes-data">这一页是全场最核心的设计：拿掉模型「写选择器」的自由，改成只能引用 recon 产出的锚点。exact 默认的由来是 0.9.6 实测：查询命中隐藏菜单项。anchor_digest 是后面资产和 0.9.15 stale 检测的基石。</aside>
 </section>
@@ -322,12 +322,12 @@ p{margin:0;line-height:1.56;color:#cbd5e1}
       <div class="card teal"><div class="num">为什么快</div><p style="font-size:12.8px">免掉 <span class="mono">recon</span>（0.9.10 实测 13 页 ≈143 s，占命令耗时约 50%）与重新写 plan/scope；剩下的 <span class="mono">login → gen → run</span>。</p></div>
       <div class="card blue"><div class="num">来源标记 provenance</div><p style="font-size:12.8px">每次 run 写 <span class="mono">provenance{mode, assetDigest, importedAt, freshReconPages}</span>：<b>fresh</b> / <b>from-assets</b> / <b>mixed</b>；报告显示「来源」行。</p></div>
       <div class="card violet"><div class="num">report --compare</div><p style="font-size:12.8px">读两次 <span class="mono">results.json</span> → 独立 <span class="mono">compare.md</span>：状态迁移（fixed / regressed / new…）、耗时 delta；不改默认报告与 <span class="mono">--check</span>。</p></div>
-      <div class="card amber"><div class="num">新鲜度（0.9.15 在研）</div><p style="font-size:12.8px"><span class="mono">plan.lock.anchorDigest</span> + facts <span class="mono">collectedAt/anchorDigest</span> + source sha 提示：系统更新后旧快照会被判 stale，而不是静默通过。</p></div>
+      <div class="card amber"><div class="num">新鲜度（0.9.15）</div><p style="font-size:12.8px"><span class="mono">plan.lock.anchorDigest</span> + facts <span class="mono">collectedAt/anchorDigest</span> + source sha 提示：系统更新后旧快照会被判 stale，而不是静默通过。</p></div>
     </div>
   </div>
   <div class="footnote">复用凭证 / 资产是 0.9.13（#146）+ 0.9.14（#163）+ 0.9.15（#168）的增量；详见 docs/09「资产复用与运行对比」、docs/13 §7</div>
 </div>
-<aside class="notes-data">这一页讲复用。关键点：资产是白名单快照，不含登录态；来源标记 fresh/from-assets/mixed 是「覆盖范围声明」；compare 是独立产物。0.9.15 的新鲜度是补丁。</aside>
+<aside class="notes-data">这一页讲复用。关键点：资产是白名单快照，不含登录态；来源标记 fresh/from-assets/mixed 是「覆盖范围声明」；compare 是独立产物。0.9.15 的新鲜度（#168）已合并。</aside>
 </section>
 <section class="slide">
 <div class="topline"><div class="brand">agent-auto-test · 技术分享</div><div class="chapter">03 · 实现思路</div></div>
@@ -431,7 +431,7 @@ p{margin:0;line-height:1.56;color:#cbd5e1}
   <div class="grid2" style="grid-template-columns:1.05fr .95fr;gap:16px;align-items:start">
     <div>
       <div class="card soft"><div class="num">CI：一个 job，三条命令</div>
-        <div class="mono" style="font-size:12.4px;line-height:1.85;color:#cbd5e1">python tools/check.py&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;<span style="color:#94a3b8"># 语法编译 + 871 unittest</span><br>python tools/check_docs.py&nbsp;&nbsp;<span style="color:#94a3b8"># 编号/链接/计数/版本/漂移</span><br>python tools/check_labels.py<span style="color:#94a3b8"># 协议标签 ↔ 远端</span></div>
+        <div class="mono" style="font-size:12.4px;line-height:1.85;color:#cbd5e1">python tools/check.py&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;<span style="color:#94a3b8"># 语法编译 + 908 unittest</span><br>python tools/check_docs.py&nbsp;&nbsp;<span style="color:#94a3b8"># 编号/链接/计数/版本/漂移</span><br>python tools/check_labels.py<span style="color:#94a3b8"># 协议标签 ↔ 远端</span></div>
         <p style="font-size:12.4px;margin-top:6px">ubuntu · Python 3.12 · <span class="mono">timeout-minutes: 5</span> · <span class="mono">concurrency cancel-in-progress</span>；无 path filter，docs 改动与代码同价。实测 ≈ 1–2 分钟。</p>
       </div>
       <div class="card soft" style="margin-top:10px"><div class="num"><span class="mono">check_drift</span>：代码是唯一事实源</div><p style="font-size:12.6px">命令 <b>22</b> · 参数 <b>83</b> · 断言 <b>11</b> · 动作 <b>9</b> · 事件 <b>6</b> · SKILL token · 测试计数 · 版本页脚 —— 文档对不上代码就红。</p></div>
@@ -487,13 +487,13 @@ p{margin:0;line-height:1.56;color:#cbd5e1}
       <tr><td>0.9.10</td><td>safe-delete 钩子拦 trace 清理 → 13/13 假红 998 s；<span class="mono">tracing/trace</span> 配置不生效</td><td>tracing 开关 + <span class="mono">--profile batch-smoke</span>（tracing off / workers 1）；<span class="mono">--workers/--trace</span></td></tr>
       <tr><td>0.9.13</td><td>批量 recon 13/13 失败：没带 <span class="mono">--session login</span> 落 default 会话；新版本 alert 挡 run-code</td><td><span class="mono">dialog_blocked</span> + dismiss 一次重试；docs 示例带 <span class="mono">--session login</span></td></tr>
       <tr><td>0.9.13</td><td>assets export 拒 <span class="mono">../../x.xlsx</span>（source path 不能含 <span class="mono">..</span>）</td><td><span class="mono">_source_path_allowed</span>：允许相对 <span class="mono">..</span>，仍拒绝对</td></tr>
-      <tr><td>0.9.15 <span style="color:#fbbf24">在研</span></td><td>系统更新后旧 plan/lock/资产仍可跑 → 可能「假绿」（锚点腐化）</td><td>plan.lock 绑 anchoredDigest；facts collectedAt；source sha 提示</td></tr>
+      <tr><td>0.9.15</td><td>系统更新后旧 plan/lock/资产仍可跑 → 可能「假绿」（锚点腐化）</td><td>plan.lock 绑 anchorDigest；facts collectedAt；source sha 提示</td></tr>
     </tbody>
   </table>
   <div class="note" style="margin-top:10px"><b>方法：</b>复现（保留会话日志/截图）→ 根因（代码级）→ 改法（最小）→ 回归测试（含「旧代码会失败」的验证）→ 文档 / 命令契约同步。真实反馈进了 <span class="mono">docs/11</span>、<span class="mono">docs/12</span>、<span class="mono">CHANGELOG</span>。</div>
   <div class="footnote">复盘来源：docs/12（vclmop 8 条）、2026-12-17 辅助人 13 条诊断材料、两轮会话核对包。</div>
 </div>
-<aside class="notes-data">实测驱动：四个真实反馈，每个都变成了代码改动 + 回归测试 + 文档。技术同学最有共鸣的一页。0.9.15 的新鲜度是正在做的。</aside>
+<aside class="notes-data">实测驱动：四个真实反馈，每个都变成了代码改动 + 回归测试 + 文档。技术同学最有共鸣的一页。0.9.15 的新鲜度（#168）已经补上。</aside>
 </section>
 <section class="slide">
 <div class="topline"><div class="brand">agent-auto-test · 技术分享</div><div class="chapter">03 · 实现思路</div></div>
