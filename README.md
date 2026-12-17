@@ -243,6 +243,7 @@ agent-auto-test/
 | [`docs/11-FIELD-FEEDBACK.md`](docs/11-FIELD-FEEDBACK.md) | 公司机实测反馈与处置状态（v0.9.2 更新） |
 | [`docs/12-VCLMOP-SMOKE-CASE.md`](docs/12-VCLMOP-SMOKE-CASE.md) | 用户案例复盘：vclmop 查询类冒烟 8 条全红（2026-12-16，v0.9.3） |
 | [`docs/13-USER-GUIDE.md`](docs/13-USER-GUIDE.md) | **用户安装与使用指南**：装包、Excel 怎么写、跟 AI 怎么说、报告怎么看、**测试资源（plan/facts/assets）与过期处置** |
+| [`docs/14-ARIA-PATCH-BENCHMARK.md`](docs/14-ARIA-PATCH-BENCHMARK.md) | **对标分析**：另一团队 runtime-aria-patch（aria）的组件/流程/精华，与 aatpy 的融合路线（语义适配层 → recon 之前；证据前移；preset） |
 | [`CHANGELOG.md`](CHANGELOG.md) | 版本变更（历史与新栈相关的记录都在这里） |
 | [`DELIVERY-PROFILE.md`](DELIVERY-PROFILE.md) | 交付/CI 事实与规则 |
 
