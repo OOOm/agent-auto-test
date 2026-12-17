@@ -7,8 +7,9 @@ TS 版走 @playwright/test（Node），没有原生扩展依赖，是受限环�
 import json
 from pathlib import Path
 
-from aatpy.core.gen import UnsupportedAssert, is_smoke, slug
+from aatpy.core.gen import MIN_ROWS_SELECTOR, SHOT_AFTER_LABEL, UnsupportedAssert, is_smoke, slug
 from aatpy.core.plan import case_asserts, custom_language
+from aatpy.core.vocab import SHOT_STEP_AFTER, SHOT_STEP_BEFORE, SHOT_STEP_FAILURE
 
 GenError = UnsupportedAssert
 
@@ -47,7 +48,7 @@ def assert_code(assertion: dict, anchors: dict, case_id: str) -> str:
         if isinstance(n, bool) or not isinstance(n, int) or n < 1:
             raise GenError(f"minRows 断言的 expected 必须是 ≥1 的整数：{case_id}",
                            fix='写数字，如 {"type":"minRows","expected":1}')
-        return f"  await expect(page.locator('table tbody tr').nth({n - 1})).toBeVisible();"
+        return f"  await expect(page.locator('{MIN_ROWS_SELECTOR}').nth({n - 1})).toBeVisible();"
     if kind == "value":
         return f"  await expect({anchor_expr(anchor)}).toHaveValue({js_str(assertion.get('expected'))});"
     if kind == "url":
@@ -132,9 +133,11 @@ def render_case(case: dict, anchors: dict) -> str:
         raise GenError(f"用例 {case_id} 没有断言",
                        fix="给 case 写 assert（对象或非空数组），没有断言的用例不算用例")
     kinds = "+".join(str(one.get("type") or "assert") for one in assertions)
-    body.append(f"  await shot(page, {js_str(case_id)}, 99, {js_str('断言前：' + kinds)});")
+    body.append(f"  await shot(page, {js_str(case_id)}, {SHOT_STEP_BEFORE}, {js_str('断言前：' + kinds)});")
     for one in assertions:
         body.append(assert_code(one, anchors, case_id))
+    # v0.9.16（#176 A）：全部断言通过后补「断言后」截图（try 内、断言之后；失败走 catch 的 100）
+    body.append(f"  await shot(page, {js_str(case_id)}, {SHOT_STEP_AFTER}, {js_str(SHOT_AFTER_LABEL)});")
 
     # v0.9.9（T2）：整个主体包 try/catch —— 动作/断言抛错时先补一张「失败」截图（step=100）再 throw。
     # 用 try/catch 而不是 `.catch(`（verify 禁用词）。
@@ -143,7 +146,7 @@ def render_case(case: dict, anchors: dict) -> str:
         "  try {",
         _indent_block("\n".join(body)),
         "  } catch (e) {",
-        f"    await shot(page, {js_str(case_id)}, 100, {js_str('失败')});",
+        f"    await shot(page, {js_str(case_id)}, {SHOT_STEP_FAILURE}, {js_str('失败')});",
         "    throw e;",
         "  }",
         "});",

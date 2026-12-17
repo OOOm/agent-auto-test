@@ -12,9 +12,23 @@ import re
 from pathlib import Path
 
 from aatpy.core.plan import ANCHOR_REQUIRED, case_asserts, custom_language, plan_hash
+from aatpy.core.vocab import SHOT_STEP_AFTER, SHOT_STEP_BEFORE, SHOT_STEP_FAILURE
 
 FORBIDDEN_HINT = "不要手改"
 SLUG_STRIP = re.compile(r"[^\w\u4e00-\u9fff]+")
+
+# 断言后截图 label（两渲染器同一文案；报告 caption 用「断言后」+ 这个 label）
+SHOT_AFTER_LABEL = "断言后：全部断言通过"
+
+# minRows 的「数据行」选择器（v0.9.16；Python / Node 两渲染器共用同一字符串，见 docs/03）
+MIN_ROWS_SELECTOR = (
+    "table tbody tr"
+    ":not(.ant-table-placeholder)"
+    ":not(.ant-table-measure-row)"
+    ":not(.el-table__empty-row)"
+    ":not(.v-data-table__empty-wrapper)"
+    ":not(:has(td[colspan]:only-child))"
+)
 
 
 class UnsupportedAssert(ValueError):
@@ -151,7 +165,7 @@ def assert_code(assertion: dict, anchors: dict, case_id: str) -> str:
         if isinstance(n, bool) or not isinstance(n, int) or n < 1:
             raise UnsupportedAssert(f"minRows 断言的 expected 必须是 ≥1 的整数：{case_id}",
                                     fix='写数字，如 {"type":"minRows","expected":1}')
-        return f'    expect(page.locator("table tbody tr").nth({n - 1})).to_be_visible()'
+        return f'    expect(page.locator({py_str(MIN_ROWS_SELECTOR)}).nth({n - 1})).to_be_visible()'
     raise ValueError(f"未知断言类型：{kind}")
 
 
@@ -218,9 +232,12 @@ def render_case(case: dict, anchors: dict) -> str:
         raise UnsupportedAssert(f"用例 {cid} 没有断言",
                                 fix="给 case 写 assert（对象或非空数组），没有断言的用例不算用例")
     kinds = "+".join(str(one.get("type") or "assert") for one in assertions)
-    body.append(f"    shot(page, {py_str(cid)}, 99, {py_str('断言前：' + kinds)})")
+    body.append(f"    shot(page, {py_str(cid)}, {SHOT_STEP_BEFORE}, {py_str('断言前：' + kinds)})")
     for one in assertions:
         body.append(assert_code(one, anchors, cid))
+    # v0.9.16（#176 A）：全部断言通过后再补一张「断言后」截图，成功用例最后一张截图反映最终页面。
+    # 放在 try 内、断言之后；断言失败会跳到 except 拍 100，不会走到这里。
+    body.append(f"    shot(page, {py_str(cid)}, {SHOT_STEP_AFTER}, {py_str(SHOT_AFTER_LABEL)})")
 
     # v0.9.9（T2）：整个主体包 try —— 动作/断言抛错时先补一张「失败」截图（step=100）再 raise。
     # 之前 `goto` 一抛错，后面的 shot 还没执行 → 失败用例没有截图；safe-delete 环境 trace 还被关掉。
@@ -230,7 +247,7 @@ def render_case(case: dict, anchors: dict) -> str:
     lines += [f"def {fn}(page):", f'    """{title}"""', "    try:"]
     lines.append(_indent_block("\n".join(body)))
     lines += ["    except Exception:",
-              f"        shot(page, {py_str(cid)}, 100, {py_str('失败')})",
+              f"        shot(page, {py_str(cid)}, {SHOT_STEP_FAILURE}, {py_str('失败')})",
               "        raise"]
     return "\n".join(lines)
 

@@ -243,7 +243,7 @@ aatpy plan lint  [--json]     # 规则校验（默认子命令）
 aatpy plan lock  [--json]     # 校验 + 冻结 sha256 → .aat/plan.lock.json
 ```
 
-- `draft`：机械映射（标题/优先级/分类/来源）+ **从 expected / 未识别列抽断言草案**（v0.9.11 R2：`url`←预期URL(hash)、`minRows`←「至少 N 条数据行」、`contains`←功能名/引号文案、`notContains`←错误文案/「不出现「X」」；等待型 `minRows` 排最前）；**不猜锚点**；每条带 `draft: true`（仍要人确认/补锚点/补 steps）
+- `draft`：机械映射（标题/优先级/分类/来源）+ **从 expected / 未识别列抽断言草案**（v0.9.11 R2：`url`←预期URL(hash)、`minRows`←「至少 N 条数据行」、`contains`←功能名/引号文案、`notContains`←错误文案/「不出现「X」」；等待型 `minRows` 排最前）；**v0.9.16 / #176 C**：抽到 `minRows` 且 `expected` 原文**没提**「暂无数据」→ 紧跟 `minRows` 自动补一条 `{"type":"notContains","expected":"暂无数据"}`（仍 `draft:true`，空态文案不同就改/删；原文提到「暂无数据」不自动补、不重复、不自相矛盾；`至少 0 条` 不抽也不补）；**不猜锚点**；每条带 `draft: true`（仍要人确认/补锚点/补 steps）。`plan lint` 不加新规则/warnings，`plan fill` 不改（仍按旧 `expected_to_assert` 重写 `assert`，要保留 draft 断言数组就别用 fill 覆盖）
 - `fill`：用 `aatpy/core/match.py` 把步骤绑到锚点，补不上的写进 `.aat/questions/questions.json`，能画图的再画 `.aat/questions/<CASE>-NN.png`；产物是 `plan.json`（带 `draft` 标记的条目不能 lock）。画不出标注图**不阻断**，但 stderr 会有一行 `warning: N 个问题没画出标注图（原因）`
 - `lint`：输出 `{"violations": [{"rule","caseId","message","fixHint"}], "cases": n}`，有违规 exit 1；规则见 [`docs/01-WORKFLOW.md`](01-WORKFLOW.md) 阶段 4 与 [`docs/03-DATA-MODEL.md`](03-DATA-MODEL.md)
 - **`anchor.stale`（v0.9.15 / #168，A）**：`plan lint` 额外宽容读 `.aat/plan.lock.json`（缺/坏 → 当没有）：lock 之后**被引用锚点**（`steps[].anchorId` + `assert(s).anchorId`，去重）的 `{id: locator}` 摘要变了且每个被引用锚点都仍解析得到 → 追加 plan 级违规 `anchor.stale`（`caseId:null`，消息带「锁定/当前」摘要短前缀与数量、**不回显 locator 值**；fixHint 提 `plan lock`）。优先级/跳过：`anchor.unknown` 优先（有缺失锚点不报 stale）；`lock.hash != plan_hash(plan)` 不判 stale（plan 改过由 `gen` 的 `content.plan-changed` 负责）；旧 lock 无 `anchorDigest`/`anchorCount` 或字段畸形（digest 非 `sha256:<64hex>` / count 非 int）→ 跳过；未引用锚点 locator 变化不报；旧 facts 无 `collectedAt`/`anchorDigest` 照常按 `anchors` 现算；不读 `facts.anchorDigest` 存储值；`lock` 不传 lock → 永不被这条卡死
@@ -279,7 +279,7 @@ aatpy gen [--dry-run] [--force] [--json]
  "dryRun": true}
 ```
 
-- `assert` 支持单对象或非空对象数组，按顺序渲染，`shot(..., 99, "断言前：type+type")` 只发一次
+- `assert` 支持单对象或非空对象数组，按顺序渲染：`shot(..., 99, "断言前：type+type")` 只发一次（全部断言之前）；**全部断言通过后**再补 `shot(..., 101, "断言后：全部断言通过")`（v0.9.16 / #176 A，`try` 内、断言后、失败分支前；通过用例的最后一张截图）；失败仍走异常分支 `shot(..., 100, "失败")` 再 re-raise（无 101）。`minRows` 只数**数据行**（排除 AntD 占位/测量行等 + 单格 `td[colspan]` 启发式，`rowCount` 不变；口径与边界见 [`docs/03-DATA-MODEL.md`](03-DATA-MODEL.md)）；**旧 plan 不用改/不用重新 lock**，重跑 `aatpy gen` 即得带 101 的新生成物（未手改自动覆盖；旧 run 不补 101）
 - `contains` / `notContains` 无锚点（正文包含/不包含）；`custom` 按 `language` 分流：`python`（默认）只由 Python 渲染器生成，`js` 只由 Node 渲染器生成
 - 跳过规则：内容一致 → 跳过；内容不同且不是上次 `gen` 写的（`sha256` 对不上）→ 跳过并提示加 `--force`
 
@@ -389,6 +389,7 @@ aatpy report [--run <run-id>] [--compare <baseRunId>] [--html] [--xlsx] [--stand
 
 - 写 `<report.outDir>/summary.md`（默认 `test-report/summary.md`）；`--html` 额外写 `report.html`（自包含、零外链）
 - **灯箱预览（v0.9.12 R1）**：`report.html` 的截图缩略图可点开浮层放大——上一张 / 下一张、`←` `→`、`ESC` / 点遮罩关闭、caption；纯内联 JS/CSS、无外链；原链接（`evidence/shots/…`）保留，无 JS 时仍能直接开图
+- **截图时机 caption（v0.9.16 / #176 A）**：`summary.md` / `report.html` / `report-share.html` 共用 `shot_step_label()`——`step=99`→「断言前」、`step=101`→「断言后」、其它（含 `100`）→「第 N 步」+ label（`100` 仍是 `第 100 步 · 失败`，`101` 是 `断言后 · 断言后：全部断言通过`）。证据按 `shotIndex` 顺序渲染（= 执行序 99 → 101 / 99 → 100），**不按文件名字典序**。xlsx 证据索引不改列：仍是 step 数字 + label（`101 | 断言后：全部断言通过`）。`--check` **不加规则**：通过用例「只有 99」（旧 run）或「99+101」都 `problems == []`；旧 run 兼容
 - `--xlsx`（v0.9.12 R2）：额外写 `<report.outDir>/report.xlsx`——5 个 sheet：**汇总 / 用例明细 / 失败归因 / 覆盖 / 证据索引**；纯标准库 `zipfile` + OOXML（不加依赖）；数字与 `summary.md` 一致、不另造字段；不嵌截图（只给相对路径）；JSON 回 `xlsxPath`
 - `--standalone`（v0.9.12 R3）：额外写 `<report.outDir>/report-share.html`——**单文件分享版**（CSS/JS 内联 + 截图 base64 内嵌；不依赖 `evidence/`）；trace / 事件流 / 原始 results 不在本文件（见原 `test-report/`）；也会写普通 `report.html`；JSON 回 `standalonePath` / `standaloneBytes`；CLI 行给文件大小。**截图属页面内容：外发前仍要人工审（docs/06 N7）**
 - **准备步骤**：`results.json` 带 `setup` 时，报告在「结果」之后、「失败归因」之前渲染 `## 准备步骤（setup）`（HTML 为 `<h2>准备步骤</h2>`），列出 login / recon 的 run-id 与 browserSessionId，并在列表后附说明：准备步骤是最近准备步骤引用，`setup.login` 取最近一次成功 login 的 `.aat/login/state.json`，不校验本轮 `browser.authState`；页面事实卡只列被 plan 引用到锚点且有 `runId` 的项；不代表本轮实际使用；无 `setup` 时输出与旧版一致（无说明/无空节）
@@ -405,7 +406,7 @@ aatpy report [--run <run-id>] [--compare <baseRunId>] [--html] [--xlsx] [--stand
 
 `htmlPath` / `xlsxPath` / `standalonePath` 只在对应 flag 传入时出现；`standaloneBytes` 仅 `--standalone` 时出现。
 
-`problems` 的九条来源见 [`docs/01-WORKFLOW.md`](01-WORKFLOW.md) 阶段 8；`setup` 不增减 `problems`。`path` 跟着 `report.outDir` 走（配了根外绝对路径时返回绝对路径）。
+`problems` 的九条来源见 [`docs/01-WORKFLOW.md`](01-WORKFLOW.md) 阶段 8；`setup` 不增减 `problems`；**旧 run 缺 101 截图也不构成 problem**（v0.9.16 / #176 明确不把它变成闸门）。`path` 跟着 `report.outDir` 走（配了根外绝对路径时返回绝对路径）。
 
 错误码：`content.no-run`（一次运行都没有）、`content.run-not-found`（`--run`/`--compare` 指的 run-id 不存在）、`content.run-bad-json`（`--compare` 的 base/current results 坏 JSON/根非对象/`cases` 非 list；exit 1）、`usage.bad-value`（`--compare` 无值/空/非字符串；exit 2）。
 
@@ -811,4 +812,4 @@ aatpy status [--json]
 9. **页面文本与执行期原始证据边界（N7 已收窄：N7-A 已修 + N7-B 保留；Owner-Agent 已接受，不豁免 R10）**：**N7-A 已洗**新 run `results.json` 的 `cases[].shotIndex[].label`（`run` 写盘前）、`report` 的 `summary.md`/`report.html` 标签（旧 dirty results 也覆盖）、复制后的 `test-report/evidence/shots/index.jsonl` 标签（旧 run 再洗；**JSON 语法坏行/非对象行/`label` 非字符串或缺失行跳过（B2）**；合法行保留其余字段；当前 run 无源 index 时旧归档 index 不自动清理（O3））；N7-A 的 URL/已知凭据清洗遵循 old-main（完整/绝对 URL 与 fill/已知值整段；相对/嵌套 URL 片段按 N8 ①/③ residual）。**N7-B 仍保留原文**：页面正文、path 段、`raw/`、`test-results/`、`trace.zip`、PNG、源 `shots/index.jsonl`、旧 `results.json`/旧 `.aat`、Node 原始 events、plan/smoke 输入及生成 `tests/` 标签；`report` 只再洗复制 events（old-main URL 规则）、summary/HTML、labels/evidence index；不迁移旧 `.aat`；`.aat/` 与 `test-report/` 外发前自审
 10. **安全扫尾（N8；final fallback：①/③ 降级 accepted residual；②/④/⑤ 保留 accepted residual）**：**① residual（old-main）**：自由文本/相对 URL（`/path?token=...`、`?token=...`、`#/route?...`、`//u:p@host/...`、裸 `path?token=...`）不自动结构遮罩（`redact_text` 仅 `https?://`；`do` click/fill/press 仅 `"://"` 提取 `url_secrets`）；**③ residual（old-main）**：嵌套 `next=`/`redirect=` 内层 userinfo/token 不递归；嵌套 scheme-less/裸 userinfo、混合编码内层 path、顶层 percent-encoded userinfo、`goto alice:secret@host/...` username 部分保留（O7）。**R1–R10 old-main 恢复**：fill/结构 known 值整段 `***`、完整/绝对 URL known 整段、R7 host/phone、R1–R9 保持；**不宣称 ①/③ 已修/“任意 URL 形态”/“应洗面 0”**。② `<3` 短值不全局替换（完整 URL 敏感参数仍结构遮罩）；④ 旧 `.aat/logs`/旧 run 不迁移（读取/复制再脱敏）；⑤ `baseUrl` 运行期透传（输出/audit/report/doctor 脱敏保持）；详见 [`docs/06-ROADMAP.md`](06-ROADMAP.md) N8；N9 不重开
 
-> 最后核对：v0.9.15 · 2026-12-17 · 对应 aatpy 22 命令 / 908 测试
+> 最后核对：v0.9.16 · 2026-12-17 · 对应 aatpy 22 命令 / 943 测试

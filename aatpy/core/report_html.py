@@ -2,7 +2,7 @@
 from html import escape
 
 from aatpy.core.redact import redact_label
-from aatpy.core.report import env_summary, provenance_summary, python_version
+from aatpy.core.report import env_summary, provenance_summary, python_version, shot_step_label
 
 CSS = """
 :root{--fg:#1f2328;--muted:#57606a;--line:#d8dee4;--soft:#f6f8fa;--ok:#1a7f37;--bad:#cf222e}
@@ -222,7 +222,7 @@ def render(run: dict, triage: dict | None, plan: dict | None, problems: list[str
         figs = "".join(
             f'<figure><a class="shot-link" href="{_e(_shot_url(sh, shot_urls))}">'
             f'<img src="{_e(_shot_url(sh, shot_urls))}" loading="lazy" alt="{_e(redact_label(sh.get("label") or ""))}"></a>'
-            f'<figcaption>{"断言前" if sh.get("step") == 99 else f"第 {sh.get(chr(115)+chr(116)+chr(101)+chr(112))} 步"} · {_e(redact_label(sh.get("label") or ""))}</figcaption></figure>'
+            f'<figcaption>{_e(shot_step_label(sh.get("step")))} · {_e(redact_label(sh.get("label") or ""))}</figcaption></figure>'
             for sh in c.get("shotIndex") or []
         )
         sections.append(f'<section><h3>{_e(c.get("id"))} · {_e(c.get("title"))}</h3><div class="shots">{figs}</div></section>')

@@ -110,6 +110,66 @@ class GenNodeTest(unittest.TestCase):
             self.assertIn("Python 代码，Node 执行器不支持", str(caught.exception))
             self.assertIn('language: "js"', caught.exception.fix)
 
+    # ---- v0.9.16（#176 A）：全部断言通过后补 step=101「断言后」截图 ----
+    AFTER = 'await shot(page, "CASE-01", 101, "断言后：全部断言通过");'
+
+    def _spec(self, plan=None):
+        plan = plan or self._plan({
+            "id": "CASE-01", "title": "可见", "steps": [{"action": "goto", "value": "/index.html"}],
+            "assert": {"type": "visible", "anchorId": "a1"}})
+        files = gen_node.plan_files(plan, [{"anchors": list(ANCHORS.values())}], "")
+        return next(f["content"] for f in files if f["path"].endswith(".spec.ts"))
+
+    def test_passing_case_gets_after_shot_after_all_asserts(self):
+        spec = self._spec()
+        self.assertEqual(spec.count(self.AFTER), 1, "每条通过用例恰好一次 101 断言后截图")
+        last_expect = spec.rindex("await expect(")
+        self.assertLess(spec.index('await shot(page, "CASE-01", 99'), last_expect)
+        self.assertLess(last_expect, spec.index(self.AFTER))
+        self.assertLess(spec.index(self.AFTER), spec.index("} catch (e) {"))
+        self.assertIn("  try {", spec)
+        self.assertNotIn(".catch(", spec)
+        self.assertNotIn("waitForTimeout", spec)
+        self.assertNotIn("networkidle", spec)
+
+    def test_after_shot_inside_try_before_catch(self):
+        spec = self._spec()
+        try_at = spec.index("  try {")
+        after_at = spec.index(self.AFTER)
+        catch_at = spec.index("  } catch (e) {")
+        self.assertLess(try_at, after_at)
+        self.assertLess(after_at, catch_at)
+        catch = spec[catch_at:]
+        self.assertNotIn("101", catch, "101 不能在 catch 块里")
+        self.assertIn('await shot(page, "CASE-01", 100, "失败");', catch)
+        self.assertLess(catch.index('await shot(page, "CASE-01", 100, "失败");'), catch.index("throw e;"))
+        self.assertEqual(spec.count(self.AFTER), 1)
+
+    def test_every_case_gets_after_shot(self):
+        plan = {"feature": "登录页", "cases": [
+            {"id": "CASE-01", "title": "冒烟", "tags": ["@smoke"], "steps": [{"action": "goto", "value": "/"}],
+             "assert": {"type": "visible", "anchorId": "a1"}},
+            {"id": "CASE-02", "title": "第二条", "steps": [{"action": "goto", "value": "/list"}],
+             "assert": [{"type": "url", "pattern": "**/list"}, {"type": "contains", "expected": "列表"}]},
+        ]}
+        spec = self._spec(plan)
+        self.assertEqual(spec.count('await shot(page, "CASE-01", 101, "断言后：全部断言通过");'), 1)
+        self.assertEqual(spec.count('await shot(page, "CASE-02", 101, "断言后：全部断言通过");'), 1)
+        self.assertEqual(spec.count('"断言后：全部断言通过"'), 2)
+        self.assertEqual(spec.count("@smoke"), 1)
+        self.assertLess(spec.index('await shot(page, "CASE-02", 99'),
+                        spec.index('await shot(page, "CASE-02", 101'))
+
+    def test_failure_path_keeps_100_without_101(self):
+        spec = self._spec()
+        catch_at = spec.index("  } catch (e) {")
+        catch = spec[catch_at:]
+        self.assertEqual(spec.count('await shot(page, "CASE-01", 100, "失败");'), 1)
+        self.assertIn('await shot(page, "CASE-01", 100, "失败");', catch)
+        self.assertLess(catch.index('await shot(page, "CASE-01", 100, "失败");'), catch.index("throw e;"))
+        self.assertNotIn("101", catch)
+        self.assertEqual(spec.count("101"), 1, "101 只出现一次（try 内）")
+
 
 class NodeTraceConfigTest(unittest.TestCase):
     """0.9.6 实测：手改 playwright.config.ts 的 trace → 下次 gen 被覆盖；改成 config 里的 runner.options.tracing。"""

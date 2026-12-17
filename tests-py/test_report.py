@@ -8,7 +8,7 @@ import unittest
 from pathlib import Path
 
 from aatpy.core import runner as core_runner
-from aatpy.core.report import check, env_summary, python_version, render_markdown
+from aatpy.core.report import check, env_summary, python_version, render_markdown, shot_step_label
 from aatpy.core.report_html import render as render_html
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -957,3 +957,134 @@ class ReportExportCliTest(unittest.TestCase):
             self.assertNotIn("htmlPath", data)
             self.assertTrue((root / "test-report/report.xlsx").exists())
             self.assertFalse((root / "test-report/report.html").exists())
+
+
+class ShotTimingTest(unittest.TestCase):
+    """v0.9.16（#176 A）：报告识别 step=101「断言后」；md / html / standalone / xlsx；--check 不新增规则。"""
+
+    RUN_ID = "20261217-100000-aftr"
+    PLAN = {"schemaVersion": 1, "feature": "演示", "notCovered": [{"what": "审批", "reason": "不测"}],
+            "cases": [{"id": "CASE-01"}, {"id": "CASE-02"}]}
+
+    def run_doc(self):
+        return {
+            "schemaVersion": 1, "runId": self.RUN_ID, "startedAt": "2026-12-17T10:00:00+08:00",
+            "durationMs": 1200,
+            "fingerprint": {"os": "macos-arm64", "browser": "chrome", "runner": "playwright-node/1.66"},
+            "evidence": {"enabled": True, "source": "runner"},
+            "summary": {"total": 2, "passed": 1, "failed": 1, "skipped": 0, "flaky": 0},
+            "cases": [
+                {"id": "CASE-01", "title": "列表有数据", "status": "passed", "durationMs": 10,
+                 "shotIndex": [
+                     {"step": 99, "label": "断言前：minRows+contains", "file": "CASE-01-99-001.png"},
+                     {"step": 101, "label": "断言后：全部断言通过", "file": "CASE-01-101-002.png"},
+                 ],
+                 "artifacts": {"shots": [
+                     f".aat/runs/{self.RUN_ID}/shots/CASE-01-99-001.png",
+                     f".aat/runs/{self.RUN_ID}/shots/CASE-01-101-002.png",
+                 ]}},
+                {"id": "CASE-02", "title": "挂了", "status": "failed", "durationMs": 20,
+                 "shotIndex": [
+                     {"step": 99, "label": "断言前：text", "file": "CASE-02-99-001.png"},
+                     {"step": 100, "label": "失败", "file": "CASE-02-100-002.png"},
+                 ],
+                 "artifacts": {"shots": [
+                     f".aat/runs/{self.RUN_ID}/shots/CASE-02-99-001.png",
+                     f".aat/runs/{self.RUN_ID}/shots/CASE-02-100-002.png",
+                 ], "trace": f".aat/runs/{self.RUN_ID}/test-results/x-CASE-02/trace.zip"}},
+            ],
+        }
+
+    def triage(self):
+        return {"schemaVersion": 1, "runId": self.RUN_ID,
+                "items": [{"caseId": "CASE-02", "class": "A"}], "stillUndetermined": []}
+
+    def test_shot_step_label_mapping(self):
+        self.assertEqual(shot_step_label(99), "断言前")
+        self.assertEqual(shot_step_label(101), "断言后")
+        self.assertEqual(shot_step_label(100), "第 100 步")
+        self.assertEqual(shot_step_label(1), "第 1 步")
+        self.assertEqual(shot_step_label(None), "第 None 步")
+
+    def test_markdown_renders_after_assertion_caption(self):
+        md = render_markdown(self.run_doc(), self.triage(), self.PLAN)
+        self.assertIn("断言前 · 断言前：minRows+contains", md)
+        self.assertIn("断言后 · 断言后：全部断言通过", md)
+        self.assertIn("第 100 步 · 失败", md)
+        self.assertLess(md.index("断言前 · 断言前：minRows+contains"),
+                        md.index("断言后 · 断言后：全部断言通过"), "按 shotIndex 顺序：99 在 101 前")
+        self.assertLess(md.index("断言后 · 断言后：全部断言通过"), md.index("第 100 步 · 失败"))
+        self.assertNotIn("第 101 步", md)
+        # 即使 101 的文件名按字典序排在 99 前，也不影响渲染顺序（按 shotIndex，不按文件名）
+        self.assertLess("CASE-01-101-002.png", "CASE-01-99-001.png")
+
+    def test_html_renders_after_assertion_caption(self):
+        html = render_html(self.run_doc(), self.triage(), self.PLAN, [], True)
+        self.assertIn("<figcaption>断言前 · 断言前：minRows+contains</figcaption>", html)
+        self.assertIn("<figcaption>断言后 · 断言后：全部断言通过</figcaption>", html)
+        self.assertIn("<figcaption>第 100 步 · 失败</figcaption>", html)
+        self.assertLess(html.index("<figcaption>断言前 · 断言前：minRows+contains</figcaption>"),
+                        html.index("<figcaption>断言后 · 断言后：全部断言通过</figcaption>"))
+
+    def test_standalone_inherits_after_assertion_caption(self):
+        html = render_html(self.run_doc(), self.triage(), self.PLAN, [], True, standalone=True)
+        self.assertIn("<figcaption>断言后 · 断言后：全部断言通过</figcaption>", html)
+        self.assertIn("单文件分享版", html)
+
+    def test_xlsx_evidence_index_step_101_and_label(self):
+        from aatpy.core.report_xlsx import SHEETS, build_xlsx
+        book = _read_xlsx(build_xlsx(self.run_doc(), self.triage(), self.PLAN, [], scrub=None))
+        self.assertEqual(list(book), list(SHEETS), "sheet 数不变")
+        ev = book["证据索引"]
+        self.assertEqual(ev[0], ["用例", "step", "label", "图片相对路径", "事件流", "trace"],
+                         "表头 6 列不变")
+        row101 = [r for r in ev[1:] if len(r) > 1 and r[1] == "101"]
+        self.assertEqual(len(row101), 1, ev)
+        self.assertEqual(row101[0][0], "CASE-01")
+        self.assertEqual(row101[0][2], "断言后：全部断言通过")
+        self.assertEqual(row101[0][3], "evidence/shots/CASE-01-101-002.png")
+        flat = " ".join(" ".join(r) for r in ev[1:])
+        self.assertIn("失败", flat, "xlsx 保留 step=100 + label=失败")
+        self.assertIn("CASE-01-101-002.png", flat)
+
+    def test_report_check_does_not_require_after_shot(self):
+        plan = self.PLAN
+        run = self.run_doc()
+        self.assertEqual(check(run, self.triage(), plan, render_markdown(run, self.triage(), plan)), [])
+        # 旧 run：passed 只有 99（无 101）→ 仍 []；failed 99+100 → 仍 []
+        old = self.run_doc()
+        old["cases"][0]["shotIndex"] = old["cases"][0]["shotIndex"][:1]
+        old["cases"][0]["artifacts"]["shots"] = old["cases"][0]["artifacts"]["shots"][:1]
+        md_old = render_markdown(old, self.triage(), plan)
+        problems = check(old, self.triage(), plan, md_old)
+        self.assertEqual(problems, [], "旧 run（通过用例只有 99）必须仍通过 --check")
+        self.assertNotIn("断言后", md_old)
+        self.assertFalse(any("101" in p for p in problems))
+        # 99+101 → 也不拦；failed 99+100 → 不拦
+        md = render_markdown(run, self.triage(), plan)
+        self.assertEqual(check(run, self.triage(), plan, md), [])
+        self.assertFalse(any("断言后" in p or "101" in p for p in check(run, self.triage(), plan, md)))
+
+    def test_standalone_embeds_after_shot_and_check_passes(self):
+        """端到端：101 图也内嵌进单文件分享版；--check 对 99+101 通过。"""
+        with tempfile.TemporaryDirectory() as d:
+            root = Path(d)
+            run = self.run_doc()
+            run_dir = root / ".aat" / "runs" / self.RUN_ID
+            (run_dir / "shots").mkdir(parents=True)
+            for name, byte in (("CASE-01-99-001.png", b"1"), ("CASE-01-101-002.png", b"2"),
+                               ("CASE-02-99-001.png", b"3"), ("CASE-02-100-002.png", b"4")):
+                (run_dir / "shots" / name).write_bytes(b"\x89PNG\r\n\x1a\n" + byte * 100)
+            (run_dir / "results.json").write_text(json.dumps(run, ensure_ascii=False), encoding="utf-8")
+            (root / ".aat" / "triage.json").write_text(json.dumps(self.triage(), ensure_ascii=False),
+                                                       encoding="utf-8")
+            (root / "plan.json").write_text(json.dumps(self.PLAN, ensure_ascii=False), encoding="utf-8")
+            r = subprocess.run([sys.executable, "-m", "aatpy", "report", "--standalone", "--check", "--json"],
+                               cwd=root, capture_output=True, text=True, env={"PYTHONPATH": str(ROOT)})
+            self.assertEqual(r.returncode, 0, r.stderr + r.stdout)
+            data = json.loads(r.stdout)
+            self.assertTrue(data.get("ok"), data)
+            share = (root / "test-report" / "report-share.html").read_text(encoding="utf-8")
+            self.assertIn("<figcaption>断言后 · 断言后：全部断言通过</figcaption>", share)
+            self.assertEqual(share.count('src="data:image/png;base64,'), 4, "101 图也内嵌（4 张图各一次）")
+            self.assertNotIn("evidence/shots/", share)

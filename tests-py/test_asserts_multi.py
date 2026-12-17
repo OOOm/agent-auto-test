@@ -1,6 +1,9 @@
 """断言数组、contains/notContains、custom language 与双渲染器（W3）。"""
 import copy
 import json
+import re
+import shutil
+import subprocess
 import tempfile
 import unittest
 from pathlib import Path
@@ -423,10 +426,12 @@ class MinRowsAssertTest(unittest.TestCase):
         plan = base_plan({"type": "minRows", "expected": 1})
         py = {f["path"]: f["content"] for f in gen.plan_files(plan, FACTS)}["tests/test_演示.py"]
         ts = {f["path"]: f["content"] for f in gen_node.plan_files(plan, FACTS, "")}["tests/演示.spec.ts"]
-        self.assertIn('    expect(page.locator("table tbody tr").nth(0)).to_be_visible()', py)
-        self.assertIn("await expect(page.locator('table tbody tr').nth(0)).toBeVisible();", ts)
+        self.assertIn(f'    expect(page.locator("{gen.MIN_ROWS_SELECTOR}").nth(0)).to_be_visible()', py)
+        self.assertIn(f"await expect(page.locator('{gen.MIN_ROWS_SELECTOR}').nth(0)).toBeVisible();", ts)
         self.assertIn("断言前：minRows", py)
         self.assertIn("断言前：minRows", ts)
+        self.assertIn("断言后：全部断言通过", py)
+        self.assertIn("断言后：全部断言通过", ts)
 
     def test_min_rows_n_before_not_contains_order(self):
         """等待型断言排在 notContains 前（R4）：数组顺序就是执行顺序。"""
@@ -435,3 +440,234 @@ class MinRowsAssertTest(unittest.TestCase):
         py = {f["path"]: f["content"] for f in gen.plan_files(plan, FACTS)}["tests/test_演示.py"]
         self.assertLess(py.index("minRows"), py.index("not_to_contain_text"))
         self.assertLess(py.index("nth(0)"), py.index("not_to_contain_text"))
+
+
+class ShotStepConstantsTest(unittest.TestCase):
+    """v0.9.16（#176 A）：截图保留步号与「断言后」label 单一来源。"""
+
+    def test_shot_step_constants(self):
+        from aatpy.core import vocab
+        from aatpy.core.gen import SHOT_AFTER_LABEL
+        self.assertEqual(vocab.SHOT_STEP_BEFORE, 99)
+        self.assertEqual(vocab.SHOT_STEP_FAILURE, 100)
+        self.assertEqual(vocab.SHOT_STEP_AFTER, 101)
+        self.assertEqual(SHOT_AFTER_LABEL, "断言后：全部断言通过")
+
+    def test_generators_and_reports_share_the_constants(self):
+        from aatpy.core import report, report_html, vocab
+        self.assertEqual(gen.SHOT_STEP_BEFORE, vocab.SHOT_STEP_BEFORE)
+        self.assertEqual(gen.SHOT_STEP_FAILURE, vocab.SHOT_STEP_FAILURE)
+        self.assertEqual(gen.SHOT_STEP_AFTER, vocab.SHOT_STEP_AFTER)
+        self.assertEqual(gen_node.SHOT_STEP_AFTER, vocab.SHOT_STEP_AFTER)
+        self.assertEqual(gen_node.SHOT_AFTER_LABEL, gen.SHOT_AFTER_LABEL)
+        self.assertEqual(gen_node.MIN_ROWS_SELECTOR, gen.MIN_ROWS_SELECTOR)
+        self.assertEqual(report.SHOT_STEP_AFTER, vocab.SHOT_STEP_AFTER)
+        self.assertIs(report_html.shot_step_label, report.shot_step_label)
+
+
+class MinRowsSelectorTest(unittest.TestCase):
+    """v0.9.16（#176 B）：minRows 只数「数据行」——两渲染器共用同一选择器 + nth(n-1)。"""
+
+    EXCLUDES = (
+        ":not(.ant-table-placeholder)",
+        ":not(.ant-table-measure-row)",
+        ":not(.el-table__empty-row)",
+        ":not(.v-data-table__empty-wrapper)",
+        ":not(:has(td[colspan]:only-child))",
+    )
+
+    def _specs(self, assertion):
+        plan = base_plan(assertion)
+        py = {f["path"]: f["content"] for f in gen.plan_files(plan, FACTS)}["tests/test_演示.py"]
+        ts = {f["path"]: f["content"] for f in gen_node.plan_files(plan, FACTS, "")}["tests/演示.spec.ts"]
+        return py, ts
+
+    def test_min_rows_selector_shared_by_both_renderers(self):
+        sel = gen.MIN_ROWS_SELECTOR
+        self.assertTrue(sel.startswith("table tbody tr"), sel)
+        for part in self.EXCLUDES:
+            self.assertIn(part, sel)
+        py, ts = self._specs({"type": "minRows", "expected": 1})
+        self.assertIn(f'"{sel}"', py)
+        self.assertIn(f"'{sel}'", ts)
+        self.assertEqual(gen_node.MIN_ROWS_SELECTOR, sel)
+        # 从生成物里回读选择器：两处逐字同一字符串
+        py_sel = re.search(r'expect\(page\.locator\("([^"]+)"\)\.nth\(0\)\)\.to_be_visible\(\)', py)
+        ts_sel = re.search(r"expect\(page\.locator\('([^']+)'\)\.nth\(0\)\)\.toBeVisible\(\)", ts)
+        self.assertIsNotNone(py_sel, py)
+        self.assertIsNotNone(ts_sel, ts)
+        self.assertEqual(py_sel.group(1), sel)
+        self.assertEqual(ts_sel.group(1), sel)
+
+    def test_min_rows_nth_uses_data_row_index(self):
+        py, ts = self._specs({"type": "minRows", "expected": 2})
+        self.assertIn(".nth(1)).to_be_visible()", py)
+        self.assertIn(".nth(1)).toBeVisible();", ts)
+        self.assertNotIn(".nth(0)", py)
+        self.assertNotIn(".nth(0)", ts)
+        self.assertIn(gen.MIN_ROWS_SELECTOR + '").nth(1)', py)
+        self.assertIn(gen.MIN_ROWS_SELECTOR + "').nth(1)", ts)
+
+    def test_row_count_renderer_unchanged(self):
+        py, ts = self._specs({"type": "rowCount", "anchorId": "anchor-1", "expected": 3})
+        self.assertIn('expect(page.get_by_role("button", name="查询")).to_have_count(3)', py)
+        self.assertIn("await expect(page.getByRole('row')).toHaveCount(3);", ts)
+        self.assertNotIn(gen.MIN_ROWS_SELECTOR, py)
+        self.assertNotIn(gen.MIN_ROWS_SELECTOR, ts)
+        self.assertIn("getByRole('row')", ts)
+
+    def test_min_rows_lint_and_errors_unchanged(self):
+        for bad in (0, -1, "1", 1.5, True):
+            with self.subTest(bad=bad):
+                rules = {v["rule"]: v for v in lint(base_plan({"type": "minRows", "expected": bad}), FACTS)}
+                self.assertIn("assert.expected", rules)
+                self.assertIn("≥1", rules["assert.expected"]["message"])
+        with self.assertRaises(gen.UnsupportedAssert) as caught:
+            gen.assert_code({"type": "minRows", "expected": 0}, {}, "CASE-01")
+        self.assertIn("minRows 断言的 expected 必须是 ≥1 的整数", str(caught.exception))
+        with self.assertRaises(gen_node.GenError):
+            gen_node.assert_code({"type": "minRows", "expected": 0}, {}, "CASE-01")
+        # 不新增断言类型
+        self.assertEqual(len(ASSERTS), 11)
+
+
+class MinRowsSelectorBrowserTest(unittest.TestCase):
+    """v0.9.16（#176 B）：真实 Chromium 对合成 DOM 跑生成物里的实际选择器。
+
+    没有 node / node_modules/playwright / 可启动的浏览器 → skipTest（CI 可接受，不 fail）。
+    """
+
+    NODE_SCRIPT = r"""
+import { createRequire } from 'node:module';
+const require = createRequire(process.cwd() + '/package.json');
+const { chromium } = require('playwright');
+const NEW_SEL = __NEW_SELECTOR__;
+const OLD_SEL = __OLD_SELECTOR__;
+const cases = {
+  antd_empty_measure_placeholder: '<table><tbody><tr class="ant-table-measure-row" aria-hidden="true"><td colspan="3"><div style="height:8px">measure</div></td></tr><tr class="ant-table-placeholder"><td colspan="3">暂无数据</td></tr></tbody></table>',
+  antd_placeholder_only: '<table><tbody><tr class="ant-table-placeholder"><td colspan="3">暂无数据</td></tr></tbody></table>',
+  generic_single_colspan: '<table><tbody><tr><td colspan="4">暂无数据</td></tr></tbody></table>',
+  vuetify_empty: '<table><tbody><tr class="v-data-table__empty-wrapper"><td colspan="3">No data</td></tr></tbody></table>',
+  placeholder_two_cells: '<table><tbody><tr class="ant-table-placeholder"><td>暂无数据</td><td></td></tr></tbody></table>',
+  element_default_empty: '<div class="el-table__empty-block">暂无数据</div>',
+  antd_data_with_measure: '<table><tbody><tr class="ant-table-measure-row" aria-hidden="true"><td colspan="2"><div style="height:8px">measure</div></td></tr><tr class="ant-table-row"><td>数据1</td><td>一</td></tr><tr class="ant-table-row"><td>数据2</td><td>二</td></tr></tbody></table>',
+  normal_multi_col: '<table><tbody><tr><td>数据1</td><td>一</td></tr><tr><td>数据2</td><td>二</td></tr></tbody></table>',
+  single_column: '<table><tbody><tr><td>only1</td></tr><tr><td>only2</td></tr></tbody></table>',
+  colspan_with_other_cell: '<table><tbody><tr><td colspan="2">分组</td><td>x</td></tr><tr><td>数据2</td><td>二</td><td>y</td></tr></tbody></table>',
+  rowspan_rows: '<table><tbody><tr><td rowspan="2">a</td><td>1</td></tr><tr><td>2</td></tr></tbody></table>',
+  single_cell_colspan_total: '<table><tbody><tr><td>数据1</td><td>1</td></tr><tr><td colspan="2">合计</td></tr></tbody></table>',
+  nested_table: '<table><tbody><tr><td>outer</td><td><table><tbody><tr><td>inner</td></tr></tbody></table></td></tr></tbody></table>',
+};
+let browser = null;
+let skip = '';
+try {
+  browser = await chromium.launch({ headless: true, channel: 'chrome' });
+} catch (e1) {
+  try {
+    browser = await chromium.launch({ headless: true });
+  } catch (e2) {
+    skip = '浏览器无法启动（' + String((e2 && e2.message) || e2).split('\n')[0] + '）';
+  }
+}
+if (skip) {
+  console.log('SKIP: ' + skip);
+} else {
+  const out = {};
+  try {
+    const page = await browser.newPage();
+    for (const [name, html] of Object.entries(cases)) {
+      await page.setContent(html);
+      const loc = page.locator(NEW_SEL);
+      const count = await loc.count();
+      const texts = [];
+      const visible = [];
+      for (let i = 0; i < count; i++) {
+        texts.push(((await loc.nth(i).textContent()) || '').trim());
+        visible.push(await loc.nth(i).isVisible());
+      }
+      const oldLoc = page.locator(OLD_SEL);
+      const oldCount = await oldLoc.count();
+      const oldVisible = [];
+      for (let i = 0; i < oldCount; i++) oldVisible.push(await oldLoc.nth(i).isVisible());
+      out[name] = { count, texts, visible, oldCount, oldVisible };
+    }
+  } finally {
+    await browser.close();
+  }
+  console.log(JSON.stringify(out));
+}
+"""
+
+    _matrix_cache = None
+
+    @classmethod
+    def _generated_selector(cls):
+        """从生成物里回读实际选择器（不是直接拿常量，确保测的是生成结果）。"""
+        plan = base_plan({"type": "minRows", "expected": 1})
+        py = {f["path"]: f["content"] for f in gen.plan_files(plan, FACTS)}["tests/test_演示.py"]
+        m = re.search(r'expect\(page\.locator\("([^"]+)"\)\.nth\(0\)\)\.to_be_visible\(\)', py)
+        if not m:
+            raise AssertionError("生成物里找不到 minRows 的实际选择器")
+        return m.group(1)
+
+    @classmethod
+    def matrix(cls):
+        if cls._matrix_cache is not None:
+            return cls._matrix_cache
+        root = Path(__file__).resolve().parents[1]
+        if not shutil.which("node"):
+            raise unittest.SkipTest("没有 node，跳过真实浏览器选择器矩阵（CI 可接受）")
+        if not (root / "node_modules" / "playwright").exists():
+            raise unittest.SkipTest("没有 node_modules/playwright，跳过真实浏览器选择器矩阵（CI 可接受）")
+        selector = cls._generated_selector()
+        script = cls.NODE_SCRIPT.replace("__NEW_SELECTOR__", json.dumps(selector))
+        script = script.replace("__OLD_SELECTOR__", json.dumps("table tbody tr"))
+        try:
+            proc = subprocess.run(["node", "--input-type=module", "-e", script], cwd=str(root),
+                                  capture_output=True, text=True, timeout=180)
+        except (OSError, subprocess.TimeoutExpired) as e:
+            raise unittest.SkipTest(f"node 浏览器矩阵跑不起来（{e}），跳过")
+        if proc.returncode != 0:
+            raise AssertionError("node 浏览器矩阵脚本失败：\n" + (proc.stderr or "")[-3000:])
+        out = (proc.stdout or "").strip()
+        if out.startswith("SKIP:"):
+            raise unittest.SkipTest(out[5:].strip() or "浏览器不可启动")
+        cls._matrix_cache = json.loads(out)
+        return cls._matrix_cache
+
+    def test_placeholder_rows_not_counted(self):
+        m = self.matrix()
+        for name in ("antd_empty_measure_placeholder", "antd_placeholder_only",
+                     "generic_single_colspan", "vuetify_empty",
+                     "placeholder_two_cells", "element_default_empty"):
+            with self.subTest(dom=name):
+                self.assertEqual(m[name]["count"], 0, f"{name}: 占位行不应被 minRows 计数")
+        # 旧选择器确实会数到占位行，且第 1 行可见 → 旧 minRows:1 会假绿（证明 #176 B 的缺口不是空转）
+        self.assertEqual(m["antd_placeholder_only"]["oldCount"], 1)
+        self.assertTrue(m["antd_placeholder_only"]["oldVisible"][0],
+                        "旧 table tbody tr 第 1 行可见 → 旧 minRows:1 假绿")
+        self.assertEqual(m["antd_empty_measure_placeholder"]["oldCount"], 2)
+        self.assertTrue(m["antd_empty_measure_placeholder"]["oldVisible"][0])
+        self.assertEqual(m["antd_data_with_measure"]["oldCount"], 3)
+        self.assertGreater(m["antd_data_with_measure"]["oldCount"], m["antd_data_with_measure"]["count"])
+
+    def test_real_data_rows_not_excluded(self):
+        m = self.matrix()
+        expected = {
+            "antd_data_with_measure": 2,
+            "normal_multi_col": 2,
+            "single_column": 2,
+            "colspan_with_other_cell": 2,
+            "rowspan_rows": 2,
+            "nested_table": 2,
+        }
+        for name, want in expected.items():
+            with self.subTest(dom=name):
+                self.assertEqual(m[name]["count"], want, f"{name}: 数据行不应被误伤")
+                self.assertTrue(all(m[name]["visible"]), f"{name}: 数据行应可见")
+        # nth(N-1) 作用在过滤后的数据行上：测量行不再占第 0 行
+        self.assertEqual(m["antd_data_with_measure"]["texts"], ["数据1一", "数据2二"])
+        # 已知取舍：整行只有一个 td[colspan] 的「合计」行被排除（偏保守）→ 只剩普通数据行
+        self.assertEqual(m["single_cell_colspan_total"]["count"], 1)
+        self.assertEqual(m["single_cell_colspan_total"]["texts"], ["数据11"])
+        self.assertEqual(m["single_cell_colspan_total"]["oldCount"], 2)

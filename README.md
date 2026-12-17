@@ -7,8 +7,8 @@
 命令负责：登录与会话 · 探查 · 渲染用例 · 执行 · 归因初判 · 出报告 · 记日志
 ```
 
-- 当前版本 **v0.9.15**（`python3 -m aatpy version`；**已发布**，含 v0.9.14 全部内容），变更见 [`CHANGELOG.md`](CHANGELOG.md)
-- 唯一实现是 **`aatpy/`**（Python 3.10+）；22 个命令全部已实现，908 项 unittest 全绿，26 个测试文件
+- 当前版本 **v0.9.16**（`python3 -m aatpy version`；**候选·未发版**，最新已发布 v0.9.15；含 v0.9.15 全部内容），变更见 [`CHANGELOG.md`](CHANGELOG.md)
+- 唯一实现是 **`aatpy/`**（Python 3.10+）；22 个命令全部已实现，943 项 unittest 全绿，26 个测试文件
 - 第一次用看 [`docs/09-USAGE.md`](docs/09-USAGE.md)；要改工具看 [`docs/08-IMPLEMENTATION.md`](docs/08-IMPLEMENTATION.md)
 
 ## 是什么
@@ -20,7 +20,7 @@
 - **会话连续**：`do` / `login` / `recon` 用同一个 `--session` 接同一个命名浏览器；出错不丢会话，弹窗可显式 `do dialog dismiss|accept`，收尾 `do close`；受支持流程不需要手工调 `@playwright/cli`
 - **登录闭环**：验证码三件套 + `question.json` 续跑（不重新打开页面）；密码走 `--password-env` / `--password-stdin`，验证码与密码不落盘不进日志；已登录会话可 `login --save-only`
 - **复合断言**：`assert` 可为单对象或数组；`contains` / `notContains` 无锚点断言正文；`custom` 支持 Python 与 JS（按 `language` 分流，同一个 plan 不混用）
-- **证据链**：每个步骤截图、页面 console/pageerror/XHR 事件流、失败 trace，都落在 `.aat/runs/<run-id>/` 下，并跟着报告归档
+- **证据链**：每个步骤截图 + 断言前（99）/ 断言后（101）/ 失败（100）截图、页面 console/pageerror/XHR 事件流、失败 trace，都落在 `.aat/runs/<run-id>/` 下，并跟着报告归档
 - **闸门**：`report --check` 会拒掉 0 条用例、没写"这一轮没测什么"、失败用例没截图、失败没定性、`custom` 未人审的报告
 - **审计链**：`.aat/logs/<runId>.jsonl` 记录命令、浏览器动作与人工介入；`browserSessionId` / `runId` 把 `login → recon → do → run` 串起来
 - **决策留痕**：所有判断题（范围、定性、改计划）都落 `.aat/decisions/*.json`，带 `rationale` 与 `inputsHash`
@@ -76,12 +76,12 @@ python3 -m aatpy pipeline --check    # gen → verify → run → [triage] → r
 自检：
 
 ```bash
-python3 tools/check.py           # 语法编译 + 全部 unittest（908 项）
+python3 tools/check.py           # 语法编译 + 全部 unittest（943 项）
 python3 tools/check_docs.py      # 文档编号/链接/过时说法 + 漂移检查（命令/参数/词表/事件/SKILL/版本）
 python3 tools/check_drift.py     # 只跑漂移检查（代码 vs 契约文档/README/SKILL）
 python3 tools/check_install.py   # 离线包自检（无 dist/ 时跳过）
 python3 tools/check_labels.py    # 标签自检（gh 未登录时跳过）
-python3 -m aatpy version         # 0.9.15 / 22 个命令
+python3 -m aatpy version         # 0.9.16 / 22 个命令
 ```
 
 ## 0.9.13 实测三坑修复（v0.9.14 / #163）
@@ -100,6 +100,16 @@ python3 -m aatpy version         # 0.9.15 / 22 个命令
 - **C · Excel 源 sha 过期提示（非阻断，exit 0）**：`ingest` 覆盖旧 index 前对比旧 `inputs[].sha256` 与当前磁盘源文件（相对 root 解析、含 `..`；缺文件/坏 index 静默跳过）→ stderr `Excel 已变更，请重新 ingest` + JSON `staleInputs` + render 一行（本次 ingest 刷新 index）；`gen` 对比当前 index 与 `.aat/assets-meta.json` 的 `sources` → stderr/render `资产/plan 可能过期…重新导出资产` + JSON `warnings:[{code:"sources-stale",paths}]`（无 meta 不提示、不读 Excel、`--dry-run` 同样）。
 - **E · `assets verify` 只自洽校验**：JSON additive `freshness:"not-checked"`，文本/README 写明「仅自洽校验——不对比线上页面、不读取源 Excel、不检测过期」；不比较调用方项目 index；`export`/`import` 不加 `freshness`；`aatpy verify`（顶层）不改。
 - **不做 / residual**：D `--require-fresh` 闸门（无新 flag）；页面指纹/稳定锚点（#146-P1b）；按时间判过期；`anchor.stale` 不定位具体 case/锚点；旧 lock 不迁移（下次 `plan lock` 才绑定）；C2 只在有 `.aat/assets-meta.json` 的会话提示。命令 22 / flags 83 / 断言 11 / 动作 9 / 事件 6 不变；新增 lint 规则 `anchor.stale` / 错误码 `content.anchor-stale` / warning `sources-stale`；测试 871 → 908（26 文件）；无新依赖；不发版/无 tag。
+
+## 截图证据与判定一致（v0.9.16 / #176）
+
+Mission ATO-2026-018。三处已确认缺口：成功用例最后一张截图固定是「断言前」、`minRows` 只数 `table tbody tr` 不排空态占位行、`plan draft` 抽了 `minRows` 不补「暂无数据」防护。命令 22 / flags 83 / 断言 11 / 动作 9 / 事件 6 **不变**；无新依赖；测试 908 → 943（26 文件）；**0.9.16 候选未发版**。
+
+- **A · 断言后截图**：两渲染器在**全部断言通过之后**（`try` 内、断言后）追加一张 `shot(page, caseId, 101, "断言后：全部断言通过")`；每条通过用例恰好一次；**99=断言前、100=失败语义不变**；失败用例仍只有 99+100（动作就抛错时只有 100），没有 101。报告把 101 显示为「断言后」（`summary.md` / `report.html` / `report-share.html`；xlsx 证据索引仍是 step 数字 + label；100 仍「第 100 步 · 失败」）；顺序按 `shotIndex`（执行序）不按文件名字典序；`report --check` **不加规则**（通过用例只有 99 的旧 run 照常通过）；旧生成物重跑 `aatpy gen` 即得 101（不用改 plan / 不用重新 lock）。代价：每条通过用例多一次 `shot()`（最长约 3 s 等待预算 + 截图，`evidence.shotWaitMs=0` 可关等待）。
+- **B · `minRows` 只数数据行**：两渲染器共用 `MIN_ROWS_SELECTOR`（`gen.py` 单一来源）= `table tbody tr:not(.ant-table-placeholder):not(.ant-table-measure-row):not(.el-table__empty-row):not(.v-data-table__empty-wrapper):not(:has(td[colspan]:only-child))`；`.nth(N-1)` 作用在过滤后的数据行上；`rowCount` **不变**。排除已知占位/测量行 + 单格 `td[colspan]` 行；正常多列/单列/`rowspan`/多格 `colspan` 数据行仍计入；单格 `td[colspan]` 的合法数据行（合计/合并/分组）会被排除（偏保守，用 `custom`）；未列出的组件多格空态仍可能被数（用 `custom`）。测试含静态选择器断言 + 真实 Chromium 合成 DOM 矩阵（缺 node/node_modules/Chrome 时 skip）。
+- **C · `plan draft` 默认空态防护**：`draft_asserts` 从「至少 N 条数据行」抽到 `minRows` 且 `expected` 原文没提「暂无数据」→ 紧跟 `minRows` 补 `notContains "暂无数据"`（仍 `draft:true`，可改/删）；原文提到「暂无数据」不补/不重复/不自相矛盾；`至少 0 条` 不抽不补。**只做 draft**：`plan lint` 不加规则/warnings，`plan fill` 不改（仍按旧 `expected_to_assert` 重写 `assert`——要保留 draft 断言数组就别用 fill 覆盖）；`plan_hash`/lock 语义不变。
+- **D · 文档/计数/资产**：docs/01、02、03、06、09、13 + README + CHANGELOG + 内嵌 SKILL_MD 写清 99/100/101 截图时机、`minRows` 数据行口径与边界、draft 自动补与 `plan fill` 边界；版本 0.9.16 候选；docs/assets 由 `render_arch.py` 重生成。
+- **不做 / residual**：不判定 CASE-03 / CASE-13 当时最终态（0.9.13 run 无断言后截图，不追溯、不重跑真实环境）；旧 run / 旧生成物不迁移、不补 101；`report --check` 不要求 101；`minRows` 不是空态检测器；`plan fill` 不改；不发版/不打 tag/不构建离线包；`rowCount` 不改。
 
 ## 资产目录与运行对比（v0.9.13 / #146）
 
@@ -177,7 +187,7 @@ agent-auto-test/
 │   │                         anchors/clidriver/browser_session/setup_refs/triage…
 │   ├── ingest/               xlsx/docx 零依赖解析（zip + XML）
 │   └── templates/            evidence.py / evidence.ts（拷进项目的证据层模板）
-├── tests-py/                 26 个测试文件、908 项 unittest（离线可跑，不需要浏览器）
+├── tests-py/                 26 个测试文件、943 项 unittest（离线可跑，不需要浏览器）
 ├── docs/                     00–12 文档（本文末有地图）
 ├── scaffold/                 可跑的测试工程样例（demo 站点）
 ├── tools/                    check.py · check_docs.py · check_drift.py · check_labels.py · build_doc.py …
@@ -236,4 +246,4 @@ agent-auto-test/
 | [`CHANGELOG.md`](CHANGELOG.md) | 版本变更（历史与新栈相关的记录都在这里） |
 | [`DELIVERY-PROFILE.md`](DELIVERY-PROFILE.md) | 交付/CI 事实与规则 |
 
-> 最后核对：v0.9.15 · 2026-12-17 · 对应 aatpy 22 命令 / 908 测试
+> 最后核对：v0.9.16 · 2026-12-17 · 对应 aatpy 22 命令 / 943 测试
