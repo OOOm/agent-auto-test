@@ -8,7 +8,8 @@ from aatpy.core.config import load_config
 from aatpy.core.errors import EXIT, AatError, content, env
 from aatpy.core.facts import load_facts
 from aatpy.core.plan import (PlanBadJson, PlanError, PlanMissing, PlanSchemaTooNew,
-                             lint, load_plan, plan_hash, schema_violations)
+                             anchor_snapshot, lint, load_plan, load_plan_lock,
+                             plan_hash, schema_violations)
 
 meta = {"name": "plan", "summary": "plan draft / fill / lint / lock", "usage": "aatpy plan draft|fill|lint|lock [--json]"}
 
@@ -131,7 +132,9 @@ def run(ctx):
 
     facts = load_facts(root)
     config = load_config(root)
-    violations = schema_violations(plan) + lint(plan, facts=facts, config=config)
+    # lint 读 lock 才有 anchor.stale；lock 自己不传（重新 lock 永不被这条卡死）
+    lock = load_plan_lock(root) if sub == "lint" else None
+    violations = schema_violations(plan) + lint(plan, facts=facts, config=config, lock=lock)
     if sub == "lint":
         return {"data": {"violations": violations, "cases": len(plan.get("cases") or [])},
                 "exitCode": EXIT["CONTENT"] if violations else EXIT["OK"]}
@@ -154,11 +157,17 @@ def run(ctx):
         from datetime import datetime, timezone
         doc = {"schemaVersion": 1, "hash": digest, "cases": len(plan.get("cases") or []),
                "lockedAt": datetime.now(timezone.utc).astimezone().isoformat(timespec="seconds")}
+        snap = anchor_snapshot(plan, facts)
+        if snap:
+            doc.update(snap)
         out.write_text(json.dumps(doc, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
         locked_at = json.loads(out.read_text(encoding="utf-8")).get("lockedAt")
-        return {"data": {"locked": True, "hash": digest, "cases": len(plan.get("cases") or []),
-                         "path": ".aat/plan.lock.json", "schemaVersion": 1,
-                         "lockedAt": locked_at}, "exitCode": EXIT["OK"]}
+        data = {"locked": True, "hash": digest, "cases": len(plan.get("cases") or []),
+                "path": ".aat/plan.lock.json", "schemaVersion": 1,
+                "lockedAt": locked_at}
+        if snap:
+            data.update(snap)
+        return {"data": data, "exitCode": EXIT["OK"]}
 
     raise content(f"未知子命令 plan {sub}", code="usage.unknown-subcommand", fix="用 draft / lint / lock")
 
@@ -184,4 +193,7 @@ def render(d):
             return f"清单 OK：{d['cases']} 条用例，0 违规。"
         return "清单有问题：\n" + "\n".join(
             f"  [{v['rule']}] {v['caseId'] or '-'}：{v['message']}\n      修复：{v['fixHint']}" for v in d["violations"])
-    return f"已冻结：{d['path']}\n  hash：{d['hash']}\n  用例：{d['cases']} 条"
+    lines = [f"已冻结：{d['path']}", f"  hash：{d['hash']}", f"  用例：{d['cases']} 条"]
+    if d.get("anchorDigest"):
+        lines.append(f"  锚点摘要：{d['anchorDigest']}（{d['anchorCount']} 个被引用锚点）")
+    return "\n".join(lines)

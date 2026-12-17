@@ -6,11 +6,13 @@
 """
 from pathlib import Path
 import os
+import sys
 
 from aatpy.core.audit import sha256
 from aatpy.core.errors import EXIT, content, usage
 from aatpy.ingest.index import ingest as run_ingest
 from aatpy.ingest.index import probe as run_probe
+from aatpy.ingest.index import stale_inputs
 
 meta = {
     "name": "ingest",
@@ -61,6 +63,13 @@ def run(ctx):
                           fix="确认 --source 是存在的目录/文件且没有被并发移动；svn update 后重跑")
         return {"data": {"probe": True, **report}}
 
+    # #168 C1：在覆盖旧 index 之前，对比旧 index 记录的 sha256 与当前磁盘源文件（非阻断）。
+    stale = stale_inputs(root)
+    if stale:
+        print("warning: Excel 已变更，请重新 ingest：" + "、".join(stale) +
+              "（.aat/sources/index.json 记录的 sha256 与当前文件不一致；"
+              "本次 ingest 会按最新文件刷新 .aat/sources）", file=sys.stderr)
+
     out = flags.get("out") or ".aat/sources"
     try:
         result = run_ingest(str(path), out=out, cwd=str(root), sheet=sheet)
@@ -86,7 +95,10 @@ def run(ctx):
             detail={"warnings": result.get("warnings") or [], "skipped": result.get("skipped") or []},
         )
 
-    return {"data": {"probe": False, **result}, "exitCode": EXIT["OK"]}
+    data = {"probe": False, **result}
+    if stale:
+        data["staleInputs"] = stale
+    return {"data": data, "exitCode": EXIT["OK"]}
 
 
 def render(d) -> str:
@@ -137,4 +149,7 @@ def render(d) -> str:
         out.append(f"  跳过 {len(d['skipped'])} 个旧格式文件（.xls/.doc）")
     if d.get("warnings"):
         out.append(f"  警告 {len(d['warnings'])} 条（见 index.json）")
+    if d.get("staleInputs"):
+        out.append(f"  过期提示：Excel 已变更（{'、'.join(d['staleInputs'])}）；"
+                   "本次 ingest 已按最新文件刷新 .aat/sources")
     return "\n".join(out)

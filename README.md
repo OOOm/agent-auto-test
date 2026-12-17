@@ -7,8 +7,8 @@
 命令负责：登录与会话 · 探查 · 渲染用例 · 执行 · 归因初判 · 出报告 · 记日志
 ```
 
-- 当前版本 **v0.9.14**（`python3 -m aatpy version`；候选·未发版，已发布的最新版仍是 v0.9.13），变更见 [`CHANGELOG.md`](CHANGELOG.md)
-- 唯一实现是 **`aatpy/`**（Python 3.10+）；22 个命令全部已实现，871 项 unittest 全绿，26 个测试文件
+- 当前版本 **v0.9.15**（`python3 -m aatpy version`；候选·未发版，已发布的最新版仍是 v0.9.13），变更见 [`CHANGELOG.md`](CHANGELOG.md)
+- 唯一实现是 **`aatpy/`**（Python 3.10+）；22 个命令全部已实现，908 项 unittest 全绿，26 个测试文件
 - 第一次用看 [`docs/09-USAGE.md`](docs/09-USAGE.md)；要改工具看 [`docs/08-IMPLEMENTATION.md`](docs/08-IMPLEMENTATION.md)
 
 ## 是什么
@@ -76,12 +76,12 @@ python3 -m aatpy pipeline --check    # gen → verify → run → [triage] → r
 自检：
 
 ```bash
-python3 tools/check.py           # 语法编译 + 全部 unittest（871 项）
+python3 tools/check.py           # 语法编译 + 全部 unittest（908 项）
 python3 tools/check_docs.py      # 文档编号/链接/过时说法 + 漂移检查（命令/参数/词表/事件/SKILL/版本）
 python3 tools/check_drift.py     # 只跑漂移检查（代码 vs 契约文档/README/SKILL）
 python3 tools/check_install.py   # 离线包自检（无 dist/ 时跳过）
 python3 tools/check_labels.py    # 标签自检（gh 未登录时跳过）
-python3 -m aatpy version         # 0.9.14 / 22 个命令
+python3 -m aatpy version         # 0.9.15 / 22 个命令
 ```
 
 ## 0.9.13 实测三坑修复（v0.9.14 / #163）
@@ -91,6 +91,16 @@ python3 -m aatpy version         # 0.9.14 / 22 个命令
 - **F3 `--profile batch-smoke`**：`aatpy session new --name <任务> --profile batch-smoke` / `aatpy init --profile batch-smoke` 一次写好 `runner.options.tracing="off"` + `workers=1`（避开本机 safe-delete 钩子 trace 清理假红；可与 `--base-url` 同用）；不给 `--profile` 时 config 逐字节不变；非法/缺值/`--from-assets` 冲突/`session adopt --profile` → `usage.bad-value`（exit 2，不建目录）；只影响默认 Node 执行器（pytest 栈的 tracing 仍由 pytest.ini 决定）。
 - 不发版/不打 tag/不构建离线包；无新命令/错误码/事件/动作/断言/依赖（flags 81 → 83，测试 845 → 871）。
 
+## 测试资源新鲜度（v0.9.15 / #168）
+
+只说「快照对账」，不说「新鲜度保证」：摘要相等只说明被引用锚点的 `{id: locator}` 没变，**不**证明线上页面没变（页面可能改版而 locator 字符串仍相同 → 锚点腐化仍可能）。
+
+- **A · `plan lock` 绑 facts 锚点摘要**：lock 增 `anchorDigest`/`anchorCount`（被引用锚点去重后的 `{id: locator}` 规范 JSON sha256，与 `_meta.pages` / `facts.anchorDigest` 同算法；`hash` 仍只算 plan、语义不变；无锚点或 facts 为空不写、不绑定）；lock 后重采且被引用锚点 locator 变 → `plan lint` 新 plan 级规则 `anchor.stale`（`caseId=null`；`anchor.unknown` 优先、`lock.hash != plan_hash` 不判、旧/畸形 lock 跳过、旧 facts 照常现算）；`gen` 新错误 `content.anchor-stale`（写生成物前拦、`--dry-run` 同样、不写 `tests/` 与 `.aat/gen.json`）；`plan lock` 可重新 lock 刷新摘要（**不会被这条卡死**）。
+- **B · facts 带采集信息**：三入口（CLI 单页 / `--from-pages` 批量 / pytest 驱动）的 facts 都带 `collectedAt`（ISO8601 带本地时区偏移、秒精度）与 `anchorDigest`（写入 anchors 的摘要；`--only-text` 按保留锚点、0 锚点也写、`--no-log` 也写）；旧 facts 可缺字段；`collectedAt` 不参与判定；A 的比对按当前 anchors 现算、不读存储值。
+- **C · Excel 源 sha 过期提示（非阻断，exit 0）**：`ingest` 覆盖旧 index 前对比旧 `inputs[].sha256` 与当前磁盘源文件（相对 root 解析、含 `..`；缺文件/坏 index 静默跳过）→ stderr `Excel 已变更，请重新 ingest` + JSON `staleInputs` + render 一行（本次 ingest 刷新 index）；`gen` 对比当前 index 与 `.aat/assets-meta.json` 的 `sources` → stderr/render `资产/plan 可能过期…重新导出资产` + JSON `warnings:[{code:"sources-stale",paths}]`（无 meta 不提示、不读 Excel、`--dry-run` 同样）。
+- **E · `assets verify` 只自洽校验**：JSON additive `freshness:"not-checked"`，文本/README 写明「仅自洽校验——不对比线上页面、不读取源 Excel、不检测过期」；不比较调用方项目 index；`export`/`import` 不加 `freshness`；`aatpy verify`（顶层）不改。
+- **不做 / residual**：D `--require-fresh` 闸门（无新 flag）；页面指纹/稳定锚点（#146-P1b）；按时间判过期；`anchor.stale` 不定位具体 case/锚点；旧 lock 不迁移（下次 `plan lock` 才绑定）；C2 只在有 `.aat/assets-meta.json` 的会话提示。命令 22 / flags 83 / 断言 11 / 动作 9 / 事件 6 不变；新增 lint 规则 `anchor.stale` / 错误码 `content.anchor-stale` / warning `sources-stale`；测试 871 → 908（26 文件）；无新依赖；不发版/无 tag。
+
 ## 资产目录与运行对比（v0.9.13 / #146）
 
 - **资产导出/导入/校验（第 22 命令 `assets`）**：`aatpy assets export --to <dir>` 只导出白名单（`plan.json`、`.aat/config.json`、`.aat/plan.lock.json`、`.aat/decisions/<scope>.json`、可选 `.aat/sources/{cases,manual,index}.json`、`.aat/facts/*.json` + 生成的 `README.md`/`_meta.json`）；**不含登录态（auth-state/login）、runs/logs/explore/questions/evidence/test-report、截图 PNG、tests/support/node_modules**；`browser.authState` 导出时剔除 + warning；允许内容/资产目录出现凭据 → `content.asset-credential`（不回显值）；目标必须不存在或空（无 `--force`、不覆盖/不删）；先完整校验再临时目录落盘 + rename。
@@ -98,7 +108,7 @@ python3 -m aatpy version         # 0.9.14 / 22 个命令
 - **`session new --from-assets <dir>`**：先完整校验资产再建会话；`--name` 可省（默认资产目录名去 `.assets`）；`--base-url` 与 `--from-assets` 互斥（baseUrl 来自资产 config）；`--dir`/目标不得位于资产目录内（`content.asset-target-invalid`，mkdir 前拒；`session adopt --from-assets` 不支持）；`session.json` 增 `assetSource{assetDir,assetDigest,importedAt,pages}`；`--from-assets` 错误/资产字段用相对路径（成功 JSON 既有 `path`/`sessionsRoot` 可绝对，兼容例外；`--dir` argv 打码）；**资产不含登录态，仍需按既有流程 `aatpy login`**。
 - **来源（provenance）**：`run`（Node/pytest/smoke/pipeline/`--no-log`）写 results additive `provenance{mode:fresh|from-assets|mixed, assetDigest, importedAt, freshReconPages}`；旧 results 无 provenance 不改写、旧报告 md/html/xlsx/standalone/json 逐字节不变；新 run 报告增来源行（`fresh` / `from-assets · 资产 sha256:…` / `mixed · 资产 sha256:… · 新增/变化页：…`；覆盖范围声明，非质量标签），`report --json` 增 `provenance`。
 - **运行对比 `report --compare <baseRunId>`**：独立 `test-report/compare.md` + `--json` `comparePath`/`compare`；默认 summary/html/xlsx/standalone 逐字节不变；差异不失败（`--check` 仍只看当前 problems）；缺/坏 run → `content.run-not-found`/`content.run-bad-json`；只输出状态迁移（fixed/regressed/new/removed/unchanged/changed）/汇总/来源/collectError 布尔，不含原始 error/stderr/title/凭据；不传 `--compare` 不写/不删旧 compare.md。
-- **rest/延后**：多环境 `--env`、页面指纹、ingest/gen 过期提示、压缩/大产物、截图入资产、稳定派生 anchor ID、来源过期检测、compare 进 HTML/xlsx 延后；O4/默认不开窗、#141 prepare-lite 不做；开发时版本保持 0.9.12，随 **v0.9.13** 发布并入（见 CHANGELOG）。
+- **rest/延后**：多环境 `--env`、页面指纹、压缩/大产物、截图入资产、稳定派生 anchor ID、compare 进 HTML/xlsx 延后（`ingest`/`gen` 的过期提示与 `assets verify` 自洽文案已由 0.9.15 / #168 补上，见上节）；O4/默认不开窗、#141 prepare-lite 不做；开发时版本保持 0.9.12，随 **v0.9.13** 发布并入（见 CHANGELOG）。
 
 ## 探索加速（v0.9.13 / #140）
 
@@ -167,7 +177,7 @@ agent-auto-test/
 │   │                         anchors/clidriver/browser_session/setup_refs/triage…
 │   ├── ingest/               xlsx/docx 零依赖解析（zip + XML）
 │   └── templates/            evidence.py / evidence.ts（拷进项目的证据层模板）
-├── tests-py/                 26 个测试文件、871 项 unittest（离线可跑，不需要浏览器）
+├── tests-py/                 26 个测试文件、908 项 unittest（离线可跑，不需要浏览器）
 ├── docs/                     00–12 文档（本文末有地图）
 ├── scaffold/                 可跑的测试工程样例（demo 站点）
 ├── tools/                    check.py · check_docs.py · check_drift.py · check_labels.py · build_doc.py …
@@ -226,4 +236,4 @@ agent-auto-test/
 | [`CHANGELOG.md`](CHANGELOG.md) | 版本变更（历史与新栈相关的记录都在这里） |
 | [`DELIVERY-PROFILE.md`](DELIVERY-PROFILE.md) | 交付/CI 事实与规则 |
 
-> 最后核对：v0.9.14 · 2026-12-17 · 对应 aatpy 22 命令 / 871 测试
+> 最后核对：v0.9.15 · 2026-12-17 · 对应 aatpy 22 命令 / 908 测试

@@ -205,7 +205,8 @@ PYTHONPATH=<本 skill 目录> python3 -m aatpy doctor   # 核心零依赖，默�
 - **来源（provenance）**：`run`（Node/pytest/smoke/pipeline/`--no-log`）写 results additive `provenance{mode:fresh|from-assets|mixed, assetDigest, importedAt, freshReconPages}`；无资产信息=fresh（仍写 provenance）；from-assets 后新增/变化页 → mixed 并列出页；**旧 results 无 provenance 不改写，旧报告 md/html/xlsx/standalone/json 逐字节不变**；新 run 报告增来源行（fresh / from-assets · 资产 sha256:… / mixed · 资产 sha256:… · 新增/变化页：…；覆盖范围声明，非质量标签），`report --json` 增 `provenance`。
 - **对比**：`aatpy report --compare <baseRunId>` 读 current（`--run` 或最近）与基准 results，写独立 `test-report/compare.md`；`--json` 增 `comparePath`/`compare`；**默认 summary.html/xlsx/standalone 零变化**；差异不失败（`--check` 仍只看当前 problems）；缺/坏 run → `content.run-not-found`/`content.run-bad-json`；无值 → `usage.bad-value`；只输出状态迁移/汇总/来源/collectError 布尔，不含原始 error/stderr/title/凭据；不传 `--compare` 不写/不删旧 compare.md。
 - **错误码**：`content.asset-{missing,invalid,credential,digest-mismatch,anchor-mismatch,lock-mismatch,target-invalid,target-not-empty}`、`content.run-bad-json`、`usage.unknown-subcommand`；复用 `content.plan-missing`/`plan-bad-json`/`scope-missing`/`config-bad`/`content.no-run`/`run-not-found`。
-- **延后**：多环境 `--env`、页面指纹、ingest/gen 过期提示、压缩/大产物、截图入资产、稳定派生 anchor ID、来源过期检测、compare 进 HTML/xlsx；O4/默认不开窗、#141 prepare-lite 不做。
+- **新鲜度提示（v0.9.15 / #168）**：`plan lock` 同时记被引用锚点摘要（`anchorDigest`/`anchorCount`，`hash` 仍只算 plan）；recon 重采后 locator 变 → `plan lint` 报 plan 级 `anchor.stale`、`gen` 报 `content.anchor-stale`（写生成物前拦、`--dry-run` 同样）→ 确认后重新 `plan lock` 刷新摘要（**不会被卡死**）；改 Excel 后未重新 ingest → `ingest` 提示 `Excel 已变更，请重新 ingest`；已有资产会话（有 `.aat/assets-meta.json`）里 index 与 sources 不一致 → `gen` 提示 `资产/plan 可能过期，重新导出资产`（均**非阻断**、exit 0、不新增 flag）；`assets verify` 只做自洽校验（JSON `freshness:"not-checked"`），不对比线上页面、不读取源 Excel、不检测过期；旧 lock 无字段 / 旧 facts 缺字段照常；D `--require-fresh` 闸门不做。
+- **延后**：多环境 `--env`、页面指纹、压缩/大产物、截图入资产、稳定派生 anchor ID、compare 进 HTML/xlsx；D `--require-fresh` 闸门；O4/默认不开窗、#141 prepare-lite 不做。
 
 ## 目录命名：一开始就用 session new，不要自己 mkdir
 
@@ -244,7 +245,7 @@ aatpy session adopt --name 查询冒烟    # 把当前目录改名并挪进 sess
    再 `recon --url <url>` 取锚点、删掉 `draft` 标记
    （草稿不补完 `plan lint` 会报 `case.draft`，冻结不了清单——故意的）
    - `assert` 可以是单对象或**非空数组**（按顺序渲染）；`contains` / `notContains` 无锚点断言正文；`custom` 需 `language`（`python` 默认 / `js` 仅 Node，同一 plan 不能混用）+ case 级 `needsHumanReview: true`
-5. `plan lint` → `plan lock`（冻结前必须已记录开工 6 问的 scope 决策）
+5. `plan lint` → `plan lock`（冻结前必须已记录开工 6 问的 scope 决策；lint 报 `anchor.stale` 时确认新 facts 还对得上 plan，再重新 `plan lock` 刷新锚点摘要即可，不会卡死）
 6. `pipeline` —— 一条命令跑完 `gen → verify → run → [triage] → report --html`（`--smoke` 只跑 P0）
    - 跑之前会探活 `baseUrl`：站点连不上直接 exit 3，**不会白跑一轮**
 7. `run` —— 执行（默认按 `runner.kind`：Node 执行器需要 Node + `@playwright/test`（离线包随包 node/）；`--driver pytest` 强制 Python 执行器、`--driver node` 强制 Node 执行器——只覆盖本次执行器，不重新生成用例，配对使用 `runner.kind` 生成物；pytest 栈需要 `pip install -r requirements-pytest.txt`（离线包随带 wheels/install-python.cmd；默认 Node 栈不需要））

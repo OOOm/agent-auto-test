@@ -65,7 +65,7 @@ session → doctor → ingest → login → recon → plan           → gen+ver
 | 命令 | `aatpy ingest --source <目录> --probe` → 确认 → `aatpy ingest --source <目录>`；**只导/只探一个文件**：`aatpy ingest --source <单个文件> [--probe]`（不扫兄弟文件；不提供 `--file`） |
 | 产物 | `.aat/sources/cases.json`（未识别列的值在 `cases[].unmappedValues`）、`manual.json`、`index.json`；`--probe` 的 sheet 带 `unmappedSamples`（每列最多 3 个非空样本） |
 | 日志 | 每个落盘文件一条 `file.write`（path/bytes/sha256）——这是目前唯一会写 `file.write` 的命令 |
-| 失败退回 | 一条用例都没解析出来 → `content.no-cases`（exit 1，带三步 `fix`；此时三份 JSON 已写出，`cases.json` 里 0 条）；输入源读不出来 → `content.source-bad`；`.xls`/`.doc` 记入 `skipped` 但不报错 |
+| 失败退回 | 一条用例都没解析出来 → `content.no-cases`（exit 1，带三步 `fix`；此时三份 JSON 已写出，`cases.json` 里 0 条）；输入源读不出来 → `content.source-bad`；`.xls`/`.doc` 记入 `skipped` 但不报错；旧 `index` 记录的 sha 与当前源文件不一致 → stderr `warning: Excel 已变更，请重新 ingest` + JSON `staleInputs`（**非阻断**，本次 ingest 会刷新 index；`--probe` 不检测） |
 
 解析规则与限制见 [`docs/07-INPUTS.md`](07-INPUTS.md)。
 
@@ -75,9 +75,11 @@ session → doctor → ingest → login → recon → plan           → gen+ver
 |---|---|
 | 模型决策 | 探哪些页面、页面名（`--name`）怎么取；探完觉得锚点不够就再探；要不要复用登录会话 |
 | 命令 | `aatpy recon (--url <url> [--name <page>] \| --from-pages <file>) [--only-text <文案,...>] [--session <名>] [--driver <cli\|pytest>] [--auth-state <文件>] [--headed]`（`--from-pages` 批量；`--only-text`/页面 `targets` 按文案过滤；无锚点快路径见 docs/09）；跨会话复用资产见 `assets export/import/verify` / `session new --from-assets`（docs/09） |
-| 产物 | `.aat/facts/<page>.json`（锚点 + 截图 + `driver`/`runId`/`browserSessionId`/`browserSession`）、`.aat/facts/<page>.png` |
+| 产物 | `.aat/facts/<page>.json`（锚点 + 截图 + `collectedAt`/`anchorDigest` + `driver`/`runId`/`browserSessionId`/`browserSession`）、`.aat/facts/<page>.png` |
 | 日志 | `browser.session` + 按实际动作写 `browser.action`（`open`/`goto`/`state-apply`/`collect`/`shot`/`close`）；有 auth-state 时 CLI 为 `state-apply`→`collect`→`shot`、pytest 为 `state-apply`→`collect`→`shot`→`close`（无 `open`）；锚点明细不在日志里 |
 | 失败退回 | CLI 驱动失败 → `env.cli-failed`（exit 3）；`--auth-state` / `browser.authState` 缺失 → `env.auth-state-missing`、存在但坏/不可读/非法 → `env.auth-state-bad`（均 exit 3，写 `state-apply` `ok:false`、不写任何 facts（JSON/PNG））；`--auth-state` 无值/空 → `usage.bad-value`（exit 2）；`browser.authState` 非字符串 → `content.config-bad`（exit 1）；pytest 驱动缺依赖/打不开浏览器 → `env.playwright-missing`/`env.browser-launch`；**需要登录的页面**：CLI 驱动可用已登录 `--session` 或 `--auth-state`，pytest 驱动用 `--auth-state` / `browser.authState`（`--session` 仅 CLI） |
+
+事实卡同时带 `collectedAt`（ISO8601 带本地时区偏移、秒精度）与 `anchorDigest`（写入 anchors 的 `{id: locator}` 规范 JSON sha256；与 `_meta.pages` 同算法；`--only-text` 按保留锚点算、0 锚点也写；旧 facts 可缺字段照常）。`anchorDigest` 只记录采集时快照，**不**是「页面没变」的证明。
 
 事实卡的锚点 id 是 `anchor-<page>-<n>`，`locator` 形如 `getByRole('button', { name: '查询' })`。
 **后续 `plan` 只能引用 `anchor.id`，不能自己写 locator**——这是杜绝"猜选择器"的结构性手段。
@@ -90,9 +92,9 @@ CLI 驱动默认**保持会话打开**（成功与失败都不 close）：已开
 |---|---|
 | 模型决策 | 测什么：场景、步骤、期望、优先级、覆盖类别；哪些不测并写进 `notCovered` |
 | 命令 | 有 Excel：`aatpy plan draft` → 补 → `aatpy plan fill`；然后 `aatpy plan lint` → 改 → `aatpy plan lock` |
-| 产物 | `plan.draft.json`（草稿）、`plan.json`（清单，进版本库）、`.aat/plan.lock.json`（冻结 hash）、`.aat/questions/questions.json` + `<CASE>-NN.png`（问人清单） |
+| 产物 | `plan.draft.json`（草稿）、`plan.json`（清单，进版本库）、`.aat/plan.lock.json`（冻结 hash + 被引用锚点摘要 `anchorDigest`/`anchorCount`）、`.aat/questions/questions.json` + `<CASE>-NN.png`（问人清单） |
 | 日志 | 只记命令本身；`lock` 的 hash 落在 `.aat/plan.lock.json`，不在日志里 |
-| 失败退回 | lint 违规 → 改 plan；同类违规两次不过 → 停下来问人；`plan lock` 报 `content.scope-missing` → 先补一条 `scope` 决策 |
+| 失败退回 | lint 违规 → 改 plan；同类违规两次不过 → 停下来问人；`plan lock` 报 `content.scope-missing` → 先补一条 `scope` 决策；`anchor.stale` → 先核对新 facts 是否还对得上 plan（必要时改锚点/断言），确认无误后 `plan lock` 重新冻结刷新摘要（lock 不会被这条卡死） |
 
 `plan lint` 的硬规则（`aatpy/core/plan.py`，脚本判、不靠自觉）：
 
@@ -108,6 +110,8 @@ CLI 驱动默认**保持会话打开**（成功与失败都不 close）：已开
 - 覆盖类别（`render|search|paging|boundary|validation|permission|flow`）每类要么有用例，要么写进 `notCovered`
 - `P0` 数量 ≤ `guards.maxP0`（默认 8；批量冒烟全 P0 时在 `.aat/config.json` 把它调到 ≥ 条数，`smoke.too-many` 的 fix 会提示）
 - 带 `draft: true` 的用例一律拦（草稿不能冻结）
+- **`anchor.stale`（v0.9.15 / #168，plan 级、`caseId=null`）**：lock 之后 facts 被重采且被引用锚点的 `{id: locator}` 摘要变了 → plan lint 报 `anchor.stale`（消息带锁定/当前摘要短前缀与数量，不回显 locator）；`anchor.unknown` 优先、`lock.hash != plan_hash(plan)` 不判、旧/畸形 lock 跳过、旧 facts 照常现算、未引用锚点变化不报
+- **`plan lock` 绑锚点摘要**：有可解析的被引用锚点时写 `anchorDigest`/`anchorCount`（去重；无锚点或 facts 为空 → 不写、不绑定）；`hash` 仍只算 plan（语义不变）；`plan lock` 不传 lock → 不会被 `anchor.stale` 卡死，可重新 lock 刷新摘要
 
 断言/动作/事件/参数的**事实源**是代码与 [`docs/02-CLI-CONTRACT.md`](02-CLI-CONTRACT.md)、[`docs/03-DATA-MODEL.md`](03-DATA-MODEL.md)、[`docs/04-AUDIT-LOG.md`](04-AUDIT-LOG.md)；`python3 tools/check_docs.py`（向内调用 `tools/check_drift.py`）会核对文档与词表/表头/计数/版本是否漂移。
 
@@ -121,7 +125,9 @@ CLI 驱动默认**保持会话打开**（成功与失败都不 close）：已开
 | 命令 | `aatpy gen` → `aatpy verify`（`gen --dry-run` 只看清单不写盘） |
 | 产物 | 按 `runner.kind`：Node 栈 `tests/<slug>.spec.ts`、`support/evidence.ts`（+ `support/auth.ts`）、`playwright.config.ts`；pytest 栈 `tests/test_<slug>.py`、`support/evidence.py`、`support/pages/<slug>.py`；都写 `.aat/gen.json`（path + sha256 清单） |
 | 日志 | 只记命令本身（写入清单在 `.aat/gen.json`） |
-| 失败退回 | `content.plan-missing` / `content.facts-missing` / `content.plan-changed`（改过 plan 没重新 lock）/ `content.assert-unsupported` / `content.not-generated`（verify 没有清单）→ 回阶段 3/4/5，**不许直接手改生成物** |
+| 失败退回 | `content.plan-missing` / `content.facts-missing` / `content.plan-changed`（改过 plan 没重新 lock）/ `content.anchor-stale`（facts 被引用锚点摘要与 `plan.lock.anchorDigest` 不一致；写生成物前拦，`--dry-run` 同样；不写 `tests/` 与 `.aat/gen.json`）/ `content.assert-unsupported` / `content.not-generated`（verify 没有清单）→ 回阶段 3/4/5，**不许直接手改生成物** |
+
+有 `.aat/assets-meta.json` 的会话（import / `session new --from-assets`）里，若当前 `.aat/sources/index.json` 的 sha 与 `meta.sources` 不一致，`gen` 仍 exit 0 照常生成，但 stderr/render 提示 `资产/plan 可能过期…重新导出资产`、JSON additive `warnings:[{code:"sources-stale",paths}]`（**非阻断**；无 assets-meta 不提示；不读源 Excel）。
 
 `gen` 已生成的用例打 `@pytest.mark.smoke` 的条件是 plan 的 `tags` 里含 `@smoke`。`run --smoke` 传的是 `-m smoke`：**没打标签的用例在冒烟里一条都不会跑**（那时 `run` 会以 `content.run-failed` 退出，不会假装成功）。
 
@@ -223,4 +229,4 @@ CLI 驱动默认**保持会话打开**（成功与失败都不 close）：已开
 我不想动的东西：[例如"不装依赖""不改 .aat/config.json 的账号"]
 ```
 
-> 最后核对：v0.9.14 · 2026-12-17 · 对应 aatpy 22 命令 / 871 测试
+> 最后核对：v0.9.15 · 2026-12-17 · 对应 aatpy 22 命令 / 908 测试

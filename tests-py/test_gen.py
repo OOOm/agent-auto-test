@@ -1,11 +1,15 @@
 """gen / verify（标准库 unittest）。"""
 import copy
+import io
 import json
+import shutil
 import tempfile
 import unittest
+from contextlib import redirect_stderr, redirect_stdout
 from pathlib import Path
 
 from aatpy.cli.commands import gen as gen_cmd
+from aatpy.cli.main import main
 from aatpy.core.errors import AatError
 from aatpy.core.gen import (UnsupportedAssert, js_locator_to_py, plan_files, write_files, sha256, plan_hash)
 from aatpy.core.gen import glob_to_regex
@@ -408,6 +412,323 @@ class AssetMetaGenTest(unittest.TestCase):
         with self.assertRaises(AatError) as caught:
             gen_cmd.run(gen_ctx(self.root))
         self.assertEqual(caught.exception.code, "content.plan-changed")
+
+    # ---- #168 C2：index inputs sha 与 .aat/assets-meta.json sources 不一致 → 非阻断 warning ----
+
+    def write_sources_index(self, inputs, raw=None):
+        d = self.root / ".aat" / "sources"
+        d.mkdir(parents=True, exist_ok=True)
+        (d / "index.json").write_text(
+            raw if raw is not None else json.dumps({
+                "schemaVersion": 1, "generatedAt": "2026-12-17T00:00:00Z",
+                "inputs": inputs, "skipped": [], "warnings": []}, ensure_ascii=False) + "\n",
+            encoding="utf-8")
+
+    @staticmethod
+    def input_entry(path="cases/订单.xlsx", sha="abc123"):
+        return {"path": path, "bytes": 3, "sha256": sha, "kind": "cases"}
+
+    def test_gen_warns_sources_stale_against_assets_meta(self):
+        self.write_sources_index([self.input_entry()])
+        self.bind()
+        self.write_sources_index([self.input_entry(sha="def456")])
+        err = io.StringIO()
+        with redirect_stderr(err):
+            r = gen_cmd.run(gen_ctx(self.root))
+        self.assertEqual(r["exitCode"], 0, "C2 非阻断：照常生成")
+        self.assertTrue((self.root / "tests").is_dir(), "照常写生成物")
+        self.assertIn("资产/plan 可能过期", err.getvalue())
+        self.assertIn("重新导出资产", err.getvalue())
+        self.assertIn("cases/订单.xlsx", err.getvalue())
+        warnings = r["data"]["warnings"]
+        self.assertEqual(len(warnings), 1)
+        self.assertEqual(warnings[0]["code"], "sources-stale")
+        self.assertEqual(warnings[0]["paths"], ["cases/订单.xlsx"])
+        self.assertIn("sources/index.json", warnings[0]["message"])
+        text = gen_cmd.render(r["data"])
+        self.assertIn("警告：", text)
+        self.assertIn("cases/订单.xlsx", text)
+        # 改 path（增删项）：旧 path + 新 path 都算不一致，升序
+        self.write_sources_index([self.input_entry(path="cases/other.xlsx")])
+        err2 = io.StringIO()
+        with redirect_stderr(err2):
+            r2 = gen_cmd.run(gen_ctx(self.root))
+        self.assertEqual(r2["exitCode"], 0)
+        self.assertIn("资产/plan 可能过期", err2.getvalue())
+        self.assertEqual(r2["data"]["warnings"][0]["paths"],
+                         ["cases/other.xlsx", "cases/订单.xlsx"])
+
+    def test_gen_no_source_warning_when_unchanged_or_no_meta(self):
+        self.write_sources_index([self.input_entry()])
+        self.bind()
+        err = io.StringIO()
+        with redirect_stderr(err):
+            r = gen_cmd.run(gen_ctx(self.root))
+        self.assertEqual(r["exitCode"], 0)
+        self.assertNotIn("warnings", r["data"], "干净会话 JSON 无 warnings 键")
+        self.assertNotIn("资产/plan 可能过期", err.getvalue())
+        # 无 assets-meta（fresh 会话）→ 不比较、不提示
+        with tempfile.TemporaryDirectory() as d:
+            root = Path(d)
+            force_pytest(root)
+            make_project(root, self.plan, self.facts)
+            (root / ".aat" / "sources").mkdir(parents=True)
+            (root / ".aat" / "sources" / "index.json").write_text(json.dumps({
+                "schemaVersion": 1, "inputs": [self.input_entry(sha="changed")]}), encoding="utf-8")
+            r = gen_cmd.run(gen_ctx(root))
+            self.assertEqual(r["exitCode"], 0)
+            self.assertNotIn("warnings", r["data"])
+
+    def test_gen_source_warning_skips_missing_or_bad_index(self):
+        self.write_sources_index([self.input_entry()])
+        self.bind()
+        idx = self.root / ".aat" / "sources" / "index.json"
+        idx.unlink()
+        err = io.StringIO()
+        with redirect_stderr(err):
+            r = gen_cmd.run(gen_ctx(self.root))
+        self.assertEqual(r["exitCode"], 0, "meta.sources 非空但 index 缺失 → 静默、照常 gen")
+        self.assertNotIn("warnings", r["data"])
+        self.assertNotIn("资产/plan 可能过期", err.getvalue())
+        for raw in ("{bad", json.dumps({"schemaVersion": 1, "inputs": "nope"})):
+            with self.subTest(raw=raw):
+                idx.write_text(raw, encoding="utf-8")
+                err = io.StringIO()
+                with redirect_stderr(err):
+                    r = gen_cmd.run(gen_ctx(self.root))
+                self.assertEqual(r["exitCode"], 0)
+                self.assertNotIn("warnings", r["data"])
+                self.assertNotIn("资产/plan 可能过期", err.getvalue())
+
+    def test_gen_source_warning_dry_run(self):
+        self.write_sources_index([self.input_entry()])
+        self.bind()
+        self.write_sources_index([self.input_entry(sha="def456")])
+        ctx = gen_ctx(self.root)
+        ctx["flags"] = {"dry-run": True}
+        err = io.StringIO()
+        with redirect_stderr(err):
+            r = gen_cmd.run(ctx)
+        self.assertEqual(r["exitCode"], 0)
+        self.assertTrue(r["data"]["dryRun"])
+        self.assertEqual(r["data"]["warnings"][0]["code"], "sources-stale")
+        self.assertIn("资产/plan 可能过期", err.getvalue())
+        self.assertFalse((self.root / "tests").exists(), "dry-run 不写盘")
+        self.assertFalse((self.root / ".aat/gen.json").exists())
+
+    def test_gen_source_warning_with_missing_excel_file_is_quiet(self):
+        # 源 Excel 不在本机（资产导入/换机器），但 index 与 meta.sources 同值 → 不读文件、不误报
+        self.write_sources_index([self.input_entry(path="cases/不存在的源.xlsx")])
+        self.assertFalse((self.root / "cases" / "不存在的源.xlsx").exists())
+        self.bind()
+        err = io.StringIO()
+        with redirect_stderr(err):
+            r = gen_cmd.run(gen_ctx(self.root))
+        self.assertEqual(r["exitCode"], 0)
+        self.assertNotIn("warnings", r["data"])
+        self.assertNotIn("资产/plan 可能过期", err.getvalue())
+
+    def test_existing_asset_error_takes_precedence_over_source_warning(self):
+        self.write_sources_index([self.input_entry()])
+        self.bind()
+        self.write_sources_index([self.input_entry(sha="def456")])
+        facts_path = self.root / ".aat/facts/index.json"
+        facts_doc = json.loads(facts_path.read_text(encoding="utf-8"))
+        first = facts_doc[0] if isinstance(facts_doc, list) else facts_doc
+        first["anchors"][0]["locator"] = "getByRole('button', { name: '改了' })"
+        facts_path.write_text(json.dumps(facts_doc, ensure_ascii=False), encoding="utf-8")
+        err = io.StringIO()
+        with redirect_stderr(err):
+            with self.assertRaises(AatError) as caught:
+                gen_cmd.run(gen_ctx(self.root))
+        self.assertEqual(caught.exception.code, "content.asset-anchor-mismatch")
+        self.assertNotIn("资产/plan 可能过期", err.getvalue(), "先抛错时不走到 warning")
+
+
+def run_main(argv):
+    out, err = io.StringIO(), io.StringIO()
+    with redirect_stdout(out), redirect_stderr(err):
+        rc = main(argv)
+    return rc, out.getvalue(), err.getvalue()
+
+
+class GenAnchorStaleTest(unittest.TestCase):
+    """#168 A：gen 的 content.anchor-stale（写生成物前拦；--dry-run 同样）。"""
+
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.root = Path(self.tmp.name)
+        force_pytest(self.root)
+        make_project(self.root, PLAN, FACTS)
+        self.write_lock()
+
+    def tearDown(self):
+        self.tmp.cleanup()
+
+    def write_lock(self, plan=None, facts=None):
+        from aatpy.core.plan import anchor_snapshot
+        plan = plan if plan is not None else PLAN
+        facts = facts if facts is not None else FACTS
+        snap = anchor_snapshot(plan, facts)
+        doc = {"schemaVersion": 1, "hash": plan_hash(plan), "cases": len(plan["cases"]),
+               "lockedAt": "2026-12-17T12:00:00+08:00"}
+        if snap:
+            doc.update(snap)
+        (self.root / ".aat/plan.lock.json").write_text(json.dumps(doc, ensure_ascii=False),
+                                                       encoding="utf-8")
+
+    def change_facts(self, locator="getByRole('button', { name: '改了' })"):
+        facts = json.loads(json.dumps(FACTS))
+        facts[0]["anchors"][0]["locator"] = locator
+        (self.root / ".aat/facts/index.json").write_text(
+            json.dumps(facts, ensure_ascii=False), encoding="utf-8")
+
+    def test_gen_anchor_stale_blocks_before_writes(self):
+        self.change_facts()
+        with self.assertRaises(AatError) as caught:
+            gen_cmd.run(gen_ctx(self.root))
+        e = caught.exception
+        self.assertEqual(e.code, "content.anchor-stale")
+        self.assertEqual(e.exit_code, 1)
+        self.assertIn("锁定 sha256:", e.message)
+        self.assertIn("当前 sha256:", e.message)
+        self.assertIn("2 个被引用锚点", e.message)
+        self.assertIn("plan lock", e.fix)
+        self.assertIn("不写生成物", e.fix)
+        self.assertFalse((self.root / "tests").exists(), "stale 不得写生成物")
+        self.assertFalse((self.root / ".aat/gen.json").exists(), "stale 不得写 gen.json")
+
+    def test_gen_anchor_stale_dry_run_also_blocks(self):
+        self.change_facts()
+        ctx = gen_ctx(self.root)
+        ctx["flags"] = {"dry-run": True}
+        with self.assertRaises(AatError) as caught:
+            gen_cmd.run(ctx)
+        self.assertEqual(caught.exception.code, "content.anchor-stale")
+        self.assertFalse((self.root / "tests").exists())
+        self.assertFalse((self.root / ".aat/gen.json").exists())
+
+    def test_gen_plan_changed_takes_precedence_over_anchor_stale(self):
+        plan = json.loads(json.dumps(PLAN))
+        plan["feature"] = "改了 plan 没 lock"
+        (self.root / "plan.json").write_text(json.dumps(plan, ensure_ascii=False), encoding="utf-8")
+        self.change_facts()
+        with self.assertRaises(AatError) as caught:
+            gen_cmd.run(gen_ctx(self.root))
+        self.assertEqual(caught.exception.code, "content.plan-changed")
+
+    def test_gen_old_lock_without_anchor_fields_still_generates(self):
+        # 用一份 lint 干净的 plan，便于走真正的 plan lock 重新绑定
+        clean = json.loads(json.dumps(PLAN))
+        clean["notCovered"] = [{"what": "search paging boundary validation permission flow",
+                                "reason": "本轮不测"}]
+        clean["cases"][0]["category"] = "render"
+        (self.root / "plan.json").write_text(json.dumps(clean, ensure_ascii=False), encoding="utf-8")
+        # 旧 lock 只有 hash（无 anchorDigest/anchorCount）→ 改 locator 仍是旧行为
+        (self.root / ".aat/plan.lock.json").write_text(
+            json.dumps({"schemaVersion": 1, "hash": plan_hash(clean)}), encoding="utf-8")
+        self.change_facts()
+        r = gen_cmd.run(gen_ctx(self.root))
+        self.assertEqual(r["exitCode"], 0, "旧 lock 无锚点字段 → 跳过 stale 检查")
+        self.assertTrue((self.root / "tests").is_dir())
+        # 重新 plan lock（绑定当前 facts）后再改 locator → 才拦
+        (self.root / ".aat/decisions").mkdir(parents=True, exist_ok=True)
+        (self.root / ".aat/decisions/scope-x.json").write_text(
+            json.dumps({"kind": "scope", "decisionId": "scope-x",
+                        "payload": {"url": "http://x/"}, "rationale": "r"}), encoding="utf-8")
+        from aatpy.cli.commands import plan as plan_cmd
+        locked = plan_cmd.run({"root": self.root, "sub": "lock", "flags": {}, "positional": []})
+        self.assertTrue(locked["data"].get("locked"), locked)
+        doc = json.loads((self.root / ".aat/plan.lock.json").read_text(encoding="utf-8"))
+        self.assertIn("anchorDigest", doc)
+        self.change_facts("getByRole('button', { name: '又改了' })")
+        shutil.rmtree(self.root / "tests")
+        with self.assertRaises(AatError) as caught:
+            gen_cmd.run(gen_ctx(self.root))
+        self.assertEqual(caught.exception.code, "content.anchor-stale")
+        self.assertFalse((self.root / "tests").exists())
+
+    def test_gen_anchor_stale_cli_error_json(self):
+        self.change_facts()
+        rc, out, err = run_main(["gen", "--cwd", str(self.root), "--json"])
+        self.assertEqual(rc, 1, err)
+        payload = json.loads(out)
+        self.assertEqual(payload["error"]["code"], "content.anchor-stale")
+        self.assertEqual(payload["exitCode"], 1)
+        self.assertIn("content.anchor-stale", err)
+        self.assertFalse((self.root / "tests").exists())
+
+    def test_gen_anchor_stale_blocks_in_node_runner_mode(self):
+        """可选：Node 执行器模式同样在写生成物前被 content.anchor-stale 拦（命令级共用检查）。"""
+        with tempfile.TemporaryDirectory() as d:
+            root = Path(d)
+            make_project(root, PLAN, FACTS)          # 默认 runner.kind = playwright-node
+            from aatpy.core.plan import anchor_snapshot
+            snap = anchor_snapshot(PLAN, FACTS)
+            lock = {"schemaVersion": 1, "hash": plan_hash(PLAN), "cases": 1,
+                    "lockedAt": "2026-12-17T12:00:00+08:00", **snap}
+            (root / ".aat/plan.lock.json").write_text(json.dumps(lock), encoding="utf-8")
+            facts = json.loads(json.dumps(FACTS))
+            facts[0]["anchors"][0]["locator"] = "getByRole('button', { name: '改了' })"
+            (root / ".aat/facts/index.json").write_text(
+                json.dumps(facts, ensure_ascii=False), encoding="utf-8")
+            with self.assertRaises(AatError) as caught:
+                gen_cmd.run(gen_ctx(root))
+            self.assertEqual(caught.exception.code, "content.anchor-stale")
+            self.assertFalse((root / "tests").exists())
+            self.assertFalse((root / ".aat/gen.json").exists())
+
+    def test_gen_anchor_stale_lists_locked_and_current_prefix(self):
+        from aatpy.core.plan import _short_digest
+        old = json.loads((self.root / ".aat/plan.lock.json").read_text(encoding="utf-8"))["anchorDigest"]
+        self.change_facts()
+        with self.assertRaises(AatError) as caught:
+            gen_cmd.run(gen_ctx(self.root))
+        msg = caught.exception.message
+        self.assertIn("锁定 " + _short_digest(old), msg)
+        self.assertRegex(msg, r"当前 sha256:[0-9a-f]{12}…")
+        self.assertIn("2 个被引用锚点", msg)
+
+
+class FactsAnchorDigestExportTest(unittest.TestCase):
+    """#168 B：facts.anchorDigest 与 _meta.pages[].anchorDigest 同算法；export 按 anchors 现算、不信任存储值。"""
+
+    def test_recon_facts_anchor_digest_matches_asset_page_digest(self):
+        from aatpy.core.anchors import anchor_digest
+        from aatpy.core.assets import export_asset
+        with tempfile.TemporaryDirectory() as d:
+            root = Path(d)
+            force_pytest(root)
+            facts = [{"schemaVersion": 1, "page": "index", "url": "http://x/index.html",
+                      "anchors": json.loads(json.dumps(FACTS[0]["anchors"])),
+                      "collectedAt": "2026-12-17T09:30:12+08:00",
+                      "anchorDigest": anchor_digest(FACTS[0]["anchors"])}]
+            make_project(root, PLAN, facts)
+            # export 的 facts 校验要求每页一个对象（make_project 写的是批量 list）
+            (root / ".aat/facts/index.json").write_text(
+                json.dumps(facts[0], ensure_ascii=False), encoding="utf-8")
+            (root / ".aat/decisions").mkdir(parents=True, exist_ok=True)
+            (root / ".aat/decisions/scope-x.json").write_text(json.dumps({
+                "kind": "scope", "decisionId": "scope-x",
+                "payload": {"url": "http://x/"}, "rationale": "r"}), encoding="utf-8")
+            (root / ".aat/plan.lock.json").write_text(json.dumps({
+                "schemaVersion": 1, "hash": plan_hash(PLAN), "cases": 1,
+                "lockedAt": "2026-12-17T12:00:00+08:00"}), encoding="utf-8")
+            export_asset(root, "one.assets")
+            meta = json.loads((root / "one.assets" / "_meta.json").read_text(encoding="utf-8"))
+            self.assertEqual(meta["pages"][0]["anchorDigest"], facts[0]["anchorDigest"],
+                             "_meta.pages[].anchorDigest == facts.anchorDigest")
+            # 改 anchors 的 locator 但不更新存储的 anchorDigest → export 按 anchors 现算（不信任存储值）
+            facts[0]["anchors"][0]["locator"] = "getByRole('button', { name: '改了' })"
+            (root / ".aat/facts/index.json").write_text(
+                json.dumps(facts[0], ensure_ascii=False), encoding="utf-8")
+            export_asset(root, "two.assets")
+            meta2 = json.loads((root / "two.assets" / "_meta.json").read_text(encoding="utf-8"))
+            expected = anchor_digest(facts[0]["anchors"])
+            self.assertNotEqual(expected, facts[0]["anchorDigest"], "存储值保持旧摘要")
+            self.assertEqual(meta2["pages"][0]["anchorDigest"], expected,
+                             "export 按 anchors 现算，不读 facts.anchorDigest")
+            self.assertNotEqual(meta2["pages"][0]["anchorDigest"], facts[0]["anchorDigest"])
 
 
 if __name__ == "__main__":

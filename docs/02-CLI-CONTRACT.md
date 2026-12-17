@@ -222,6 +222,7 @@ aatpy ingest --source <目录|单个文件> [--probe] [--sheet <名>] [--out .aa
 - 未识别列（如「通过标准」「二级菜单（功能名）」）的值会保真进 `cases[].unmappedValues`（每行只收非空单元格）；`sheets[].unmapped` 仍是列名列表
 - 部分 sheet 失败只记 `warnings`，仍 exit 0；`.xls`/`.doc`（97-2003 二进制）不解析，记入 `skipped`，exit 0
 - **一条用例都没解析出来 → `content.no-cases`（exit 1）并给三步 `fix`**。注意：这时三份 JSON 已经写出来了（`cases.json` 里 0 条），别把空清单当成"导进来了"
+- **Excel 已变更提示（v0.9.15 / #168，C1，非阻断）**：非 `--probe` 的 `ingest` 在覆盖旧 `.aat/sources/index.json` **之前**，把旧 `inputs[].sha256` 与按 `inputs[].path` 解析出的当前磁盘文件比对（相对路径按项目根解析，允许 `..`；缺文件/是目录/读不了 → 静默跳过；不按 mtime 判、不修改 index）。不一致 → 先打 stderr `warning: Excel 已变更，请重新 ingest：<path1>、<path2>（.aat/sources/index.json 记录的 sha256 与当前文件不一致；本次 ingest 会按最新文件刷新 .aat/sources）`；本次成功后 `data` additive `staleInputs: [path,…]`（**仅非空时出现**；解析 `warnings` 与 `index.json` 形状不变）；render 追加 `过期提示：Excel 已变更（…）；本次 ingest 已按最新文件刷新 .aat/sources`。exit code / 错误码不变（**永不阻断**）；`--probe` 不检测、不提示、不落盘；成功后新 index 即当前 sha → 再跑不再提示。`staleInputs` 只在成功 data 里（`content.no-cases` 等错误 JSON 不含）
 
 ```json
 {"probe": false, "outDir": ".aat/sources",
@@ -245,12 +246,17 @@ aatpy plan lock  [--json]     # 校验 + 冻结 sha256 → .aat/plan.lock.json
 - `draft`：机械映射（标题/优先级/分类/来源）+ **从 expected / 未识别列抽断言草案**（v0.9.11 R2：`url`←预期URL(hash)、`minRows`←「至少 N 条数据行」、`contains`←功能名/引号文案、`notContains`←错误文案/「不出现「X」」；等待型 `minRows` 排最前）；**不猜锚点**；每条带 `draft: true`（仍要人确认/补锚点/补 steps）
 - `fill`：用 `aatpy/core/match.py` 把步骤绑到锚点，补不上的写进 `.aat/questions/questions.json`，能画图的再画 `.aat/questions/<CASE>-NN.png`；产物是 `plan.json`（带 `draft` 标记的条目不能 lock）。画不出标注图**不阻断**，但 stderr 会有一行 `warning: N 个问题没画出标注图（原因）`
 - `lint`：输出 `{"violations": [{"rule","caseId","message","fixHint"}], "cases": n}`，有违规 exit 1；规则见 [`docs/01-WORKFLOW.md`](01-WORKFLOW.md) 阶段 4 与 [`docs/03-DATA-MODEL.md`](03-DATA-MODEL.md)
+- **`anchor.stale`（v0.9.15 / #168，A）**：`plan lint` 额外宽容读 `.aat/plan.lock.json`（缺/坏 → 当没有）：lock 之后**被引用锚点**（`steps[].anchorId` + `assert(s).anchorId`，去重）的 `{id: locator}` 摘要变了且每个被引用锚点都仍解析得到 → 追加 plan 级违规 `anchor.stale`（`caseId:null`，消息带「锁定/当前」摘要短前缀与数量、**不回显 locator 值**；fixHint 提 `plan lock`）。优先级/跳过：`anchor.unknown` 优先（有缺失锚点不报 stale）；`lock.hash != plan_hash(plan)` 不判 stale（plan 改过由 `gen` 的 `content.plan-changed` 负责）；旧 lock 无 `anchorDigest`/`anchorCount` 或字段畸形（digest 非 `sha256:<64hex>` / count 非 int）→ 跳过；未引用锚点 locator 变化不报；旧 facts 无 `collectedAt`/`anchorDigest` 照常按 `anchors` 现算；不读 `facts.anchorDigest` 存储值；`lock` 不传 lock → 永不被这条卡死
+- `lock`：**写 `anchorDigest` + `anchorCount`（v0.9.15 / #168，A）**——被引用锚点去重后按当前 facts 解析 `locator`，`{id: locator}` 规范 JSON（`sort_keys=True,separators=(",",":"),ensure_ascii=False`）sha256 即 `anchorDigest`（与 `_meta.pages[].anchorDigest` / `facts.anchorDigest` 同一 `anchor_digest` 函数），`anchorCount`=去重后的被引用锚点数。仅当 plan 引用了 ≥1 个锚点**且**每个被引用锚点在当前 facts 都能解析到非空 `locator` 才写两字段；否则两字段都不写（无锚点 plan / facts 为空 → 与旧 lock 同形）。`hash` 仍只算 plan（**语义不变**，同一 plan 新旧版同值）；`cases`/`lockedAt`/`schemaVersion` 不变。有快照时 `--json` data 追加 `anchorDigest`/`anchorCount`、文本追加 `  锚点摘要：{anchorDigest}（{anchorCount} 个被引用锚点）`；无快照时输出与旧版逐字相同。**`plan lock` 不传 lock → `anchor.stale` 永不阻断重新 lock**（刷新摘要；其它 lint 违规照旧阻断）
 - `lock`：**先要求一条 `scope` 决策**（否则 `content.scope-missing`）；通过后写 `.aat/plan.lock.json`
 
 ```json
 {"locked": true, "hash": "sha256:3fa8da4d…", "cases": 1, "path": ".aat/plan.lock.json",
- "schemaVersion": 1, "lockedAt": "2026-12-14T11:19:12+08:00"}
+ "schemaVersion": 1, "lockedAt": "2026-12-14T11:19:12+08:00",
+ "anchorDigest": "sha256:…", "anchorCount": 2}
 ```
+
+> `anchorDigest` / `anchorCount` 仅当有可解析的被引用锚点时出现（additive）；`hash` 仍只算 plan，plan 未变时与旧版同值。旧 lock 无两字段 → lint/gen 跳过 stale 检查（旧行为）。
 
 错误码：`content.plan-missing`、`content.plan-bad-json`、`env.schema-too-new`（plan 的 `schemaVersion` 比工具新）、`content.draft-missing`、`content.sources-missing`、`content.scope-missing`、`usage.unknown-subcommand`（exit 2）。
 
@@ -277,7 +283,9 @@ aatpy gen [--dry-run] [--force] [--json]
 - `contains` / `notContains` 无锚点（正文包含/不包含）；`custom` 按 `language` 分流：`python`（默认）只由 Python 渲染器生成，`js` 只由 Node 渲染器生成
 - 跳过规则：内容一致 → 跳过；内容不同且不是上次 `gen` 写的（`sha256` 对不上）→ 跳过并提示加 `--force`
 
-错误码：`content.plan-missing`、`content.plan-bad-json`、`env.schema-too-new`、`content.facts-missing`、`content.plan-changed`（plan 改了没重新 lock）、`content.assert-unsupported`（`api`/`poll`、缺锚点、`custom` 缺 `snippet`、`custom` 语言与执行器不匹配）。
+- **`content.anchor-stale`（v0.9.15 / #168，A）**：`gen` 在 `assert_lock_matches` 通过后按 `anchor_stale(plan, facts, lock)` 现算被引用锚点摘要；与 `plan.lock.anchorDigest` 不一致 → `content.anchor-stale`（exit 1；message 带「锁定/当前」短前缀与 `N 个被引用锚点`；fix 提 `plan lint` / `plan lock` / 「不写生成物」）。检查顺序固定：`check_gen_asset_meta`（`content.asset-anchor-mismatch`/`content.asset-invalid`）→ `facts-missing` → `assert_lock_matches`（`content.plan-changed`）→ **`anchor-stale`** → 构建/写生成物。该 raise 发生在 `plan_files` / `write_files` / `.aat/gen.json` 之前 → **不写任何生成物、不写 gen.json、不留半成品**；`--dry-run` 同样 raise（校验先于差异计算）；不自动重绑/不自动重 lock、无 `--force` 绕过；旧 lock 无锚点字段 → 跳过（旧行为）；`anchor.unknown` 只在 `plan lint`（gen 不跑 lint）。
+- **`sources-stale` 警告（v0.9.15 / #168，C2，非阻断）**：在全部阻塞检查（`check_gen_asset_meta` → `facts-missing` → `plan-changed` → `anchor-stale`）之后、返回前，若 `.aat/assets-meta.json` 存在，比较当前 `.aat/sources/index.json inputs[]` 与 `meta.sources` 的 `{path: sha256}`：不一致（改 sha / 增删 path）→ stderr `warning: 资产/plan 可能过期：源 Excel 已变更（.aat/sources/index.json 与 .aat/assets-meta.json 的 sources 不一致）：<paths>；请重新导出资产 aatpy assets export --to <新目录>.assets`；`data` additive `warnings: [{code:"sources-stale", paths:[升序], message:…}]`（**仅非空时出现**，干净会话无 `warnings` 键）；render 末尾追加 `警告：{message}（{paths}）`。**非阻断**：exit 0、照常生成；`--dry-run` 同样提示；无 `.aat/assets-meta.json`（fresh 会话）不比较；meta 坏/无 sources、index 缺/坏/`inputs` 非 list → 静默 `[]`（不新增错误）；**不读磁盘上的 Excel 文件**（换机器/资产导入 → 不误报）；既有资产/plan 错误先抛（抛错时不走到 warning）。
+错误码：`content.plan-missing`、`content.plan-bad-json`、`env.schema-too-new`、`content.facts-missing`、`content.plan-changed`（plan 改了没重新 lock）、`content.anchor-stale`（facts 被引用锚点摘要与 `plan.lock.anchorDigest` 不一致；写生成物前拦、不自动重绑/不自动重 lock）、`content.assert-unsupported`（`api`/`poll`、缺锚点、`custom` 缺 `snippet`、`custom` 语言与执行器不匹配）。
 
 ## verify
 
@@ -573,7 +581,8 @@ aatpy assets verify --from <dir> [--json]
 - **lock**：导出要求 `.aat/plan.lock.json` 存在且 `schemaVersion==1`/`hash`/`cases`/`lockedAt` 合法、`lock.hash==plan_hash(plan)`、`lock.cases==len(plan.cases)`，且存在 `kind=scope` 决策（无 lock/不符 → `content.asset-lock-mismatch`；无 scope → `content.scope-missing`）；lock **原样带入**、保留 `lockedAt`、不重算/不自动 lock；`_meta.lock={hash,lockedAt,cases}`、`_meta.planHash=lock.hash`；资产侧缺/不符/scope 缺失 → `content.asset-lock-mismatch`（缺 scope 也映射本条）；导入后 `gen.assert_lock_matches` 通过；三次 `session new --from-assets` 的 plan/lock 字节、lockedAt、assetDigest 相同。
 - **目标/原子性**：`--to`/`--from`/`--into`/`--from-assets` 相对项目根解析（绝对允许）；`export --to` 必须不存在或空目录；非空 → `content.asset-target-not-empty`；文件/符号链接/root/root 内 `.aat` 或 `test-report`/包含 root → `content.asset-target-invalid`；先完整校验/构建再在目标同父临时目录落盘后 rename，失败清理临时/不产生半成品，不覆盖/不删除；`import` 目标默认 root；`--into` 必须不存在/空目录；root 特例：仅允许已有 `.aat/logs`（保留 logs、不删/不改其他文件），其他内容 → `content.asset-target-not-empty`；非目录/符号链接/与资产重叠 → `content.asset-target-invalid`；不写 session.json/scaffold/tests（**`assets import` 只落资产；完整可跑会话请用 `session new --from-assets`**；`--no-from-assets` 的 pytest 栈项目若缺 `pytest.ini`/`conftest.py`/`support`，跑 pytest 证据安装可能不完整，见 O4 边界）；失败不留资产文件；重复导入拒绝。`verify` 只读（除命令日志）。**路径口径（B3 明确）**：`assets` 的 `assetDir`/`into`/`files`/`pages`/`sources`/`lock`/README/`_meta`/`.aat/assets-meta.json`/资产错误，以及 `session --from-assets` 的 `assetInfo`/`session.assetSource`/错误文本只用相对 POSIX 路径或基名（root 外输入用基名）；**例外（既有 `session new` 兼容字段）**：`session new --from-assets` 成功 JSON 的 `path`/`sessionsRoot` 仍为绝对路径（`relativePath` 为既有 `_rel` 结果，跨盘符/符号链接根可能退化为绝对）；`command.start.argv` 的 `--cwd` 值与 `cwd` 字段是既有全局审计行为。`assets --to/--from/--into` 与 `session --from-assets`/`--dir` 在 `command.start.argv` 打码为 `***`。
 - **`export --json`**：`{assetDir, assetDigest, digestAlgorithm, files, pages, sources, lock, warnings}`；文本 `资产已导出：<assetDir>` + digest/文件/页/来源/锁/警告摘要；退出 0/1/2。
-- **`verify --json`**：`{ok:true, assetDir, assetDigest, digestAlgorithm, files, pages, sources, lock, warnings}`；文本 `资产校验通过：<assetDir>（digest …；N 文件 / P 页 / S 来源）`；失败 `content.asset-*`；退出 0/1/2。
+- **`verify --json`**：`{ok:true, assetDir, assetDigest, digestAlgorithm, files, pages, sources, lock, warnings, freshness:"not-checked"}`；文本第 1 行 `资产校验通过：<assetDir>（digest …；N 文件 / P 页 / S 来源）` 逐字保留，其后加 `说明：仅自洽校验——校验资产包内 digest / 锚点摘要 / lock / sources 记录彼此一致；不对比线上页面、不读取源 Excel、不检测过期（freshness: not-checked）。`；失败 `content.asset-*`；退出 0/1/2。**`freshness` 只在 verify；export/import 的 data 不加**（v0.9.15 / #168，E）。
+- **verify 的边界（v0.9.15 / #168，E）**：`assets verify` **只做自洽校验**——只读资产目录本身；不访问线上页面、不读取源 Excel、不比较调用方项目 `.aat/sources/index.json`、不检测过期/系统是否更新；调用方项目 index 改了/删了、源 Excel 改/删了，verify 仍 `ok:true`（不误报）。README「边界与安全」同步写明自洽校验与 `freshness` 口径；`aatpy verify`（顶层）仍只查 `.aat/gen.json` 清单/禁用写法，不查 lock/锚点/新鲜度。
 - **`import --json`**：`{into, assetDigest, files, pages, sources, importedAt, lock, warnings}`；写资产内容 + `README.md` + `.aat/assets-meta.json`（`_meta` 副本 + `importedAt` + `assetDir` 相对/基名）；文本 `资产已导入：<into>（digest …；建议 aatpy gen / aatpy run）`；退出 0/1/2。
 - **`gen` 资产绑定**：有 `.aat/assets-meta.json` 时已有页失配/缺失拦；新页 fresh 允许；meta 坏 → `content.asset-invalid`；旧会话无 meta 不变。
 - **来源（`run` → results → report）**：见 [`docs/03-DATA-MODEL.md`](03-DATA-MODEL.md)；`results.provenance{mode,assetDigest,importedAt,freshReconPages}` additive；旧 results 无 provenance 不改写，旧报告输出逐字节不变。
@@ -761,6 +770,7 @@ aatpy status [--json]
 | `content.plan-missing` / `plan-bad-json` / `plan-changed` / `scope-missing` | 1 | `plan` / `gen` |
 | `content.sources-missing` / `draft-missing` | 1 | `plan draft` / `plan fill` |
 | `content.facts-missing` / `assert-unsupported` | 1 | `gen`（`assert-unsupported` 含 custom 语言不匹配、缺 snippet、缺锚点） |
+| `content.anchor-stale` | 1 | `gen`：facts 的被引用锚点 `{id: locator}` 摘要与 `plan.lock.anchorDigest` 不一致（lock 后重采/页面可能已变）；写生成物前拦、`--dry-run` 同样、不写 `tests/`/`.aat/gen.json`、不自动重绑/不自动重 lock |
 | `content.captcha-not-found` | 1 | `login` 找不到验证码元素 |
 | `content.not-generated` | 1 | `verify`（没有/空的/坏掉的 `.aat/gen.json`） |
 | `content.run-failed` | 1 | `run`（没跑成） |
@@ -801,4 +811,4 @@ aatpy status [--json]
 9. **页面文本与执行期原始证据边界（N7 已收窄：N7-A 已修 + N7-B 保留；Owner-Agent 已接受，不豁免 R10）**：**N7-A 已洗**新 run `results.json` 的 `cases[].shotIndex[].label`（`run` 写盘前）、`report` 的 `summary.md`/`report.html` 标签（旧 dirty results 也覆盖）、复制后的 `test-report/evidence/shots/index.jsonl` 标签（旧 run 再洗；**JSON 语法坏行/非对象行/`label` 非字符串或缺失行跳过（B2）**；合法行保留其余字段；当前 run 无源 index 时旧归档 index 不自动清理（O3））；N7-A 的 URL/已知凭据清洗遵循 old-main（完整/绝对 URL 与 fill/已知值整段；相对/嵌套 URL 片段按 N8 ①/③ residual）。**N7-B 仍保留原文**：页面正文、path 段、`raw/`、`test-results/`、`trace.zip`、PNG、源 `shots/index.jsonl`、旧 `results.json`/旧 `.aat`、Node 原始 events、plan/smoke 输入及生成 `tests/` 标签；`report` 只再洗复制 events（old-main URL 规则）、summary/HTML、labels/evidence index；不迁移旧 `.aat`；`.aat/` 与 `test-report/` 外发前自审
 10. **安全扫尾（N8；final fallback：①/③ 降级 accepted residual；②/④/⑤ 保留 accepted residual）**：**① residual（old-main）**：自由文本/相对 URL（`/path?token=...`、`?token=...`、`#/route?...`、`//u:p@host/...`、裸 `path?token=...`）不自动结构遮罩（`redact_text` 仅 `https?://`；`do` click/fill/press 仅 `"://"` 提取 `url_secrets`）；**③ residual（old-main）**：嵌套 `next=`/`redirect=` 内层 userinfo/token 不递归；嵌套 scheme-less/裸 userinfo、混合编码内层 path、顶层 percent-encoded userinfo、`goto alice:secret@host/...` username 部分保留（O7）。**R1–R10 old-main 恢复**：fill/结构 known 值整段 `***`、完整/绝对 URL known 整段、R7 host/phone、R1–R9 保持；**不宣称 ①/③ 已修/“任意 URL 形态”/“应洗面 0”**。② `<3` 短值不全局替换（完整 URL 敏感参数仍结构遮罩）；④ 旧 `.aat/logs`/旧 run 不迁移（读取/复制再脱敏）；⑤ `baseUrl` 运行期透传（输出/audit/report/doctor 脱敏保持）；详见 [`docs/06-ROADMAP.md`](06-ROADMAP.md) N8；N9 不重开
 
-> 最后核对：v0.9.14 · 2026-12-17 · 对应 aatpy 22 命令 / 871 测试
+> 最后核对：v0.9.15 · 2026-12-17 · 对应 aatpy 22 命令 / 908 测试

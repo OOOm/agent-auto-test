@@ -4201,5 +4201,140 @@ class OnlyTextFilterTest(FakeCliBase):
         self.assertIn("anchor.unknown", rules, "被过滤锚点的旧 plan 引用应报 anchor.unknown")
 
 
+class FactsFreshnessFieldsTest(FakeCliBase):
+    """#168 B：recon 各写入口产出的 facts 带 collectedAt + anchorDigest（同 anchor_digest 算法）。"""
+
+    def assert_collected_at(self, value):
+        from datetime import datetime
+        self.assertRegex(value, r"^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}[+-]\d{2}:\d{2}$")
+        self.assertIsNotNone(datetime.fromisoformat(value).tzinfo)
+
+    def test_recon_facts_have_collected_at_and_anchor_digest(self):
+        from aatpy.core.anchors import anchor_digest
+        self.patch_state(open=False, nodes=NODES)
+        rc, out, err = self.invoke("recon", "--url", "http://fake/#/home", "--name", "fresh", "--json")
+        self.assertEqual(rc, 0, err)
+        data = json.loads(out)
+        facts = self.read_json(self.root / ".aat/facts/fresh.json")
+        for doc in (data, facts):
+            self.assert_collected_at(doc["collectedAt"])
+            self.assertEqual(doc["anchorDigest"], anchor_digest(doc["anchors"]))
+            self.assertEqual(doc["anchorDigest"], anchor_digest(doc["anchors"]))
+        # 既有字段原样
+        for key in ("schemaVersion", "page", "url", "title", "screenshot", "driver", "runId",
+                    "browserSessionId", "browserSession", "anchors", "stats"):
+            self.assertIn(key, facts)
+        self.assertEqual(facts["runId"], self.last_run_id)
+        self.assertEqual(facts["stats"], {"nodes": 1, "anchors": 1})
+        self.assertEqual(facts["driver"], "cli")
+
+    def test_recon_no_log_still_writes_freshness_fields(self):
+        from aatpy.core.anchors import anchor_digest
+        self.patch_state(open=False, nodes=NODES)
+        rc, out, err = self.invoke("recon", "--url", "http://fake/#/home", "--name", "nolog",
+                                   "--json", "--no-log")
+        self.assertEqual(rc, 0, err)
+        facts = self.read_json(self.root / ".aat/facts/nolog.json")
+        self.assertIsNone(facts["runId"])
+        self.assert_collected_at(facts["collectedAt"])
+        self.assertEqual(facts["anchorDigest"], anchor_digest(facts["anchors"]))
+
+    def test_batch_recon_facts_have_collected_at_and_anchor_digest(self):
+        from aatpy.core.anchors import anchor_digest
+        (self.root / "pages.json").write_text(json.dumps([
+            {"name": "home", "url": "http://fake/#/home"},
+            {"url": "http://fake/#/order/list"},
+        ]), encoding="utf-8")
+        self.patch_state(open=False, nodes=FILTER_NODES)
+        rc, out, err = self.invoke("recon", "--from-pages", "pages.json", "--json")
+        self.assertEqual(rc, 0, err)
+        data = json.loads(out)
+        self.assertEqual(set(data), {"pages", "summary", "errors"})
+        for p in data["pages"]:
+            self.assertEqual(set(p), {"page", "url", "status", "path", "anchors", "stats"},
+                             "批量 pages[] 条目形状不变（不带新字段）")
+            facts = self.read_json(self.root / p["path"])
+            self.assert_collected_at(facts["collectedAt"])
+            self.assertEqual(facts["anchorDigest"], anchor_digest(facts["anchors"]))
+            self.assertEqual(len(facts["anchors"]), p["anchors"])
+
+    def test_pytest_recon_facts_have_collected_at_and_anchor_digest(self):
+        from aatpy.core.anchors import anchor_digest
+        self.write_json(self.root / ".aat" / "config.json",
+                        {"browser": {"driver": "pytest"}, "runner": {"kind": "pytest"}})
+        nodes = [{"tag": "button", "role": "button", "text": "查询", "visible": True,
+                  "rect": {"x": 1, "y": 2, "w": 3, "h": 4}}]
+
+        class Page:
+            def goto(self, *a, **k):
+                pass
+
+            def evaluate(self, script):
+                return nodes
+
+            def title(self):
+                return "演示页"
+
+            def screenshot(self, path, full_page=False):
+                Path(path).write_bytes(b"\x89PNG")
+
+        class Browser:
+            def new_page(self):
+                return Page()
+
+            def close(self):
+                pass
+
+        class Chromium:
+            def launch(self, **kwargs):
+                return Browser()
+
+        class Cm:
+            chromium = Chromium()
+
+            def __enter__(self):
+                return self
+
+            def __exit__(self, *args):
+                return False
+
+        pkg = types.ModuleType("playwright")
+        pkg.__path__ = []
+        sync_api = types.ModuleType("playwright.sync_api")
+        sync_api.sync_playwright = lambda: Cm()
+        pkg.sync_api = sync_api
+        with patch.dict(sys.modules, {"playwright": pkg, "playwright.sync_api": sync_api}):
+            rc, out, err = self.invoke("recon", "--url", "http://fake/#/list", "--name", "pyfresh", "--json")
+        self.assertEqual(rc, 0, err)
+        facts = self.read_json(self.root / ".aat/facts/pyfresh.json")
+        self.assertEqual(facts["driver"], "pytest")
+        self.assert_collected_at(facts["collectedAt"])
+        self.assertEqual(facts["anchorDigest"], anchor_digest(facts["anchors"]))
+        data = json.loads(out)
+        self.assertEqual(data["anchorDigest"], facts["anchorDigest"])
+        self.assertEqual(data["collectedAt"], facts["collectedAt"])
+
+    def test_filtered_facts_anchor_digest_uses_kept_anchors(self):
+        import hashlib
+        from aatpy.core.anchors import anchor_digest
+        self.patch_state(open=False, nodes=FILTER_NODES)
+        rc, out, err = self.invoke("recon", "--url", "http://fake/#/home", "--name", "fkeep",
+                                   "--only-text", "查询", "--json")
+        self.assertEqual(rc, 0, err)
+        facts = self.read_json(self.root / ".aat/facts/fkeep.json")
+        self.assertEqual([a["id"] for a in facts["anchors"]], ["anchor-fkeep-1"])
+        self.assertEqual(facts["anchorDigest"], anchor_digest(facts["anchors"]))
+        self.assertEqual(facts["stats"]["anchors"], 1)
+        # 0 锚点（filter-no-match）：仍写两字段；digest == anchor_digest([])
+        rc, out, err = self.invoke("recon", "--url", "http://fake/#/home", "--name", "fnone",
+                                   "--only-text", "不存在", "--json")
+        self.assertEqual(rc, 0, err)
+        facts = self.read_json(self.root / ".aat/facts/fnone.json")
+        self.assertEqual(facts["anchors"], [])
+        self.assertEqual(facts["anchorDigest"], anchor_digest([]))
+        self.assertEqual(facts["anchorDigest"], "sha256:" + hashlib.sha256(b"{}").hexdigest())
+        self.assert_collected_at(facts["collectedAt"])
+
+
 if __name__ == "__main__":
     unittest.main()

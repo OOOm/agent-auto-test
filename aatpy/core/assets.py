@@ -17,6 +17,7 @@ from datetime import datetime
 from pathlib import Path
 from urllib.parse import unquote, urlsplit
 
+from aatpy.core.anchors import anchor_digest
 from aatpy.core.config import DEFAULTS, load_config
 from aatpy.core.errors import AatError, content
 from aatpy.core.plan import PlanBadJson, PlanMissing, PlanSchemaTooNew, load_plan, plan_hash
@@ -432,16 +433,6 @@ def _validate_import_target(root: Path, raw_into, asset_dir: Path) -> tuple[Path
 # anchor digest / facts 校验
 # ---------------------------------------------------------------------------
 
-def _canon(obj) -> str:
-    return json.dumps(obj, ensure_ascii=False, sort_keys=True, separators=(",", ":"))
-
-
-def anchor_digest(anchors: list[dict]) -> str:
-    """每页锚点摘要：{id: locator} 的规范 JSON sha256（只取 id/locator，不含顺序/其它字段）。"""
-    mapping = {a["id"]: a["locator"] for a in anchors}
-    return "sha256:" + _sha256_bytes(_canon(mapping).encode("utf-8"))
-
-
 def validate_facts_doc(obj, page: str, rel: str) -> list[dict]:
     """校验 facts：schemaVersion=1 / page=stem / anchors 列表 / id+locator 非空且唯一。"""
     if not isinstance(obj, dict):
@@ -829,8 +820,13 @@ def _readme_text(meta: dict) -> str:
         "- 本资产包**不含**登录态（auth-state/login）、运行产物（runs/logs/explore/evidence/test-report）、截图 PNG、tests/support 或 node_modules。",
         "- 资产含内部信息（plan、scope 的 account/url/acceptance、sources 路径与锚点摘要等）；外发前请自行评估。",
         "- 使用 `session new --from-assets <dir>` 后仍需按既有流程 `aatpy login` 获取登录态（资产不携带凭据）；登录态与运行产物不会被导出。",
-        "- 锚点摘要只在导出/校验/生成时校验，失配要重新导出或重采后重新导出；工具不自动重绑、不自动重新 lock。",
-        "- 源 Excel/Word 不入包；如 `sources/index.json` 存在，仅绑定其 `inputs[].sha256`；来源过期检测延后。",
+        "- 锚点摘要只在导出/校验/生成时校验，失配要重新导出或重采后重新导出；工具不自动重绑、不自动重新 lock。"
+        "verify 只校验快照自洽，不代表锚点现在还对得上线上页面。",
+        "- 本工具只做**自洽校验**：`assets verify` 校验本包内容 / digest / 锚点摘要 / lock / sources 记录互相一致；"
+        "不访问线上页面、不读取源 Excel、不检测系统是否更新或资源是否过期（freshness: not-checked）。",
+        "- 源 Excel/Word 不入包；如 `sources/index.json` 存在，仅绑定其 `inputs[].sha256`（快照）。"
+        "源文件后来是否变更由 `aatpy ingest` / `aatpy gen` 的新鲜度提示发现（非阻断）；"
+        "`assets verify` 不读源文件、不判过期。",
         "- 截图引用（facts 的 `screenshot` 字段）保留，但 PNG 不在资产内。",
         "",
     ]
@@ -1130,7 +1126,7 @@ def verify_asset(root: Path, from_raw) -> dict:
     return {"ok": True, "assetDir": rec["assetDir"], "assetDigest": rec["meta"]["assetDigest"],
             "digestAlgorithm": rec["meta"]["digestAlgorithm"], "files": rec["files"],
             "pages": rec["pages"], "sources": rec["sources"], "lock": rec["meta"]["lock"],
-            "warnings": rec["warnings"]}
+            "warnings": rec["warnings"], "freshness": "not-checked"}
 
 
 # ---------------------------------------------------------------------------
@@ -1263,3 +1259,34 @@ def check_gen_asset_meta(root: Path, facts: list[dict]) -> None:
         cur = anchor_digest(anchors)
         if cur != p["anchorDigest"]:
             raise _bad_anchor(f"page={page}（_meta {_short(p['anchorDigest'])} / 当前 facts {_short(cur)}）", page)
+
+
+def stale_source_paths(root: Path) -> list[str]:
+    """gen 用：当前 .aat/sources/index.json inputs[] 与 .aat/assets-meta.json sources 的 {path: sha256} 比较；
+    不一致的 path 升序。无 assets-meta / 无 sources 列表 / index 缺或坏 → []（软检查，不阻断 gen，不读 Excel）。"""
+    root = Path(root)
+    meta_path = root / ".aat" / "assets-meta.json"
+    if not meta_path.is_file():
+        return []
+    try:
+        meta = json.loads(meta_path.read_text(encoding="utf-8"))
+    except (OSError, json.JSONDecodeError, UnicodeDecodeError):
+        return []
+    if not isinstance(meta, dict) or not isinstance(meta.get("sources"), list):
+        return []
+    old: dict[str, str] = {}
+    for s in meta["sources"]:
+        if isinstance(s, dict) and isinstance(s.get("path"), str) and isinstance(s.get("sha256"), str):
+            old[s["path"]] = s["sha256"]
+    index_path = root / ".aat" / "sources" / "index.json"
+    try:
+        idx = json.loads(index_path.read_text(encoding="utf-8"))
+    except (OSError, json.JSONDecodeError, UnicodeDecodeError):
+        return []
+    if not isinstance(idx, dict) or not isinstance(idx.get("inputs"), list):
+        return []
+    cur: dict[str, str] = {}
+    for item in idx["inputs"]:
+        if isinstance(item, dict) and isinstance(item.get("path"), str) and isinstance(item.get("sha256"), str):
+            cur[item["path"]] = item["sha256"]
+    return sorted(k for k in set(old) | set(cur) if old.get(k) != cur.get(k))

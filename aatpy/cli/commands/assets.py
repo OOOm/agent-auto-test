@@ -78,7 +78,9 @@ def run(ctx):
 def render(d):
     if d.get("ok") is True:
         lines = [f"资产校验通过：{d['assetDir']}（digest {d['assetDigest']}；"
-                 f"{len(d['files'])} 文件 / {len(d['pages'])} 页 / {len(d['sources'])} 来源）"]
+                 f"{len(d['files'])} 文件 / {len(d['pages'])} 页 / {len(d['sources'])} 来源）",
+                 "说明：仅自洽校验——校验资产包内 digest / 锚点摘要 / lock / sources 记录彼此一致；"
+                 "不对比线上页面、不读取源 Excel、不检测过期（freshness: not-checked）。"]
     elif "assetDir" in d and "into" not in d:
         lines = [f"资产已导出：{d['assetDir']}",
                  f"  digest：{d['assetDigest']}（{d['digestAlgorithm']}）",

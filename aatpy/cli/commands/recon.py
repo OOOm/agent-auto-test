@@ -15,11 +15,13 @@ import json
 import re
 import sys
 import time
+from datetime import datetime
 from pathlib import Path
 from urllib.parse import urljoin, urlsplit
 
-from aatpy.core.anchors import (COLLECT_JS, dedupe, filter_anchors, normalize_page_targets,
-                                page_name_from_url, page_slug, parse_only_text, to_anchor)
+from aatpy.core.anchors import (COLLECT_JS, anchor_digest, dedupe, filter_anchors,
+                                normalize_page_targets, page_name_from_url, page_slug,
+                                parse_only_text, to_anchor)
 from aatpy.core.audit import BrowserAudit
 from aatpy.core.browser_session import resolve_session
 from aatpy.core.config import load_config
@@ -535,6 +537,10 @@ def run(ctx):
 
 
 def _write_facts(root: Path, facts: dict) -> dict:
+    # #168 B：唯一写入口统一补 collectedAt（本地时区偏移、秒精度）+ anchorDigest（写入的 anchors 的摘要）
+    facts = {**facts,
+             "collectedAt": datetime.now().astimezone().isoformat(timespec="seconds"),
+             "anchorDigest": anchor_digest(facts.get("anchors") or [])}
     out = root / ".aat" / "facts" / f"{facts['page']}.json"
     out.parent.mkdir(parents=True, exist_ok=True)
     out.write_text(json.dumps(facts, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
