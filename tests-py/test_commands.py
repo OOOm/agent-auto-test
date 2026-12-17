@@ -738,6 +738,137 @@ class AssetsCliTest(unittest.TestCase):
         self.assertNotIn("aud.assets", json.dumps(start, ensure_ascii=False))
         self.assertNotIn(str(self.root / "aud.assets"), json.dumps(events, ensure_ascii=False))
 
+    # ---------------------------------------------------------- F2（#163）：source path 允许相对 ..
+
+    def _set_source_path(self, root, value):
+        idx = Path(root) / ".aat" / "sources" / "index.json"
+        doc = json.loads(idx.read_text(encoding="utf-8"))
+        doc["inputs"][0]["path"] = value
+        idx.write_text(json.dumps(doc, ensure_ascii=False) + "\n", encoding="utf-8")
+        return idx
+
+    def test_f2_dotdot_source_path_export_verify_import_round_trip(self):
+        dotdot = "../../辅助人管理查询冒烟-测试用例-13条.xlsx"
+        idx_path = self._set_source_path(self.root, dotdot)
+        rc, out, err = _asset_invoke(["assets", "export", "--to", "dotdot.assets", "--json", "--no-log"],
+                                     self.root)
+        self.assertEqual(rc, 0, err)
+        data = json.loads(out)
+        self.assertEqual(data["sources"][0]["path"], dotdot)
+        asset = self.root / "dotdot.assets"
+        meta = json.loads((asset / "_meta.json").read_text(encoding="utf-8"))
+        self.assertEqual(meta["sources"][0]["path"], dotdot)
+        self.assertEqual(meta["sources"], data["sources"], "meta.sources 与 index.inputs 绑定不变")
+        readme = (asset / "README.md").read_text(encoding="utf-8")
+        self.assertIn(dotdot, readme, "README 原样列出来源相对路径")
+        self.assertIn("abc123", readme)
+        self.assertNotIn(str(self.root), readme)
+        # verify：digest 与 export 一致；不改资产
+        before = {p.relative_to(asset).as_posix(): p.read_bytes()
+                  for p in asset.rglob("*") if p.is_file()}
+        rc, out, err = _asset_invoke(["assets", "verify", "--from", "dotdot.assets", "--json", "--no-log"],
+                                     self.root)
+        self.assertEqual(rc, 0, err)
+        vdata = json.loads(out)
+        self.assertTrue(vdata["ok"])
+        self.assertEqual(vdata["assetDigest"], data["assetDigest"])
+        self.assertEqual(vdata["sources"][0]["path"], dotdot)
+        after = {p.relative_to(asset).as_posix(): p.read_bytes()
+                 for p in asset.rglob("*") if p.is_file()}
+        self.assertEqual(before, after, "verify 只读")
+        # import：导入后 index 字节原样（含 ../../）
+        rc, out, err = _asset_invoke(["assets", "import", "--from", "dotdot.assets", "--into", "imported",
+                                      "--json", "--no-log"], self.root)
+        self.assertEqual(rc, 0, err)
+        imported_idx = self.root / "imported" / ".aat" / "sources" / "index.json"
+        self.assertEqual(imported_idx.read_bytes(), idx_path.read_bytes())
+        self.assertEqual(json.loads(imported_idx.read_text(encoding="utf-8"))["inputs"][0]["path"], dotdot)
+        # session new --from-assets：index 原样
+        rc, out, err = _asset_invoke(["session", "new", "--from-assets", "dotdot.assets",
+                                      "--name", "dotdot", "--json", "--no-log"], self.root)
+        self.assertEqual(rc, 0, err)
+        sess = Path(json.loads(out)["path"])
+        self.assertEqual((sess / ".aat/sources/index.json").read_bytes(), idx_path.read_bytes())
+        self.assertEqual(json.loads((sess / ".aat/sources/index.json").read_text(encoding="utf-8"))
+                         ["inputs"][0]["path"], dotdot)
+
+    def test_f2_dotdot_source_path_variants_allowed(self):
+        variants = ["../x.xlsx", "../../x.xlsx", "a/../b.xlsx", "..\\..\\x.xlsx"]
+        for i, variant in enumerate(variants):
+            with self.subTest(variant=variant):
+                root = make_asset_project(Path(self.tmp.name) / f"var-{i}")
+                self._set_source_path(root, variant)
+                target = f"var-{i}.assets"
+                rc, out, err = _asset_invoke(["assets", "export", "--to", target, "--json", "--no-log"],
+                                             root)
+                self.assertEqual(rc, 0, err)
+                self.assertEqual(json.loads(out)["sources"][0]["path"], variant)
+                rc, out, err = _asset_invoke(["assets", "verify", "--from", target, "--json", "--no-log"],
+                                             root)
+                self.assertEqual(rc, 0, err)
+
+    def test_f2_absolute_source_paths_still_rejected(self):
+        bad_paths = ["/etc/x.xlsx", "C:\\x.xlsx", "C:/x.xlsx", "\\\\server\\share\\x.xlsx"]
+        for i, bad in enumerate(bad_paths):
+            with self.subTest(path=bad):
+                root = make_asset_project(Path(self.tmp.name) / f"abs-{i}")
+                self._set_source_path(root, bad)
+                rc, out, err = _asset_invoke(["assets", "export", "--to", "out.assets", "--json", "--no-log"],
+                                             root)
+                self.assertEqual(rc, 1, err)
+                payload = json.loads(out)
+                self.assertEqual(payload["error"]["code"], "content.asset-invalid")
+                self.assertFalse((root / "out.assets").exists(), "拒绝不产生资产目录")
+                text = out + err
+                self.assertIn("inputs[0].path", text)
+                self.assertIn("相对路径", text)
+                for leaked in ("/etc", "C:", "server"):
+                    self.assertNotIn(leaked, text, f"错误文本不得回显绝对路径值：{bad!r}")
+
+    def test_f2_source_path_rule_shared_in_meta_and_index_verify(self):
+        from aatpy.core.assets import _compute_manifest, _source_path_allowed, _validate_meta
+        for ok in ("../../x.xlsx", "../x.xlsx", "a/../b.xlsx", "..\\..\\x.xlsx", "cases/订单.xlsx"):
+            self.assertTrue(_source_path_allowed(ok), ok)
+        for bad in ("/etc/x.xlsx", "C:\\x.xlsx", "C:/x.xlsx", "\\\\server\\share\\x.xlsx", "\\x.xlsx"):
+            self.assertFalse(_source_path_allowed(bad), bad)
+        rc, out, err = _asset_invoke(["assets", "export", "--to", "base.assets", "--json", "--no-log"],
+                                     self.root)
+        self.assertEqual(rc, 0, err)
+        asset = self.root / "base.assets"
+        meta = json.loads((asset / "_meta.json").read_text(encoding="utf-8"))
+        m_ok = json.loads(json.dumps(meta))
+        m_ok["sources"][0]["path"] = "../../x.xlsx"
+        self.assertEqual(_validate_meta(m_ok)["sources"][0]["path"], "../../x.xlsx")
+        for bad in ("/abs/x.xlsx", "C:/x.xlsx"):
+            m_bad = json.loads(json.dumps(meta))
+            m_bad["sources"][0]["path"] = bad
+            with self.assertRaises(Exception) as caught:
+                _validate_meta(m_bad)
+            self.assertEqual(caught.exception.code, "content.asset-invalid")
+        # verify 路径（inspect_asset 的 index.inputs[].path 校验）用同一 helper：
+        # 把 index 改成绝对路径并重算 digest/meta，仍然要拒（否则 export 过但 verify 挂）
+        idx_path = asset / ".aat" / "sources" / "index.json"
+        doc = json.loads(idx_path.read_text(encoding="utf-8"))
+        doc["inputs"][0]["path"] = "/abs/x.xlsx"
+        idx_path.write_text(json.dumps(doc, ensure_ascii=False) + "\n", encoding="utf-8")
+        meta_path = asset / "_meta.json"
+        meta = json.loads(meta_path.read_text(encoding="utf-8"))
+        content = {e["path"]: (asset / e["path"]).read_bytes() for e in meta["files"]}
+        entries, digest = _compute_manifest(content)
+        old = meta["assetDigest"]
+        meta["files"], meta["assetDigest"] = entries, digest
+        meta_path.write_text(json.dumps(meta, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
+        readme = (asset / "README.md").read_text(encoding="utf-8").replace(old, digest)
+        (asset / "README.md").write_text(readme, encoding="utf-8")
+        rc, out, err = _asset_invoke(["assets", "verify", "--from", "base.assets", "--json", "--no-log"],
+                                     self.root)
+        self.assertEqual(rc, 1, err)
+        payload = json.loads(out)
+        self.assertEqual(payload["error"]["code"], "content.asset-invalid")
+        self.assertIn("inputs[0].path", payload["error"]["message"])
+        self.assertIn("相对路径", payload["error"]["message"])
+        self.assertNotIn("/abs", out + err)
+
 
 
 
@@ -1142,3 +1273,44 @@ class SelfInstallTest(unittest.TestCase):
                                    env=env, capture_output=True, text=True,
                                    encoding="utf-8", errors="replace", timeout=120)
             self.assertEqual(check.returncode, 0, check.stderr[-300:])
+
+
+class ProfileCliTest(unittest.TestCase):
+    """F3（#163）：--profile CLI 层（session new / init）与参数白名单。"""
+
+    def test_cli_profile_valid_and_invalid(self):
+        from aatpy.cli import args
+        self.assertIn("profile", args.COMMAND_FLAGS["init"])
+        self.assertIn("profile", args.COMMAND_FLAGS["session"])
+        self.assertNotIn("profile", args.BOOL)
+        self.assertIn("profile", args.allowed_flags("init"))
+        self.assertIn("profile", args.allowed_flags("session"))
+        with tempfile.TemporaryDirectory() as d:
+            r = run_cli(["session", "new", "--name", "x", "--profile", "batch-smoke"], d)
+            self.assertEqual(r.returncode, 0, r.stderr)
+            sessions = list((Path(d) / "sessions").iterdir())
+            self.assertEqual(len(sessions), 1)
+            cfg = json.loads((sessions[0] / ".aat/config.json").read_text(encoding="utf-8"))
+            self.assertEqual(cfg["runner"]["options"], {"tracing": "off", "workers": 1})
+            r = run_cli(["init", "--dir", "x", "--profile", "batch-smoke"], d)
+            self.assertEqual(r.returncode, 0, r.stderr)
+            cfg2 = json.loads((Path(d) / "x/.aat/config.json").read_text(encoding="utf-8"))
+            self.assertEqual(cfg2["runner"]["options"], {"tracing": "off", "workers": 1})
+        # 非法值 / 缺值：exit 2 + usage.bad-value，不落盘
+        for argv in (["session", "new", "--name", "x", "--profile", "nope"],
+                     ["session", "new", "--name", "x", "--profile"],
+                     ["init", "--dir", "x", "--profile", "nope"]):
+            with self.subTest(argv=argv):
+                with tempfile.TemporaryDirectory() as d:
+                    r = run_cli(argv + ["--json"], d)
+                    self.assertEqual(r.returncode, 2, r.stderr)
+                    self.assertIn("usage.bad-value", r.stderr)
+                    self.assertFalse((Path(d) / "sessions").exists(), "非法 profile 不得建目录")
+                    self.assertFalse((Path(d) / "x").exists(), "非法 profile 不得建目标目录")
+        # 冲突：--from-assets + --profile → usage.bad-value，不读资产、不建目录
+        with tempfile.TemporaryDirectory() as d:
+            r = run_cli(["session", "new", "--from-assets", "x.assets", "--profile", "batch-smoke",
+                         "--json"], d)
+            self.assertEqual(r.returncode, 2, r.stderr)
+            self.assertIn("usage.bad-value", r.stderr)
+            self.assertFalse((Path(d) / "sessions").exists())

@@ -8,11 +8,13 @@ import re
 from datetime import datetime
 from pathlib import Path
 
-from aatpy.cli.commands.init import _base_url_flag, write_scaffold
+from aatpy.cli.commands.init import _base_url_flag, _profile_flag, write_scaffold
 from aatpy.core.errors import EXIT, content, usage
 
 meta = {"name": "session", "summary": "新建会话目录（多会话并行；--from-assets 从资产包建会话）",
-        "usage": "aatpy session new [--name <任务>] [--dir <sessions 根>] [--base-url <url> | --from-assets <dir>] [--json]"}
+        "usage": "aatpy session new [--name <任务>] [--dir <sessions 根>] [--base-url <url>] "
+                 "[--profile batch-smoke] [--json]\n"
+                 "       aatpy session new --from-assets <dir> [--name <任务>] [--dir <sessions 根>] [--json]"}
 
 # 非会话目录的唯一提示文案（doctor / pipeline 共用）
 SESSION_HINT = "提示：当前目录不是会话目录；多会话并行时可能互相覆盖。aatpy session new --name <任务>"
@@ -112,6 +114,10 @@ def run(ctx):
         if flags.get("from-assets") is not None:
             raise usage("session adopt 不支持 --from-assets", code="usage.bad-value",
                         fix="用 session new --from-assets <dir> 从资产包新建会话；adopt 只规整已有目录")
+        if flags.get("profile") is not None:
+            raise usage("session adopt 不支持 --profile", code="usage.bad-value",
+                        fix="adopt 只规整已有目录、不改配置；新任务用 aatpy session new --profile batch-smoke，"
+                            "或导入后手改 .aat/config.json")
         return _adopt(root, flags)
 
     if ctx.get("sub") != "new":
@@ -119,7 +125,12 @@ def run(ctx):
                     fix="只有 new / adopt：aatpy session new --name <任务>（或 session adopt 规整已有目录）")
 
     from_assets_flag = flags.get("from-assets")
+    profile = _profile_flag(flags)   # 先校验（在 mkdir / 读资产之前）；非法值一律 usage.bad-value
     if from_assets_flag is not None:
+        if profile is not None:
+            raise usage("--profile 不能与 --from-assets 同时使用", code="usage.bad-value",
+                        fix="资产自带 .aat/config.json（含 runner.options）；先导入再手改 config，"
+                            "或在源会话用 --profile 建会话后重新导出资产")
         return _run_from_assets(ctx)
     raw_name = flags.get("name")
     if not isinstance(raw_name, str):
@@ -155,7 +166,7 @@ def run(ctx):
         raise content(f"会话目录已存在：{target}", code="content.session-exists",
                       fix="同一秒同名会冲突：换一个任务名，或等一秒再试（现有会话不会被覆盖）")
 
-    written = write_scaffold(target, with_example=False, base_url=base_url)
+    written = write_scaffold(target, with_example=False, base_url=base_url, profile=profile)
     # session.json 最后写：模板全齐才把目录标记成会话目录
     payload = {"schemaVersion": 1, "sessionId": session_id,
                "createdAt": now.isoformat(timespec="seconds")}
@@ -166,10 +177,12 @@ def run(ctx):
     written.append(".aat/session.json")
 
     relative = _rel(root, target)
-    return {"data": {"sessionId": session_id, "path": str(target), "relativePath": relative,
-                     "name": name, "renamedFrom": raw_name if raw_name != name else None,
-                     "sessionsRoot": str(sessions_root), "written": written},
-            "exitCode": EXIT["OK"]}
+    data = {"sessionId": session_id, "path": str(target), "relativePath": relative,
+            "name": name, "renamedFrom": raw_name if raw_name != name else None,
+            "sessionsRoot": str(sessions_root), "written": written}
+    if profile is not None:
+        data["profile"] = profile
+    return {"data": data, "exitCode": EXIT["OK"]}
 
 
 def _run_from_assets(ctx) -> dict:
@@ -280,6 +293,8 @@ def render(d):
     if d.get("assetInfo"):
         ai = d["assetInfo"]
         lines.append(f"  资产：{ai['assetDigest']}（{len(ai['pages'])} 页 / {len(ai['files'])} 文件）")
+    if d.get("profile"):
+        lines.append(f"已套用 profile：{d['profile']}（runner.options.tracing=off、workers=1）")
     lines += ["", f"接下来：cd \"{d['relativePath']}\" && aatpy doctor"]
     if d.get("assetInfo"):
         lines.append("提示：资产不含登录态；如目标站点需要登录，先按既有流程 aatpy login（再 recon/gen/run）。")

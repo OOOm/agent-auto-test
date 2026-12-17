@@ -13,6 +13,12 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from aatpy.core.clidriver import CliDriver, CliError  # noqa: E402
 from aatpy.core.errors import AatError  # noqa: E402
 
+ALERT_BLOCKED = (
+    'run-code is blocked by an open "alert" dialog with message '
+    '"系统有新版本可用，点击确定刷新页面，获取最新功能和改进！"; '
+    'run dialog-accept or dialog-dismiss first.'
+)
+
 
 def fake_run(stdout="", returncode=0, stderr=""):
     return mock.Mock(returncode=returncode, stdout=stdout, stderr=stderr)
@@ -141,10 +147,13 @@ class ReconCliTest(unittest.TestCase):
                 def current_url(self, timeout=15):
                     return "http://x/"
 
-                def run_code(self, js, timeout=None):
+                def run_code(self, js, timeout=None, dialog_retry=False):
                     if "COLLECT" in js or "querySelectorAll" in js:
                         return nodes
                     return "标题"
+
+                def dismiss_dialog(self):
+                    pass
 
                 def screenshot(self, path):
                     Path(path).write_bytes(b"\x89PNG\r\n\x1a\n")
@@ -243,7 +252,8 @@ class CliDriverSessionTest(unittest.TestCase):
         with mock.patch.object(d, "is_open", return_value=True), \
              mock.patch.object(d, "_run", side_effect=lambda *a, **k: calls.append(a) or ""):
             self.assertFalse(d.navigate("http://x/next", headed=True))
-        self.assertEqual(calls, [("goto", "http://x/next")], "已开会话不许再 open（会丢 sessionStorage）")
+        self.assertEqual(calls, [("goto", "http://x/next"), ("dialog-dismiss",)],
+                         "已开会话不许再 open（会丢 sessionStorage）；goto 成功后 dismiss 一次")
 
     def test_navigate_opens_when_session_closed(self):
         d = CliDriver(["fake"])
@@ -303,7 +313,232 @@ class CliDriverSessionTest(unittest.TestCase):
                  mock.patch.object(drv, "run_code", side_effect=lambda js, **k: calls.append(("js", js)) or None):
                 drv.apply_storage_state(p, "http://h/page")
             self.assertEqual(calls[0], ("open", "http://h/page"))
+            self.assertEqual(calls[1], ("dialog-dismiss",), "open() 自带 open 后 dismiss")
             self.assertIn("goto", " ".join(str(c) for c in calls))
+
+
+class DialogBlockedTest(unittest.TestCase):
+    """F1（#163）：被弹窗挡的 run-code → dismiss 一次 + 重试一次（opt-in，不改 `do` 语义）。"""
+
+    def test_dialog_blocked_detection(self):
+        from aatpy.core.clidriver import dialog_blocked
+        self.assertTrue(dialog_blocked(CliError(ALERT_BLOCKED)))
+        self.assertTrue(dialog_blocked(RuntimeError(ALERT_BLOCKED)))
+        for text in ("Error: boom", "", "Error: run-code failed while evaluating code",
+                     "Error: dialog not found", "Error: no dialog is open"):
+            self.assertFalse(dialog_blocked(CliError(text)), text)
+
+    def test_run_code_dialog_retry_dismisses_once_and_retries(self):
+        d = CliDriver(["fake"])
+        calls = []
+        runs = {"n": 0}
+
+        def fake(*args, **kw):
+            calls.append(args)
+            if args[0] == "dialog-dismiss":
+                return ""
+            runs["n"] += 1
+            if runs["n"] == 1:
+                raise CliError(ALERT_BLOCKED)
+            return json.dumps(json.dumps({"ok": 1})) + "\n"
+
+        with mock.patch.object(d, "_run", side_effect=fake):
+            self.assertEqual(d.run_code("async page => 1", dialog_retry=True), {"ok": 1})
+        self.assertEqual([c[0] for c in calls], ["run-code", "dialog-dismiss", "run-code"])
+        self.assertEqual(runs["n"], 2)
+
+    def test_run_code_dialog_retry_gives_up_after_one_retry(self):
+        d = CliDriver(["fake"])
+        calls = []
+
+        def fake(*args, **kw):
+            calls.append(args)
+            if args[0] == "dialog-dismiss":
+                return ""
+            raise CliError(ALERT_BLOCKED)
+
+        with mock.patch.object(d, "_run", side_effect=fake):
+            with self.assertRaises(CliError) as caught:
+                d.run_code("async page => 1", dialog_retry=True)
+        self.assertIn("blocked by an open", str(caught.exception))
+        self.assertEqual([c[0] for c in calls], ["run-code", "dialog-dismiss", "run-code"],
+                         "只重试一次，不循环")
+
+    def test_run_code_dialog_retry_not_used_for_other_errors(self):
+        d = CliDriver(["fake"])
+        calls = []
+
+        def fake(*args, **kw):
+            calls.append(args)
+            raise CliError("Error: boom")
+
+        with mock.patch.object(d, "_run", side_effect=fake):
+            with self.assertRaises(CliError) as caught:
+                d.run_code("async page => 1", dialog_retry=True)
+        self.assertEqual(str(caught.exception), "Error: boom")
+        self.assertEqual([c[0] for c in calls], ["run-code"], "非 dialog 错误不 dismiss、不重试")
+
+    def test_run_code_default_does_not_auto_dismiss(self):
+        d = CliDriver(["fake"])
+        calls = []
+
+        def fake(*args, **kw):
+            calls.append(args)
+            raise CliError(ALERT_BLOCKED)
+
+        with mock.patch.object(d, "_run", side_effect=fake):
+            with self.assertRaises(CliError) as caught:
+                d.run_code("async page => 1")   # 默认 dialog_retry=False：do click/fill 语义不变
+        self.assertEqual(str(caught.exception), ALERT_BLOCKED)
+        self.assertEqual([c[0] for c in calls], ["run-code"], "默认不得 dismiss / 重试")
+
+    def test_current_url_dismisses_blocking_dialog_and_retries(self):
+        d = CliDriver(["fake"])
+        calls = []
+        runs = {"n": 0}
+
+        def fake(*args, **kw):
+            calls.append(args)
+            if args[0] == "dialog-dismiss":
+                return ""
+            runs["n"] += 1
+            if runs["n"] == 1:
+                raise CliError(ALERT_BLOCKED)
+            return json.dumps(json.dumps("http://x/home")) + "\n"
+
+        with mock.patch.object(d, "_run", side_effect=fake):
+            self.assertEqual(d.current_url(), "http://x/home")
+        self.assertEqual([c[0] for c in calls], ["run-code", "dialog-dismiss", "run-code"])
+
+    def test_is_open_dismisses_blocking_dialog_then_true(self):
+        d = CliDriver(["fake"])
+        calls = []
+        runs = {"n": 0}
+
+        def fake(*args, **kw):
+            calls.append(args)
+            if args[0] == "dialog-dismiss":
+                return ""
+            runs["n"] += 1
+            if runs["n"] == 1:
+                raise CliError(ALERT_BLOCKED)
+            return json.dumps(json.dumps("http://x/home")) + "\n"
+
+        with mock.patch.object(d, "_run", side_effect=fake):
+            self.assertTrue(d.is_open())
+        self.assertEqual([c[0] for c in calls], ["run-code", "dialog-dismiss", "run-code"])
+
+    def test_apply_storage_state_opens_via_open_and_dismisses(self):
+        state = {"cookies": [], "origins": []}
+        with tempfile.TemporaryDirectory() as d:
+            p = Path(d) / "auth-state.json"
+            p.write_text(json.dumps(state), encoding="utf-8")
+            drv = CliDriver(["fake"])
+            calls = []
+
+            def fake(*args, **kw):
+                calls.append(args)
+                return ""
+
+            with mock.patch.object(drv, "is_open", return_value=False), \
+                 mock.patch.object(drv, "_run", side_effect=fake):
+                drv.apply_storage_state(p, "http://h/page")
+        self.assertEqual(calls[0], ("open", "http://h/page"))
+        self.assertEqual(calls[1], ("dialog-dismiss",), "open() 自带 open 后 dismiss")
+        self.assertEqual([c[0] for c in calls],
+                         ["open", "dialog-dismiss", "goto", "dialog-dismiss"],
+                         "goto 成功后还要再 dismiss 一次")
+
+    def test_apply_storage_state_retries_init_script_after_dialog(self):
+        state = {"cookies": [], "origins": [{"origin": "http://h", "localStorage": [],
+                                              "sessionStorage": [{"name": "token", "value": "SECRET_SS"}]}]}
+        with tempfile.TemporaryDirectory() as d:
+            p = Path(d) / "auth-state.json"
+            p.write_text(json.dumps(state, ensure_ascii=False), encoding="utf-8")
+            drv = CliDriver(["fake"])
+            calls = []
+            blocked = {"done": False}
+
+            def fake(*args, **kw):
+                calls.append(args)
+                if args[0] == "run-code" and "addInitScript" in args[1] and not blocked["done"]:
+                    blocked["done"] = True
+                    raise CliError(ALERT_BLOCKED)
+                return ""
+
+            with mock.patch.object(drv, "is_open", return_value=True), \
+                 mock.patch.object(drv, "_run", side_effect=fake):
+                drv.apply_storage_state(p, "http://h/page")
+        self.assertFalse([c for c in calls if c[0] == "open"], "已开会话不重新 open")
+        self.assertEqual([c[0] for c in calls],
+                         ["run-code", "dialog-dismiss", "run-code", "goto", "dialog-dismiss"])
+        self.assertTrue(any("addInitScript" in c[1] for c in calls if c[0] == "run-code"))
+
+    def test_apply_storage_state_goto_blocked_dismisses_and_retries(self):
+        state = {"cookies": [], "origins": []}
+        with tempfile.TemporaryDirectory() as d:
+            p = Path(d) / "auth-state.json"
+            p.write_text(json.dumps(state), encoding="utf-8")
+            drv = CliDriver(["fake"])
+            calls = []
+            blocked = {"done": False}
+
+            def fake(*args, **kw):
+                calls.append(args)
+                if args[0] == "goto" and not blocked["done"]:
+                    blocked["done"] = True
+                    raise CliError(ALERT_BLOCKED)
+                return ""
+
+            with mock.patch.object(drv, "is_open", return_value=True), \
+                 mock.patch.object(drv, "_run", side_effect=fake):
+                drv.apply_storage_state(p, "http://h/page")
+        self.assertEqual([c[0] for c in calls],
+                         ["goto", "dialog-dismiss", "goto", "dialog-dismiss"])
+
+    def test_apply_storage_state_dialog_persisting_keeps_fixed_summary(self):
+        """弹窗持续挡 addInitScript：最多重试一次，仍按固定 step 摘要报错（不回显 JS/凭据）。"""
+        state = {"cookies": [], "origins": [{"origin": "http://h", "localStorage": [],
+                                              "sessionStorage": [{"name": "token", "value": "SECRET_SS"}]}]}
+        with tempfile.TemporaryDirectory() as d:
+            p = Path(d) / "auth-state.json"
+            p.write_text(json.dumps(state, ensure_ascii=False), encoding="utf-8")
+            drv = CliDriver(["fake"])
+            calls = []
+
+            def fake(*args, **kw):
+                calls.append(args)
+                if args[0] == "dialog-dismiss":
+                    return ""
+                raise CliError(ALERT_BLOCKED + " " + args[1])
+
+            with mock.patch.object(drv, "is_open", return_value=True), \
+                 mock.patch.object(drv, "_run", side_effect=fake):
+                with self.assertRaises(CliError) as caught:
+                    drv.apply_storage_state(p, "http://h/page")
+        self.assertIn("auth-state 注入失败（addInitScript 步骤）", str(caught.exception))
+        self.assertIn("原文已隐去", str(caught.exception))
+        self.assertNotIn("SECRET_SS", str(caught.exception))
+        self.assertEqual([c[0] for c in calls],
+                         ["run-code", "dialog-dismiss", "run-code"], "只重试一次")
+
+    def test_navigate_goto_blocked_dismisses_and_retries(self):
+        d = CliDriver(["fake"])
+        calls = []
+        blocked = {"done": False}
+
+        def fake(*args, **kw):
+            calls.append(args)
+            if args[0] == "goto" and not blocked["done"]:
+                blocked["done"] = True
+                raise CliError(ALERT_BLOCKED)
+            return ""
+
+        with mock.patch.object(d, "is_open", return_value=True), \
+             mock.patch.object(d, "_run", side_effect=fake):
+            self.assertFalse(d.navigate("http://x/next"))
+        self.assertEqual([c[0] for c in calls],
+                         ["goto", "dialog-dismiss", "goto", "dialog-dismiss"])
 
 
 class StorageStateTest(unittest.TestCase):

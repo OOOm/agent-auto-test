@@ -3917,6 +3917,85 @@ class BatchReconTest(FakeCliBase):
         self.assert_no_secret("alice", "secret", "TOK", texts=(out, err))
 
 
+class BatchReconAlertTest(FakeCliBase):
+    """F1（#163）：默认会话 + browser.authState + 两页，open/goto/collect 遇到 alert 也能过。
+
+    复现 0.9.13 现场：不带 --session 的批量 recon 走 default 会话，state-apply 的
+    open/addInitScript/is_open/collect 被「系统有新版本可用」alert 挡。修复后自动
+    dismiss 一次 + 重试一次；不新增审计动作/事件。
+    """
+
+    def write_pages(self, rows, name="pages.json"):
+        (self.root / name).write_text(json.dumps(rows, ensure_ascii=False), encoding="utf-8")
+        return name
+
+    def set_auth_state(self, name=AUTH_FILE):
+        cfg_path = self.root / ".aat" / "config.json"
+        cfg = self.read_json(cfg_path)
+        cfg.setdefault("browser", {})["authState"] = name
+        self.write_json(cfg_path, cfg)
+        return name
+
+    def test_batch_default_session_auth_state_survives_version_alert(self):
+        self.write_auth_state()
+        self.set_auth_state()
+        self.write_pages([
+            {"name": "a", "url": "http://fake/#/a"},
+            {"name": "b", "url": "http://fake/#/b"},
+        ])
+        # open 后弹 alert（挡 addInitScript）；第 2 页 goto 后再弹；a 页 collect 被挡一次
+        self.patch_state(open=False, nodes=NODES, alert_on_open=True,
+                         alert_on_goto_urls=["#/b"], alert_on_collect_urls=["#/a"])
+        rc, out, err = self.invoke("recon", "--from-pages", "pages.json", "--json")
+        self.assertEqual(rc, 0, err)
+        data = json.loads(out)
+        self.assertEqual(data["summary"]["ok"], 2)
+        self.assertEqual(data["summary"]["failed"], 0)
+        self.assertEqual(data["errors"], [])
+        for name in ("a", "b"):
+            facts = self.read_json(self.root / ".aat/facts" / f"{name}.json")
+            self.assertEqual(facts["page"], name)
+            self.assertEqual(len(facts["anchors"]), 1)
+            self.assertEqual(facts["anchors"][0]["name"], "查询")
+            self.assertEqual(facts["browserSession"], "default")
+            self.assertEqual(facts["driver"], "cli")
+        sessions = [e for e in self.events(self.last_run_id) if e["event"] == "browser.session"]
+        self.assertEqual(len(sessions), 1, "默认会话只记 1 条 browser.session")
+        self.assertEqual(sessions[0]["browserSession"], "default")
+        self.assertEqual([a["action"] for a in self.actions(self.last_run_id)],
+                         ["state-apply", "collect", "shot", "state-apply", "collect", "shot"],
+                         "不新增动作：每页仍是 state-apply → collect → shot")
+        subs = self.subcommands()
+        self.assertIn("dialog-dismiss", subs, "被 alert 挡时自动 dismiss")
+        self.assertNotIn("close", subs, "批量 keep-open")
+        self.assert_no_secret(*AUTH_SECRETS, texts=(out, err))
+
+    def test_batch_alert_persisting_still_fails_page_with_env_cli_failed(self):
+        """弹窗持续挡 collect（retry 也挡）→ 该页 env.cli-failed、其余页继续、exit 3、不覆盖旧 facts。"""
+        self.write_auth_state()
+        self.set_auth_state()
+        self.write_pages([
+            {"name": "a", "url": "http://fake/#/a"},
+            {"name": "b", "url": "http://fake/#/b"},
+        ])
+        old_a = {"schemaVersion": 1, "page": "a", "anchors": [{"id": "old-anchor"}],
+                 "stats": {"nodes": 1, "anchors": 1}, "marker": "keep"}
+        self.write_json(self.root / ".aat/facts/a.json", old_a)
+        self.patch_state(open=False, nodes=NODES, sticky_collect_urls=["#/a"])
+        rc, out, err = self.invoke("recon", "--from-pages", "pages.json", "--json")
+        self.assertEqual(rc, 3, err)
+        data = json.loads(out)
+        self.assertEqual([p["status"] for p in data["pages"]], ["failed", "ok"])
+        self.assertEqual(data["summary"]["ok"], 1)
+        self.assertEqual(data["summary"]["failed"], 1)
+        self.assertEqual(data["pages"][0]["error"]["code"], "env.cli-failed")
+        self.assertEqual(self.read_json(self.root / ".aat/facts/a.json"), old_a,
+                         "失败页不写/不覆盖旧 facts")
+        self.assertEqual(self.read_json(self.root / ".aat/facts/b.json")["page"], "b")
+        self.assertIn("dialog-dismiss", self.subcommands())
+        self.assert_no_secret(*AUTH_SECRETS, texts=(out, err))
+
+
 class OnlyTextFilterTest(FakeCliBase):
     """O2：--only-text / 页面 targets 过滤（语义/字段/无匹配/ID/安全/批量）。"""
 

@@ -218,7 +218,7 @@
  "pages": [{"page": "home", "file": ".aat/facts/home.json", "anchors": 1, "anchorDigest": "sha256:…"}],
  "warnings": ["browser-authState-stripped"]}
 ```
-- **digest**：内容文件（排除 README/_meta）按 POSIX 路径升序 `{path,bytes,sha256}` → 规范 JSON（`sort_keys=True,separators=(",",":")`）sha256 = `assetDigest`；config 规范 JSON、其余原样字节；`README`/`createdAt` 不计入。**source**：`_meta.sources` 绑定 `sources/index.json inputs[]`；源 Excel 不入包。**anchor**：每页 `{id: locator}` 规范 JSON sha256 → `_meta.pages`（导出时计算；过滤 facts 按保留锚点、facts 字节不变）。**lock**：原样带入、保留 `lockedAt`、`_meta.lock`/`planHash` 校验；不重算/不自动 lock。
+- **digest**：内容文件（排除 README/_meta）按 POSIX 路径升序 `{path,bytes,sha256}` → 规范 JSON（`sort_keys=True,separators=(",",":")`）sha256 = `assetDigest`；config 规范 JSON、其余原样字节；`README`/`createdAt` 不计入。**source**：`_meta.sources` 绑定 `sources/index.json inputs[]`（`inputs[].path` / `sources[].path` 必须相对，允许 `..` 如 `../../x.xlsx`；拒绝对路径 `/…`、`C:…`、UNC `\\…`；路径只是元数据、绑定靠 sha256，不归一/不改写；v0.9.14）；源 Excel 不入包。**anchor**：每页 `{id: locator}` 规范 JSON sha256 → `_meta.pages`（导出时计算；过滤 facts 按保留锚点、facts 字节不变）。**lock**：原样带入、保留 `lockedAt`、`_meta.lock`/`planHash` 校验；不重算/不自动 lock。
 - **导入后项目**：`assets import --from <dir> [--into <dir>]` 写资产内容 + `README.md` + `.aat/assets-meta.json`（`_meta` 副本 + `importedAt` + 相对 `assetDir`）；不写 `session.json`/scaffold/tests；目标仅空目录/不存在/root 仅 `.aat/logs`；根特例保留 logs。`session new --from-assets` 额外写 scaffold + `session.json.assetSource{assetDir,assetDigest,importedAt,pages}`（`.aat/assets-meta.json` 同源）。
 - **`results.json` additive provenance**（Node/pytest/smoke/pipeline/`--no-log` 共用；**Node 与 pytest 同键序：放在 `summary` 后、`cases` 前**；旧 results 无 provenance 不改写/不迁移）：
 ```json
@@ -555,7 +555,7 @@ test-report/
 - **键名修正（`fingerprint.node` → `fingerprint.python`）**：值语义不变（都是 Python 版本），读取端兼容旧 `node`；**不升 `schemaVersion`**（`results.json` / `plan` 仍为 1）、不双写、不迁移旧 run；外部消费者优先 `python`、缺省回退旧 `node`（仅当未来改值语义/结构时才评估升版）
 - **没有 `migrate` 命令**，也没有证据格式迁移逻辑：升级工具后重跑 `aatpy gen` 刷新 `support/evidence.py` 即可
 
-> 最后核对：v0.9.13 · 2026-12-16 · 对应 aatpy 22 命令 / 845 测试
+> 最后核对：v0.9.14 · 2026-12-17 · 对应 aatpy 22 命令 / 871 测试
 
 ## 覆盖类别（`category`）与 `notCovered`
 
@@ -565,4 +565,4 @@ test-report/
 `notCovered[].what` **写中文也认**（`搜索` / `查询` 匹配 `search`，`分页` 匹配 `paging`，以此类推），
 不要求先查英文词表；`plan lint` 的错误提示会列出可选类别。
 
-> 最后核对：v0.9.13 · 2026-12-16 · 对应 aatpy 22 命令 / 845 测试
+> 最后核对：v0.9.14 · 2026-12-17 · 对应 aatpy 22 命令 / 871 测试

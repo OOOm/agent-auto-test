@@ -15,6 +15,10 @@ from pathlib import Path
 
 PNG = b"\x89PNG\r\n\x1a\n"
 _PATH_RE = re.compile(r'path["\']?\s*:\s*("(?:[^"\\]|\\.)*")')
+# 真 CLI 原文（0.9.13 现场：站点「系统有新版本可用」alert 挡住 run-code）
+ALERT_BLOCKED = ('run-code is blocked by an open "alert" dialog with message '
+                 '"系统有新版本可用，点击确定刷新页面，获取最新功能和改进！"; '
+                 'run dialog-accept or dialog-dismiss first.')
 
 
 def _state_path() -> Path:
@@ -66,6 +70,9 @@ def _go_home(state: dict) -> None:
 def _run_code(state: dict, js: str) -> None:
     if not state.get("open"):
         _fail("Error: browser is not open. Run open first.")
+    if state.get("dialog_open"):
+        # 与真 CLI 一致：弹窗只挡 run-code（open/goto/dialog-dismiss 不受影响）
+        _fail(ALERT_BLOCKED)
     if state.get("fail_run_code"):
         _fail("Error: injected run-code failure")
     if "__aatFormProbe" in js:
@@ -81,6 +88,19 @@ def _run_code(state: dict, js: str) -> None:
                "session": [{"name": "token", "value": "fake-session-token"}]})
         return
     if "querySelectorAll" in js:
+        url_now = str(state.get("url") or "")
+        sticky = state.get("sticky_collect_urls") or []
+        if any(u and u in url_now for u in sticky):
+            _fail(ALERT_BLOCKED)      # 持续弹窗：dismiss 也清不掉 → 重试一次后仍失败
+        alert_urls = state.get("alert_on_collect_urls") or []
+        triggered = state.get("alert_collect_triggered") or []
+        hit = next((u for u in alert_urls if u and u in url_now and u not in triggered), None)
+        if hit is not None:
+            triggered.append(hit)
+            state["alert_collect_triggered"] = triggered
+            state["dialog_open"] = True
+            _save(_state_path(), state)
+            _fail(ALERT_BLOCKED)      # 模拟弹窗挡 collect（每 URL 只触发一次）
         fail_urls = state.get("fail_collect_urls") or []
         if any(u and u in str(state.get("url") or "") for u in fail_urls):
             _fail("Error: injected collect failure on " + str(state.get("url") or ""))
@@ -196,6 +216,8 @@ def main(argv) -> int:
         state["closed"] = False
         state["url"] = url
         state["open_count"] = int(state.get("open_count") or 0) + 1
+        if state.get("alert_on_open"):
+            state["dialog_open"] = True
         _save(state_path, state)
         print(f"opened {url}")
         return 0
@@ -212,6 +234,9 @@ def main(argv) -> int:
             _fail(str(state["goto_fail_message"]))
         state["url"] = url
         state["goto_count"] = int(state.get("goto_count") or 0) + 1
+        alert_urls = state.get("alert_on_goto_urls") or []
+        if any(u and u in url for u in alert_urls):
+            state["dialog_open"] = True
         _save(state_path, state)
         print(f"navigated {url}")
         return 0
@@ -228,6 +253,7 @@ def main(argv) -> int:
             _fail("Error: no dialog is open")
         state["dialog"] = cmd
         state["dialog_count"] = int(state.get("dialog_count") or 0) + 1
+        state["dialog_open"] = False
         _save(state_path, state)
         print(cmd)
         return 0

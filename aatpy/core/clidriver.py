@@ -49,6 +49,13 @@ def _cli_arg_too_long(exc: BaseException) -> bool:
     return getattr(exc, "winerror", None) == 206 or "too long" in str(exc).lower() or "太长" in str(exc)
 
 
+def dialog_blocked(exc: BaseException) -> bool:
+    """CLI 报错是不是「有弹窗挡着」。真 CLI 原文：run-code is blocked by an open
+    "alert" dialog with message "…"; run dialog-accept or dialog-dismiss first."""
+    text = str(exc).lower()
+    return "dialog" in text and ("blocked by an open" in text or "dialog-accept or dialog-dismiss" in text)
+
+
 def vendored_cli(node_root: str | None = None) -> list[str] | None:
     """随包的 @playwright/cli；没有就返回 None。"""
     node_root = node_root or os.environ.get("AATPY_NODE") or ""
@@ -137,15 +144,33 @@ class CliDriver:
             raise ValueError(f"未知的 dialog 模式：{mode}（只支持 dismiss / accept）")
         self._run(command, timeout=30)
 
-    def run_code(self, js: str, timeout: int | None = None):
+    def _retry_after_dialog(self, call):
+        """被弹窗挡住 → dismiss 一次并重试一次；其它错误 / 二次失败原样上抛。"""
+        try:
+            return call()
+        except CliError as e:
+            if not dialog_blocked(e):
+                raise
+            self.dismiss_dialog()
+            return call()
+
+    def _run_dialog_safe(self, *args: str, timeout: int | None = None) -> str:
+        return self._retry_after_dialog(lambda: self._run(*args, timeout=timeout))
+
+    def run_code(self, js: str, timeout: int | None = None, *, dialog_retry: bool = False):
         """跑一段 `async page => {...}`，返回它的返回值（CLI 会打印成 JSON 字符串）。
 
         超长 JS（> RUN_CODE_ARGV_MAX）走临时文件 + `run-code --filename=`，避开 Windows
         命令行 ~32K 上限（0.9.6 实测：72 KB auth-state 注入 → WinError 206 → 误报缺 node）。
+        dialog_retry=True 时被弹窗挡会自动 dismiss 一次并重试一次（默认 False：不改 `do` 的显式 dialog 语义）。
         """
-        if len(js) > RUN_CODE_ARGV_MAX:
-            return self._run_code_from_file(js, timeout=timeout)
-        return _parse_run_code_output(self._run("run-code", js, timeout=timeout))
+        def once():
+            if len(js) > RUN_CODE_ARGV_MAX:
+                return self._run_code_from_file(js, timeout=timeout)
+            return _parse_run_code_output(self._run("run-code", js, timeout=timeout))
+        if dialog_retry:
+            return self._retry_after_dialog(once)
+        return once()
 
     def _run_code_from_file(self, js: str, timeout: int | None = None):
         fd, name = tempfile.mkstemp(prefix="aatpy-runcode-", suffix=".js")
@@ -163,7 +188,7 @@ class CliDriver:
     def current_url(self, timeout: int = 15) -> str | None:
         """当前页 URL；会话没有打开的页（CLI 报 `is not open`）→ None；其它错误原样抛。"""
         try:
-            value = self.run_code("async page => await page.url()", timeout=timeout)
+            value = self.run_code("async page => await page.url()", timeout=timeout, dialog_retry=True)
         except Exception as e:
             if "is not open" in str(e).lower():
                 return None
@@ -179,7 +204,8 @@ class CliDriver:
     def navigate(self, url: str, headed: bool = False) -> bool:
         """会话已开 → 在当前页 `goto`（保留 sessionStorage）并返回 False；未开 → `open` 返回 True。"""
         if self.is_open():
-            self._run("goto", url)
+            self._run_dialog_safe("goto", url)
+            self.dismiss_dialog()
             return False
         self.open(url, headed=headed)
         return True
@@ -206,12 +232,12 @@ class CliDriver:
         step = "open"
         try:
             if not self.is_open():
-                self._run("open", url)               # 先打开目标页，拿到上下文
+                self.open(url)                       # 先打开目标页（open 后自动 dismiss 一次）
             step = "addCookies"
             if cookies:
                 js = ("async page => { const st = " + json.dumps(cookies, ensure_ascii=False) +
                       "; await page.context().addCookies(st); return st.length; }")
-                self.run_code(js)
+                self.run_code(js, dialog_retry=True)
 
             step = "addInitScript"
             stores = [{"origin": o.get("origin", ""),
@@ -227,9 +253,10 @@ class CliDriver:
                       "     for (const i of s.sessionStorage) sessionStorage.setItem(i.name, i.value);"
                       "   }"
                       " }, stores); return stores.length; }")
-                self.run_code(js)
+                self.run_code(js, dialog_retry=True)
             step = "goto"
-            self._run("goto", url)                   # 带上登录态重新进入
+            self._run_dialog_safe("goto", url)       # 带上登录态重新进入（被弹窗挡 → dismiss + 重试一次）
+            self.dismiss_dialog()
         except AatError as e:
             if step in ("addCookies", "addInitScript"):
                 raise AatError(e.code, f"auth-state 注入失败（{step} 步骤）：{e.message}",

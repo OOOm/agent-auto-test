@@ -103,6 +103,13 @@ def _bad_invalid(rel: str, why: str, fix: str = "重新导出资产，或用 aat
     return content(f"资产无效：{rel}（{why}）", code="content.asset-invalid", fix=fix)
 
 
+def _source_path_allowed(sp: str) -> bool:
+    """来源路径只是元数据（绑定靠 sha256，不按路径读文件）：允许相对路径含 ..；
+    仍拒绝绝对路径（POSIX /、Windows 盘符、UNC \\\\…）。"""
+    s = sp.replace("\\", "/")
+    return not (s.startswith("/") or re.match(r"^[A-Za-z]:", s))
+
+
 def _bad_anchor(msg: str, page: str = "") -> Exception:
     return content(f"资产锚点摘要不一致：{msg}", code="content.asset-anchor-mismatch",
                    fix="重新导出资产；或重采页面后重新导出/导入（不自动重绑）")
@@ -568,8 +575,8 @@ def _validate_meta(meta, rel: str = META_NAME) -> dict:
                 or not isinstance(s.get("kind"), str):
             raise _bad_invalid(rel, f"sources[{i}] 形状错误")
         sp = s["path"]
-        if sp.startswith("/") or re.match(r"^[A-Za-z]:", sp) or ".." in sp.replace("\\", "/").split("/"):
-            raise _bad_invalid(rel, f"sources[{i}].path 必须是相对且不含 ..")
+        if not _source_path_allowed(sp):
+            raise _bad_invalid(rel, f"sources[{i}].path 必须是相对路径（允许 ..，不能是绝对路径）")
     lock = meta.get("lock")
     if not isinstance(lock, dict) or not isinstance(lock.get("hash"), str) or not isinstance(lock.get("lockedAt"), str) \
             or not isinstance(lock.get("cases"), int) or isinstance(lock.get("cases"), bool):
@@ -717,8 +724,8 @@ def _collect_sources(root: Path, warnings: set[str]) -> tuple[dict[str, bytes], 
                         isinstance(item.get("bytes"), bool) or not isinstance(item.get("kind"), str):
                     raise _bad_invalid(rel, f"inputs[{i}] 形状错误")
                 sp = item["path"]
-                if sp.startswith("/") or re.match(r"^[A-Za-z]:", sp) or ".." in sp.replace("\\", "/").split("/"):
-                    raise _bad_invalid(rel, f"inputs[{i}].path 必须是相对且不含 ..")
+                if not _source_path_allowed(sp):
+                    raise _bad_invalid(rel, f"inputs[{i}].path 必须是相对路径（允许 ..，不能是绝对路径）")
         files[rel] = raw
     if not files:
         warnings.add("no-sources")
@@ -980,8 +987,8 @@ def inspect_asset(root: Path, asset_dir: Path) -> dict:
                     isinstance(item.get("bytes"), bool) or not isinstance(item.get("kind"), str):
                 raise _bad_invalid(".aat/sources/index.json", f"inputs[{i}] 形状错误")
             sp = item["path"]
-            if sp.startswith("/") or re.match(r"^[A-Za-z]:", sp) or ".." in sp.replace("\\", "/").split("/"):
-                raise _bad_invalid(".aat/sources/index.json", f"inputs[{i}].path 必须是相对且不含 ..")
+            if not _source_path_allowed(sp):
+                raise _bad_invalid(".aat/sources/index.json", f"inputs[{i}].path 必须是相对路径（允许 ..，不能是绝对路径）")
             derived_sources.append({"path": sp, "sha256": item["sha256"],
                                     "bytes": item["bytes"], "kind": item["kind"]})
     if meta["sources"] != derived_sources:

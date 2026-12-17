@@ -598,7 +598,7 @@ def _recon_cli(root: Path, url: str, page_name: str, browser_cfg: dict, *, heade
 
     try:
         collect_js = f"async page => {{ return JSON.stringify(await page.evaluate({COLLECT_JS})); }}"
-        nodes = cli.run_code(collect_js) or []
+        nodes = cli.run_code(collect_js, dialog_retry=True) or []
         # 慢首屏：SPA 路由刚跳转时 DOM 还没渲染完，立即 collect 会拿到 0 节点，静默写出
         # 一张 0 锚点的事实卡（案例：pendingCase 的截图已渲染、facts 却是 0 锚点）。
         # 短轮询重试几次再认账；真的要不到就是 0 锚点（不编锚点）。
@@ -606,8 +606,8 @@ def _recon_cli(root: Path, url: str, page_name: str, browser_cfg: dict, *, heade
             if nodes:
                 break
             time.sleep(1.0)
-            nodes = cli.run_code(collect_js) or []
-        title = cli.run_code("async page => await page.title()") or ""
+            nodes = cli.run_code(collect_js, dialog_retry=True) or []
+        title = cli.run_code("async page => await page.title()", dialog_retry=True) or ""
     except (CliError, AatError) as e:
         raise cli_error("collect", e, target=shown_url) from None
     audit.action("collect", target=shown_url, count=len(nodes))

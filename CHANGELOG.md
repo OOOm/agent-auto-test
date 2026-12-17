@@ -2,9 +2,19 @@
 
 本项目按 [SemVer](https://semver.org/lang/zh-CN/) 打 tag：`0.x` 阶段 **次版本号**用于新能力，**修订号**用于修 bug。
 
+## v0.9.14（2026-12-17，候选·未发布）· 0.9.13 实测三坑修复：批量 recon 弹窗/会话 + assets 源路径 .. + batch-smoke profile
+
+> **最新候选 = v0.9.14（未发版）**：Mission `ATO-2026-016`（issue #163；2026-12-17《辅助人管理查询冒烟-测试复盘》）。当前已发布的最新版仍是 **v0.9.13**；本版只改工作树/候选版本号，无 tag / Release / 离线包（A3 另批）。**无新命令、无新错误码、无新事件/动作/断言、无新依赖**；命令 22 / 断言 11 / 动作 9 / 事件 6 不变；flags **81 → 83**（`init` / `session` 各 +`profile`，非 bool）；测试 **845 → 871**（26 个测试文件，+26）。
+
+- **F1 批量 recon 弹窗 + 会话（CLI 驱动）**：`CliDriver` 新增 `dialog_blocked()` / `_retry_after_dialog()` / `_run_dialog_safe()`；`run_code(..., dialog_retry=False)` **opt-in**（`do click/fill` 默认不变，不吞显式弹窗）；`current_url`/`is_open` 被 alert 挡 → `dialog-dismiss` 一次 + 重试一次；`apply_storage_state` 未开时改走 `open()`（自带 open 后 dismiss），addCookies/addInitScript 用 `dialog_retry=True`，goto dialog-safe + 后置 dismiss；`navigate` 已开 goto 同样 dialog-safe + 后置 dismiss；`_recon_cli` 的 collect（含 0 节点重试）/title 传 `dialog_retry=True`。每次最多重试 1 次；弹窗持续挡 → 仍按既有 `env.cli-failed`/`state-apply` 摘要失败；不新增审计动作/事件/字段。docs/SKILL 的 `--from-pages` 示例统一带 `--session <已登录会话>`（default ≠ login；自动 dismiss 是兜底、复用已登录会话仍是最稳路径）。
+- **F2 assets 源路径允许相对 `..`**：`aatpy/core/assets.py` 新增 `_source_path_allowed()`，`_validate_meta` / `_collect_sources` / verify/import（`inspect_asset`）三处共用：允许相对路径含 `..`（如 `../../x.xlsx`、`a/../b.xlsx`、`..\..\x.xlsx`；路径只是来源元数据、绑定靠 `sha256`，不归一/不改写 index）；仍拒绝对路径（POSIX `/…`、Windows 盘符 `C:…`、UNC `\\server\share\…`）；**收紧**：旧规则漏网的 UNC `\\…` / 单反斜杠根 `\x` 现在也拒。`export → verify → import → session new --from-assets` 全通；错误文案改为「必须是相对路径（允许 ..，不能是绝对路径）」（不回显路径值）。
+- **F3 `--profile batch-smoke`**：`init --profile batch-smoke` / `session new --profile batch-smoke` 只 merge `.aat/config.json` 的 `runner.options` 两键（`tracing:"off"`、`workers:1`），避开本机 safe-delete 钩子的 trace 清理假红；可与 `--base-url` 同用；**不给 `--profile` 时 config 逐字节不变**、无 `profile` 字段；`--profile` 只认 `batch-smoke`（大小写敏感、trim），非法/缺值/空/非字符串 → `usage.bad-value`（exit 2，mkdir 前）；`--profile` 与 `--from-assets` 互斥、`session adopt` 不支持 → `usage.bad-value`；给了 profile 时 JSON additive `profile`，render 多一行说明；`args` 白名单 `init`/`session` 各 +`profile`（不加 `BOOL`）；SKILL/docs 给出可直接照抄的命令与 safe-delete 说明。
+- **文档/计数**：docs/02（白名单表 + `## init`/`## session` + `## recon` 自动 dismiss + `--from-pages` 示例 `--session login` + assets source 行 + `usage.bad-value` 行）、docs/09、SKILL、README、docs/00–12 页脚/当前计数、CHANGELOG；`docs/assets` 经 `render_arch.py` 重生成（v0.9.14 / 22 命令 / 871 测试 / 26 文件）；15 处页脚 `v0.9.14 · 2026-12-17 · 871 测试`；历史账本行（CHANGELOG 旧段、docs/06 旧 mission 行、docs/11/12 历史）不改。
+- **不做 / 残留**：不发版/不打 tag/不构建离线包；不做 #141；不改 pytest 驱动 recon、不改 asset digest/绑定语义、不改默认 config（profile 是显式 opt-in，不自动探测 safe-delete）；`is_open`/`current_url` 探测时若已有 confirm 会被自动 dismiss（取舍）；dismiss 后站点 reload 与紧随 run_code 的竞态未在真机覆盖（T14）；跨盘符 `ingest._rel` 回退成绝对路径仍会被拒（既有绝对路径边界，不在 #163 现场）。
+
 ## v0.9.13（2026-12-16，已发布）· 探索加速 + 用例资产目录 MVP（含 0.9.10 / 0.9.12 全部内容）
 
-> **最新版 = v0.9.13**：在 0.9.10 稳定里程碑与 0.9.12 报告升级之上，补齐探索加速（#140）与用例资产目录 MVP（#146）。0.9.10 已发布；0.9.11 并入 v0.9.12；0.9.12 已发布；本版 v0.9.13 已发布（tag + GitHub Release + 离线包，由 Human Owner 2026-12-16 授权；A3）。
+> **v0.9.13 是当前已发布的最新版**（v0.9.14 为候选·未发布）：在 0.9.10 稳定里程碑与 0.9.12 报告升级之上，补齐探索加速（#140）与用例资产目录 MVP（#146）。0.9.10 已发布；0.9.11 并入 v0.9.12；0.9.12 已发布；本版 v0.9.13 已发布（tag + GitHub Release + 离线包，由 Human Owner 2026-12-16 授权；A3）。
 
 ### ATO-2026-008（2026-12-16）· #140 探索加速：O1 批量 recon / O2 锚点文案过滤 / O3 无锚点快路径 / O5 pytest --headed
 
