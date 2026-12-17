@@ -1,0 +1,613 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>agent-auto-test · 技术分享：实现思路、组件选用、工具链流程</title>
+<style>
+:root{--ink:#e6eefb;--muted:#94a3b8;--line:rgba(148,163,184,.22);--blue:#60a5fa;--teal:#2dd4bf;--amber:#fbbf24;--red:#f87171}
+*{box-sizing:border-box}
+html,body{margin:0;height:100%;overflow:hidden;background:#070c15;color:var(--ink);font-family:-apple-system,BlinkMacSystemFont,"PingFang SC","Hiragino Sans GB","Microsoft YaHei","Noto Sans SC",sans-serif;-webkit-font-smoothing:antialiased}
+#viewport{position:fixed;inset:0;display:flex;align-items:center;justify-content:center}
+#stage{width:1280px;height:720px;position:relative;transform-origin:center center;background:#0b1220;box-shadow:0 30px 90px rgba(0,0,0,.6);overflow:hidden}
+.slide{position:absolute;inset:0;padding:46px 64px 58px;display:none;flex-direction:column;color:var(--ink);background:radial-gradient(980px 560px at 84% -14%,rgba(30,58,138,.62) 0%,#0b1220 58%,#070b14 100%)}
+.slide.active{display:flex;animation:enter .3s ease both}
+@keyframes enter{from{transform:translateY(6px)}to{transform:none}}
+.slide.dark{background:radial-gradient(900px 520px at 78% -10%,#1e3a8a 0%,#0b1220 58%,#070b14 100%);color:#fff}
+.topline{display:flex;justify-content:space-between;align-items:center;margin-bottom:12px}
+.brand{font-size:14px;font-weight:750;color:#94a3b8;letter-spacing:.02em}
+.chapter{font-size:13px;font-weight:700;color:#bfdbfe;background:rgba(59,130,246,.16);border:1px solid rgba(147,197,253,.35);border-radius:999px;padding:5px 12px}
+.kicker{font-size:14px;font-weight:700;letter-spacing:.14em;text-transform:uppercase;color:#93c5fd;margin-bottom:12px}
+h1{font-size:80px;line-height:1.04;letter-spacing:-.03em;margin:0 0 16px;font-weight:850;color:#f8fafc}
+h2{font-size:38px;line-height:1.18;letter-spacing:-.02em;margin:0 0 8px;font-weight:800;color:#f8fafc}
+h3{font-size:20px;margin:0 0 8px;font-weight:750;color:#f1f5f9}
+p{margin:0;line-height:1.56;color:#cbd5e1}
+.lead{font-size:22px;line-height:1.5;color:#dbeafe}
+.rule{width:64px;height:4px;border-radius:99px;background:#60a5fa;margin:12px 0 16px}
+.bodyarea{flex:1;display:flex;flex-direction:column;min-height:0}
+.footnote{font-size:12.5px;color:#94a3b8;line-height:1.45;margin-top:auto;padding-top:8px}
+.card{background:rgba(255,255,255,.05);border:1px solid rgba(148,163,184,.2);border-radius:15px;padding:18px 20px}
+.card.soft{background:rgba(255,255,255,.038);border-color:rgba(148,163,184,.17)}
+.card.blue{background:rgba(59,130,246,.14);border-color:rgba(96,165,250,.38)}
+.card.teal{background:rgba(20,184,166,.12);border-color:rgba(45,212,191,.34)}
+.card.amber{background:rgba(245,158,11,.11);border-color:rgba(251,191,36,.34)}
+.card.red{background:rgba(248,113,113,.11);border-color:rgba(248,113,113,.34)}
+.card.violet{background:rgba(167,139,250,.13);border-color:rgba(167,139,250,.38)}
+.rolelist{margin:1px 0 0;padding-left:14px}
+.rolelist li{font-size:11.5px;line-height:1.45;color:#cbd5e1;margin:0 0 4px}
+.rolelist li b{color:#fff}
+.rulelist li .m{font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;font-size:11.5px;color:#93c5fd}
+.table.compact th{font-size:11px;padding:6px 8px}
+.table.compact td{padding:7px 8px;font-size:12.4px;line-height:1.45}
+.table.compact td:first-child{width:80px}
+
+.card .num{font-size:12.5px;font-weight:800;color:#93c5fd;letter-spacing:.08em;margin-bottom:7px}
+.card h3{color:#f8fafc}
+.card p{font-size:15px;line-height:1.58;color:#cbd5e1}
+.card p b{color:#fff}
+.grid2{display:grid;grid-template-columns:1fr 1fr;gap:18px}
+.grid3{display:grid;grid-template-columns:repeat(3,1fr);gap:16px}
+.grid4{display:grid;grid-template-columns:repeat(4,1fr);gap:14px}
+.pill{display:inline-flex;align-items:center;border:1px solid rgba(148,163,184,.3);background:rgba(255,255,255,.06);border-radius:999px;padding:7px 12px;font-size:13px;font-weight:650;color:#e2e8f0}
+.pill.blue{background:rgba(59,130,246,.18);border-color:rgba(96,165,250,.45);color:#bfdbfe}
+.pill.teal{background:rgba(20,184,166,.16);border-color:rgba(45,212,191,.42);color:#99f6e4}
+.pill.amber{background:rgba(245,158,11,.14);border-color:rgba(251,191,36,.42);color:#fde68a}
+.pills{display:flex;flex-wrap:wrap;gap:9px}
+.table{width:100%;border-collapse:collapse;font-size:14.5px;line-height:1.5}
+.table th{text-align:left;color:#94a3b8;font-size:12px;letter-spacing:.05em;text-transform:uppercase;padding:8px 10px;border-bottom:1px solid rgba(148,163,184,.3)}
+.table td{padding:10px 10px;border-bottom:1px solid rgba(148,163,184,.15);vertical-align:top;color:#e2e8f0}
+.table td:first-child{font-weight:700;color:#f8fafc;width:120px}
+.table .good{color:#34d399;font-weight:700}
+.note{background:rgba(251,191,36,.08);border:1px solid rgba(251,191,36,.3);border-radius:12px;padding:11px 14px;font-size:13px;line-height:1.55;color:#fde68a}
+.note b{color:#fff}
+.diagram{background:rgba(255,255,255,.018);border:1px solid rgba(148,163,184,.16);border-radius:16px;padding:12px 12px 8px}
+.footnote .dim{color:#64748b}
+.mono{font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace}
+.cover-main{margin-top:118px}
+.cover-meta{margin-top:26px;display:flex;gap:10px;align-items:center}
+.cover-foot{font-size:13px;color:#64748b}
+.step{display:flex;align-items:center;gap:10px}
+.step .n{width:28px;height:28px;border-radius:50%;background:rgba(59,130,246,.18);border:1px solid rgba(96,165,250,.4);display:flex;align-items:center;justify-content:center;font-size:12px;font-weight:800;color:#bfdbfe;flex:none}
+.step .t{font-size:14px;color:#e2e8f0;line-height:1.45}
+.vflow{display:flex;flex-direction:column;gap:0}
+.vstep{display:flex;align-items:flex-start;gap:10px}
+.vstep .n{width:24px;height:24px;border-radius:7px;background:rgba(59,130,246,.16);border:1px solid rgba(96,165,250,.38);color:#bfdbfe;font-size:11px;font-weight:800;display:flex;align-items:center;justify-content:center;flex:none;margin-top:1px}
+.vstep .t{font-size:13.5px;color:#cbd5e1;line-height:1.5}
+.vstep .t b{color:#fff}
+.vline{width:1px;height:14px;background:rgba(148,163,184,.35);margin:3px 0 3px 11px}
+/* HUD */
+#hud{position:fixed;left:0;right:0;bottom:14px;display:flex;justify-content:center;gap:10px;z-index:20;pointer-events:none}
+#hud .inner{display:flex;align-items:center;gap:10px;background:rgba(8,13,23,.85);color:#cbd5e1;border:1px solid rgba(148,163,184,.28);border-radius:999px;padding:7px 12px;font-size:12px;backdrop-filter:blur(8px);pointer-events:auto}
+#hud button{background:none;border:1px solid rgba(148,163,184,.35);color:#e2e8f0;border-radius:8px;padding:5px 9px;font-size:12px;cursor:pointer}
+#hud button:hover{background:rgba(148,163,184,.18)}
+#counter{font-variant-numeric:tabular-nums;font-weight:700;color:#fff}
+#progress{position:fixed;top:0;left:0;right:0;height:3px;background:rgba(148,163,184,.16);z-index:30}
+#bar{height:100%;width:0;background:linear-gradient(90deg,#60a5fa,#34d399);transition:width .25s ease}
+#notes{position:fixed;left:50%;transform:translateX(-50%);bottom:64px;width:min(1040px,92vw);max-height:36vh;overflow:auto;background:rgba(8,13,23,.96);color:#e2e8f0;border:1px solid rgba(148,163,184,.3);border-radius:14px;padding:14px 18px;z-index:25;display:none;box-shadow:0 18px 50px rgba(0,0,0,.5)}
+#notes.open{display:block}
+#notes h4{margin:0 0 6px;font-size:12px;letter-spacing:.1em;color:#93c5fd;text-transform:uppercase}
+#notes p{font-size:14px;line-height:1.65;color:#e2e8f0;margin:0}
+.notes-data{display:none}
+@media print{
+  @page{size:1280px 720px;margin:0}
+  html,body{overflow:visible;background:#0b1220;height:auto;-webkit-print-color-adjust:exact;print-color-adjust:exact}
+  #viewport{position:static;display:block}
+  #stage{width:1280px;height:auto;transform:none!important;box-shadow:none;overflow:visible;background:#0b1220}
+  .slide{display:flex!important;position:relative;width:1280px;height:720px;page-break-after:always;break-after:page;animation:none}
+  #hud,#progress,#notes{display:none!important}
+}
+</style>
+</head>
+<body>
+<div id="viewport"><div id="stage">
+<section class="slide dark">
+<div class="topline"><div class="brand">agent-auto-test · 技术分享</div><div class="chapter">2026-12-17</div></div>
+<div class="cover-main">
+  <div class="kicker">实现思路 · 组件选用 · 工具链流程</div>
+  <h1 style="font-size:70px">把「AI 写测试」<br>做成可审计的工具链</h1>
+  <p class="lead" style="margin-top:10px">agent-auto-test 的实现拆解：模型做判断，执行全部走命令；<br>每一次「通过」都有证据、哈希与闸门。</p>
+  <div class="cover-meta">
+    <span class="pill blue">Python 3.10+ 核心 · 零第三方依赖</span>
+    <span class="pill teal">Playwright · Node / pytest 双执行器</span>
+    <span class="pill amber">v0.9.14 · 22 命令 · 871 测试</span>
+  </div>
+</div>
+<div class="cover-foot">内部分享 · docs/00–13 / presentation/ · 建议对照 docs/00、docs/01、docs/08 阅读</div>
+<aside class="notes-data">开场：今天不讲产品愿景，讲实现。三个话题：组件怎么选、关键设计怎么想、工具链怎么串。所有结论都能在 docs/ 与 tests 里找到对应。</aside>
+</section>
+<section class="slide">
+<div class="topline"><div class="brand">agent-auto-test · 技术分享</div><div class="chapter">00 · 问题</div></div>
+<h2>AI 写 E2E 测试，会坏在哪？</h2>
+<div class="rule"></div>
+<div class="bodyarea">
+  <div class="grid3" style="gap:12px">
+    <div class="card red"><div class="num">失效点 1</div><h3>幻觉选择器</h3><p style="font-size:13.2px">模型写 <span class="mono">#btn-query</span>、<span class="mono">.ant-btn-primary</span> —— 页面一改就红；坏了也说不清是产品还是脚本的问题。</p></div>
+    <div class="card red"><div class="num">失效点 2</div><h3>不可复现</h3><p style="font-size:13.2px">同一句需求，两轮生成不一样；没有可冻结的「测什么」。上一轮的「通过」下一轮复现不了。</p></div>
+    <div class="card red"><div class="num">失效点 3</div><h3>无证据、不可审计</h3><p style="font-size:13.2px">只说「通过」：没有截图、事件流、trace；不知道谁定的性、为什么过闸门、改了什么。</p></div>
+    <div class="card amber"><div class="num">失效点 4</div><h3>不可交接</h3><p style="font-size:13.2px">计划 / 锚点 / 登录态 / 运行产物混在一起；换人、换会话要重新摸索，想复用只能手工拷。</p></div>
+    <div class="card amber"><div class="num">失效点 5</div><h3>企业环境约束</h3><p style="font-size:13.2px">内网 / Windows / 离线；验证码；凭据不能落盘；公司机还有 <span class="mono">safe-delete</span> 钩子会拦 trace 清理。</p></div>
+    <div class="card blue" style="display:flex;align-items:center"><p style="font-size:14px"><b>所以问题不是「让模型更会点页面」</b>，而是：怎么让「判断」与「执行」各归其位，每一步都可检查。</p></div>
+  </div>
+  <div class="footnote">背景：0.9.6 / 0.9.10 / 0.9.13 三轮真实复盘的共性问题（docs/12、docs/11）</div>
+</div>
+<aside class="notes-data">先立靶子：五个失效点。不是模型不够聪明，而是缺「确定性边界」。这五个点决定了后面的所有设计取舍：锚点制、文件协议、双执行器、白名单、硬停。</aside>
+</section>
+<section class="slide">
+<div class="topline"><div class="brand">agent-auto-test · 技术分享</div><div class="chapter">00 · 设计原则</div></div>
+<h2>四条设计原则</h2>
+<div class="rule"></div>
+<div class="bodyarea">
+  <div class="grid2" style="gap:14px">
+    <div class="card blue"><div class="num">原则 1</div><h3>模型只做判断，执行全部走命令</h3><p style="font-size:13.5px">模型不直接操作浏览器、不写选择器。它只产出 <b>plan / scope / 归因建议</b>；动作、等待、断言、证据全由命令执行。</p></div>
+    <div class="card teal"><div class="num">原则 2</div><h3>确定性逻辑下沉</h3><p style="font-size:13.5px">校验、哈希、通过 / 失败、交付闸门、脱敏 —— 都在 <span class="mono">aatpy/core/</span>。同样的输入 → 同样的判定；模型不能「改绿」。</p></div>
+    <div class="card amber"><div class="num">原则 3</div><h3>文件即协议</h3><p style="font-size:13.5px">JSON / JSONL 落盘：<span class="mono">.aat/</span>、<span class="mono">plan.json</span>、<span class="mono">test-report/</span>。无数据库、无服务、无隐藏状态 —— 可读、可 diff、可审计。</p></div>
+    <div class="card violet"><div class="num">原则 4</div><h3>失败可解释 + 硬停</h3><p style="font-size:13.5px">每个错误都有 <span class="mono">code</span> + <span class="mono">fix</span> + 退出码；不确定就停（exit 3 环境 / exit 4 登录 / 待问锚点），不猜、不绕过。</p></div>
+  </div>
+  <div class="note" style="margin-top:12px"><b>一个反例：</b>让模型直接写一份 Playwright 脚本 —— 看起来最快；但选择器、等待、断言、截图、凭据、重跑都要它自己兜底，质量不可控，也无法审计。我们把「它擅长的判断」和「必须确定的部分」拆开。</div>
+  <div class="footnote">依据：docs/00-ARCHITECTURE.md · docs/01-WORKFLOW.md</div>
+</div>
+<aside class="notes-data">这一页是全文的总纲。四个原则一条条对应前面的失效点。反例那段是用来回应「为什么不直接让模型写脚本」。</aside>
+</section>
+<section class="slide">
+<div class="topline"><div class="brand">agent-auto-test · 技术分享</div><div class="chapter">01 · 组件选用</div></div>
+<h2>架构总览：五层 + 一条单向依赖</h2>
+<div class="rule"></div>
+<div class="bodyarea">
+  <div class="grid2" style="grid-template-columns:1.25fr .75fr;gap:16px;align-items:start">
+    <div style="display:flex;flex-direction:column;gap:6px">
+      <div class="card blue" style="padding:10px 14px"><div class="num" style="margin-bottom:2px">① 交互层</div><p style="font-size:13px">人（确认范围 / 定性 / 兜底） · 大模型（起草计划 / 读验证码 / 归因） · Skill（操作指引）</p></div>
+      <div style="text-align:center;color:#64748b;font-size:15px;line-height:1">↓</div>
+      <div class="card teal" style="padding:10px 14px"><div class="num" style="margin-bottom:2px">② CLI 层 — <span class="mono">aatpy</span></div><p style="font-size:13px">22 命令 · 参数白名单 · <span class="mono">--json</span> · 退出码 0 / 1 / 2 / 3 / 4 · <span class="mono">meta.usage</span> / <span class="mono">--help</span> 只打用法</p></div>
+      <div style="text-align:center;color:#64748b;font-size:15px;line-height:1">↓</div>
+      <div class="card amber" style="padding:10px 14px"><div class="num" style="margin-bottom:2px">③ 核心层 — <span class="mono">aatpy/core/</span></div><p style="font-size:13px"><span class="mono">anchors · plan · gen · gen_node · node_runner · report · assets · audit · redact · triage · verify · config</span></p></div>
+      <div style="text-align:center;color:#64748b;font-size:15px;line-height:1">↓</div>
+      <div class="card soft" style="padding:10px 14px"><div class="num" style="margin-bottom:2px">④ 执行器</div><p style="font-size:13px"><b>Node @playwright/test（默认）</b> ｜ pytest-playwright（可选）</p></div>
+      <div style="text-align:center;color:#64748b;font-size:15px;line-height:1">↓</div>
+      <div class="card soft" style="padding:10px 14px"><div class="num" style="margin-bottom:2px">⑤ 浏览器 / 被测系统</div><p style="font-size:13px">系统已装 Chrome（或 Edge）→ 测试环境（需要时经 login 拿登录态）</p></div>
+    </div>
+    <div style="display:flex;flex-direction:column;gap:10px">
+      <div class="card soft"><div class="num">单向依赖</div><p style="font-size:12.8px">模型 / 人只写 <span class="mono">plan.json</span>、<span class="mono">scope.json</span>、<span class="mono">decisions</span>；不 import 核心、不直接点页面。</p></div>
+      <div class="card soft"><div class="num">执行器可替换</div><p style="font-size:12.8px">同一份 <span class="mono">plan.json</span>，<span class="mono">gen</span> 渲染出 Python 或 TS；<span class="mono">--driver</span> / <span class="mono">runner.kind</span> 切换。</p></div>
+      <div class="card soft"><div class="num">公共界面是产物</div><p style="font-size:12.8px"><span class="mono">.aat/</span>（配置/事实/决策/日志/运行）与 <span class="mono">test-report/</span>（报告/证据）是层间、人机间唯一契约。</p></div>
+      <div class="card soft"><div class="num">Skill 只是提示层</div><p style="font-size:12.8px">给 AI 的「操作顺序 + 硬停点」；不替代命令，也不含魔法。</p></div>
+    </div>
+  </div>
+  <div class="footnote">代码：aatpy/cli/commands/*.py（22 个）· aatpy/core/*.py · docs/00、docs/08（模块职责）</div>
+</div>
+<aside class="notes-data">快速带过架构：五层，单向依赖。重点说「模型只写文件、不碰浏览器」「执行器可替换」「产物是公共界面」。为后面选型埋点。</aside>
+</section>
+<section class="slide">
+<div class="topline"><div class="brand">agent-auto-test · 技术分享</div><div class="chapter">01 · 组件选用</div></div>
+<h2>组件选用：一张表看完</h2>
+<div class="rule"></div>
+<div class="bodyarea">
+  <table class="table compact">
+    <thead><tr><th style="width:92px">关注点</th><th style="width:300px">选型</th><th>为什么 / 放弃了什么</th></tr></thead>
+    <tbody>
+      <tr><td>核心语言</td><td><b>Python 3.10+，只用标准库</b></td><td>内网 / 公司机零依赖可跑；<span class="mono">zipfile</span>、<span class="mono">json</span>、<span class="mono">urllib</span> 够用；xlsx、HTML、hash 都自己写 → 审计成本低、无供应链</td></tr>
+      <tr><td>浏览器自动化</td><td><b>Playwright</b>（Node + Python 两种 binding）</td><td>自动等待、role / locator、trace、截图、dialog；比 Selenium 的等待与稳定性省心</td></tr>
+      <tr><td>探索驱动</td><td><b>@playwright/cli</b> 持久会话</td><td>login → recon → do 共享同一个浏览器会话（cookie / sessionStorage 保留）；不需要我们自己写 CDP</td></tr>
+      <tr><td>执行器</td><td><b>Node @playwright/test 默认</b>；pytest-playwright 可选</td><td>公司机 Device Guard 会拦 <span class="mono">greenlet</span>（C 扩展）→ Node 执行器不依赖 C 扩展；Python 团队仍有 pytest 栈</td></tr>
+      <tr><td>存储 / 协议</td><td><b>JSON / JSONL 文件</b>（无 DB、无服务）</td><td>可读、可 diff、可 git；哈希链（plan_hash / anchor digest / source sha / asset digest）保证一致</td></tr>
+      <tr><td>报告</td><td><b>内联 HTML + 标准库 xlsx + 单文件分享 HTML</b></td><td>无 CDN、离线可看；xlsx 用 <span class="mono">zipfile</span> + OOXML 手写；截图 base64 内嵌 → 单文件可发</td></tr>
+      <tr><td>模型</td><td><b>外置 agent</b>（任何能跑命令的客户端）</td><td>工具不调用 LLM；模型可换；所有决策落文件可审计</td></tr>
+      <tr><td>分发</td><td><b>离线 zip</b>（自带 Node；可选 Python wheels）+ <span class="mono">install.cmd</span></td><td>内网无外网；安装即注册 Skill；不写注册表</td></tr>
+    </tbody>
+  </table>
+  <div class="footnote">选型细节与边界：docs/05-ADAPTERS.md（执行器/驱动）、docs/08-IMPLEMENTATION.md（目录与模块）</div>
+</div>
+<aside class="notes-data">这是总表，后面两页展开两个最值得讲的取舍：为什么双执行器、为什么锚点制。其余各行一句话带过即可。</aside>
+</section>
+<section class="slide">
+<div class="topline"><div class="brand">agent-auto-test · 技术分享</div><div class="chapter">01 · 组件选用</div></div>
+<h2>取舍 1：Python 核心 + 双执行器（Node 默认 / pytest 可选）</h2>
+<div class="rule"></div>
+<div class="bodyarea">
+  <div class="grid2" style="gap:14px">
+    <div class="card teal"><div class="num">默认：Node 执行器</div><h3>@playwright/test + 随包 Node</h3><p style="font-size:13.2px">离线包带 <span class="mono">node/</span> 与 <span class="mono">@playwright/test</span>、<span class="mono">@playwright/cli</span>；<b>不依赖 C 扩展</b>，Device Guard 拦 <span class="mono">greenlet</span> 的机器也能跑；自带 JSON reporter 与 trace。</p></div>
+    <div class="card blue"><div class="num">可选：pytest 栈</div><h3>pytest + pytest-playwright</h3><p style="font-size:13.2px">需要 Python 执行器时：<span class="mono">pip install -r requirements-pytest.txt</span>（离线 13 wheels / <span class="mono">install-python.cmd</span>）；<span class="mono">runner.kind=pytest</span>。</p></div>
+  </div>
+  <div class="grid2" style="gap:14px;margin-top:12px">
+    <div class="card soft"><div class="num">同一 plan → 两套渲染</div><p style="font-size:13.2px"><span class="mono">gen</span> 根据 <span class="mono">runner.kind</span> 出 <span class="mono">tests/test_*.py</span> 或 <span class="mono">tests/*.spec.ts</span>；<span class="mono">--driver node|pytest</span> 只覆盖本轮执行器（配对使用相应生成物）。</p></div>
+    <div class="card soft"><div class="num">怎么保证两边一样</div><p style="font-size:13.2px"><span class="mono">tests-py/test_parity.py</span>：每种断言 / 动作在两种渲染器下都必须成功或都失败；同一份 plan 的语义 = 一份。</p></div>
+  </div>
+  <div class="note" style="margin-top:12px"><b>代价：</b>两套生成代码要同步维护 —— 新增断言必须同时改 <span class="mono">gen.py</span> 与 <span class="mono">gen_node.py</span> 并补 parity 测试。换来的是「公司机可跑 + Python 团队可读」。</div>
+  <div class="footnote">代码：aatpy/core/gen.py · gen_node.py · node_runner.py · runner.py；docs/05-ADAPTERS.md</div>
+</div>
+<aside class="notes-data">为什么双执行器：公司机拦 C 扩展是真实约束（greenlet）。为什么 Python 核心：零依赖、离线。代价要说：两套渲染的维护成本靠 parity test 兜住。</aside>
+</section>
+<section class="slide">
+<div class="topline"><div class="brand">agent-auto-test · 技术分享</div><div class="chapter">01 · 组件选用</div></div>
+<h2>取舍 2：锚点制 —— 不让模型写选择器</h2>
+<div class="rule"></div>
+<div class="bodyarea">
+  <div class="grid2" style="grid-template-columns:1.02fr .98fr;gap:16px;align-items:start">
+    <div>
+      <div class="card red"><div class="num">旧做法</div><p style="font-size:13.2px">模型直接写 locator：<span class="mono">page.locator('#btn-query')</span> → 页面一改就红；两个同名「查询」时点错；没人能说清它为什么点这个。</p></div>
+      <div class="card soft" style="margin-top:10px">
+        <div class="num">锚点制</div>
+        <div class="vflow">
+          <div class="vstep"><div class="n">1</div><div class="t"><b>recon</b> 读页面 → <span class="mono">.aat/facts/*.json</span> 的 <span class="mono">anchors[]</span>：id / role / name / locator / css</div></div>
+          <div class="vline"></div>
+          <div class="vstep"><div class="n">2</div><div class="t"><b>plan</b> 只能写 <span class="mono">anchorId</span>（如 <span class="mono">anchor-auxiliary-12</span>）；不能自带 locator</div></div>
+          <div class="vline"></div>
+          <div class="vstep"><div class="n">3</div><div class="t"><b>gen</b> 把锚点展开成 Playwright 表达式：<span class="mono">getByRole('button', {name:'查询', exact:true})</span></div></div>
+        </div>
+      </div>
+      <div class="note" style="margin-top:10px"><b>exact: true 默认（0.9.10）</b>：role+name 的 name 默认是子串匹配 → 「查询」会命中隐藏的「诉讼查询」。同名锚点 ≤40 字才 exact，超长截断回退子串。</div>
+    </div>
+    <div style="display:flex;flex-direction:column;gap:10px">
+      <div class="card violet"><div class="num">anchor_digest</div><p style="font-size:13px"><span class="mono">sha256( {id: locator} 规范 JSON )</span> —— 锚点快照的指纹。用于资产的 <span class="mono">_meta.pages</span>；0.9.15 起也写进 <span class="mono">plan.lock.json</span>：同 id 换了元素 → 直接判 stale。</p></div>
+      <div class="card teal"><div class="num">没有锚点也能测</div><p style="font-size:13px"><span class="mono">contains / notContains / url / minRows / custom</span> 是<b>无锚点断言</b>。整条用例只有 goto + 这类断言 → 0 次 recon 的「无锚点快路径」。</p></div>
+      <div class="card soft"><div class="num">代码位置</div><p style="font-size:12.8px"><span class="mono">aatpy/core/anchors.py</span>（to_anchor / dedupe / anchor_digest）<br><span class="mono">aatpy/core/plan.py</span>（anchor.unknown / anchor.stale）<br><span class="mono">gen.py / gen_node.py</span>（anchor 展开）</p></div>
+    </div>
+  </div>
+  <div class="footnote">锚点 = 页面事实，不由模型编。0.9.15 在研：plan lock 绑定被引用锚点的 anchorDigest，防「同 id 换元素」的静默错位。</div>
+</div>
+<aside class="notes-data">这一页是全场最核心的设计：拿掉模型「写选择器」的自由，改成只能引用 recon 产出的锚点。exact 默认的由来是 0.9.6 实测：查询命中隐藏菜单项。anchor_digest 是后面资产和 0.9.15 stale 检测的基石。</aside>
+</section>
+<section class="slide">
+<div class="topline"><div class="brand">agent-auto-test · 技术分享</div><div class="chapter">01 · 组件选用</div></div>
+<h2>取舍 3：文件协议 + 哈希链</h2>
+<div class="rule"></div>
+<div class="bodyarea">
+  <div class="card soft" style="padding:12px 16px">
+    <div class="num">四个绑定（都可重算、可校验）</div>
+    <div class="mono" style="font-size:12.8px;line-height:1.85;color:#cbd5e1">
+      Excel 文件 <span style="color:#60a5fa">─sha256→</span> <span style="color:#93c5fd">.aat/sources/index.json inputs[].sha256</span> <span style="color:#60a5fa">──→</span> assets <span style="color:#93c5fd">_meta.sources</span><br>
+      facts 锚点 <span style="color:#60a5fa">─anchor_digest→</span> assets <span style="color:#93c5fd">_meta.pages</span><br>
+      &nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;<span style="color:#60a5fa">└────→</span> <span style="color:#93c5fd">.aat/plan.lock.json.anchorDigest</span> <span style="color:#64748b">（0.9.15 起）</span><br>
+      plan.json <span style="color:#60a5fa">─plan_hash→</span> <span style="color:#93c5fd">.aat/plan.lock.json {hash, lockedAt, cases, anchorDigest}</span><br>
+      assets 内容 <span style="color:#60a5fa">─sha256-manifest-v1→</span> <span style="color:#93c5fd">_meta.assetDigest</span>
+    </div>
+  </div>
+  <div class="grid3" style="gap:12px;margin-top:12px">
+    <div class="card blue" style="padding:12px 14px"><div class="num">plan 侧</div><p style="font-size:12.8px"><b>plan lint</b>：schema、断言词表、anchor.unknown、coverage、draft…<br><b>plan lock</b>：plan_hash 冻结（改一个字 → 重新 lock）</p></div>
+    <div class="card teal" style="padding:12px 14px"><div class="num">生成 / 执行侧</div><p style="font-size:12.8px"><b>gen</b>：lock 匹配 + 锚点摘要 + 资产摘要<br><b>verify</b>：生成物 sha 手改检测<br><b>report --check</b>：9 条交付闸门</p></div>
+    <div class="card amber" style="padding:12px 14px"><div class="num">资产侧</div><p style="font-size:12.8px"><b>assets verify</b>：白名单 / 凭据 / 摘要 / 锚点 / lock（<b>只做自洽校验，不对比线上</b>）<br><b>assets export/import</b>：白名单快照</p></div>
+  </div>
+  <div class="footnote">文件：.aat/{session,config,plan.lock,facts,decisions,sources,runs,logs} · plan.json · test-report/ · *.assets/ → docs/03-DATA-MODEL.md</div>
+</div>
+<aside class="notes-data">文件协议加哈希链：四个绑定都是可重算的 sha256。强调 verify 是自洽校验、不对比线上页面 —— 这正是 0.9.15 要补的部分（stale 检测）。</aside>
+</section>
+<section class="slide">
+<div class="topline"><div class="brand">agent-auto-test · 技术分享</div><div class="chapter">02 · 工具链流程</div></div>
+<h2>工具链流程 A：首次（fresh）</h2>
+<div class="rule"></div>
+<div class="bodyarea">
+  <div style="display:flex;flex-wrap:wrap;gap:6px;align-items:stretch">
+    <div style="flex:1 1 150px"><div class="card blue" style="padding:9px 11px;min-height:96px"><div class="num" style="margin-bottom:2px">0 · 准备</div><p style="font-size:11.8px"><span class="mono">session new</span> / <span class="mono">init</span><br><span class="mono">doctor</span></p><div class="mono" style="font-size:10.5px;color:#94a3b8">.aat/session.json · config</div></div></div>
+    <div style="flex:1 1 150px"><div class="card blue" style="padding:9px 11px;min-height:96px"><div class="num" style="margin-bottom:2px">1 · 导入</div><p style="font-size:11.8px"><span class="mono">ingest --source</span><br><span class="mono">--probe</span> 先看列</p><div class="mono" style="font-size:10.5px;color:#94a3b8">.aat/sources/cases.json</div></div></div>
+    <div style="flex:1 1 150px"><div class="card violet" style="padding:9px 11px;min-height:96px"><div class="num" style="margin-bottom:2px">2.5 · 登录</div><p style="font-size:11.8px"><span class="mono">login</span>（可选；验证码 exit 4 → 读图 → <span class="mono">--captcha</span> 续跑）</p><div class="mono" style="font-size:10.5px;color:#94a3b8">auth-state.json · login/</div></div></div>
+    <div style="flex:1 1 150px"><div class="card teal" style="padding:9px 11px;min-height:96px"><div class="num" style="margin-bottom:2px">3 · 探查</div><p style="font-size:11.8px"><span class="mono">recon --url</span> 或 <span class="mono">--from-pages</span> <span class="mono">--only-text</span></p><div class="mono" style="font-size:10.5px;color:#94a3b8">.aat/facts/*.json + png</div></div></div>
+    <div style="flex:1 1 150px"><div class="card amber" style="padding:9px 11px;min-height:96px"><div class="num" style="margin-bottom:2px">4 · 计划</div><p style="font-size:11.8px"><span class="mono">plan draft → fill → lint → lock</span>；scope 决策</p><div class="mono" style="font-size:10.5px;color:#94a3b8">plan.json · plan.lock.json</div></div></div>
+    <div style="flex:1 1 150px"><div class="card blue" style="padding:9px 11px;min-height:96px"><div class="num" style="margin-bottom:2px">5 · 生成</div><p style="font-size:11.8px"><span class="mono">gen</span> → <span class="mono">verify</span></p><div class="mono" style="font-size:10.5px;color:#94a3b8">tests/ · support/ · gen.json</div></div></div>
+    <div style="flex:1 1 150px"><div class="card blue" style="padding:9px 11px;min-height:96px"><div class="num" style="margin-bottom:2px">6 · 执行</div><p style="font-size:11.8px"><span class="mono">run</span> / <span class="mono">pipeline</span></p><div class="mono" style="font-size:10.5px;color:#94a3b8">.aat/runs/&lt;rid&gt;/results.json</div></div></div>
+    <div style="flex:1 1 150px"><div class="card violet" style="padding:9px 11px;min-height:96px"><div class="num" style="margin-bottom:2px">7 · 归因</div><p style="font-size:11.8px"><span class="mono">triage</span> → 人复核 → <span class="mono">decide</span>（A/B/C）</p><div class="mono" style="font-size:10.5px;color:#94a3b8">.aat/triage.json · decisions</div></div></div>
+    <div style="flex:1 1 150px"><div class="card blue" style="padding:9px 11px;min-height:96px"><div class="num" style="margin-bottom:2px">8 · 报告</div><p style="font-size:11.8px"><span class="mono">report --html --xlsx --standalone --check</span></p><div class="mono" style="font-size:10.5px;color:#94a3b8">test-report/ · evidence/</div></div></div>
+  </div>
+  <div class="note" style="margin-top:12px"><b>一条命令：</b><span class="mono">aatpy pipeline --check</span> = <span class="mono">gen → verify → run → [triage] → report --html --check</span>。<b>退出码：</b>0 成功 / 1 内容问题 / 2 用法 / 3 环境缺件 / 4 登录待验证码或超时。</div>
+  <div class="footnote">每段产出就是下一段输入；无锚点快路径可跳过 3（recon）。阶段与 docs/01 一致。</div>
+</div>
+<aside class="notes-data">工具链走过的完整流程。重点：每段都有落盘的产物；pipeline 一条命令把 5→8 串起来；退出码代表硬停点。可以顺着说「下一段读上一段的文件」。</aside>
+</section>
+<section class="slide">
+<div class="topline"><div class="brand">agent-auto-test · 技术分享</div><div class="chapter">02 · 工具链流程</div></div>
+<h2>工具链流程 B：复用（from-assets）与两次运行对比</h2>
+<div class="rule"></div>
+<div class="bodyarea">
+  <div class="grid2" style="grid-template-columns:1.05fr .95fr;gap:16px;align-items:start">
+    <div>
+      <div class="card soft" style="padding:12px 14px">
+        <div class="num">首次跑完 → 导出白名单资产</div>
+        <div class="mono" style="font-size:12.2px;line-height:1.8;color:#cbd5e1">
+          aatpy assets export --to X.assets<br>
+          <span style="color:#94a3b8">├─</span> plan.json · plan.lock.json · scope 决策 · config<br>
+          <span style="color:#94a3b8">├─</span> .aat/facts/*.json（锚点快照）<br>
+          <span style="color:#94a3b8">└─</span> _meta.json（digest / 锚点摘要 / sources sha）<br>
+          <span style="color:#f87171">✗ 不含</span> auth-state / login / runs / logs / 截图 / tests
+        </div>
+      </div>
+      <div class="card soft" style="margin-top:10px;padding:12px 14px">
+        <div class="num">以后 → 新会话从资产起</div>
+        <div class="mono" style="font-size:12.2px;line-height:1.8;color:#cbd5e1">
+          aatpy session new --name 复跑 --from-assets X.assets<br>
+          aatpy login …        <span style="color:#94a3b8"># 资产不带登录态</span><br>
+          aatpy gen → aatpy run<br>
+          aatpy report --html --xlsx --check --compare &lt;上次 runId&gt;
+        </div>
+      </div>
+    </div>
+    <div style="display:flex;flex-direction:column;gap:10px">
+      <div class="card teal"><div class="num">为什么快</div><p style="font-size:12.8px">免掉 <span class="mono">recon</span>（0.9.10 实测 13 页 ≈143 s，占命令耗时约 50%）与重新写 plan/scope；剩下的 <span class="mono">login → gen → run</span>。</p></div>
+      <div class="card blue"><div class="num">来源标记 provenance</div><p style="font-size:12.8px">每次 run 写 <span class="mono">provenance{mode, assetDigest, importedAt, freshReconPages}</span>：<b>fresh</b> / <b>from-assets</b> / <b>mixed</b>；报告显示「来源」行。</p></div>
+      <div class="card violet"><div class="num">report --compare</div><p style="font-size:12.8px">读两次 <span class="mono">results.json</span> → 独立 <span class="mono">compare.md</span>：状态迁移（fixed / regressed / new…）、耗时 delta；不改默认报告与 <span class="mono">--check</span>。</p></div>
+      <div class="card amber"><div class="num">新鲜度（0.9.15 在研）</div><p style="font-size:12.8px"><span class="mono">plan.lock.anchorDigest</span> + facts <span class="mono">collectedAt/anchorDigest</span> + source sha 提示：系统更新后旧快照会被判 stale，而不是静默通过。</p></div>
+    </div>
+  </div>
+  <div class="footnote">复用凭证 / 资产是 0.9.13（#146）+ 0.9.14（#163）+ 0.9.15（#168）的增量；详见 docs/09「资产复用与运行对比」、docs/13 §7</div>
+</div>
+<aside class="notes-data">这一页讲复用。关键点：资产是白名单快照，不含登录态；来源标记 fresh/from-assets/mixed 是「覆盖范围声明」；compare 是独立产物。0.9.15 的新鲜度是补丁。</aside>
+</section>
+<section class="slide">
+<div class="topline"><div class="brand">agent-auto-test · 技术分享</div><div class="chapter">03 · 实现思路</div></div>
+<h2>一次 run 的产物与数据流</h2>
+<div class="rule"></div>
+<div class="bodyarea">
+  <table class="table compact">
+    <thead><tr><th style="width:150px">产物</th><th style="width:330px">内容</th><th>谁写 / 谁读</th></tr></thead>
+    <tbody>
+      <tr><td><span class="mono">.aat/runs/&lt;rid&gt;/results.json</span></td><td>summary{total,passed,failed,skipped} · cases[]{id,status,durationMs,error,artifacts,shotIndex} · fingerprint · provenance · setup</td><td>runner 写；triage / report / compare 读</td></tr>
+      <tr><td><span class="mono">.aat/runs/&lt;rid&gt;/shots/</span></td><td>每步 PNG + <span class="mono">index.jsonl</span>（caseId/step/label/file）；step <b>99</b>=断言前、<b>100</b>=失败</td><td>gens 的 <span class="mono">shot()</span> 写；report 归档到 <span class="mono">test-report/evidence/shots/</span></td></tr>
+      <tr><td><span class="mono">.aat/runs/&lt;rid&gt;/events/</span> · <span class="mono">test-results/trace.zip</span></td><td>页面 console / pageerror / XHR 事件流；失败 trace（Node / pytest 都收）</td><td>runner 写；report 归档、link</td></tr>
+      <tr><td><span class="mono">.aat/logs/&lt;runId&gt;.jsonl</span></td><td>审计：6 类事件 <span class="mono">command.start/end</span> · <span class="mono">file.write</span> · <span class="mono">browser.session/action</span> · <span class="mono">human.intervention</span></td><td>所有命令写；<span class="mono">log list/show</span> 查</td></tr>
+      <tr><td><span class="mono">.aat/triage.json</span> · <span class="mono">decisions/</span></td><td>失败归因候选 → 人复核 <span class="mono">decide --kind triage</span>（A/B/C）；scope / patch / stop 也在这里</td><td>triage 算；人确认；report 读</td></tr>
+      <tr><td><span class="mono">test-report/</span></td><td>summary.md · report.html（灯箱）· report.xlsx · report-share.html · compare.md · evidence/（shots/events/traces）</td><td>report 写；人看 / 外发</td></tr>
+    </tbody>
+  </table>
+  <div class="note" style="margin-top:8px"><b>贯穿一切的两个 id：</b><span class="mono">runId</span>（一次命令的日志文件）与 <span class="mono">browserSessionId = "bs-" + sha256(session名)[:12]</span>（同一浏览器会话）。<span class="mono">login → recon → do → run</span> 靠它们串起来，<span class="mono">setup</span> 与 <span class="mono">provenance</span> 引用它们。</div>
+  <div class="footnote">docs/03-DATA-MODEL.md · docs/04-AUDIT-LOG.md（事件词表与脱敏边界）</div>
+</div>
+<aside class="notes-data">一次 run 的产物：results / shots / events / trace / logs / triage / decisions / report。把 runId 与 browserSessionId 两个 id 讲清：它们是「串起 login→recon→do→run」的钥匙。</aside>
+</section>
+<section class="slide">
+<div class="topline"><div class="brand">agent-auto-test · 技术分享</div><div class="chapter">03 · 实现思路</div></div>
+<h2>模型 ↔ 命令：谁决定什么、在哪停</h2>
+<div class="rule"></div>
+<div class="bodyarea">
+  <div class="grid2" style="grid-template-columns:1fr 1fr 1fr;gap:12px;align-items:start">
+    <div class="card violet"><div class="num">模型（决策）</div><p style="font-size:12.8px">起草 <span class="mono">plan.json</span>：范围 / 步骤 / 断言 / 期望 / 选哪个锚点<br>读验证码图 → <span class="mono">login --captcha</span><br>失败归因建议（A/B/C 候选）<br>遇到歧义先问人（不猜）<br>选探查策略（批量 / 按文案过滤 / 无锚点快路径）</p></div>
+    <div class="card teal"><div class="num">命令（判定）</div><p style="font-size:12.8px"><span class="mono">plan lint</span> 规则判定<br>哈希 / 摘要 / 锁<br><b>通过 / 失败</b>（断言执行）<br>证据采集与归档<br><span class="mono">report --check</span> 交付闸门<br>脱敏 / 审计</p></div>
+    <div class="card amber"><div class="num">人（确认 / 兜底）</div><p style="font-size:12.8px">范围、验收标准（开工 6 问）<br>计划确认（约定；见下）<br>验证码读不清 / 扫码 / 短信<br>失败定性：A 用例/锚点 · B 产品缺陷 · C 环境<br>是否试点 / 外发</p></div>
+  </div>
+  <div class="grid2" style="gap:12px;margin-top:12px">
+    <div class="card soft" style="padding:11px 14px"><div class="num">四个硬停（命令真的会停）</div><p style="font-size:12.5px">① 环境缺件 <b>exit 3</b> ② 登录待验证码/超时 <b>exit 4</b> ③ 待问锚点 ④ <span class="mono">report --check</span> 不过 / <span class="mono">plan lint</span> 同类两次 → 停下来按 fix 处理，不猜不绕。</p></div>
+    <div class="card soft" style="padding:11px 14px"><div class="num">一个要说清楚的边界</div><p style="font-size:12.5px"><b>「计划确认」目前是 Skill 约定，不是强制</b>：<span class="mono">plan lock</span> 只要求有一条 AI 写的 <span class="mono">scope</span> 决策，不验证「是不是人点的头」。这也是我们下一步想讨论的（confirmed 留痕？）。</p></div>
+  </div>
+  <div class="footnote">红线：<b>期望值来自人 / Excel；B 类产品缺陷绝不能让模型改成绿</b>（测试变绿但缺陷还在，比红着更糟）。</div>
+</div>
+<aside class="notes-data">模型、命令、人三列。重点：通过/失败是命令（断言执行）决定的，不是模型说的。硬停点要能背出来。诚实提「人确认」仍是约定这一边界——上次老板已经问过。</aside>
+</section>
+<section class="slide">
+<div class="topline"><div class="brand">agent-auto-test · 技术分享</div><div class="chapter">03 · 实现思路</div></div>
+<h2>生成器：同一份 plan，两套渲染</h2>
+<div class="rule"></div>
+<div class="bodyarea">
+  <div class="grid2" style="grid-template-columns:.95fr 1.05fr;gap:16px;align-items:start">
+    <div>
+      <div class="card soft"><div class="num">输入 → 输出</div><p style="font-size:12.8px"><span class="mono">plan.json</span> + <span class="mono">facts</span> → <span class="mono">gen</span> → <span class="mono">tests/*.py</span>（pytest）或 <span class="mono">tests/*.spec.ts</span>（@playwright/test）+ <span class="mono">support/evidence.*</span>；<span class="mono">gen.json</span> 记生成物 sha。</p></div>
+      <div class="card soft" style="margin-top:10px"><div class="num">每个用例的骨架（0.9.9 起）</div>
+        <div class="mono" style="font-size:11.5px;line-height:1.75;color:#cbd5e1">try {<br>&nbsp;&nbsp;step…<br>&nbsp;&nbsp;shot(page, "CASE-01", 99, "断言前：…")<br>&nbsp;&nbsp;assert → expect(...)<br>} catch / except {<br>&nbsp;&nbsp;shot(page, "CASE-01", 100, "失败")<br>&nbsp;&nbsp;throw / raise<br>}</div>
+      </div>
+      <div class="note" style="margin-top:10px"><b>verify：</b>生成物 sha 对比 <span class="mono">gen.json</span> → 手改过就报（手改生成物会被下次 gen 覆盖）；禁用写法检查。</div>
+    </div>
+    <div>
+      <table class="table compact">
+        <thead><tr><th style="width:118px">断言 type</th><th>渲染（同语义）</th></tr></thead>
+        <tbody>
+          <tr><td>visible / hidden</td><td><span class="mono">expect(loc).to_be_visible() / toBeVisible()</span></td></tr>
+          <tr><td>text / count / rowCount</td><td><span class="mono">to_have_text / to_have_count</span>（精确值）</td></tr>
+          <tr><td><b>minRows</b></td><td><span class="mono">locator('table tbody tr').nth(N-1).to_be_visible()</span>（自动等待）</td></tr>
+          <tr><td>contains / notContains</td><td><span class="mono">page.locator("body").to_contain_text(...)</span></td></tr>
+          <tr><td>url</td><td>glob → regex；<span class="mono">to_have_url(re.compile(...))</span></td></tr>
+          <tr><td>custom</td><td><span class="mono">language: python | js</span> 分流；<span class="mono">needsHumanReview:true</span></td></tr>
+        </tbody>
+      </table>
+      <div class="card soft" style="margin-top:10px;padding:10px 14px"><p style="font-size:12.3px"><b>一致性怎么保证：</b><span class="mono">test_parity.py</span> 对每种断言 / 动作跑「两渲染器都成功或都失败」；新增断言时必须两边都改。</p></div>
+    </div>
+  </div>
+  <div class="footnote">代码：aatpy/core/gen.py（Python）· gen_node.py（TS）· plan.py assert_code / step_code · tests-py/test_parity.py</div>
+</div>
+<aside class="notes-data">讲生成器的细节：同一 plan 渲两套；用例骨架里 99/100 的 shot 时点；断言 type → 代码映射表；verify 防手改；parity 测试兜住两边语义一致。</aside>
+</section>
+<section class="slide">
+<div class="topline"><div class="brand">agent-auto-test · 技术分享</div><div class="chapter">03 · 实现思路</div></div>
+<h2>防错分层：每一层拦什么</h2>
+<div class="rule"></div>
+<div class="bodyarea">
+  <table class="table compact">
+    <thead><tr><th style="width:132px">层</th><th style="width:270px">机制</th><th>拦什么（典型）</th></tr></thead>
+    <tbody>
+      <tr><td>plan lint</td><td>schema / 词表 / anchor.unknown / coverage / draft / assert.expected…</td><td>结构错、缺锚点、缺期望、没写没测什么</td></tr>
+      <tr><td>plan lock</td><td><span class="mono">plan_hash</span> 冻结（+ 0.9.15 <span class="mono">anchorDigest</span>）</td><td>锁后偷偷改计划；同 id 换元素（stale）</td></tr>
+      <tr><td>facts 指纹</td><td>anchorDigest / collectedAt（0.9.15）</td><td>页面改版后旧快照（可判断「可能过期」）</td></tr>
+      <tr><td>gen / verify</td><td>lock 匹配 · 锚点摘要 · 资产摘要 · 生成物 sha</td><td>用过期资产生成；手改生成物</td></tr>
+      <tr><td>report --check</td><td>9 条交付闸门（0 用例 / 未定性 / 无证据 / 没写没测什么 / custom 未人审 …）</td><td>「没证据、没结论」的报告当交付</td></tr>
+      <tr><td>assets verify</td><td>白名单 / 凭据红线 / digest / anchor / lock / source 记录</td><td>凭据混入；资产被改 / 错配（<b>仅自洽，不对比线上</b>）</td></tr>
+      <tr><td>exit 3 / 4 · 硬停</td><td>环境缺件 / 登录待验证码 · 待问锚点</td><td>带病硬跑；靠模型猜</td></tr>
+      <tr><td>audit / redact</td><td>6 类事件 · argv / URL / 报告脱敏 · 凭据不落盘</td><td>密码、验证码、token 进日志 / 报告</td></tr>
+      <tr><td>弹窗 / 等待</td><td>dialog auto-dismiss + 1 次重试；shot 等待；safe-delete profile</td><td>新版本 alert 挡 run-code；截图白屏；trace 清理假红</td></tr>
+    </tbody>
+  </table>
+  <div class="footnote">不是靠一条防线，而是「生成前 · 生成时 · 执行后 · 交付前」各有一道可重算的检查。docs/03、docs/01 §lint、docs/06 残差表。</div>
+</div>
+<aside class="notes-data">防错分层表：从上到下是生成前、生成时、执行后、交付前。讲几个真实案例对应哪一行（alert、safe-delete、anchor stale）。</aside>
+</section>
+<section class="slide">
+<div class="topline"><div class="brand">agent-auto-test · 技术分享</div><div class="chapter">03 · 实现思路</div></div>
+<h2>工程侧：CI 与「文档漂移」对账</h2>
+<div class="rule"></div>
+<div class="bodyarea">
+  <div class="grid2" style="grid-template-columns:1.05fr .95fr;gap:16px;align-items:start">
+    <div>
+      <div class="card soft"><div class="num">CI：一个 job，三条命令</div>
+        <div class="mono" style="font-size:12.4px;line-height:1.85;color:#cbd5e1">python tools/check.py&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;<span style="color:#94a3b8"># 语法编译 + 871 unittest</span><br>python tools/check_docs.py&nbsp;&nbsp;<span style="color:#94a3b8"># 编号/链接/计数/版本/漂移</span><br>python tools/check_labels.py<span style="color:#94a3b8"># 协议标签 ↔ 远端</span></div>
+        <p style="font-size:12.4px;margin-top:6px">ubuntu · Python 3.12 · <span class="mono">timeout-minutes: 5</span> · <span class="mono">concurrency cancel-in-progress</span>；无 path filter，docs 改动与代码同价。实测 ≈ 1–2 分钟。</p>
+      </div>
+      <div class="card soft" style="margin-top:10px"><div class="num"><span class="mono">check_drift</span>：代码是唯一事实源</div><p style="font-size:12.6px">命令 <b>22</b> · 参数 <b>83</b> · 断言 <b>11</b> · 动作 <b>9</b> · 事件 <b>6</b> · SKILL token · 测试计数 · 版本页脚 —— 文档对不上代码就红。</p></div>
+      <div class="card soft" style="margin-top:10px"><div class="num">架构图同源</div><p style="font-size:12.6px"><span class="mono">tools/render_arch.py</span> 从同一份定义生成 4 个 <span class="mono">docs/assets/</span>（SVG + HTML），重跑两次 sha 相等；docs/00、docs/08 同一口径。</p></div>
+    </div>
+    <div>
+      <div class="card blue"><div class="num">每个改动的流程（Mission 模板）</div>
+        <div class="vflow" style="margin-top:4px">
+          <div class="vstep"><div class="n">1</div><div class="t">preflight · 去重（WORK-INDEX / issue）</div></div><div class="vline"></div>
+          <div class="vstep"><div class="n">2</div><div class="t">决策记录（DECISION）+ 方案/验收包（Packet / Verify-Plan）</div></div><div class="vline"></div>
+          <div class="vstep"><div class="n">3</div><div class="t">实现（子 agent）→ 自测 → 独立 Review（CODE-REVIEW）</div></div><div class="vline"></div>
+          <div class="vstep"><div class="n">4</div><div class="t">PR → CI → DOC-SYNC 矩阵 → 合并 → main CI</div></div><div class="vline"></div>
+          <div class="vstep"><div class="n">5</div><div class="t">EVIDENCE / FLOW-REVIEW / WORK-INDEX / DELIVERY-PROFILE 收口</div></div>
+        </div>
+      </div>
+      <div class="note" style="margin-top:10px"><b>证据即交付：</b>每条结论都带命令 / 输出 / run id / 文件；未验证项单独列，不混进「已验证」。</div>
+    </div>
+  </div>
+  <div class="footnote">.github/workflows/ci.yml · tools/check*.py · docs/08-IMPLEMENTATION.md</div>
+</div>
+<aside class="notes-data">工程侧：CI 三件套（检查测试、文档漂移、标签）。文档与代码对账是硬门禁：命令/参数/断言/动作/事件/计数/版本页脚。Mission 流程 5 步，证据随 PR 走。</aside>
+</section>
+<section class="slide">
+<div class="topline"><div class="brand">agent-auto-test · 技术分享</div><div class="chapter">03 · 实现思路</div></div>
+<h2>关键决策与代价</h2>
+<div class="rule"></div>
+<div class="bodyarea">
+  <table class="table compact">
+    <thead><tr><th style="width:150px">决策</th><th>得到</th><th>代价 / 风险</th></tr></thead>
+    <tbody>
+      <tr><td><b>锚点制</b></td><td>不猜选择器；可解释「为什么点它」；可做锚点摘要</td><td>recon 有成本；锚点会随页面改版腐化（0.9.15 用 digest 判 stale）</td></tr>
+      <tr><td><b>文件协议</b></td><td>可读、可 diff、可审计；无服务、可离线</td><td>没有事务；一致性靠哈希链 + 各入口校验</td></tr>
+      <tr><td><b>双执行器</b></td><td>公司机可跑（Node 无 C 扩展）+ Python 团队可读</td><td>两套渲染要同步（parity 测试兜底）</td></tr>
+      <tr><td><b>外置模型</b></td><td>可换模型 / 客户端；工具不含 LLM 调用；可审计</td><td>依赖 agent 遵循 Skill（如「计划确认」只是约定，未强制）</td></tr>
+      <tr><td><b>离线包</b></td><td>内网可用；自带 Node；可注册 Skill</td><td>约 51 MB；Windows 真机 / Device Guard 尚未验收（T14）</td></tr>
+      <tr><td><b>保守默认</b></td><td>默认无头、只读、不猜；缺件就 exit 3</td><td>首次体验需要人配合（验证码 / 范围）；不「全自动」</td></tr>
+      <tr><td><b>不做内置过期检测（直到 0.9.15）</b></td><td>----</td><td>旧快照能静默跑绿 → 0.9.15 用 anchorDigest / collectedAt / source sha 补上一部分</td></tr>
+    </tbody>
+  </table>
+  <div class="footnote">取舍不是「更先进」，而是对着公司机 / 内网 / 审计 / 可交接这几条约束做的选择。</div>
+</div>
+<aside class="notes-data">这一页是「为什么没有选更简单的路」：每条决策都写清得到什么、付出什么。让技术同学知道我们不是不知道有别的方案。</aside>
+</section>
+<section class="slide">
+<div class="topline"><div class="brand">agent-auto-test · 技术分享</div><div class="chapter">03 · 实现思路</div></div>
+<h2>实测驱动：每个坑都变成一条测试</h2>
+<div class="rule"></div>
+<div class="bodyarea">
+  <table class="table compact">
+    <thead><tr><th style="width:78px">版本</th><th style="width:330px">现象 / 根因</th><th>改法（代码 + 测试）</th></tr></thead>
+    <tbody>
+      <tr><td>0.9.10</td><td><span class="mono">getByRole('button',{name:'查询'})</span> 命中隐藏菜单「诉讼查询」→ strict 失败</td><td>锚点默认 <span class="mono">exact: true</span>（空白归一；&gt;40 字退回子串）；<span class="mono">do click</span> 精确+可见优先、候选</td></tr>
+      <tr><td>0.9.10</td><td>safe-delete 钩子拦 trace 清理 → 13/13 假红 998 s；<span class="mono">tracing/trace</span> 配置不生效</td><td>tracing 开关 + <span class="mono">--profile batch-smoke</span>（tracing off / workers 1）；<span class="mono">--workers/--trace</span></td></tr>
+      <tr><td>0.9.13</td><td>批量 recon 13/13 失败：没带 <span class="mono">--session login</span> 落 default 会话；新版本 alert 挡 run-code</td><td><span class="mono">dialog_blocked</span> + dismiss 一次重试；docs 示例带 <span class="mono">--session login</span></td></tr>
+      <tr><td>0.9.13</td><td>assets export 拒 <span class="mono">../../x.xlsx</span>（source path 不能含 <span class="mono">..</span>）</td><td><span class="mono">_source_path_allowed</span>：允许相对 <span class="mono">..</span>，仍拒绝对</td></tr>
+      <tr><td>0.9.15 <span style="color:#fbbf24">在研</span></td><td>系统更新后旧 plan/lock/资产仍可跑 → 可能「假绿」（锚点腐化）</td><td>plan.lock 绑 anchoredDigest；facts collectedAt；source sha 提示</td></tr>
+    </tbody>
+  </table>
+  <div class="note" style="margin-top:10px"><b>方法：</b>复现（保留会话日志/截图）→ 根因（代码级）→ 改法（最小）→ 回归测试（含「旧代码会失败」的验证）→ 文档 / 命令契约同步。真实反馈进了 <span class="mono">docs/11</span>、<span class="mono">docs/12</span>、<span class="mono">CHANGELOG</span>。</div>
+  <div class="footnote">复盘来源：docs/12（vclmop 8 条）、2026-12-17 辅助人 13 条诊断材料、两轮会话核对包。</div>
+</div>
+<aside class="notes-data">实测驱动：四个真实反馈，每个都变成了代码改动 + 回归测试 + 文档。技术同学最有共鸣的一页。0.9.15 的新鲜度是正在做的。</aside>
+</section>
+<section class="slide">
+<div class="topline"><div class="brand">agent-auto-test · 技术分享</div><div class="chapter">03 · 实现思路</div></div>
+<h2>扩展点：加一个断言 / 加一个命令，要动哪里</h2>
+<div class="rule"></div>
+<div class="bodyarea">
+  <div class="grid2" style="gap:16px;align-items:start">
+    <div class="card soft"><div class="num">加一个新断言类型（例：minRows 的路径）</div>
+      <div class="vflow">
+        <div class="vstep"><div class="n">1</div><div class="t"><span class="mono">aatpy/core/vocab.py</span> · <span class="mono">ASSERTS["minRows"] = {anchor:False, expected:True, pattern:False}</span></div></div><div class="vline"></div>
+        <div class="vstep"><div class="n">2</div><div class="t"><span class="mono">plan.py</span> · lint 规则（expected 必须是 ≥1 int）</div></div><div class="vline"></div>
+        <div class="vstep"><div class="n">3</div><div class="t"><span class="mono">gen.py</span> + <span class="mono">gen_node.py</span> · 各自渲染（nth(N-1) visible）</div></div><div class="vline"></div>
+        <div class="vstep"><div class="n">4</div><div class="t">测试：parity（两栈一致）+ lint + 渲染；<span class="mono">test_asserts_multi.py</span></div></div><div class="vline"></div>
+        <div class="vstep"><div class="n">5</div><div class="t">文档：docs/03 表、docs/01 词表、SKILL → <span class="mono">check_drift</span> 会提醒你「词表没同步」</div></div>
+      </div>
+    </div>
+    <div class="card soft"><div class="num">加一个新命令</div>
+      <div class="vflow">
+        <div class="vstep"><div class="n">1</div><div class="t"><span class="mono">cli/args.py</span> · <span class="mono">COMMAND_FLAGS</span> 白名单</div></div><div class="vline"></div>
+        <div class="vstep"><div class="n">2</div><div class="t"><span class="mono">cli/commands/&lt;name&gt;.py</span> · <span class="mono">meta</span>（name/summary/usage）+ <span class="mono">run(ctx)</span> + <span class="mono">render(data)</span></div></div><div class="vline"></div>
+        <div class="vstep"><div class="n">3</div><div class="t"><span class="mono">registry</span> / 自动发现；<span class="mono">--json</span>、退出码、错误码（<span class="mono">usage.*</span> / <span class="mono">content.*</span> / <span class="mono">env.*</span>）</div></div><div class="vline"></div>
+        <div class="vstep"><div class="n">4</div><div class="t">docs/02 命令表 + 参数白名单 + 用法；<span class="mono">check_drift</span> 对账</div></div><div class="vline"></div>
+        <div class="vstep"><div class="n">5</div><div class="t">tests-py 冒烟 + 边界（未知 flag → usage.unknown-flag）</div></div>
+      </div>
+    </div>
+  </div>
+  <div class="note" style="margin-top:10px"><b>护栏：</b><span class="mono">check_drift.py</span> 把「文档里的词表/参数/计数」和代码对账 —— 少写一个地方，CI 就红；这是文档不漂移的机制保证。</div>
+  <div class="footnote">docs/08-IMPLEMENTATION.md「加命令步骤」「测试策略」 · tools/check_drift.py</div>
+</div>
+<aside class="notes-data">给想上手的同学：加断言/加命令分别要动哪几处。重点提 check_drift 会自动提醒你漏了文档。</aside>
+</section>
+<section class="slide">
+<div class="topline"><div class="brand">agent-auto-test · 技术分享</div><div class="chapter">04 · 边界与讨论</div></div>
+<h2>边界、未验证、想讨论的问题</h2>
+<div class="rule"></div>
+<div class="bodyarea">
+  <div class="grid2" style="grid-template-columns:1.05fr .95fr;gap:16px;align-items:start">
+    <div>
+      <div class="card soft"><div class="num">还没做 / 未验证</div><p style="font-size:12.8px">· <b>没有 page 指纹</b>（0.9.15 仅 anchorDigest + collectedAt + source sha；无「页面变了」的自动判断）<br>· <b>无 <span class="mono">--require-fresh</span> 闸门</b>（from-assets 的绿也能过 --check）<br>· 无多环境 <span class="mono">--env</span>；无稳定派生 anchor id（仍是顺序下标）<br>· 批量 recon 串行，无并行；<br>· <b>Windows 真机 / Chrome / Device Guard / pytest 桌面窗口</b> 属 T14，未验收<br>· 没有量化 A/B 性能收益（只有日志侧数据）</p></div>
+      <div class="card soft" style="margin-top:10px"><div class="num">诚实的测量（0.9.10 一轮）</div><p style="font-size:12.8px">命令耗时 287 s：<b>recon 13 次 143 s ≈ 50%</b>、run 86 s、login 42 s、do 12 s；全程 7.1 min。<br>复用资产复跑 ×3：104.9 / 90.9 / 99.2 s（约 2–2.3 min/遍）。</p></div>
+    </div>
+    <div class="card violet"><div class="num">想和大家讨论的问题</div>
+      <div class="vflow" style="margin-top:2px">
+        <div class="vstep"><div class="n">1</div><div class="t"><b>anchor id 要不要稳定派生？</b>现在是 <span class="mono">anchor-&lt;page&gt;-&lt;序号&gt;</span>（顺序下标），重采会漂 → 0.9.15 用 digest 判 stale。要不要改成「内容派生」的稳定 id？</div></div><div class="vline"></div>
+        <div class="vstep"><div class="n">2</div><div class="t"><b>「人确认」要不要强制？</b>现在是 Skill 约定（工具不验证谁点的头）。加 <span class="mono">confirmed</span> 字段 / 等回复 / 谁执行 lock？</div></div><div class="vline"></div>
+        <div class="vstep"><div class="n">3</div><div class="t"><b>要不要把 LLM 收进工具？</b>现在是外置 agent —— 可换模型，但依赖它遵循 Skill。内置的收益 / 风险？</div></div><div class="vline"></div>
+        <div class="vstep"><div class="n">4</div><div class="t"><b>资产要不要进公共库 / 多环境怎么管？</b>当前一 Excel 一资产目录，<span class="mono">--env</span> 未做。</div></div>
+      </div>
+    </div>
+  </div>
+  <div class="footnote" style="display:flex;justify-content:space-between;align-items:end"><span>代码导览：README.md → docs/00（架构）→ docs/01（流程）→ docs/08（实现）；演示材料：presentation/</span><span style="font-size:14px;color:#cbd5e1">Q &amp; A</span></div>
+</div>
+<aside class="notes-data">收尾：先诚实列未做/未验证，再抛四个讨论问题（稳定 anchor id、人确认、内置 LLM、资产库/多环境）。留时间 Q&A。</aside>
+</section>
+
+</div></div>
+<div id="progress"><div id="bar"></div></div>
+<div id="hud"><div class="inner">
+  <button id="prev" title="上一页">←</button>
+  <span id="counter">1 / 19</span>
+  <button id="next" title="下一页">→</button>
+  <button id="notes-btn" title="讲稿 (N)">讲稿</button>
+  <button id="fs-btn" title="全屏 (F)">全屏</button>
+</div></div>
+<div id="notes"><h4>讲稿备注 · N 关闭</h4><p id="notes-body"></p></div>
+<script>
+(function(){
+  const slides=[...document.querySelectorAll('.slide')];
+  let i=0, scale=1;
+  const stage=document.getElementById('stage');
+  const counter=document.getElementById('counter');
+  const bar=document.getElementById('bar');
+  const notes=document.getElementById('notes');
+  const notesBody=document.getElementById('notes-body');
+  function fit(){
+    const w=window.innerWidth, h=window.innerHeight;
+    scale=Math.min((w-20)/1280,(h-20)/720);
+    stage.style.transform='scale('+Math.max(.2,scale)+')';
+  }
+  function show(n, push){
+    n=Math.max(0,Math.min(slides.length-1,n));
+    slides.forEach((s,k)=>s.classList.toggle('active',k===n));
+    i=n;
+    counter.textContent=(i+1)+' / '+slides.length;
+    bar.style.width=((i+1)/slides.length*100)+'%';
+    const nd=slides[i].querySelector('.notes-data');
+    notesBody.textContent=nd?nd.textContent:'';
+    if(push!==false){ history.replaceState(null,'','#'+(i+1)); }
+  }
+  function next(){ show(i+1); }
+  function prev(){ show(i-1); }
+  document.getElementById('prev').onclick=prev;
+  document.getElementById('next').onclick=next;
+  document.getElementById('notes-btn').onclick=()=>{
+    if(!notes.classList.contains('open')){ notesBody.textContent=(slides[i].querySelector('.notes-data')||{}).textContent||'（本页无讲稿）'; notes.classList.add('open'); }
+    else notes.classList.remove('open');
+  };
+  document.getElementById('fs-btn').onclick=()=>{
+    if(document.fullscreenElement) document.exitFullscreen();
+    else document.documentElement.requestFullscreen&&document.documentElement.requestFullscreen();
+  };
+  document.addEventListener('keydown',e=>{
+    if(e.key==='ArrowRight'||e.key==='PageDown'||e.key===' '||e.key==='Enter'){ e.preventDefault(); next(); }
+    else if(e.key==='ArrowLeft'||e.key==='PageUp'||e.key==='Backspace'){ e.preventDefault(); prev(); }
+    else if(e.key==='Home'){ show(0); } else if(e.key==='End'){ show(slides.length-1); }
+    else if(e.key==='f'||e.key==='F'){ document.getElementById('fs-btn').click(); }
+    else if(e.key==='n'||e.key==='N'){ document.getElementById('notes-btn').click(); }
+    else if(e.key==='Escape'){ notes.classList.remove('open'); }
+  });
+  window.addEventListener('resize',fit);
+  fit();
+  const h=parseInt((location.hash||'#1').slice(1),10);
+  show(isNaN(h)?0:h-1,false);
+})();
+</script>
+</body>
+</html>
