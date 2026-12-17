@@ -3,7 +3,8 @@ from pathlib import Path
 
 from aatpy.core.errors import EXIT, content, usage
 
-meta = {"name": "init", "summary": "初始化测试工程", "usage": "aatpy init [--dir <路径>] [--force] [--json]"}
+meta = {"name": "init", "summary": "初始化测试工程",
+        "usage": "aatpy init [--dir <路径>] [--force] [--base-url <url>] [--profile batch-smoke] [--json]"}
 
 PYTEST_INI = """[pytest]
 testpaths = tests
@@ -75,6 +76,10 @@ PLAN = """{
 }
 """
 
+# --profile 预设：显式 opt-in（默认 config 不变）。batch-smoke：避开 safe-delete 钩子引起的
+# trace 清理假红（tracing off + workers 1），面向默认 Node 执行器。
+PROFILES = {"batch-smoke": {"tracing": "off", "workers": 1}}
+
 
 def scaffold_files() -> dict:
     """模板文件（相对路径 → 内容）。init 与 session 共用同一份，避免两处漂移。"""
@@ -92,26 +97,36 @@ def scaffold_files() -> dict:
     }
 
 
-def _config_with_base_url(base_url: str | None) -> str:
-    """模板 config 里写进 --base-url（没给就保持模板默认 127.0.0.1:4173）。"""
-    if not base_url:
+def _config_with_options(base_url: str | None, profile: str | None) -> str:
+    """模板 config 里写进 --base-url / --profile；都没给就保持 CONFIG 逐字节不变。"""
+    if not base_url and not profile:
         return CONFIG
     import json as _json
     doc = _json.loads(CONFIG)
-    doc["baseUrl"] = base_url
+    if base_url:
+        doc["baseUrl"] = base_url
+    if profile:
+        doc.setdefault("runner", {}).setdefault("options", {}).update(PROFILES[profile])
     return _json.dumps(doc, ensure_ascii=False, indent=2) + "\n"
 
 
-def write_scaffold(target: Path, with_example: bool = True, base_url: str | None = None) -> list:
+def _config_with_base_url(base_url: str | None) -> str:
+    """模板 config 里写进 --base-url（没给就保持模板默认 127.0.0.1:4173）。"""
+    return _config_with_options(base_url, None)
+
+
+def write_scaffold(target: Path, with_example: bool = True, base_url: str | None = None,
+                   profile: str | None = None) -> list:
     """把模板写进 target（已存在文件会被覆盖；是否允许覆盖由调用方判断）。
 
     with_example=False：不写 tests/test_example.py（会话目录用，避免占位用例混进真实统计）。
     base_url：写进 .aat/config.json 的 baseUrl（session new --base-url / init --base-url）。
+    profile：写进 .aat/config.json 的 runner.options（init --profile / session new --profile）。
     """
     target = Path(target)
     files = scaffold_files()
-    if base_url:
-        files[".aat/config.json"] = _config_with_base_url(base_url)
+    if base_url or profile:
+        files[".aat/config.json"] = _config_with_options(base_url, profile)
     if not with_example:
         files.pop("tests/test_example.py", None)
     written = []
@@ -138,6 +153,21 @@ def _base_url_flag(flags: dict) -> str | None:
     return value.rstrip("/")
 
 
+def _profile_flag(flags: dict) -> str | None:
+    """--profile：可选；目前只支持 batch-smoke（写 runner.options.tracing=off + workers=1）。"""
+    if "profile" not in flags or flags.get("profile") is None:
+        return None
+    value = flags["profile"]
+    fix = ('aatpy session new --name <任务> --profile batch-smoke 或 aatpy init --profile batch-smoke：'
+           '写 runner.options.tracing="off" + workers=1')
+    if isinstance(value, bool) or not isinstance(value, str) or not value.strip():
+        raise usage("--profile 需要一个值：batch-smoke", code="usage.bad-value", fix=fix)
+    value = value.strip()
+    if value not in PROFILES:
+        raise usage(f"不认识的 --profile：{value}（只支持：batch-smoke）", code="usage.bad-value", fix=fix)
+    return value
+
+
 def run(ctx):
     root = Path(ctx["root"])
     # 严格：positional 一律拒绝。否则 `aatpy init my-e2e` 会静默在当前目录初始化，
@@ -149,24 +179,29 @@ def run(ctx):
     target = Path(ctx["flags"].get("dir") or root).resolve()
     force = bool(ctx["flags"].get("force"))
     base_url = _base_url_flag(ctx["flags"])
+    profile = _profile_flag(ctx["flags"])   # 先于 content.already-initialized：usage 先于 content
 
     if (target / "pytest.ini").exists() and not force:
         raise content(f"目标目录已有测试工程（pytest.ini）：{target}", code="content.already-initialized",
                       fix="换一个空目录，或加 --force 覆盖")
 
-    written = write_scaffold(target, base_url=base_url)
+    written = write_scaffold(target, base_url=base_url, profile=profile)
     import re as _re
     name_ok = bool(_re.match(r"^\d{8}-\d{6}-", target.name))
     hint = ("" if name_ok else
             "建议用 aatpy session new --name <任务> 建目录（名字形如 20261214-161530-订单冒烟）；"
             "已有目录可用 aatpy session adopt --name <任务> 规整")
-    return {"data": {"path": str(target), "written": written, "nameHint": hint},
-            "exitCode": EXIT["OK"]}
+    data = {"path": str(target), "written": written, "nameHint": hint}
+    if profile is not None:
+        data["profile"] = profile
+    return {"data": data, "exitCode": EXIT["OK"]}
 
 
 def render(d):
     lines = [f"工程已初始化：{d['path']}", ""]
     lines += [f"  + {w}" for w in d["written"]]
+    if d.get("profile"):
+        lines.append(f"已套用 profile：{d['profile']}（runner.options.tracing=off、workers=1）")
     if d.get("nameHint"):
         lines += ["", f"提示：{d['nameHint']}"]
     lines += ["", "下一步：", "  1) 把 plan.example.json 改成 plan.json 并写清 notCovered",

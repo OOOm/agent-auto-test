@@ -185,6 +185,7 @@ aatpy.cmd recon --url <url> --headed
 
 ```bash
 aatpy.cmd session new --name 查询冒烟     # → sessions/20261214-161530-查询冒烟
+aatpy.cmd session new --name 查询冒烟 --profile batch-smoke   # 批量冒烟：runner.options.tracing=off + workers=1
 ```
 
 已经自己建过（比如 `vclmop-smoke-20261214`）？规整它：
@@ -209,9 +210,15 @@ cd sessions\20261214-101530-订单冒烟
 - 会话目录不自动清理：要归档就把整个目录打包（含 `test-report/` 和 `.aat/`），要删就整个删
 - 不在会话目录里也能跑（老工程兼容），只是 `doctor` 和 `pipeline` 会多一行提示
 
+## 0.9.13 实测三坑修复（v0.9.14 / #163）
+
+- **批量 recon 弹窗 + 会话**：`--from-pages` 推荐带已登录会话——`aatpy recon --from-pages pages.json --session login --only-text "查询,重置"`（`default` 会话不是登录会话；不带 `--session` 时走 default 并按 `browser.authState` / `--auth-state` 注入）。CLI 驱动在 `open`/`state-apply` 后自动 `dialog-dismiss`；`is_open`/`current_url`、state-apply 的 run-code 步骤、`collect`/title 被 alert 挡（`run-code is blocked by an open … dialog`）时自动 `dialog-dismiss` 一次并重试一次（每次最多 1 次；持续被挡仍 `env.cli-failed`，失败页不写/不覆盖 facts）。`do click/fill` 的 run-code 默认**不**自动 dismiss（显式 `do dialog accept/dismiss` 不变）；pytest 驱动不处理弹窗。**自动 dismiss 是兜底，复用已登录会话仍是最稳路径**。
+- **assets 源路径允许相对 `..`**：`sources/index.json` 的 `inputs[].path` 与 `_meta.sources[].path` 允许相对路径含 `..`（如 `../../辅助人管理查询冒烟-测试用例-13条.xlsx`、`a/../b.xlsx`、`..\..\x.xlsx`；路径只是来源元数据、绑定靠 `sha256`，不归一/不改写 index）；仍拒绝对路径 `/…`、`C:…`、UNC `\\…`。`assets export → verify → import → session new --from-assets` 全通。
+- **`--profile batch-smoke`（避开 safe-delete 假红）**：`aatpy session new --name <任务> --profile batch-smoke` 或 `aatpy init --dir <目录> --profile batch-smoke` 会一次写好 `.aat/config.json` 的 `runner.options.tracing="off"` + `workers=1`（只 merge 这两键；可与 `--base-url` 同用）；不给 `--profile` 时 config 逐字节不变。只认 `batch-smoke`（大小写敏感）；非法/缺值/与 `--from-assets` 同用、`session adopt --profile` → `usage.bad-value`（exit 2，不建目录/不改文件）。只影响默认 Node 执行器（pytest 栈的 tracing 仍由 pytest.ini 决定）。
+
 ## 探索加速（v0.9.13 / #140）：批量 recon / 文案过滤 / 无锚点快路径 / pytest --headed
 
-- **一次 recon 多页（O1）**：把页面写成 `pages.json`（`[{"name":"order-list","url":"https://.../#/order/list"}, {"url":"/#/home"}]` 或 `{"pages":[...]}`；相对 URL 需 `.aat/config.json` 有 `baseUrl`）。`aatpy recon --from-pages pages.json --json` 串行跑完，整批只开一个 `browser.session`、auth 只加载一次；输出 `pages[]` + `summary{total,ok,failed,skipped,anchors,warnings}` + `errors[]`；失败页不写/不覆盖旧 facts，其余页继续；全部成功/全跳过 exit 0，任一失败 exit 3（`--json` 仍给 aggregate）。页名：显式 `name` > URL 末段 > `page-NN`，重名 fail-fast；`needsRecon:false` 的页跳过（全跳过不启浏览器/不加载 auth）。
+- **一次 recon 多页（O1）**：把页面写成 `pages.json`（`[{"name":"order-list","url":"https://.../#/order/list"}, {"url":"/#/home"}]` 或 `{"pages":[...]}`；相对 URL 需 `.aat/config.json` 有 `baseUrl`）。`aatpy recon --from-pages pages.json --session login --json` 串行跑完，整批只开一个 `browser.session`、auth 只加载一次；**默认会话 `default` 不是登录会话，推荐带 `--session <已登录会话>`（如 `--session login`）**；不带 `--session` 时走 default 并按 `browser.authState`/`--auth-state` 注入（open/state-apply 后自动 dismiss、`is_open`/collect 被挡自动 dismiss 一次并重试是兜底）。输出 `pages[]` + `summary{total,ok,failed,skipped,anchors,warnings}` + `errors[]`；失败页不写/不覆盖旧 facts，其余页继续；全部成功/全跳过 exit 0，任一失败 exit 3（`--json` 仍给 aggregate）。页名：显式 `name` > URL 末段 > `page-NN`，重名 fail-fast；`needsRecon:false` 的页跳过（全跳过不启浏览器/不加载 auth）。
 - **只留要用的锚点（O2）**：`--only-text "查询,新增"`（逗号/中文逗号；空白归一、拉丁不区分大小写、CJK 原样、OR）或页面 `targets`（只读；CLI 显式覆盖页面 targets，不并集）。在 dedupe 后按锚点 `name`（截 40 字）子串匹配，保留原 ID/顺序/空号；`stats.anchors`=保留数、`stats.nodes` 不变；facts 增加 `filter{targets,before,kept,dropped,source}` 与必要 `warnings`。无匹配时写 0 锚点 facts + `filter-no-match` 警告 + exit 0（不重跑 0 节点）；保留 >10 只 `filter-over-target` 警告不截断。**没有 `--targets` 参数**；targets 脱敏后入库、不进日志（argv `--only-text` 打码）。
 - **无锚点快路径（O3）**：`contains`/`notContains`/`url`/`minRows`/`custom` 断言与 `goto`/`waitForResponse` 动作**不需要锚点**；只有 case 的全部步骤与断言都无锚点时才可以 0 次 recon 直接 `plan lint → lock → gen → run`。需要 `visible`/`text`/`click`/`fill` 等锚点动作或断言的用例仍必须先 `recon`（工具不会自动跳过 recon；`plan draft` 仍是 `draft:true`，要人确认）。`smoke --pages pages.json` 适合无 plan 的批量页面冒烟；要批量取锚点用 `recon --from-pages`。
 - **pytest `--headed`（O5）**：`runner.kind=pytest` / `--driver pytest` 下 `run --headed`、`runner.options.headed: true` 与 `smoke --headed` 现在都真正把 `--headed` 传给 pytest（追加在命令末尾）；`--no-ask` 优先于 `runner.options.headed`；非 headed 的 pytest 命令逐字节不变，Node 执行器/`--workers`/`--trace`/login/do/recon 不变。真桌面窗口仍属 T14 手工项（无桌面/远程会起不来）。
@@ -225,7 +232,7 @@ cd sessions\20261214-101530-订单冒烟
 - **锚点/lock 绑定**：导出时按 facts 锚点 `{id: locator}` 计算 `_meta.pages` 摘要；verify/import/from-assets 缺页/多页/摘要不符 → `content.asset-anchor-mismatch`；`gen` 对已绑定资产的已有页缺失/摘要变化 → 拦（`content.asset-anchor-mismatch`，写生成物前），不在 meta 的新页允许 fresh；旧会话无 `.aat/assets-meta.json` 行为不变；lock 原样带入保留 `lockedAt`、不重算/不自动 lock，失配 → `content.asset-lock-mismatch`（先 `plan lock` 再重新导出）。
 - **来源（provenance）**：`run`（Node/pytest/smoke/pipeline/`--no-log`）写 results additive `provenance{mode,assetDigest,importedAt,freshReconPages}`：无资产=fresh；资产未变=from-assets；新页/改页=mixed（`freshReconPages` 升序）；旧 results 不改写、旧报告输出逐字节不变；新 run 报告增 `- 来源：<...>（覆盖范围声明，非质量标签）`（md/html/xlsx 汇总行/standalone/json 同源）。
 - **对比**：`aatpy report --run <当前> --compare <基准>` 写独立 `test-report/compare.md`（`--json` 增 `comparePath`/`compare`；文本增 `对比：test-report/compare.md`）；默认 summary/html/xlsx/standalone 逐字节不变；差异不失败（`--check` 仍只看当前 problems）；缺 base → `content.run-not-found`、无 current → `content.no-run`、坏 JSON/形状 → `content.run-bad-json`、`--compare` 无值 → `usage.bad-value`；compare.md 只含 run-id/汇总/状态迁移（fixed/regressed/new/removed/unchanged/changed）/来源/collectError 布尔，不含原始 error/stderr/title/凭据；不传 `--compare` 不写/不删旧 compare.md。
-- **边界**：`sources.columns` 整棵子树放行（含 `expected`/`steps`/列名键），值仍做凭据扫描；凭据文件名/键按设计拒绝（`facts/token.json`、列名键 `password` 等；业务值 `Token`/`Password`/`密码错误` 放行）；源项目 `.aat`/plan/config/lock 符号链接也拒（`asset-invalid`）；资产 `.aat/decisions/` 只允许 `_meta.scopeDecision` 一个文件。真 Excel/源 sha 过期检测、真实资产目录、真 login+验证码、真 Chrome/pytest、Windows/GBK、真实 compare/复用耗时收益未在本机验证（T14）；多环境 `--env`、页面指纹、ingest/gen 过期提示、压缩/大产物、截图入资产、稳定派生 anchor ID、来源过期检测、compare 进 HTML/xlsx 延后；O4/默认不开窗、#141 prepare-lite 不做。
+- **边界**：`sources/index.json` 的 `inputs[].path` 与 `_meta.sources[].path` 允许相对路径含 `..`（`../../x.xlsx` 等；来源元数据、绑定靠 sha256，不归一/不改写），仍拒绝对路径 `/…`、`C:…`、UNC `\\…`；`sources.columns` 整棵子树放行（含 `expected`/`steps`/列名键），值仍做凭据扫描；凭据文件名/键按设计拒绝（`facts/token.json`、列名键 `password` 等；业务值 `Token`/`Password`/`密码错误` 放行）；源项目 `.aat`/plan/config/lock 符号链接也拒（`asset-invalid`）；资产 `.aat/decisions/` 只允许 `_meta.scopeDecision` 一个文件。真 Excel/源 sha 过期检测、真实资产目录、真 login+验证码、真 Chrome/pytest、Windows/GBK、真实 compare/复用耗时收益未在本机验证（T14）；多环境 `--env`、页面指纹、ingest/gen 过期提示、压缩/大产物、截图入资产、稳定派生 anchor ID、来源过期检测、compare 进 HTML/xlsx 延后；O4/默认不开窗、#141 prepare-lite 不做。
 
 ## 验证码：截下来交给模型自己读
 
@@ -292,6 +299,8 @@ aatpy.cmd login --url <登录页> --session login \
 ```
 
 Node 执行器会把它写进 `playwright.config.ts` 的 `trace: "off"`；**写在 config 里，`gen`/`pipeline` 不会覆盖**（手改生成物才会被下次 gen 冲掉）。实测：关 trace 后 8 条从 451 s（8 条全红）→ 43 s、8/8 全绿。
+
+新会话更省事：直接 `aatpy session new --name <任务> --profile batch-smoke`（或 `aatpy init --profile batch-smoke`）一次写好 `runner.options.tracing="off"` + `workers=1`（并行关 context 容易撞 safe-delete 的批量阈值，串行执行稳）——等价于手动写 `"runner": {"options": {"tracing": "off", "workers": 1}}`；不自动探测 safe-delete，不给 `--profile` 时 config 不变。
 
 **失败时也会补一张截图（v0.9.9）**：生成的用例把主体包了 try/except（Node 是 try/catch）——动作或断言抛错时，会先 `shot(page, caseId, 100, "失败")` 再 re-raise；报告里多一张 `CASE-xx-100-*.png`。这样 `goto` 抛错（以往后面的 `shot` 还没执行 → 没截图）也有失败那一刻的页面；`step=100` 是失败、`99` 是断言前。
 
@@ -456,7 +465,9 @@ Node 栈下 `plan` / `ingest` / `gen` / `verify` / `run` / `report` / `recon` / 
 ```bat
 aatpy.cmd doctor                          :: 环境自检（按 runner.kind × browser.driver 的探针；exit 3 = 环境不满足）
 aatpy.cmd session new --name 订单冒烟      :: 多任务并行时先建会话目录（单任务可跳过）
+aatpy.cmd session new --name 订单冒烟 --profile batch-smoke   :: 批量冒烟：写 tracing=off + workers=1（避开 safe-delete 假红）
 aatpy.cmd init --dir my-e2e               :: 建一个测试工程（注意是 --dir，不是位置参数）
+aatpy.cmd init --dir my-e2e --profile batch-smoke             :: init 也一样可加 profile（与上一行二选一）
 cd my-e2e
 aatpy.cmd login --url https://你的页面/#/login --session login --save auth-state.json  :: 需要登录时先登录（验证码读图后续跑）
 aatpy.cmd recon --url https://你的页面 --session login  :: 取锚点事实卡（复用已登录会话）
@@ -472,4 +483,4 @@ aatpy.cmd pipeline --check                :: 一条命令：gen → verify → r
 
 退出码：`0` 通过 · `1` 内容不达标 · `2` 用法错 · `3` 环境问题 · `4` 需要人工（`login` 的待验证码 `human.captcha-required` / 登录超时 `human.login-timeout`）。
 
-> 最后核对：v0.9.13 · 2026-12-16 · 对应 aatpy 22 命令 / 845 测试
+> 最后核对：v0.9.14 · 2026-12-17 · 对应 aatpy 22 命令 / 871 测试

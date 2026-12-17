@@ -588,3 +588,148 @@ class SessionAdoptTest(unittest.TestCase):
             target = Path(d) / "my-own-dir"
             r = init_cmd.run({"root": Path(d), "flags": {"dir": str(target)}, "sub": None, "positional": []})
             self.assertIn("session new", r["data"]["nameHint"])
+
+
+class SessionProfileTest(unittest.TestCase):
+    """F3（#163）：--profile batch-smoke → runner.options.tracing=off + workers=1（显式 opt-in）。"""
+
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.root = Path(self.tmp.name)
+
+    def tearDown(self):
+        self.tmp.cleanup()
+
+    def _config(self, session_dir):
+        return json.loads((Path(session_dir) / ".aat" / "config.json").read_text(encoding="utf-8"))
+
+    def test_session_new_profile_writes_tracing_off_and_workers_1(self):
+        r = new_session(self.root, profile="batch-smoke")
+        self.assertEqual(r["exitCode"], 0)
+        target = Path(r["data"]["path"])
+        cfg = self._config(target)
+        self.assertEqual(cfg["runner"]["options"], {"tracing": "off", "workers": 1})
+        self.assertEqual(cfg["runner"]["kind"], "playwright-node")
+        self.assertEqual(cfg["runner"]["testDir"], "tests")
+        base = json.loads(init_cmd.CONFIG)
+        for key in ("schemaVersion", "baseUrl", "browser", "report", "guards"):
+            self.assertEqual(cfg[key], base[key], f"profile 只 merge runner.options，其它键不变：{key}")
+        self.assertEqual(r["data"]["profile"], "batch-smoke")
+        text = session_cmd.render(r["data"])
+        self.assertIn("batch-smoke", text)
+        self.assertIn("tracing=off", text)
+        self.assertFalse((target / "tests/test_example.py").exists())
+
+    def test_init_profile_writes_tracing_off_and_workers_1(self):
+        target = self.root / "prof-init"
+        r = init_cmd.run(ctx(self.root, sub=None, flags={"dir": str(target), "profile": "batch-smoke"},
+                             positional=["init"]))
+        self.assertEqual(r["exitCode"], 0)
+        cfg = self._config(target)
+        self.assertEqual(cfg["runner"]["options"], {"tracing": "off", "workers": 1})
+        self.assertEqual(r["data"]["profile"], "batch-smoke")
+        self.assertTrue((target / "tests/test_example.py").is_file(), "init 照旧写示例用例")
+        self.assertTrue((target / "pytest.ini").is_file())
+        text = init_cmd.render(r["data"])
+        self.assertIn("batch-smoke", text)
+        self.assertIn("tracing=off", text)
+
+    def test_profile_combines_with_base_url(self):
+        r = new_session(self.root, **{"base-url": "http://h/", "profile": "batch-smoke"})
+        cfg = self._config(r["data"]["path"])
+        self.assertEqual(cfg["baseUrl"], "http://h")
+        self.assertEqual(cfg["runner"]["options"], {"tracing": "off", "workers": 1})
+
+    def test_no_profile_keeps_config_bytes_and_no_profile_field(self):
+        r = new_session(self.root, name="plain")
+        target = Path(r["data"]["path"])
+        config_text = (target / ".aat/config.json").read_text(encoding="utf-8")
+        self.assertEqual(config_text, init_cmd.CONFIG, "不给 --profile：config 与旧模板逐字节相同")
+        self.assertNotIn("tracing", config_text)
+        self.assertNotIn("workers", config_text)
+        self.assertNotIn("profile", r["data"])
+        self.assertNotIn("profile", session_cmd.render(r["data"]))
+        init_target = self.root / "plain-init"
+        ir = init_cmd.run(ctx(self.root, sub=None, flags={"dir": str(init_target)}, positional=["init"]))
+        self.assertEqual((init_target / ".aat/config.json").read_text(encoding="utf-8"), init_cmd.CONFIG)
+        self.assertNotIn("profile", ir["data"])
+        self.assertNotIn("profile", init_cmd.render(ir["data"]))
+
+    def test_invalid_profile_rejected_before_mkdir(self):
+        bads = (True, "", "  ", "full", "batch_smoke", "BATCH-SMOKE", "batch-smoke,x")
+        for i, bad in enumerate(bads):
+            with self.subTest(profile=bad):
+                with self.assertRaises(AatError) as caught:
+                    new_session(self.root, name=f"bad-{i}", profile=bad)
+                self.assertEqual((caught.exception.code, caught.exception.exit_code),
+                                 ("usage.bad-value", 2))
+                self.assertFalse((self.root / "sessions").exists(), "非法 profile 不得建目录")
+                target = self.root / f"init-bad-{i}"
+                with self.assertRaises(AatError) as caught:
+                    init_cmd.run(ctx(self.root, sub=None,
+                                     flags={"dir": str(target), "profile": bad}, positional=["init"]))
+                self.assertEqual((caught.exception.code, caught.exception.exit_code),
+                                 ("usage.bad-value", 2))
+                self.assertFalse(target.exists(), "非法 profile 不得建目标目录")
+        with self.assertRaises(AatError) as caught:
+            new_session(self.root, profile="full")
+        self.assertIn("只支持：batch-smoke", caught.exception.message)
+        # init 已有工程（无 --force）：usage 先于 content.already-initialized，不写文件
+        existing = self.root / "existing"
+        existing.mkdir()
+        (existing / "pytest.ini").write_text("[pytest]\n", encoding="utf-8")
+        with self.assertRaises(AatError) as caught:
+            init_cmd.run(ctx(self.root, sub=None,
+                             flags={"dir": str(existing), "profile": "nope"}, positional=["init"]))
+        self.assertEqual(caught.exception.code, "usage.bad-value")
+        self.assertEqual((existing / "pytest.ini").read_text(encoding="utf-8"), "[pytest]\n")
+
+    def test_profile_rejected_with_from_assets_and_adopt(self):
+        proj = _asset_session_project(Path(self.tmp.name) / "assetproj")
+        export_asset(proj, "order.assets", now=NOW)
+        with self.assertRaises(AatError) as caught:
+            session_cmd.run(ctx(proj, flags={"from-assets": "order.assets", "profile": "batch-smoke"}))
+        self.assertEqual((caught.exception.code, caught.exception.exit_code), ("usage.bad-value", 2))
+        self.assertIn("--from-assets", caught.exception.message)
+        self.assertFalse((proj / "sessions").exists(), "冲突不得建目录")
+        # 冲突判定先于资产校验：缺失资产也先报 profile 冲突（不读/不改资产）
+        with self.assertRaises(AatError) as caught:
+            session_cmd.run(ctx(proj, flags={"from-assets": "missing.assets", "profile": "batch-smoke"}))
+        self.assertEqual(caught.exception.code, "usage.bad-value")
+        # adopt 不支持 --profile：不移动/不改写任何文件
+        adopt_root = Path(self.tmp.name) / "loose-dir"
+        (adopt_root / ".aat").mkdir(parents=True)
+        (adopt_root / ".aat" / "config.json").write_text("{}", encoding="utf-8")
+        (adopt_root / "plan.json").write_text("{}", encoding="utf-8")
+        before = sorted(p.relative_to(adopt_root).as_posix() for p in adopt_root.rglob("*"))
+        with self.assertRaises(AatError) as caught:
+            session_cmd.run(ctx(adopt_root, sub="adopt", flags={"name": "x", "profile": "batch-smoke"},
+                                positional=["session", "adopt"]))
+        self.assertEqual((caught.exception.code, caught.exception.exit_code), ("usage.bad-value", 2))
+        self.assertIn("adopt", caught.exception.message)
+        self.assertEqual(sorted(p.relative_to(adopt_root).as_posix() for p in adopt_root.rglob("*")),
+                         before, "adopt 拒绝不得移动/改写任何文件")
+        self.assertFalse((adopt_root.parent / "sessions").exists(), "adopt 拒绝不得创建 sessions/")
+
+    def test_profile_config_flows_into_gen_playwright_config(self):
+        """profile 真进生成物：gen 写出的 playwright.config.ts 含 trace: "off" 与 workers: 1。"""
+        r = new_session(self.root, name="gen-profile", profile="batch-smoke")
+        target = Path(r["data"]["path"])
+        facts = {"schemaVersion": 1, "page": "index", "url": "http://x/", "anchors": [
+            {"id": "a1", "locator": "getByRole('button', { name: '登录' })", "role": "button",
+             "name": "登录", "stability": "high"}]}
+        plan = {"schemaVersion": 1, "feature": "登录页", "cases": [{
+            "id": "CASE-01", "title": "可见", "steps": [{"action": "goto", "value": "/"}],
+            "assert": {"type": "visible", "anchorId": "a1"}}]}
+        (target / ".aat/facts").mkdir(parents=True, exist_ok=True)
+        (target / ".aat/facts/index.json").write_text(json.dumps(facts, ensure_ascii=False),
+                                                      encoding="utf-8")
+        (target / "plan.json").write_text(json.dumps(plan, ensure_ascii=False), encoding="utf-8")
+        (target / ".aat/plan.lock.json").write_text(json.dumps({
+            "schemaVersion": 1, "hash": _plan_hash(plan), "cases": 1,
+            "lockedAt": "2026-12-17T10:00:00+08:00"}) + "\n", encoding="utf-8")
+        g = gen_cmd.run({"root": target, "flags": {}, "sub": None, "positional": [], "command": "gen"})
+        self.assertEqual(g["exitCode"], 0)
+        conf = (target / "playwright.config.ts").read_text(encoding="utf-8")
+        self.assertIn('trace: "off"', conf)
+        self.assertIn("workers: 1,", conf)

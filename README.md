@@ -7,8 +7,8 @@
 命令负责：登录与会话 · 探查 · 渲染用例 · 执行 · 归因初判 · 出报告 · 记日志
 ```
 
-- 当前版本 **v0.9.13**（`python3 -m aatpy version`），变更见 [`CHANGELOG.md`](CHANGELOG.md)
-- 唯一实现是 **`aatpy/`**（Python 3.10+）；22 个命令全部已实现，845 项 unittest 全绿，26 个测试文件
+- 当前版本 **v0.9.14**（`python3 -m aatpy version`；候选·未发版，已发布的最新版仍是 v0.9.13），变更见 [`CHANGELOG.md`](CHANGELOG.md)
+- 唯一实现是 **`aatpy/`**（Python 3.10+）；22 个命令全部已实现，871 项 unittest 全绿，26 个测试文件
 - 第一次用看 [`docs/09-USAGE.md`](docs/09-USAGE.md)；要改工具看 [`docs/08-IMPLEMENTATION.md`](docs/08-IMPLEMENTATION.md)
 
 ## 是什么
@@ -76,13 +76,20 @@ python3 -m aatpy pipeline --check    # gen → verify → run → [triage] → r
 自检：
 
 ```bash
-python3 tools/check.py           # 语法编译 + 全部 unittest（845 项）
+python3 tools/check.py           # 语法编译 + 全部 unittest（871 项）
 python3 tools/check_docs.py      # 文档编号/链接/过时说法 + 漂移检查（命令/参数/词表/事件/SKILL/版本）
 python3 tools/check_drift.py     # 只跑漂移检查（代码 vs 契约文档/README/SKILL）
 python3 tools/check_install.py   # 离线包自检（无 dist/ 时跳过）
 python3 tools/check_labels.py    # 标签自检（gh 未登录时跳过）
-python3 -m aatpy version         # 0.9.13 / 22 个命令
+python3 -m aatpy version         # 0.9.14 / 22 个命令
 ```
+
+## 0.9.13 实测三坑修复（v0.9.14 / #163）
+
+- **F1 批量 recon 弹窗 + 会话**：CLI 驱动 `open`/`state-apply` 后自动 `dialog-dismiss`；`is_open`/`current_url`、state-apply 的 run-code 步骤、`collect`/title 被 alert 挡（`run-code is blocked by an open … dialog`）→ dismiss 一次 + 重试一次（`run_code` 默认 opt-in，`do click/fill` 不会悄悄吞弹窗；pytest 驱动不动）。`--from-pages` 示例统一带 `--session <已登录会话>`（如 `--session login`；`default` ≠ `login`），自动 dismiss 是兜底，复用已登录会话仍是最稳路径。
+- **F2 assets 源路径允许相对 `..`**：`sources/index.json` 的 `inputs[].path` 与 `_meta.sources[].path` 允许 `../../x.xlsx`、`a/../b.xlsx`、`..\..\x.xlsx` 这类相对路径（来源元数据、绑定靠 `sha256`；不归一/不改写 index）；仍拒绝对路径 `/…`、`C:…`、UNC `\\…`（收紧：旧规则漏网的 UNC/单反斜杠根也拒）。`export → verify → import → session new --from-assets` 全通。
+- **F3 `--profile batch-smoke`**：`aatpy session new --name <任务> --profile batch-smoke` / `aatpy init --profile batch-smoke` 一次写好 `runner.options.tracing="off"` + `workers=1`（避开本机 safe-delete 钩子 trace 清理假红；可与 `--base-url` 同用）；不给 `--profile` 时 config 逐字节不变；非法/缺值/`--from-assets` 冲突/`session adopt --profile` → `usage.bad-value`（exit 2，不建目录）；只影响默认 Node 执行器（pytest 栈的 tracing 仍由 pytest.ini 决定）。
+- 不发版/不打 tag/不构建离线包；无新命令/错误码/事件/动作/断言/依赖（flags 81 → 83，测试 845 → 871）。
 
 ## 资产目录与运行对比（v0.9.13 / #146）
 
@@ -116,11 +123,11 @@ python3 -m aatpy version         # 0.9.13 / 22 个命令
 | `decide` | 落一条决策（唯一写入口） | `--kind` `--file` `--run` | 2 = 决策字段不合法 |
 | `report` | 渲染报告 + 交付闸门 + 独立运行对比 | `--html` `--xlsx` `--standalone` `--check` `--run <run-id>` `--compare <baseRunId>` | 1 = `--check` 不过 / compare 缺或坏 run（content 1）；2 = 用法 |
 | `pipeline` | 一条命令跑完 gen → verify → run → [triage] → report | `--smoke` `--check` | 1 = 有失败或闸门不过 |
-| `recon` | 探查页面，产出锚点事实卡（单 URL 或 `--from-pages` 批量；`--only-text`/页面 `targets` 按文案过滤；两驱动均支持 `--auth-state` / `browser.authState`；`--session` 仅 CLI） | `--url <url>` `--name <page>` `--from-pages <file>` `--only-text <文案,...>` `--session <名>` `--driver` `--auth-state <文件>` `--headed` | 3 = 缺驱动 / 打不开页面 / 登录态缺失 / 批量有失败页；2 = 用法/重名/URL/清单/`--only-text` |
+| `recon` | 探查页面，产出锚点事实卡（单 URL 或 `--from-pages` 批量；`--from-pages` 推荐带 `--session <已登录会话>`；CLI 弹窗自动 dismiss 一次+重试一次；`--only-text`/页面 `targets` 按文案过滤；两驱动均支持 `--auth-state` / `browser.authState`；`--session` 仅 CLI） | `--url <url>` `--name <page>` `--from-pages <file>` `--only-text <文案,...>` `--session <名>` `--driver` `--auth-state <文件>` `--headed` | 3 = 缺驱动 / 打不开页面 / 登录态缺失 / 批量有失败页；2 = 用法/重名/URL/清单/`--only-text` |
 | `log` | 查审计日志 | `list [--session <名\|id>]` / `show <run-id>` / `decisions [--kind k]` | 1 = run-id 不存在 |
 | `replay` | 回放某次运行的 trace | `[run-id]` `--case` `--list` `--print` | 1 = 没有 trace |
-| `init` | 初始化测试工程 | `--dir <目录>` `--force` | 1 = 已有工程 |
-| `session` | 工作目录会话（多会话并行；`--from-assets` 从资产包建） | `new [--name <任务>]` / `adopt --name <任务>` `--dir <sessions 根>` `--base-url` `--from-assets <dir>` | 1 = 目录已存在 / 资产错误；2 = 用法/`--base-url` 冲突 |
+| `init` | 初始化测试工程 | `--dir <目录>` `--force` `--profile batch-smoke` | 1 = 已有工程；2 = 位置参数 / `--profile` 非法 |
+| `session` | 工作目录会话（多会话并行；`--from-assets` 从资产包建；`--profile batch-smoke` 写 tracing off + workers 1） | `new [--name <任务>]` / `adopt --name <任务>` `--dir <sessions 根>` `--base-url` `--from-assets <dir>` `--profile batch-smoke` | 1 = 目录已存在 / 资产错误；2 = 用法/`--base-url` 冲突 / `--profile` 非法 |
 | `install` | 装到 skills 目录 | `--dsh` / `--codebuddy` / `--to <目录>` `--name` `--with-venv` `--force` | 1 = 已存在且没 `--force` |
 | `do` | 探索动作（9 个动作，跨命令续用浏览器会话） | `goto\|attach\|click\|fill\|press\|shot\|snapshot\|dialog\|close` `--session <名>` `--headed` `--url <url>` | 2 = 用法；3 = 动作/会话失败 |
 | `login` | 登录：验证码续跑 / 密码安全 / --save-only | `--url` `--session` `--save` `--password-env`/`--password-stdin`/`--password` `--captcha-selector`/`--captcha-input`/`--submit`/`--captcha` `--save-only` … | 4 = 待验证码 / 登录超时；3 = 会话/CLI 失败 |
@@ -160,7 +167,7 @@ agent-auto-test/
 │   │                         anchors/clidriver/browser_session/setup_refs/triage…
 │   ├── ingest/               xlsx/docx 零依赖解析（zip + XML）
 │   └── templates/            evidence.py / evidence.ts（拷进项目的证据层模板）
-├── tests-py/                 26 个测试文件、845 项 unittest（离线可跑，不需要浏览器）
+├── tests-py/                 26 个测试文件、871 项 unittest（离线可跑，不需要浏览器）
 ├── docs/                     00–12 文档（本文末有地图）
 ├── scaffold/                 可跑的测试工程样例（demo 站点）
 ├── tools/                    check.py · check_docs.py · check_drift.py · check_labels.py · build_doc.py …
@@ -218,4 +225,4 @@ agent-auto-test/
 | [`CHANGELOG.md`](CHANGELOG.md) | 版本变更（历史与新栈相关的记录都在这里） |
 | [`DELIVERY-PROFILE.md`](DELIVERY-PROFILE.md) | 交付/CI 事实与规则 |
 
-> 最后核对：v0.9.13 · 2026-12-16 · 对应 aatpy 22 命令 / 845 测试
+> 最后核对：v0.9.14 · 2026-12-17 · 对应 aatpy 22 命令 / 871 测试
