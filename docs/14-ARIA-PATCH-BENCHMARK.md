@@ -210,6 +210,8 @@ aatpy 阶段骨架（scope → session → doctor → recon → plan lint/lock �
 
 **建议的第一刀**：一个 P0 spike（issue 可写作「语义适配层预研：recon 前置 ARIA 补丁（对标 runtime-aria-patch）」）。验证三件事：①CCLI 侧注入成立；②GWT 页面上「原来拿不到 anchor 的控件」能拿到；③启用/不启用都不破坏现有 943 测试与 `anchorDigest` 语义。
 
+**2026-12-17 补充（按「提升 × 成本」排序，已并入 issue #180 的 R1–R5）**：R4「**多 frame（iframe / 新窗口）**」与 R5「**稳定性：失败重试 / flaky 区分**」——不属于 aria 对标，但属「老系统可测性」同一战场：aatpy 现在没有 `frameLocator` 概念（iframe 内的业务页测不了）；`retries`/`flaky` 字段恒为 0（没有重试机制）。二者详见 issue #180。
+
 ## 7. 证据与边界（可复核）
 
 - 取证方式：zip 解压到 `.cache/runtime-aria-patch/runtime-aria-patch/`（gitignored），逐文件阅读；**未运行 aria 的工具**（没有真实 GWT 目标环境 / Windows），未与 aatpy 做交叉运行实验。
