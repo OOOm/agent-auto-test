@@ -1,7 +1,7 @@
 # 14 · 对标分析：runtime-aria-patch（aria）与 aatpy 的融合路线
 
 > 分析对象：另一团队的 **runtime-aria-patch 2.0.0**（zip 包 + 一份外部分析稿《runtime-aria-patch-aria-工具链分析.md》）
-> 对照对象：本仓库 **agent-auto-test（aatpy）v0.9.17（候选）**
+> 对照对象：本仓库 **agent-auto-test（aatpy）v0.9.17（已发布）**
 > 日期：2026-12-17 · **只读静态分析**：解压到 `.cache/runtime-aria-patch/` 逐文件阅读；未运行其工具、未改其源码，也未改 aatpy
 > 目标：取其精华，融会贯通 —— 哪些吸收、哪些拒绝、怎么落到 aatpy 的流程里
 
@@ -32,7 +32,7 @@ aatpy 阶段骨架（scope → session → doctor → recon → plan lint/lock �
 
 ## 1. 两套工具速览
 
-| 项 | runtime-aria-patch（aria 2.0.0） | agent-auto-test（aatpy v0.9.17 候选） |
+| 项 | runtime-aria-patch（aria 2.0.0） | agent-auto-test（aatpy v0.9.17） |
 |---|---|---|
 | 本质 | Node.js + Playwright 的「运行时补 ARIA + spec 生成/调试」工具链，附带 `legacy-aria-automation` 技能 | Python 命令式 E2E 测试工具（默认 Node 执行器）+ 质量闸门 |
 | 解决的问题 | 让 `getByRole` 在**没有无障碍语义**的老系统（GWT / Vue Element UI / JSP jQuery+Bootstrap）上稳定定位 | 把 Web E2E 变成**可审计、可复用**的命令流水线 |
@@ -120,7 +120,7 @@ aatpy 阶段骨架（scope → session → doctor → recon → plan lint/lock �
 
 ## 3. 逐项对照
 
-| 维度 | aria | aatpy（v0.9.17 候选） |
+| 维度 | aria | aatpy（v0.9.17） |
 |---|---|---|
 | 开工对齐 | 无统一入口；document-driven 才做输入盘点 | 强制开工 6 问 + scope 决策落盘 |
 | 任务隔离 | 无（recordings / `_order` 混放） | `session new` 一任务一目录 |
@@ -219,7 +219,7 @@ aatpy 阶段骨架（scope → session → doctor → recon → plan lint/lock �
 - 外部分析稿（用户提供、非仓库文件）里的「7.5 min → 2 min」「实测 13 页」等数字为**二手引用**，本文未独立复核，引用时请标注来源。
 - 包内敏感物：`credentials.txt`（明文账号密码）、`tools/_order/auth*.json`（登录态）、`recordings/tools/_order/*.json`（含 URL/报文）、大量 trace —— **未**摘录进本文，也未复制进仓库；建议对方分享前剔除（我们在 `.cache/` 只读）。
 - 未验证：aria 在真实 GWT/Vue/JSP 上的成功率、我们注入后的效果、性能收益、长期维护成本；aria zip 无测试、无 CI、无测试目录（不能宣称「有测试保障」）。
-- 本分析对应的 aatpy 事实：v0.9.17 候选（990 测试 / 27 文件）；`recon` 的 `COLLECT_JS` 选择器集合（`aatpy/core/anchors.py`）；`apply_storage_state` 的 `addInitScript` 先例（`aatpy/core/clidriver.py`）；101 断言后截图（0.9.16）。
+- 本分析对应的 aatpy 事实：v0.9.17（990 测试 / 27 文件）；`recon` 的 `COLLECT_JS` 选择器集合（`aatpy/core/anchors.py`）；`apply_storage_state` 的 `addInitScript` 先例（`aatpy/core/clidriver.py`）；101 断言后截图（0.9.16）。
 
 ## 8. 引用 / 许可边界（v0.9.17 / #180 R1 实现后补充）
 
