@@ -11,6 +11,7 @@ from aatpy.core.gen import (INPUT_VALUE_TIMEOUT_MS, MIN_ROWS_SELECTOR, SHOT_AFTE
                             UnsupportedAssert, assert_nth, case_timeout_ms, is_smoke, slug,
                             step_nth, step_options)
 from aatpy.core.plan import case_asserts, custom_language
+from aatpy.core.targets import render_node, target_from_anchor, with_nth
 from aatpy.core.vocab import SHOT_STEP_AFTER, SHOT_STEP_BEFORE, SHOT_STEP_FAILURE
 
 GenError = UnsupportedAssert
@@ -22,10 +23,12 @@ def js_str(value) -> str:
 
 def anchor_expr(anchor: dict) -> str:
     """锚点 → `page.getByRole(...)` 形式。"""
-    loc = (anchor.get("locator") or "").strip()
-    if not loc:
-        raise GenError(f"锚点 {anchor.get('id')} 没有 locator")
-    return loc if loc.startswith("page.") else f"page.{loc}"
+    try:
+        return render_node(target_from_anchor(anchor))
+    except ValueError as e:
+        if not anchor.get("role") and not str(anchor.get("locator") or "").strip():
+            raise GenError(f"锚点 {anchor.get('id')} 没有 locator") from e
+        raise
 
 
 def assert_code(assertion: dict, anchors: dict, case_id: str) -> str:
@@ -36,8 +39,12 @@ def assert_code(assertion: dict, anchors: dict, case_id: str) -> str:
     if needs.get("anchor") and not anchor:
         raise GenError(f"用例 {case_id} 的断言锚点不存在：{assertion.get('anchorId')}")
     nth = assert_nth(assertion, case_id)
-    loc = f"{anchor_expr(anchor)}.nth({nth - 1})" if nth is not None else (
-        anchor_expr(anchor) if anchor else None)
+    loc = None
+    if anchor:
+        target = target_from_anchor(anchor)
+        if nth is not None:
+            target = with_nth(target, nth)
+        loc = render_node(target)
     if kind == "visible":
         return f"  await expect({loc}).toBeVisible();"
     if kind == "hidden":
@@ -117,8 +124,12 @@ def step_lines(step: dict, anchors: dict, case_id: str, index: int) -> list[str]
     value = step.get("value", "")
     opts = step_options(step, case_id, index)
     nth = step_nth(step, case_id, index)
-    loc = f"{anchor_expr(anchor)}.nth({nth - 1})" if nth is not None else (
-        anchor_expr(anchor) if anchor else None)
+    loc = None
+    if anchor:
+        target = target_from_anchor(anchor)
+        if nth is not None:
+            target = with_nth(target, nth)
+        loc = render_node(target)
     timeout_js = f"{{ timeout: {opts['timeout']} }}" if "timeout" in opts else ""
     if action == "goto":
         parts = []

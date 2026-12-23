@@ -14,6 +14,8 @@ from pathlib import Path
 from aatpy.core.plan import (ANCHOR_REQUIRED, MAX_CASE_TIMEOUT_MS, MAX_STEP_TIMEOUT_MS,
                              NTH_ACTIONS, NTH_ASSERTS, STEP_TIMEOUT_ACTIONS, WAIT_UNTIL_VALUES,
                              case_asserts, custom_language, plan_hash)
+from aatpy.core.targets import (render_python, target_from_anchor, target_from_locator,
+                                with_nth)
 from aatpy.core.vocab import SHOT_STEP_AFTER, SHOT_STEP_BEFORE, SHOT_STEP_FAILURE
 
 FORBIDDEN_HINT = "不要手改"
@@ -148,56 +150,18 @@ def js_locator_to_py(locator: str) -> str:
     """把事实卡里的 JS locator 文本转成 Playwright Python 表达式。
 
     只覆盖 facts 实际会产生的几种写法；转不了的抛 ValueError，让 gen 报清楚是哪条锚点。
+    兼容 wrapper：实际解析/渲染在 aatpy.core.targets（唯一入口）。
     """
-    src = str(locator or "").strip()
-
-    def call(fn_js: str, fn_py: str):
-        m = re.fullmatch(rf"{fn_js}\(\s*(['\"])(.*?)\1\s*(?:,\s*\{{(.*)\}}\s*)?\)", src)
-        if not m:
-            return None
-        arg, opts = m.group(2), m.group(3)
-        extra = ""
-        if opts:
-            name = re.search(r"name:\s*(['\"])(.*?)\1", opts)
-            exact = re.search(r"exact:\s*(true|false)", opts)
-            if name:
-                extra += f", name={py_str(name.group(2))}"
-            if exact:
-                extra += f", exact={'True' if exact.group(1) == 'true' else 'False'}"
-        return f"page.{fn_py}({py_str(arg)}{extra})"
-
-    for js, py in [
-        ("getByRole", "get_by_role"),
-        ("getByLabel", "get_by_label"),
-        ("getByText", "get_by_text"),
-        ("getByPlaceholder", "get_by_placeholder"),
-        ("getByTestId", "get_by_test_id"),
-        ("getByTitle", "get_by_title"),
-        ("getByAltText", "get_by_alt_text"),
-    ]:
-        hit = call(js, py)
-        if hit:
-            return hit
-
-    m = re.fullmatch(r"locator\(\s*(['\"])(.*?)\1\s*\)", src)
-    if m:
-        return f"page.locator({py_str(m.group(2))})"
-
-    raise ValueError(f"无法转换 locator：{src}")
+    return render_python(target_from_locator(locator))
 
 
 def anchor_expr(anchor: dict) -> str:
     """优先用结构化的 role+name（最稳），否则回退到 locator 文本转换。
 
     `exact: True`：短 name 是别的锚点 name 子串时，recon 会标 exact（否则 strict mode 命中多个）。
+    解析/渲染走 aatpy.core.targets 的同一 Target。
     """
-    role, name = anchor.get("role"), anchor.get("name")
-    if role:
-        if name:
-            extra = ", exact=True" if anchor.get("exact") else ""
-            return f"page.get_by_role({py_str(role)}, name={py_str(name)}{extra})"
-        return f"page.get_by_role({py_str(role)})"
-    return js_locator_to_py(anchor.get("locator", ""))
+    return render_python(target_from_anchor(anchor))
 
 
 def anchor_map(facts) -> dict:
@@ -228,9 +192,12 @@ def assert_code(assertion: dict, anchors: dict, case_id: str) -> str:
         body = "\n".join(f"    {line}" if line.strip() else "" for line in snippet.splitlines())
         return "    # custom 断言（needsHumanReview）：原样来自 plan.assert.snippet\n" + body
 
-    loc = anchor_expr(anchors[assertion["anchorId"]]) if assertion.get("anchorId") else None
-    if loc is not None and nth is not None:
-        loc = f"{loc}.nth({nth - 1})"
+    loc = None
+    if assertion.get("anchorId"):
+        target = target_from_anchor(anchors[assertion["anchorId"]])
+        if nth is not None:
+            target = with_nth(target, nth)
+        loc = render_python(target)
     if kind == "contains":
         return f'    expect(page.locator("body")).to_contain_text({py_str(assertion.get("expected"))})'
     if kind == "notContains":
@@ -286,10 +253,11 @@ def glob_to_regex(pattern: str) -> str:
 
 def step_code(step: dict, anchors: dict, case_id: str) -> tuple[str, str]:
     action = step.get("action")
-    loc = anchor_expr(anchors[step["anchorId"]]) if step.get("anchorId") else None
+    target = target_from_anchor(anchors[step["anchorId"]]) if step.get("anchorId") else None
     nth = step_nth(step, case_id)
-    if loc is not None and nth is not None:
-        loc = f"{loc}.nth({nth - 1})"
+    if target is not None and nth is not None:
+        target = with_nth(target, nth)
+    loc = render_python(target) if target is not None else None
     label = f"{action} {step.get('anchorId') or step.get('value') or ''}".strip()
     opts = step_options(step, case_id)
     tkw = f", timeout={opts['timeout']}" if "timeout" in opts else ""

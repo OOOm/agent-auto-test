@@ -516,7 +516,7 @@ class GeneratedStatusTest(unittest.TestCase):
         self.assertEqual(data["asserts"], 12)
         self.assertEqual(data["actions"], 9)
         self.assertEqual(data["events"], 6)
-        self.assertEqual(data["test_files"], 28)
+        self.assertEqual(data["test_files"], 29)
         self.assertEqual(data["docs"], len(list((ROOT / "docs").glob("*.md"))))
         # 生成的 README 块必须带「别手改」提示。
         self.assertIn("由 tools/gen_status.py 生成，别手改", (ROOT / "README.md").read_text(encoding="utf-8"))
