@@ -59,7 +59,7 @@
 | `command.end` | 命令收口（成功或 `AatError` / 未预期异常都写） | `cmd` `exitCode` `durationMs`，失败时再带 `error`（错误码） | — |
 | `file.write` | **只有 `ingest`** 写产物时 | `path`（相对项目根）、`bytes`、`sha256` | — |
 | `browser.session` | 浏览器命令开头（`do` / `login` / `recon`，含 Python 驱动 recon） | `driver`（`cli`\|`pytest`）`browserSessionId`（pytest 为 `null`）`browserSession`（pytest 为 `null`）`source`（`flag`\|`question`\|`config`\|`default`\|`driver`） | — |
-| `browser.action` | 每个语义浏览器动作（见下表） | `driver` `browserSessionId` `browserSession` `action` `ok` | `target` `evidence` `field` `mode` `opened` `count` `url` `durationMs` `error` `reason` |
+| `browser.action` | 每个语义浏览器动作（见下表） | `driver` `browserSessionId` `browserSession` `action` `ok` | `target` `evidence` `field` `mode` `opened` `count` `url` `durationMs` `error` `reason` `handled` `dialogType` `dialogMessage` |
 | `human.intervention` | 人工/模型介入节点 | `kind`（`captcha`\|`manual-login`）`phase`（`requested`\|`resolved`\|`completed`\|`timeout`）`browserSessionId` `browserSession` | `image`（相对路径） |
 
 > 历史上文档写过的 `probe` / `command.spawn` / `file.read` / `decision.record` / `rule.hit` / `guard.violation` / `artifact` / `blocked` / `notice` **都不存在**；`logs/decisions.jsonl`、`logs/index.json`、`quarantine.json`、`configHash`、`parentRunId`、`log --check`、`log prune`、`log recurring`、`log reindex`、`--redact` flag 也都不存在。别照着找。
@@ -74,19 +74,21 @@
 | `goto` | `do goto`（复用）、`recon`（复用） | URL | `opened:false` |
 | `attach` | `do attach`、`login` 续跑/`--save-only` 探测失败 | 当前/目标 URL 或 `null` | `opened` |
 | `close` | `do close`、Python 驱动 `recon` 收尾 | — | — |
-| `click` | `do click` | 元素文字（≤200 字） | `evidence` |
-| `fill` | `do fill` | 标签/标签文本 | **不含 value**（argv 日志、错误文本同规则） |
+| `click` | `do click` | 元素文字或 `--selector` 的 CSS（≤200 字） | `evidence`；v0.9.18：`--selector` 时 `target`=selector |
+| `fill` | `do fill` | 标签/标签文本，或 `--selector` 的 CSS | **不含 value**（argv 日志、错误文本同规则）；`--selector` 时 `target`=selector |
 | `press` | `do press` | 键名 | — |
 | `shot` | `do shot`、`recon` | 相对截图路径 | `evidence` |
 | `snapshot` | `do snapshot` | 页面 URL | `count`、`evidence`（不记节点文本） |
-| `dialog-dismiss` | `do dialog dismiss` | — | `mode:"dismiss"` |
-| `dialog-accept` | `do dialog accept` | — | `mode:"accept"` |
+| `dialog-dismiss` | `do dialog dismiss` | — | `mode:"dismiss"`、`handled`（v0.9.18：`--all` 一条 aggregate，无弹窗 `ok:true, handled:0`） |
+| `dialog-accept` | `do dialog accept` | — | `mode:"accept"`、`handled`（v0.9.18：`--all` 一条 aggregate，无弹窗 `ok:true, handled:0`） |
 | `state-apply` | `recon --auth-state` / `browser.authState`（cli / pytest） | auth-state 原样路径 | **不记内容**。CLI 失败只记安全摘要：`addCookies`/`addInitScript` 步骤为步骤名 + CLI 原文已隐去；`open`/`goto` 步骤为清洗后的 URL/错误；超时只报子命令名。pytest：成功覆盖 launch/context/storage/init/goto（随后 `collect`→`shot`→`close`，不写 `open`）；`storage_state`/`sessionStorage` 步骤失败给固定安全摘要（`原文已隐去`），`launch`/`new_page`/`goto` 失败记清洗后文本；`new_context` 拒绝 → `env.auth-state-bad`。均不含已知 cookie/localStorage/sessionStorage 值；注入步骤只给固定安全摘要（不含 state/JS）；非注入步骤失败 error 为清洗后文本，可能保留静态 JS 关键字/URL 形态值裸路径片段（无已知值/完整 URL 凭据；见 [`docs/06-ROADMAP.md`](06-ROADMAP.md) N9） |
 | `state-save` | `login` 成功、`login --save-only` | 相对保存路径 | 不记内容 |
 | `captcha-shot` | `login` 截验证码 | 验证码选择器 | `evidence` |
 | `login-fill` | `login` 填表 | 选择器 | `field ∈ {user,password,captcha}`；**不含值**（错误文本回显 JS 时清洗） |
 | `login-submit` | `login` 点提交 | 提交选择器 | — |
 | `collect` | `recon` | 页面 URL | `count` |
+
+**v0.9.18 / #184（additive）**：`ACTION_FIELDS` 增 `handled`、`dialogType`、`dialogMessage`。无弹窗时 `do dialog dismiss|accept` 不再失败：`ok:true, handled:0, dismissed:false, accepted:false`（exit 0；`Dismiss`/`accept` 成功有弹窗 `handled:1`）；`--all` 一次命令只写一条 aggregate（`ok:true, mode, handled:N`；上限 20，`truncated:true` 时 stderr warning）。被弹窗挡住的失败动作从错误文本 `"alert" dialog with message "…"` 解析 `dialogType`/`dialogMessage`（各截 ≤300）写进该次 `browser.action` 与 explore `error` 行（拿不到就不写）；仍走既有 scrub/redact；不新增 event/action 名。
 
 失败约定：动作抛错时先写 `browser.action`（`ok:false`，`error` 截断 ≤300 字），再按命令既有映射抛错（`env.do-failed` / `env.cli-failed` / `env.login-failed` 等）。**不记**：填充值、登录账号/密码、验证码答案、密码/验证码来源、`run-code` 原始 JS、页面节点文本、`state-save` 文件内容、`auth-state.json` 内容。例外（非凭据泄漏）：auth-state 非注入步骤失败时 `error` 为清洗后文本，可能保留静态 JS 关键字或 URL 形态值裸路径片段（见 N9）。
 
@@ -211,4 +213,4 @@ AI 辅助测试最难的验收不是"跑通了"，而是"跑通了这件事可�
 
 三种说法的可证伪程度，决定这套东西能不能进生产流程。
 
-> 最后核对：v0.9.17 · 2026-12-17 · 对应 aatpy 22 命令 / 990 测试
+> 最后核对：v0.9.18 · 2026-12-23 · 对应 aatpy 22 命令 / 1085 测试

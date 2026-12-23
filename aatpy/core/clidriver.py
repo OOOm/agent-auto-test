@@ -16,6 +16,7 @@ from pathlib import Path
 
 from aatpy.core.errors import AatError, env
 from aatpy.core.redact import auth_state_secrets, scrub_text
+from aatpy.core.triage import strip_ansi
 
 DEFAULT_CLI = "npx -y @playwright/cli"
 
@@ -54,6 +55,12 @@ def dialog_blocked(exc: BaseException) -> bool:
     "alert" dialog with message "…"; run dialog-accept or dialog-dismiss first."""
     text = str(exc).lower()
     return "dialog" in text and ("blocked by an open" in text or "dialog-accept or dialog-dismiss" in text)
+
+
+def dialog_absent(exc: BaseException) -> bool:
+    """CLI 报「当前没有弹窗」：requires an open dialog / no dialog is open（大小写不敏感）。"""
+    text = strip_ansi(str(exc)).lower()
+    return "requires an open dialog" in text or "no dialog is open" in text
 
 
 def vendored_cli(node_root: str | None = None) -> list[str] | None:
@@ -133,16 +140,23 @@ class CliDriver:
         except Exception:
             pass
 
-    def dialog(self, mode: str) -> None:
+    def dialog(self, mode: str) -> bool:
         """显式处理页面弹窗：`dismiss` → `dialog-dismiss`，`accept` → `dialog-accept`。
 
         与 `open()` 里自动 dismiss 的区别：这里失败必须抛 `CliError`（不吞），
         让命令层记 `browser.action(ok:false)` 并按 `env.do-failed` 报告。
+        v0.9.18：没有弹窗（requires an open dialog / no dialog is open）→ 返回 False（不抛）。
         """
         command = {"dismiss": "dialog-dismiss", "accept": "dialog-accept"}.get(mode)
         if not command:
             raise ValueError(f"未知的 dialog 模式：{mode}（只支持 dismiss / accept）")
-        self._run(command, timeout=30)
+        try:
+            self._run(command, timeout=30)
+        except CliError as e:
+            if dialog_absent(e):
+                return False
+            raise
+        return True
 
     def _retry_after_dialog(self, call):
         """被弹窗挡住 → dismiss 一次并重试一次；其它错误 / 二次失败原样上抛。"""

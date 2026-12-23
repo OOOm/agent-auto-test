@@ -715,3 +715,46 @@ class HeadedPytestCommandTest(unittest.TestCase):
             run_cmd.run({"root": self.root, "flags": {"workers": "2"}, "sub": None,
                          "positional": [], "command": "run"})
         self.assertEqual(caught.exception.code, "usage.bad-value")
+
+
+class ShotMetaPassThroughTest(unittest.TestCase):
+    """v0.9.18 / #184 R2-2：run._evidence 透传新 shot 字段；旧行不变。"""
+
+    def test_evidence_passes_new_shot_fields(self):
+        with tempfile.TemporaryDirectory() as d:
+            run_dir = Path(d) / ".aat" / "runs" / "R"
+            (run_dir / "shots").mkdir(parents=True)
+            rows = [
+                {"schemaVersion": 2, "caseId": "CASE-01", "step": 1, "label": "a",
+                 "file": "CASE-01-01-001.png", "ts": "t", "url": "http://x",
+                 "title": "t", "textLength": 0, "visibleElements": 0,
+                 "blank": True, "warnings": ["shot-blank"]},
+                {"schemaVersion": 1, "caseId": "CASE-01", "step": 2, "label": "b",
+                 "file": "CASE-01-02-002.png", "ts": "t"},
+            ]
+            (run_dir / "shots" / "index.jsonl").write_text(
+                "\n".join(json.dumps(r) for r in rows) + "\n", encoding="utf-8")
+            ev = run_cmd._evidence(run_dir)
+            shots = ev["byCase"]["CASE-01"]["shots"]
+            for key in ("url", "title", "textLength", "visibleElements", "blank", "warnings"):
+                self.assertEqual(shots[0][key], rows[0][key])
+            self.assertEqual(set(shots[1]), {"step", "label", "file", "schemaVersion"})
+
+
+class ScratchNewFieldsTest(unittest.TestCase):
+    def test_scrub_error_detail_calllog_and_shot_url_title(self):
+        doc = {"cases": [{
+            "error": {"message": "boom", "detail": "detail TOPSECRET x",
+                      "callLog": ["  - wait TOPSECRET", "plain"]},
+            "shotIndex": [{"label": "l", "url": "http://x?token=TOPSECRET",
+                           "title": "TOPSECRET title", "blank": True}],
+        }]}
+        out = run_cmd._scrub_run_doc(doc, ["TOPSECRET"])
+        err = out["cases"][0]["error"]
+        self.assertNotIn("TOPSECRET", err["detail"])
+        self.assertTrue(all("TOPSECRET" not in line for line in err["callLog"]))
+        self.assertEqual(err["callLog"][1], "plain")
+        shot = out["cases"][0]["shotIndex"][0]
+        self.assertNotIn("TOPSECRET", shot["url"])
+        self.assertNotIn("TOPSECRET", shot["title"])
+        self.assertIs(shot["blank"], True)

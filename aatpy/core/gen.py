@@ -11,7 +11,8 @@ import json
 import re
 from pathlib import Path
 
-from aatpy.core.plan import ANCHOR_REQUIRED, case_asserts, custom_language, plan_hash
+from aatpy.core.plan import (ANCHOR_REQUIRED, MAX_STEP_TIMEOUT_MS, STEP_TIMEOUT_ACTIONS,
+                             WAIT_UNTIL_VALUES, case_asserts, custom_language, plan_hash)
 from aatpy.core.vocab import SHOT_STEP_AFTER, SHOT_STEP_BEFORE, SHOT_STEP_FAILURE
 
 FORBIDDEN_HINT = "不要手改"
@@ -40,6 +41,40 @@ class UnsupportedAssert(ValueError):
     def __init__(self, message: str, fix: str = ""):
         super().__init__(message)
         self.fix = fix
+
+
+def step_options(step: dict, case_id: str, index: int | None = None) -> dict:
+    """校验并取 steps[].waitUntil / steps[].timeout（lint 已拒的值绕过 lint 到 gen 时抛）。
+
+    只返回给出的键（缺省 {}）；不改变旧 plan 的渲染。
+    """
+    action = step.get("action")
+    where = f"用例 {case_id}" + (f" 第 {index + 1} 步" if index is not None else "")
+    out: dict = {}
+    if "waitUntil" in step:
+        wu = step.get("waitUntil")
+        if action != "goto":
+            raise UnsupportedAssert(
+                f"{where} 的 waitUntil 只有 goto 支持（当前 action={action!r}）",
+                fix='waitUntil 只用于 goto：{"action":"goto","value":"/x","waitUntil":"domcontentloaded"}')
+        if not isinstance(wu, str) or wu not in WAIT_UNTIL_VALUES:
+            raise UnsupportedAssert(
+                f"{where} 的 waitUntil 必须是 {'|'.join(WAIT_UNTIL_VALUES)} 之一：{wu!r}",
+                fix=f'waitUntil 只能是 {"|".join(WAIT_UNTIL_VALUES)}（字符串）')
+        out["waitUntil"] = wu
+    if "timeout" in step:
+        t = step.get("timeout")
+        if isinstance(t, bool) or not isinstance(t, int) or t < 1 or t > MAX_STEP_TIMEOUT_MS:
+            raise UnsupportedAssert(
+                f"{where} 的 timeout 必须是 1–{MAX_STEP_TIMEOUT_MS} 的整数毫秒：{t!r}",
+                fix=f'写整数毫秒，如 "timeout": 15000（1–{MAX_STEP_TIMEOUT_MS}）')
+        if action not in STEP_TIMEOUT_ACTIONS:
+            raise UnsupportedAssert(
+                f"{where} 的 action={action!r} 不支持 timeout（只有 "
+                f"{'/'.join(sorted(STEP_TIMEOUT_ACTIONS))} 支持）",
+                fix="去掉这一步的 timeout")
+        out["timeout"] = t
+    return out
 
 
 def slug(text: str) -> str:
@@ -184,24 +219,31 @@ def step_code(step: dict, anchors: dict, case_id: str) -> tuple[str, str]:
     action = step.get("action")
     loc = anchor_expr(anchors[step["anchorId"]]) if step.get("anchorId") else None
     label = f"{action} {step.get('anchorId') or step.get('value') or ''}".strip()
+    opts = step_options(step, case_id)
+    tkw = f", timeout={opts['timeout']}" if "timeout" in opts else ""
     if action == "goto":
-        return f"    page.goto({py_str(step.get('value') or '/')})", label
+        args = [py_str(step.get("value") or "/")]
+        if "waitUntil" in opts:
+            args.append(f"wait_until={py_str(opts['waitUntil'])}")
+        if "timeout" in opts:
+            args.append(f"timeout={opts['timeout']}")
+        return f"    page.goto({', '.join(args)})", label
     if action == "fill":
-        return f"    {loc}.fill({py_str(step.get('value') or '')})", label
+        return f"    {loc}.fill({py_str(step.get('value') or '')}{tkw})", label
     if action == "click":
-        return f"    {loc}.click()", label
+        return f"    {loc}.click({tkw[2:]})", label
     if action == "select":
-        return f"    {loc}.select_option({py_str(step.get('value') or '')})", label
+        return f"    {loc}.select_option({py_str(step.get('value') or '')}{tkw})", label
     if action == "check":
-        return f"    {loc}.check()", label
+        return f"    {loc}.check({tkw[2:]})", label
     if action == "press":
         return f"    {loc}.press({py_str(step.get('value') or 'Enter')})", label
     if action == "hover":
-        return f"    {loc}.hover()", label
+        return f"    {loc}.hover({tkw[2:]})", label
     if action == "upload":
-        return f"    {loc}.set_input_files({py_str(step.get('value') or '')})", label
+        return f"    {loc}.set_input_files({py_str(step.get('value') or '')}{tkw})", label
     if action == "waitForResponse":
-        return f"    page.wait_for_response({py_str(step.get('value') or '')})", label
+        return f"    page.wait_for_response({py_str(step.get('value') or '')}{tkw})", label
     raise ValueError(f"未知步骤动作：{action}")
 
 

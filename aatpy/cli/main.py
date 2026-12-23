@@ -85,6 +85,7 @@ def main(argv=None) -> int:
             meta = getattr(mod, "meta", {}) or {}
             print(f"{meta.get('name', command)} —— {meta.get('summary', '')}")
             print(f"用法：{meta.get('usage', command)}")
+            print("参数：" + " ".join(f"--{k}" for k in allowed_flags(command)))
             return EXIT["OK"]
         # 未知参数一律拦下：静默忽略等于骗用户（`run --case CASE-02` 会跑全量）
         unknown = unknown_flags(command, flags)

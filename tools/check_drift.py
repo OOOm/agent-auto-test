@@ -30,7 +30,10 @@ if str(ROOT) not in sys.path:
 
 # docs/02 的 `## <命令>` 章节必须包含的关键 token（T2 变异会逐项删掉验证）
 SECTION_TOKENS = {
-    "do": ["attach", "close", "dialog", "dialog-dismiss", "dialog-accept", "browserSessionId"],
+    "do": ["attach", "close", "dialog", "dialog-dismiss", "dialog-accept", "browserSessionId",
+           "--selector", "--nth", "--all", "handled"],
+    "run": ["--timeout", "runner.options.timeout", "steps[].waitUntil", "steps[].timeout",
+            "auth-state-expired"],
     "login": ["--password-env", "--password-stdin", "--save-only", "question.json"],
     "recon": ["--session", "browserSessionId"],
     "log": ["--session", "browserSessionId"],
@@ -46,7 +49,7 @@ SKILL_TOKENS = [
     "dialog-dismiss", "dialog-accept", "browserSessionId", "browser.action", "browser.session",
     "human.intervention", "PYTHONUTF8", "GBK", "runner.kind", "browser.cliSession",
     "browser.driver", "language", "needsHumanReview", "unmappedValues", "question.json",
-    "contains", "notContains",
+    "contains", "notContains", "--selector", "--nth", "--timeout",
 ]
 
 # docs/03 与 SKILL 都要有的断言契约词

@@ -658,3 +658,62 @@ class LockAnchorBindingTest(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class StepOptionLintTest(unittest.TestCase):
+    """v0.9.18 / #184：step.waitUntil（仅 goto、3 值）/ step.timeout（8 动作、1–600000 整数）。"""
+
+    FACTS = [{"anchors": [{"id": "anchor-1", "locator": "getByRole('button')",
+                           "stability": "high"}]}]
+
+    def _plan(self, step):
+        import copy
+        plan = copy.deepcopy(GOOD)
+        plan["cases"][0]["steps"] = [step]
+        return plan
+
+    def _rules(self, step):
+        return [v["rule"] for v in lint(self._plan(step), self.FACTS)]
+
+    def test_wait_until_only_goto_and_whitelist(self):
+        for value in ("domcontentloaded", "load", "networkidle"):
+            self.assertEqual(self._rules({"action": "goto", "value": "/", "waitUntil": value}), [])
+        self.assertIn("step.waitUntil", self._rules({"action": "click", "anchorId": "anchor-1",
+                                                     "waitUntil": "load"}))
+        self.assertIn("step.waitUntil", self._rules({"action": "goto", "value": "/",
+                                                     "waitUntil": "bogus"}))
+        self.assertIn("step.waitUntil", self._rules({"action": "goto", "value": "/",
+                                                     "waitUntil": 5}))
+        self.assertIn("step.waitUntil", self._rules({"action": "goto", "value": "/",
+                                                     "waitUntil": None}))
+
+    def test_step_timeout_positive_int_and_actions(self):
+        for action in ("goto", "fill", "click", "select", "check", "upload", "hover",
+                       "waitForResponse"):
+            step = {"action": action, "anchorId": "anchor-1", "value": "v", "timeout": 1}
+            if action == "goto":
+                step = {"action": "goto", "value": "/", "timeout": 600000}
+            self.assertNotIn("step.timeout", self._rules(step), action)
+        for bad in (0, -1, 600001, True, 1.5, "10", None):
+            self.assertIn("step.timeout", self._rules({"action": "click", "anchorId": "anchor-1",
+                                                       "timeout": bad}), bad)
+        self.assertIn("step.timeout", self._rules({"action": "press", "anchorId": "anchor-1",
+                                                   "value": "Enter", "timeout": 10}))
+
+    def test_old_plan_no_new_violation(self):
+        self.assertEqual(lint(GOOD, self.FACTS), [])
+        self.assertEqual(lint(self._plan({"action": "goto", "value": "/"}), self.FACTS), [])
+
+
+class PlanBomTest(unittest.TestCase):
+    def test_load_plan_bom(self):
+        from aatpy.core.plan import load_plan, load_plan_lock
+        with tempfile.TemporaryDirectory() as d:
+            root = Path(d)
+            (root / ".aat").mkdir()
+            (root / "plan.json").write_text("\ufeff" + json.dumps(GOOD), encoding="utf-8")
+            self.assertEqual(load_plan(root)["feature"], "演示")
+            (root / ".aat" / "plan.lock.json").write_text(
+                "\ufeff" + json.dumps({"schemaVersion": 1, "hash": "sha256:" + "0" * 64}),
+                encoding="utf-8")
+            self.assertEqual(load_plan_lock(root)["hash"], "sha256:" + "0" * 64)

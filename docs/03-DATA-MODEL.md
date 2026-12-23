@@ -360,6 +360,8 @@ table tbody tr:not(.ant-table-placeholder):not(.ant-table-measure-row):not(.el-t
 
 `tags` 含 `@smoke` → 生成物打 `@pytest.mark.smoke`；`run --smoke` 传 `-m smoke`。
 
+**`steps[].waitUntil` / `steps[].timeout`（additive，v0.9.18 / #184；`schemaVersion` 仍 1）**：`waitUntil` 仅 `action:"goto"`，值 `domcontentloaded|load|networkidle`（缺省 = 旧 `page.goto(value)`；渲染为 Node `{ waitUntil: "…" }` / pytest `wait_until="…"`）；`timeout` 是整数毫秒 1–600000（bool/float/字符串拒），仅 `goto/fill/click/select/check/upload/hover/waitForResponse` 可用（`press` 不支持）。lint rule 为 `step.waitUntil` / `step.timeout`（只在这两个键出现时新增，旧 plan lint 输出不变）；绕过 lint 到 gen → `content.assert-unsupported` 且不写生成物。`plan_hash` 仍对整份 plan JSON 取 hash（字段自然进 hash）。`verify` 对 `waitUntil:"networkidle"` / `wait_until="networkidle"` 两种 goto 写法豁免 `spec.forbidden`，其它位置仍禁。
+
 ### `.aat/plan.lock.json`
 
 ```json
@@ -447,7 +449,7 @@ table tbody tr:not(.ant-table-placeholder):not(.ant-table-measure-row):not(.el-t
 - `cases[].error` 与 `collectError.stderr` 在 `run` 写盘前经 `scrub_text`（old-main：绝对 URL userinfo/凭据 query/fragment 与 baseUrl 凭据片段 → `***`；相对/嵌套 URL 为 N8 ①/③ residual）；`report` 复制 events 时再脱敏一次（old-main 规则）。**N7 边界（N7-A 已修 + N7-B 保留；B2/O3 收口）**：新 run `cases[].shotIndex[].label` 写盘前经 `redact_label` 清洗（pytest/Node；URL/已知凭据清洗遵循 old-main；相对/嵌套 URL 片段按 N8 ①/③ residual）；`report` summary/HTML 渲染时清洗 labels（旧 dirty results 也覆盖）；归档 `evidence/shots/index.jsonl` 再洗（旧 run；**语法坏行/非对象行/`label` 非字符串或缺失行跳过（B2）**；合法行保留其余字段）；**N7-B 保留**：`raw/report.json`、`raw/playwright-report.json`、`test-results/`、`trace.zip`、PNG、源 `shots/index.jsonl`、旧 `results.json`/旧 `.aat`、Node 原始 events、生成 `tests/` 标签；不迁移旧 `.aat`。
 - `setup`（可选，additive）：准备步骤（`setup`）是“最近准备步骤引用”：`setup.login` 取项目最近一次成功 `login`（含 `login --save-only`）写入的 `.aat/login/state.json`，不校验本轮 `browser.authState` 或登录态是否仍有效；`setup.recon` 只收录被 plan 引用到锚点且有 `runId` 的事实卡。它不代表本轮实际使用了这些登录态/事实卡。两类都没有时**不写该键**（旧形状不变）；`report` 据此渲染「准备步骤」并在有 setup 时附说明，`triage` / `replay` 不读它；加字段不升 `schemaVersion`（仍为 1）
 - `flaky` 恒为 0（没有重试机制）；`retries` 恒为 0
-- 失败用例额外带 `error: { message, stackFirstLine, signature }`；`signature` 是数字归一化后的错误指纹，用于"同一处反复挂"的聚类。**pytest 与 Node 执行器同形**：`message`/`stackFirstLine` 取首行，Node 的 `error.message` 先去掉 ANSI 颜色码再落盘；`triage` 也兼容旧 Node 结果把 `cases[].error` 写成裸字符串（按首行归一）
+- 失败用例额外带 `error: { message, stackFirstLine, signature }`；`signature` 是数字归一化后的错误指纹，用于"同一处反复挂"的聚类。**additive（v0.9.18 / #184）**：去 ANSI 后的文本里有 `Call log:` 行时，再写 `detail`（完整 error 文本 `\r\n→\n`、strip、≤2000 字）与 `callLog`（从 `Call log:` 下一行起到空行/下一个 `# ` 小节；每行 rstrip 保留缩进；≤30 行且 `\n`.join ≤1500 字，超了从尾部截断）；**没有 `Call log:` 不加这两个键（旧 3 键形状逐字节不变）**；`run` 写盘前 `detail` 与 `callLog` 逐项 `scrub_text`；`triage` 有 `detail` 时用 detail 分类、否则仍 `message + " " + stackFirstLine`，`errorSignature` 仍是 `signature`。**pytest 与 Node 执行器同形**：`message`/`stackFirstLine` 取首行，Node 的 `error.message` 先去掉 ANSI 颜色码再落盘；`triage` 也兼容旧 Node 结果把 `cases[].error` 写成裸字符串（按首行归一）
 - pytest 没跑成（退出码不是 0/1，或收集到 0 条用例）时额外带：
 
 ```json
@@ -464,7 +466,7 @@ table tbody tr:not(.ant-table-placeholder):not(.ant-table-measure-row):not(.el-t
 ├── raw/report.json              pytest-json-report 的原生报告
 ├── shots/
 │   ├── <CASE>-<step:02d>-<seq:03d>.png
-│   └── index.jsonl              每行 {schemaVersion,caseId,step,label,file,ts}
+│   └── index.jsonl              每行 {schemaVersion,caseId,step,label,file,ts,url,title,textLength,visibleElements,blank[,warnings]}
 ├── events/<CASE>.jsonl          每行 {schemaVersion,t,kind,…}
 └── test-results/<用例>/trace.zip
 ```
@@ -479,6 +481,7 @@ table tbody tr:not(.ant-table-placeholder):not(.ant-table-measure-row):not(.el-t
 | `100` | 失败 | `失败` | 动作/断言抛错 → 异常分支补拍再 re-raise（v0.9.9 起，不变） |
 
 - 通过用例：`99 → 断言… → 101`（有 101、无 100）；断言失败：`99 → 断言抛错 → 100`（无 101）；动作就抛错（还没到 99）：只有 `100`（无 99、无 101）；`custom` 片段也算断言，101 在其之后。
+- **截图元信息 / 空白识别（additive，v0.9.18 / #184；`EVIDENCE_VERSION` 1 → 2）**：shot() 在 waitPageReady 之后、screenshot 之前 evaluate 取 `url`（`location.href`，去 userinfo、query/fragment 里敏感参数值 → `***`，≤500）、`title`（≤200）、`textLength`（`document.body.innerText.trim().length`）、`visibleElements`（body 下宽高>0 且 visibility/display/opacity 可见的元素数，cap 9999）；index 行追加 `url,title,textLength,visibleElements,blank`（`blank` 布尔恒有），**仅 `blank:true`** 时加 `warnings:["shot-blank"]`；`blank = (textLength === 0 && visibleElements === 0)`（保守 0/0）；evaluate 抛错 → `url:"",title:"",textLength:null,visibleElements:null,blank:false`。`run` 的 `cases[].shotIndex[]` 透传这些键（有才带；旧 index 行照旧），写盘前 `_scrub_run_doc` 洗 `shotIndex[].url`/`title`；`report` 的 Markdown 证据行在 `blank:true` 时行尾加 ` · 疑似空白（可能未渲染/登录态过期）`（不改 `report --check`、不改 HTML/xlsx）。旧 results/旧 index 无新键照常读，不迁移。
 - `shot()` 模板自身吞异常（证据是记录不是断言）：截图失败不影响判定，可能缺 101，`report --check` 不因此拦。
 - **顺序看 `shotIndex` / `index.jsonl`（追加序 = 执行序：99 → 101 或 99 → 100），不要按文件名字典序**——`CASE-01-101-*.png` 按字典序排在 `CASE-01-99-*.png` 前面。
 - 文件名沿用 `<CASE>-<step>-<seq>.png`：`101` 是 3 位，`seq` 接在 99 之后（如 `CASE-01-99-002.png` → `CASE-01-101-003.png`）。
@@ -520,7 +523,8 @@ test-report/
 ```
 
 - `fill` 的 `value` 恒为 `"***"`；`snapshot` 只记 `url` / `count`（节点文本在 `snapshot.json` 里，不进日志）
-- `fill` 的值在 `command.start.argv`、`browser.action.error`、explore `error`、stderr、`--json` 里也都打码为 `***`（R2；CLI 报错回显 `run-code` JS 时先清洗）
+- **v0.9.18 / #184**：`do fill` 的 data（只 stdout/`--json`，**不落 explore/audit**）additive `actual`（≤200）、`valueMatched`（bool），不一致加 `warnings:["fill-mismatch"]` + stderr warning（不回显值）；explore 的 fill 的 value 照旧打码、不落 actual。`do snapshot` 的 `snapshot.json` 每节点 additive `value/placeholder/id/name/href/role/disabled`（截断；`href` 写盘前过 `redact_url`，相对路径不变）；`do dialog` data 固定含 `action,mode,all,handled,dismissed,accepted,truncated` + 会话字段，explore 记 `{kind:"dialog",mode,handled,all,truncated}`；被弹窗挡的失败动作 audit/explore `error` 行可带 `dialogType`/`dialogMessage`（从被挡错误解析，≤300；拿不到不写）。`--selector` 的 click/fill explore 用 `selector` 字段（不放 `text`）并带 `nth`（如有）；data 增 `selector`/`nth`。
+- `fill` 的值在 `command.start.argv`、`browser.action.error`、explore `error`、stderr 里打码（R2；CLI 报错回显 `run-code` JS 时先清洗）；`--json`（stdout data）成功时含回读 `actual`（≤200）与 `valueMatched`，不落 audit/explore
 - explore 所有字符串字段写盘前过 `redact_record`：`click.text`/`fill.label`/`press.key` 里的**绝对 URL** 凭据（userinfo / 凭据 query / fragment，old-main R9）也打码，普通业务文本/path/`phone=`/JS 保留；相对 URL/嵌套 `next=` 为 N8 ①/③ residual；`goto`/`attach`/`snapshot` 的 URL 字段经 `redact_url`（含 fragment/hash query；old-main 不递归嵌套）；`do shot` 的 URL 形式名称取路由末段；fill 值一律 `***`
 - 隐式 `_ensure_open` 会额外记一条 `{"kind":"open","url":"about:blank","reason":"ensure-open"}`
 - 审计事件流的 canonical 载体是 `.aat/logs/<runId>.jsonl`；explore 是证据目录，两者通过 `runId` + `browserSessionId` 关联
@@ -539,11 +543,12 @@ test-report/
 
 ```json
 // state.json（登录成功 / --save-only 成功；--no-log 时 runId 为 null；url 已脱敏）
-{"schemaVersion": 1, "savedAt": "2026-12-14T20:30:00+08:00", "runId": "20261214-203000-abcd",
- "browserSessionId": "bs-0123456789ab", "browserSession": "login", "save": "auth-state.json",
- "mode": "login", "url": "http://site/#/home"}
+{"schemaVersion": 1, "savedAt": "2026-12-14T20:30:00+08:00", "expiresAt": "2026-12-14T22:30:00Z",
+ "runId": "20261214-203000-abcd", "browserSessionId": "bs-0123456789ab",
+ "browserSession": "login", "save": "auth-state.json", "mode": "login", "url": "http://site/#/home"}
 ```
 
+**`expiresAt`（additive，v0.9.18 / #184）**：成功保存后从 save 文件 cookies/localStorage/sessionStorage 的 JWT `exp` 取最早值 → 顶层 `expiresAt`（ISO UTC，紧跟 `savedAt`）；无 exp 时不写（state.json 逐字节同旧）；**不写 token/摘要/来源键**。`run`（读 `browser.authState`）、`recon`、`do`（读本文件 `expiresAt`）会在启动前对过期/24h 内临期打 stderr warning（`auth-state-expired`/`auth-state-expiring` 文案；无 JWT/无 exp/坏数据静默；不改 exit code/results）。
 `question.json` / `state.json` 的 `url` 经凭据脱敏（去掉 userinfo；凭据 query 与 fragment/hash query 参数值 → `***`）；不含 user / password / 验证码答案 / 密码来源。旧版 `question.json`（缺新字段）按 `None` 处理；缺到补不齐三件套时 `login` 报 `usage.missing-arg`，不会崩。成功后会删除 `question.json`。
 
 ## triage（`.aat/triage.json`，`--apply` 才写）
@@ -574,6 +579,8 @@ test-report/
 ```
 
 `class` ∈ `A|B|C|未定性`，词表与规则见 [`docs/01-WORKFLOW.md`](01-WORKFLOW.md) 阶段 7。`apply` 只合并**同一 `runId`** 的 triage 决策，其它轮次的计入 `ignoredDecisions`。
+
+**v0.9.18 / #184**：`triage_run(..., tracing=…)` 在 `tracing=="off"` 且存在 `ruleHits ∩ TIMEOUT_RULE_IDS`（`timeout-no-network`/`test-timeout`/`test-timeout-env`/`locator-timeout`/`teardown-timeout`）时，additive 顶层 `traceHint{code:"trace-off",cases:[…],message:…}`（message 含 `run --trace retain-on-failure`）；其它情况无该键。规则新增 `test-timeout`（A 0.4）、`test-timeout-env`（C 0.3）、`locator-timeout`（A 0.8）。
 
 ## decision（`.aat/decisions/<id>.json`）
 
@@ -611,7 +618,7 @@ test-report/
 - **键名修正（`fingerprint.node` → `fingerprint.python`）**：值语义不变（都是 Python 版本），读取端兼容旧 `node`；**不升 `schemaVersion`**（`results.json` / `plan` 仍为 1）、不双写、不迁移旧 run；外部消费者优先 `python`、缺省回退旧 `node`（仅当未来改值语义/结构时才评估升版）
 - **没有 `migrate` 命令**，也没有证据格式迁移逻辑：升级工具后重跑 `aatpy gen` 刷新 `support/evidence.py` 即可
 
-> 最后核对：v0.9.17 · 2026-12-17 · 对应 aatpy 22 命令 / 990 测试
+> 最后核对：v0.9.18 · 2026-12-23 · 对应 aatpy 22 命令 / 1085 测试
 
 ## 覆盖类别（`category`）与 `notCovered`
 
@@ -621,4 +628,4 @@ test-report/
 `notCovered[].what` **写中文也认**（`搜索` / `查询` 匹配 `search`，`分页` 匹配 `paging`，以此类推），
 不要求先查英文词表；`plan lint` 的错误提示会列出可选类别。
 
-> 最后核对：v0.9.17 · 2026-12-17 · 对应 aatpy 22 命令 / 990 测试
+> 最后核对：v0.9.18 · 2026-12-23 · 对应 aatpy 22 命令 / 1085 测试

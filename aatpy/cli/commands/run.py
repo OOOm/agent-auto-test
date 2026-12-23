@@ -1,5 +1,6 @@
 """run —— 调 pytest 执行，产出 .aat/runs/<run-id>/results.json。"""
 import json
+import math
 import os
 import random
 import string
@@ -19,6 +20,20 @@ from aatpy.core.redact import redact_label, scrub_text, url_secrets
 from aatpy.core.setup_refs import collect_setup
 
 meta = {"name": "run", "summary": "执行用例并归一结果", "usage": "aatpy run [--smoke] [--json]"}
+
+
+def _warn_auth_expiry(root: Path, config: dict) -> None:
+    """v0.9.18：browser.authState 指向的文件里 JWT 过期/临期 → stderr warning（不阻断）。"""
+    from aatpy.core.auth_expiry import expiry_from_file, warning_for
+    target = (config.get("browser") or {}).get("authState")
+    if not isinstance(target, str) or not target.strip():
+        return
+    p = Path(target)
+    if not p.is_absolute():
+        p = root / p
+    warn = warning_for(expiry_from_file(p))
+    if warn:
+        print(f"warning: {warn['message']}", file=sys.stderr)
 
 
 def _with_provenance(doc: dict, provenance: dict) -> dict:
@@ -50,8 +65,12 @@ def _scrub_run_doc(doc: dict, secrets: list[str]) -> dict:
         if isinstance(case.get("title"), str):
             case["title"] = scrub_text(case["title"], secrets)
         for shot in case.get("shotIndex") or []:
-            if isinstance(shot, dict) and isinstance(shot.get("label"), str):
-                shot["label"] = redact_label(shot["label"], secrets)
+            if isinstance(shot, dict):
+                if isinstance(shot.get("label"), str):
+                    shot["label"] = redact_label(shot["label"], secrets)
+                for key in ("url", "title"):
+                    if isinstance(shot.get(key), str):
+                        shot[key] = scrub_text(shot[key], secrets)
         err = case.get("error")
         if isinstance(err, str):
             case["error"] = scrub_text(err, secrets)
@@ -59,6 +78,9 @@ def _scrub_run_doc(doc: dict, secrets: list[str]) -> dict:
             for key, value in list(err.items()):
                 if isinstance(value, str):
                     err[key] = scrub_text(value, secrets)
+                elif isinstance(value, list):
+                    err[key] = [scrub_text(item, secrets) if isinstance(item, str) else item
+                                for item in value]
     fp = doc.get("fingerprint")
     if isinstance(fp, dict) and isinstance(fp.get("baseUrl"), str):
         fp["baseUrl"] = scrub_text(fp["baseUrl"], secrets)
@@ -111,8 +133,12 @@ def _evidence(run_dir: Path) -> dict:
             except json.JSONDecodeError:
                 continue
             entry = by_case.setdefault(_case_key(rec.get("caseId", "?")), {"shots": []})
-            entry["shots"].append({"step": rec.get("step"), "label": rec.get("label"),
-                                   "file": rec.get("file"), "schemaVersion": rec.get("schemaVersion", 1)})
+            shot = {"step": rec.get("step"), "label": rec.get("label"),
+                    "file": rec.get("file"), "schemaVersion": rec.get("schemaVersion", 1)}
+            for key in ("url", "title", "textLength", "visibleElements", "blank", "warnings"):
+                if key in rec:
+                    shot[key] = rec[key]
+            entry["shots"].append(shot)
     events_dir = run_dir / "events"
     if events_dir.is_dir():
         for f in sorted(events_dir.glob("*.jsonl")):
@@ -147,6 +173,7 @@ def run(ctx):
     root = Path(ctx["root"])
     flags = ctx["flags"]
     config = load_config(root)
+    _warn_auth_expiry(root, config)
     try:
         plan = load_plan(root)
     except PlanError:
@@ -183,6 +210,22 @@ def run(ctx):
             raise usage(f"--trace 只支持 {' / '.join(TRACE_MODES)}：{trace_flag!r}", code="usage.bad-value",
                         fix="aatpy run --trace off")
         trace = str(trace_flag)
+    # v0.9.18 / #184：run --timeout <秒>（Node-only，覆盖 test 级 timeout）
+    timeout_flag = flags.get("timeout")
+    test_timeout = None
+    if timeout_flag is not None:
+        if isinstance(timeout_flag, bool) or not isinstance(timeout_flag, str):
+            raise usage("--timeout 需要一个秒数", code="usage.bad-value",
+                        fix="aatpy run --timeout 120（秒）")
+        try:
+            timeout_sec = float(timeout_flag.strip())
+        except ValueError:
+            raise usage(f"--timeout 不是数字：{timeout_flag}", code="usage.bad-value",
+                        fix="aatpy run --timeout 120（秒）") from None
+        if not math.isfinite(timeout_sec) or timeout_sec <= 0 or timeout_sec > 86400:
+            raise usage(f"--timeout 必须是 0 < 秒数 ≤ 86400：{timeout_flag}", code="usage.bad-value",
+                        fix="aatpy run --timeout 120（秒）")
+        test_timeout = int(round(timeout_sec * 1000))
     # 资产来源（additive provenance）：先算并校验；meta 坏/缺/不一致 → content 1，不跑/不写结果
     provenance = compute_provenance(root)
     early_node = (driver_flag == "node" or (
@@ -190,6 +233,11 @@ def run(ctx):
     if workers is not None and not early_node:
         raise usage("--workers 只对 Node 执行器生效（pytest 栈没装 pytest-xdist）", code="usage.bad-value",
                     fix="去掉 --workers，或改用 Node 执行器（runner.kind=playwright-node / --driver node）")
+    if test_timeout is not None and not early_node:
+        raise usage("--timeout 只对 Node 执行器生效（pytest 栈用 steps[].timeout，step 级）",
+                    code="usage.bad-value",
+                    fix="去掉 --timeout 改用 plan 的 steps[].timeout；或改用 Node 执行器"
+                        "（runner.kind=playwright-node / --driver node）")
 
     # runId 与本次命令的审计 runId 对齐（docs/04：一次命令调用一个 runId）：
     # 否则 results.json 里的 runId 在 .aat/logs/ 下没有同名日志，`log show <runId>` 报
@@ -240,7 +288,8 @@ def run(ctx):
         use_node = runner_kind == "playwright-node"
     if use_node:
         from aatpy.core.node_runner import run_node
-        results, code = run_node(root, run_dir, config, headed=headed, workers=workers, trace=trace)
+        results, code = run_node(root, run_dir, config, headed=headed, workers=workers, trace=trace,
+                                 test_timeout=test_timeout)
         results = _scrub_run_doc(results, base_secrets)
         results = _with_provenance(results, provenance)
         setup = collect_setup(root, plan)

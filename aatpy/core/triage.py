@@ -19,6 +19,19 @@ RULES = [
      "why": "context teardown 超时 / 关闭浏览器失败（本机安全删除钩子等环境问题），断言可能已通过；Node 执行器可设 runner.options.tracing=off 绕过 trace 清理冲突"},
     {"id": "rate-limit", "re": r"\b(429|502|503)\b|rate limit|too many requests",
      "class": "C", "confidence": 0.8, "why": "被限流或网关错误，不是产品逻辑问题"},
+    # v0.9.18 / #184：测试级超时（与后续 timeout-no-network 同时命中，先给更具体的候选）
+    {"id": "test-timeout", "re": r"Test timeout of \d+ms exceeded",
+     "class": "A", "confidence": 0.4,
+     "why": "测试级超时：先看最后一步/等待条件；慢页面可用 steps[].waitUntil=domcontentloaded/"
+            "steps[].timeout/runner.options.timeout/run --timeout"},
+    {"id": "test-timeout-env", "re": r"Test timeout of \d+ms exceeded",
+     "class": "C", "confidence": 0.3,
+     "why": "页面/环境慢也可能撞测试级超时；先看 trace 与最后一步"},
+    {"id": "locator-timeout",
+     "re": r"locator\.[A-Za-z]+\s*:.*Timeout \d+ms exceeded|locator resolved to",
+     "class": "A", "confidence": 0.8,
+     "why": "定位器等待超时（被遮挡/不可见/不稳定）：先看 Call log 的 intercepts pointer events、"
+            "最后一步与锚点"},
     {"id": "locator-missing", "re": r"strict mode violation|located? [^\n]*not found|waiting for (locator|selector)|resolved to 0 elements|element\(s\) not found",
      "class": "A", "confidence": 0.7, "why": "定位器失效，多半是用例/锚点问题，先手工过一遍再定性"},
     # 正则同时覆盖 JS 与 Python 两套 matcher（本仓库现在生成的是 Python 用例）
@@ -27,13 +40,19 @@ RULES = [
     {"id": "api-business-error", "re": r"code:\s*(?!0\b)\d+|business error|业务异常|data\s*=\s*null",
      "class": "B", "confidence": 0.6, "why": "接口返回业务错误码或空数据，可能是产品缺陷"},
     {"id": "timeout-no-network", "re": r"Timeout \d+ms exceeded|timed out",
-     "class": "C", "confidence": 0.5, "why": "超时但证据里没有请求记录，先怀疑环境"},
+     "class": "C", "confidence": 0.5,
+     "why": "超时（规则只看错误文本，不读取 events）：先看 Call log/最后一步与等待条件，再怀疑环境或页面慢"},
     {"id": "assertion-value-mismatch", "re": r"Expected (?:string|value|to have)|toHaveText|toHaveValue|toBe\(|to_have_text|to_have_value|to_have_count",
      "class": "B", "confidence": 0.6, "why": "断言值与实际不一致，若接口返回同样值则可能是产品缺陷"},
 ]
 
 _COMPILED = [(r, re.compile(r["re"], re.IGNORECASE)) for r in RULES]
 _ANSI_RE = re.compile(r"\x1b\[[0-9;]*[A-Za-z]")
+
+# v0.9.18 / #184：triage 的 trace 提示（runner.options.tracing=off 时这些规则命中 → traceHint）
+TIMEOUT_RULE_IDS = frozenset({
+    "timeout-no-network", "test-timeout", "test-timeout-env", "locator-timeout", "teardown-timeout",
+})
 
 
 def strip_ansi(text: str) -> str:
@@ -50,7 +69,7 @@ def classify(error_message: str) -> list[dict]:
     ]
 
 
-def _error_parts(err) -> tuple[str, str, str]:
+def _error_parts(err) -> tuple[str, str, str, str]:
     """归一失败用例的 error：docs 的 dict（pytest / 新 Node）或旧 Node 的裸字符串。
 
     Node 执行器在 v0.9.2 及以前把 cases[].error 写成字符串，triage 却按 dict
@@ -58,21 +77,26 @@ def _error_parts(err) -> tuple[str, str, str]:
     """
     if isinstance(err, dict):
         return (str(err.get("message") or ""), str(err.get("signature") or ""),
-                str(err.get("stackFirstLine") or ""))
+                str(err.get("stackFirstLine") or ""), str(err.get("detail") or ""))
     if isinstance(err, str):
         first = strip_ansi(err).strip().splitlines()[0][:800] if err.strip() else ""
-        return first, re.sub(r"\d+", "N", first)[:200], first
-    return "", "", ""
+        return first, re.sub(r"\d+", "N", first)[:200], first, ""
+    return "", "", "", ""
 
 
-def triage_run(run_doc: dict, events_dir: Path | None = None) -> dict:
-    """events_dir 保留参数位（v0.2.0 的规则只看错误文本，不读事件流）。"""
+def triage_run(run_doc: dict, events_dir: Path | None = None,
+               tracing: str | None = None) -> dict:
+    """events_dir 保留参数位（v0.2.0 的规则只看错误文本，不读事件流）。
+
+    tracing：本轮 runner.options.tracing（旧键 trace 也算，只认显式 "off"）。
+    tracing=="off" 且有超时类规则命中 → additive 顶层 traceHint。
+    """
     items = []
     for c in run_doc.get("cases") or []:
         if c.get("status") != "failed":
             continue
-        message, signature, stack = _error_parts(c.get("error"))
-        msg = f"{message} {stack}"
+        message, signature, stack, detail = _error_parts(c.get("error"))
+        msg = detail if detail.strip() else f"{message} {stack}"
         candidates = classify(msg)
         items.append({
             "caseId": c.get("id"),
@@ -82,12 +106,25 @@ def triage_run(run_doc: dict, events_dir: Path | None = None) -> dict:
             "candidates": candidates,
             "evidence": [],
         })
-    return {
+    doc = {
         "schemaVersion": 1,
         "runId": run_doc.get("runId"),
         "items": items,
         "stillUndetermined": [i["caseId"] for i in items],
     }
+    if tracing == "off":
+        cases = [i["caseId"] for i in items
+                 if TIMEOUT_RULE_IDS.intersection(i.get("ruleHits") or [])]
+        if cases:
+            doc["traceHint"] = {
+                "code": "trace-off",
+                "cases": cases,
+                "message": '本轮 runner.options.tracing="off"：超时类失败没有 trace。'
+                           '重跑：aatpy run --trace retain-on-failure。'
+                           'batch-smoke profile 为绕 safe-delete 清理假红才设 off，'
+                           '代价是失败时少一份 trace。',
+            }
+    return doc
 
 
 def _decision_payload(d: dict) -> dict:

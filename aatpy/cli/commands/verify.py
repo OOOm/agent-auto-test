@@ -53,7 +53,12 @@ def run(ctx):
             violations.append({"rule": "gen.hand-edited", "file": path, "message": "生成物被手改过（sha256 与 gen 记录不一致）",
                                "fixHint": "改 plan 后重跑 aat gen；确要手改就把它从生成物里移出去"})
         for token, why in FORBIDDEN:
-            if token in body:
+            scan = body
+            if token == "networkidle":
+                # v0.9.18 / #184：只放行 goto 的两种合法 waitUntil 写法，其它位置仍禁用
+                scan = re.sub(r"""waitUntil\s*:\s*["']networkidle["']""", "", scan)
+                scan = re.sub(r"""wait_until\s*=\s*["']networkidle["']""", "", scan)
+            if token in scan:
                 violations.append({"rule": "spec.forbidden", "file": path, "message": f"出现禁用写法 {token}", "fixHint": why})
         for pattern in config_forbidden:
             if pattern in body:
@@ -79,7 +84,7 @@ def _custom_snippet_violations(root: Path) -> list[dict]:
     if not plan_path.exists():
         return []
     try:
-        plan = json.loads(plan_path.read_text(encoding="utf-8"))
+        plan = json.loads(plan_path.read_text(encoding="utf-8-sig"))
     except (json.JSONDecodeError, OSError):
         return []  # plan 读不出来是 plan lint 的事，这里只管 snippet
     out = []

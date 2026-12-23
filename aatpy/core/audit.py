@@ -161,7 +161,8 @@ _PATH_MASK_FLAGS = {"assets": ("to", "from", "into"), "session": ("from-assets",
 
 # browser.action 允许的载荷（其余字段丢弃，防止把填充值/页面文本顺手写进日志）。
 ACTION_FIELDS = ("target", "evidence", "field", "mode", "opened", "count",
-                 "url", "durationMs", "error", "reason")
+                 "url", "durationMs", "error", "reason",
+                 "handled", "dialogType", "dialogMessage")
 
 
 def redact_argv(argv, command: str | None = None) -> list:
@@ -202,7 +203,7 @@ def redact_argv(argv, command: str | None = None) -> list:
 
 
 # `do` 的布尔 flag（其余 `--x` 视为需要值的参数；与 args.BOOL/do 白名单保持同步）
-_DO_BOOL_FLAGS = frozenset({"headed", "json", "no-log", "help"})
+_DO_BOOL_FLAGS = frozenset({"headed", "json", "no-log", "help", "all"})
 
 
 def _mask_do_fill(items: list[str], command: str | None = None) -> None:

@@ -10,6 +10,8 @@
 只做"探索"该有的事：不冻结清单、不出报告——要固化就去写 plan。
 """
 import json
+import re
+import sys
 import time
 from pathlib import Path
 
@@ -31,8 +33,15 @@ _SNAPSHOT_JS = (
     "async page => JSON.stringify(await page.evaluate(() => "
     "[...document.querySelectorAll('a,button,input,select,[role],table,h1,h2,h3')]"
     ".filter(e => e.offsetWidth || e.offsetHeight)"
-    ".map(e => ({tag: e.tagName.toLowerCase(), "
-    "text: (e.innerText || e.getAttribute('placeholder') || '').trim().slice(0, 40)}))))"
+    ".map(e => { const t = e.tagName.toLowerCase(); return {tag: t, "
+    "text: (e.innerText || e.getAttribute('placeholder') || '').trim().slice(0, 40), "
+    "value: (t === 'input' || t === 'textarea' || t === 'select') ? String(e.value || '').slice(0, 80) : '', "
+    "placeholder: (e.getAttribute('placeholder') || '').slice(0, 80), "
+    "id: (e.id || '').slice(0, 80), "
+    "name: (e.getAttribute('name') || '').slice(0, 80), "
+    "href: (e.getAttribute('href') || '').slice(0, 200), "
+    "role: (e.getAttribute('role') || '').slice(0, 40), "
+    "disabled: !!(e.disabled || e.getAttribute('aria-disabled') === 'true')}; })))"
 )
 
 def _aria_ok_js() -> str:
@@ -86,9 +95,94 @@ def _fill_js(label: str, value: str, timeout_ms: int | None = None) -> str:
         " const pick = vis[0];"
         " if (pick.readOnly) throw new Error('placeholder 为 ' + JSON.stringify(label) + ' 的输入框是 readonly → 用 do click 点它再选选项，或换一个可输入的控件');"
         " await loc.nth(pick.i)" + call + ";"
-        " return {filled: pick.i};"
+        " return {filled: pick.i, actual: await loc.nth(pick.i).inputValue()};"
         "}"
     )
+
+
+def _click_selector_js(selector: str, nth: int | None, timeout_ms: int | None = None) -> str:
+    """do click --selector <css>：不再做 getByText 启发式/可见优先（需要可加 :visible）。"""
+    call = ".click(" + (f"{{ timeout: {timeout_ms} }}" if timeout_ms else "") + ");"
+    return (
+        "async page => {"
+        f" const sel = {json.dumps(selector, ensure_ascii=False)};"
+        f" const nth = {nth or 0};"
+        " const loc = page.locator(sel);"
+        " const total = await loc.count();"
+        " if (!total) throw new Error('没找到匹配选择器的元素：' + JSON.stringify({selector: sel, nth: nth || null, total: 0}));"
+        " if (nth && nth > total) throw new Error('匹配选择器的元素只有 ' + total + ' 个，--nth ' + nth + ' 超出范围：' + JSON.stringify({selector: sel, nth: nth, total: total}) + '；换更具体的 --selector 或先 do snapshot');"
+        " await (nth ? loc.nth(nth - 1) : loc.first())" + call +
+        " return {clicked: total};"
+        "}"
+    )
+
+
+def _click_nth_js(text: str, nth: int, timeout_ms: int | None = None) -> str:
+    """do click <文字> --nth <n>：只走 getByText(exact) 族，不回退 substring。"""
+    call = ".click(" + (f"{{ timeout: {timeout_ms} }}" if timeout_ms else "") + ");"
+    return (
+        "async page => {"
+        f" const want = {json.dumps(text, ensure_ascii=False)};"
+        f" const nth = {nth};"
+        " const loc = page.getByText(want, { exact: true });"
+        " const total = await loc.count();"
+        " if (!total) throw new Error('没找到匹配选择器的元素：' + JSON.stringify({text: want, nth: nth, total: 0}) + '；换 --selector <css> 或先 do snapshot 看页面');"
+        " if (nth > total) throw new Error('匹配选择器的元素只有 ' + total + ' 个，--nth ' + nth + ' 超出范围：' + JSON.stringify({text: want, nth: nth, total: total}) + '；换 --selector <css> 或先 do snapshot 看页面');"
+        " await loc.nth(nth - 1)" + call +
+        " return {clicked: total};"
+        "}"
+    )
+
+
+def _fill_selector_js(selector: str, value: str, nth: int | None,
+                      timeout_ms: int | None = None) -> str:
+    """do fill --selector <css> <值>：positional 只剩值；locator(css).first()/nth(n-1)。"""
+    call = ".fill(val" + (f", {{ timeout: {timeout_ms} }}" if timeout_ms else "") + ")"
+    return (
+        "async page => {"
+        # 值放最前面：CLI 回显的 JS 会被截断到 500 字，值在开头才能被 scrub 成 ***
+        f" const val = {json.dumps(value, ensure_ascii=False)};"
+        f" const sel = {json.dumps(selector, ensure_ascii=False)};"
+        f" const nth = {nth or 0};"
+        " const loc = page.locator(sel);"
+        " const total = await loc.count();"
+        " if (!total) throw new Error('没找到匹配选择器的元素：' + JSON.stringify({selector: sel, nth: nth || null, total: 0}));"
+        " if (nth && nth > total) throw new Error('匹配选择器的元素只有 ' + total + ' 个，--nth ' + nth + ' 超出范围：' + JSON.stringify({selector: sel, nth: nth, total: total}) + '；换更具体的 --selector 或先 do snapshot');"
+        " const pick = nth ? loc.nth(nth - 1) : loc.first();"
+        " await pick" + call + ";"
+        " return {filled: nth ? nth - 1 : 0, actual: await pick.inputValue()};"
+        "}"
+    )
+
+
+def _fill_nth_js(label: str, value: str, nth: int, timeout_ms: int | None = None) -> str:
+    """do fill <标签> <值> --nth <n>：getByPlaceholder(label).nth(n-1)，仍校验可见/readonly。"""
+    call = ".fill(val" + (f", {{ timeout: {timeout_ms} }}" if timeout_ms else "") + ")"
+    return (
+        "async page => {"
+        f" const val = {json.dumps(value, ensure_ascii=False)};"
+        f" const label = {json.dumps(label, ensure_ascii=False)};"
+        f" const nth = {nth};"
+        " const loc = page.getByPlaceholder(label);"
+        " const n = await loc.count();"
+        " if (!n) throw new Error('找不到 placeholder 为 ' + JSON.stringify(label) + ' 的输入框（do fill 只按 placeholder 找）');"
+        " if (nth > n) throw new Error('匹配选择器的元素只有 ' + n + ' 个，--nth ' + nth + ' 超出范围：' + JSON.stringify({placeholder: label, nth: nth, total: n}) + '；换 --selector <css> 或先 do snapshot 看页面');"
+        " const info = await loc.evaluateAll(els => els.map((e, i) => ({i, visible: !!(e.offsetWidth || e.offsetHeight || e.getClientRects().length), readOnly: !!(e.readOnly || e.getAttribute('readonly')), tag: e.tagName.toLowerCase(), type: e.type || ''})));"
+        " const pick = info[nth - 1];"
+        " if (!pick.visible) throw new Error('placeholder 为 ' + JSON.stringify(label) + ' 的输入框都不可见：' + JSON.stringify(info));"
+        " if (pick.readOnly) throw new Error('placeholder 为 ' + JSON.stringify(label) + ' 的输入框是 readonly → 用 do click 点它再选选项，或换一个可输入的控件');"
+        " await loc.nth(pick.i)" + call + ";"
+        " return {filled: pick.i, actual: await loc.nth(pick.i).inputValue()};"
+        "}"
+    )
+
+
+def _dialog_fields(text) -> dict:
+    """从被弹窗挡住的错误文本里解析 dialogType/dialogMessage（各截 ≤300）。"""
+    m = re.search(r'"([^"]+)" dialog with message "(.*?)"(?:;|\s*$)', str(text or ""))
+    if not m:
+        return {}
+    return {"dialogType": m.group(1)[:300], "dialogMessage": m.group(2)[:300]}
 
 
 def _timeout_sec(flags: dict) -> float | None:
@@ -127,18 +221,62 @@ def run(ctx):
         raise usage("要做什么动作？", code="usage.missing-arg", fix=ACTION_FIX)
     if action not in ACTIONS:
         raise usage(f"不认识的动作：{action}", code="usage.bad-value", fix=ACTION_FIX)
+    # v0.9.18 / #184（R3-a）：--selector / --nth 仅 click/fill；--all 仅 dialog
+    selector = flags.get("selector")
+    if selector is not None:
+        if isinstance(selector, bool) or not isinstance(selector, str) or not selector.strip():
+            raise usage("--selector 需要一个非空 CSS 选择器", code="usage.bad-value",
+                        fix='aatpy do click --selector ".toolbar .search"')
+        selector = selector.strip()
+    nth_raw = flags.get("nth")
+    nth = None
+    if nth_raw is not None:
+        text_nth = str(nth_raw).strip() if not isinstance(nth_raw, bool) else ""
+        if not text_nth.isdigit() or int(text_nth) < 1:
+            raise usage(f"--nth 需要一个正整数（1-based）：{nth_raw!r}", code="usage.bad-value",
+                        fix='aatpy do click "查询" --nth 2')
+        nth = int(text_nth)
+    all_flag = bool(flags.get("all"))
+    if selector is not None and action not in ("click", "fill"):
+        raise usage(f"--selector 只适用于 click/fill（当前动作 {action}）", code="usage.bad-value",
+                    fix="去掉 --selector，或改用 do click/fill")
+    if nth is not None and action not in ("click", "fill"):
+        raise usage(f"--nth 只适用于 click/fill（当前动作 {action}）", code="usage.bad-value",
+                    fix="去掉 --nth，或改用 do click/fill")
+    if all_flag and action != "dialog":
+        raise usage(f"--all 只对 do dialog 有效（当前动作 {action}）", code="usage.bad-value",
+                    fix="去掉 --all，或改用 do dialog dismiss --all")
     timeout_sec = _timeout_sec(flags)
     timeout_ms = int(timeout_sec * 1000) if timeout_sec is not None else None
     run_timeout = int(timeout_sec) + 15 if timeout_sec is not None else None
 
     config = load_config(root) or {}
     browser = config.get("browser") or {}
+    # v0.9.18（P0-4）：来自 .aat/login/state.json 的 expiresAt（仅该字段，无 token）
+    from aatpy.core.auth_expiry import parse_iso, warning_for
+    try:
+        state_doc = json.loads((root / ".aat" / "login" / "state.json").read_text(encoding="utf-8"))
+    except Exception:
+        state_doc = None
+    if isinstance(state_doc, dict):
+        expires_dt = parse_iso(state_doc.get("expiresAt"))
+        if expires_dt is not None:
+            warn = warning_for(int(expires_dt.timestamp()))
+            if warn:
+                print(f"warning: {warn['message']}", file=sys.stderr)
     session_name, session_id, source = resolve_session(flags, config)
     log = ctx.get("log")
     audit = BrowserAudit(log, browser_session=session_name,
                          browser_session_id=session_id, driver="cli")
     run_id = audit.run_id
     audit.session(source)
+
+    def emit_action(name, ok=True, **fields):
+        """统一包装 audit.action：失败的 error 文本里能解析到的弹窗文案附到该次动作。"""
+        if not ok and isinstance(fields.get("error"), str):
+            for key, value in _dialog_fields(fields["error"]).items():
+                fields.setdefault(key, value)
+        return audit.action(name, ok=ok, **fields)
 
     cli = _client(browser, session_name)
     out_dir = root / ".aat" / "explore" / time.strftime("%Y%m%d-%H%M%S")
@@ -191,10 +329,10 @@ def run(ctx):
                 cli.open("about:blank", headed=False)
             except Exception as oe:
                 safe = safe_exc(oe)
-                audit.action("open", ok=False, target="about:blank",
+                emit_action("open", ok=False, target="about:blank",
                              reason="ensure-open", error=scrub(str(safe)))
                 raise safe from None
-            audit.action("open", target="about:blank", opened=True, reason="ensure-open")
+            emit_action("open", target="about:blank", opened=True, reason="ensure-open")
             record("open", url="about:blank", reason="ensure-open")
             return fn()
 
@@ -209,18 +347,18 @@ def run(ctx):
                 opened = cli.navigate(url, headed=bool(flags.get("headed")))
             except Exception as e:
                 safe = safe_exc(e)
-                audit.action("open", ok=False, target=shown, error=scrub(str(safe)))
+                emit_action("open", ok=False, target=shown, error=scrub(str(safe)))
                 raise safe from None
             shot = out_dir / "goto.png"
             try:
                 cli.screenshot(shot)
             except Exception as e:
                 safe = safe_exc(e)
-                audit.action("open" if opened else "goto", ok=False, target=shown,
+                emit_action("open" if opened else "goto", ok=False, target=shown,
                              opened=opened, error=scrub(str(safe)))
                 raise safe from None
             shot_rel = rel(shot)
-            audit.action("open" if opened else "goto", target=shown, opened=opened, evidence=shot_rel)
+            emit_action("open" if opened else "goto", target=shown, opened=opened, evidence=shot_rel)
             record("goto", url=shown, shot=shot_rel, opened=opened)
             return {"data": {"action": "goto", "url": shown, "shot": shot_rel, "dir": dir_rel,
                              "opened": opened, **session_fields()}, "exitCode": EXIT["OK"]}
@@ -237,23 +375,23 @@ def run(ctx):
                 current = cli.current_url()
             except AatError as e:
                 safe = safe_exc(e)
-                audit.action("attach", ok=False, target=shown_want, error=scrub(str(safe)))
+                emit_action("attach", ok=False, target=shown_want, error=scrub(str(safe)))
                 raise safe from None
             except Exception as e:
                 msg = scrub(str(e))
-                audit.action("attach", ok=False, target=shown_want, error=msg)
+                emit_action("attach", ok=False, target=shown_want, error=msg)
                 raise env(f"会话探测失败：{msg}", code="env.session-unavailable",
                           fix=f"若有弹窗先 aatpy do dialog dismiss --session {session_name}；"
                               "再确认 browser.cli 可用")
             if current is not None:
                 add_secrets(url_secrets(current))
                 shown_current = redact_url(current)
-                audit.action("attach", target=shown_current, opened=False)
+                emit_action("attach", target=shown_current, opened=False)
                 record("attach", url=shown_current, opened=False)
                 return {"data": {"action": "attach", "url": shown_current, "opened": False,
                                  **session_fields()}, "exitCode": EXIT["OK"]}
             if not want_url:
-                audit.action("attach", ok=False, error="browser is not open")
+                emit_action("attach", ok=False, error="browser is not open")
                 raise env(f"会话 {session_name} 没有打开的页面", code="env.browser-not-open",
                           fix=f"aatpy do attach --url <url> --session {session_name} 打开新页，"
                               f"或 aatpy do goto <url> --session {session_name}")
@@ -261,57 +399,107 @@ def run(ctx):
                 cli.open(want_url, headed=bool(flags.get("headed")))
             except Exception as e:
                 safe = safe_exc(e)
-                audit.action("attach", ok=False, target=shown_want, opened=True,
+                emit_action("attach", ok=False, target=shown_want, opened=True,
                              error=scrub(str(safe)))
                 raise safe from None
-            audit.action("attach", target=shown_want, opened=True)
+            emit_action("attach", target=shown_want, opened=True)
             record("attach", url=shown_want, opened=True)
             return {"data": {"action": "attach", "url": shown_want, "opened": True,
                              **session_fields()}, "exitCode": EXIT["OK"]}
 
         if action == "click":
-            text = parts[1] if len(parts) > 1 else None
-            if not text:
-                raise usage("click 需要元素文字", code="usage.missing-arg",
-                            fix='aatpy do click "查询"')
-            add_secrets(url_secrets(text) if "://" in str(text) else [])
-            shown_text = scrub(str(text))
-            target = shown_text[:200]
+            if selector is not None:
+                if len(parts) > 1:
+                    raise usage("--selector 与文字定位互斥（click 后不能再给文字）",
+                                code="usage.bad-value",
+                                fix='aatpy do click --selector ".toolbar .search"')
+                shown_text = None
+                shown_selector = scrub(selector)
+                target = shown_selector[:200]
+                js = _click_selector_js(selector, nth, timeout_ms)
+            else:
+                text = parts[1] if len(parts) > 1 else None
+                if not text:
+                    raise usage("click 需要元素文字", code="usage.missing-arg",
+                                fix='aatpy do click "查询"')
+                add_secrets(url_secrets(text) if "://" in str(text) else [])
+                shown_text = scrub(str(text))
+                target = shown_text[:200]
+                js = _click_nth_js(text, nth, timeout_ms) if nth else _click_js(text, timeout_ms)
             try:
-                ensure_open(lambda: cli.run_code(_click_js(text, timeout_ms), timeout=run_timeout))
+                ensure_open(lambda: cli.run_code(js, timeout=run_timeout))
                 shot = out_dir / f"click-{len(list(out_dir.glob('click-*.png'))) + 1}.png"
                 cli.screenshot(shot)
             except Exception as e:
                 safe = safe_exc(e)
-                audit.action("click", ok=False, target=target, error=scrub(str(safe)))
+                emit_action("click", ok=False, target=target, error=scrub(str(safe)))
                 raise safe from None
             shot_rel = rel(shot)
-            audit.action("click", target=target, evidence=shot_rel)
-            record("click", text=shown_text, shot=shot_rel)
-            return {"data": {"action": "click", "text": shown_text, "shot": shot_rel, "dir": dir_rel,
-                             **session_fields()}, "exitCode": EXIT["OK"]}
+            emit_action("click", target=target, evidence=shot_rel)
+            if selector is not None:
+                extra = {"nth": nth} if nth else {}
+                record("click", selector=shown_selector, shot=shot_rel, **extra)
+                data = {"action": "click", "selector": shown_selector, "shot": shot_rel,
+                        "dir": dir_rel, **extra, **session_fields()}
+            else:
+                extra = {"nth": nth} if nth else {}
+                record("click", text=shown_text, shot=shot_rel, **extra)
+                data = {"action": "click", "text": shown_text, "shot": shot_rel, "dir": dir_rel,
+                        **extra, **session_fields()}
+            return {"data": data, "exitCode": EXIT["OK"]}
 
         if action == "fill":
-            if len(parts) < 3:
-                raise usage("fill 需要 标签 和 值", code="usage.missing-arg",
-                            fix='aatpy do fill "请输入用户名" 010400')
-            label, value = parts[1], parts[2]
-            add_secrets([value] if isinstance(value, str) else [])
-            if "://" in str(label):
-                add_secrets(url_secrets(label))
-            shown_label = scrub(str(label))
-            target = shown_label[:200]
+            if selector is not None:
+                if len(parts) < 2:
+                    raise usage("fill --selector 需要值", code="usage.missing-arg",
+                                fix='aatpy do fill --selector "#accidentNo" "905…"')
+                if len(parts) > 2:
+                    raise usage("--selector 与标签定位互斥（fill 的 positional 只留 <值>）",
+                                code="usage.bad-value",
+                                fix='aatpy do fill --selector "#accidentNo" "905…"')
+                label, value = selector, parts[1]
+                add_secrets([value] if isinstance(value, str) else [])
+                shown_label = scrub(selector)
+                target = shown_label[:200]
+                js = _fill_selector_js(selector, value, nth, timeout_ms)
+            else:
+                if len(parts) < 3:
+                    raise usage("fill 需要 标签 和 值", code="usage.missing-arg",
+                                fix='aatpy do fill "请输入用户名" 010400')
+                label, value = parts[1], parts[2]
+                add_secrets([value] if isinstance(value, str) else [])
+                if "://" in str(label):
+                    add_secrets(url_secrets(label))
+                shown_label = scrub(str(label))
+                target = shown_label[:200]
+                js = _fill_nth_js(label, value, nth, timeout_ms) if nth else _fill_js(label, value, timeout_ms)
             try:
-                ensure_open(lambda: cli.run_code(_fill_js(label, value, timeout_ms), timeout=run_timeout))
+                result = ensure_open(lambda: cli.run_code(js, timeout=run_timeout))
             except Exception as e:
                 # CLI 报错可能把 run-code 的 JS 原样回显：先清洗值，再进 audit / explore / stderr / --json
                 safe = scrub_exception(e, secret_values)
-                audit.action("fill", ok=False, target=target, error=scrub(str(safe)))
+                emit_action("fill", ok=False, target=target, error=scrub(str(safe)))
                 raise safe from None
-            audit.action("fill", target=target)
-            record("fill", label=shown_label, value="***")
-            return {"data": {"action": "fill", "label": shown_label, "dir": dir_rel,
-                             **session_fields()}, "exitCode": EXIT["OK"]}
+            emit_action("fill", target=target)
+            extra = {"nth": nth} if nth else {}
+            if selector is not None:
+                record("fill", selector=shown_label, value="***", **extra)
+                data = {"action": "fill", "label": shown_label, "selector": shown_label,
+                        "dir": dir_rel, **extra, **session_fields()}
+            else:
+                record("fill", label=shown_label, value="***", **extra)
+                data = {"action": "fill", "label": shown_label, "dir": dir_rel,
+                        **extra, **session_fields()}
+            actual = result.get("actual") if isinstance(result, dict) else None
+            if isinstance(actual, str):
+                data["actual"] = actual[:200]
+                matched = actual == value
+                data["valueMatched"] = matched
+                if not matched:
+                    data["warnings"] = ["fill-mismatch"]
+                    print("warning: do fill 回读值与输入不一致（valueMatched=false, fill-mismatch）；"
+                          "页面可能截断/格式化/拒绝输入", file=sys.stderr)
+            return {"data": data, "exitCode": EXIT["OK"]}
 
         if action == "press":
             key = parts[1] if len(parts) > 1 else "Enter"
@@ -322,9 +510,9 @@ def run(ctx):
                     f"async page => {{ await page.keyboard.press({json.dumps(key)}); return 1; }}"))
             except Exception as e:
                 safe = safe_exc(e)
-                audit.action("press", ok=False, target=shown_key, error=scrub(str(safe)))
+                emit_action("press", ok=False, target=shown_key, error=scrub(str(safe)))
                 raise safe from None
-            audit.action("press", target=shown_key)
+            emit_action("press", target=shown_key)
             record("press", key=shown_key)
             return {"data": {"action": "press", "key": shown_key, "dir": dir_rel,
                              **session_fields()}, "exitCode": EXIT["OK"]}
@@ -343,10 +531,10 @@ def run(ctx):
                 ensure_open(lambda: cli.screenshot(shot))
             except Exception as e:
                 safe = safe_exc(e)
-                audit.action("shot", ok=False, error=scrub(str(safe)))
+                emit_action("shot", ok=False, error=scrub(str(safe)))
                 raise safe from None
             shot_rel = rel(shot)
-            audit.action("shot", target=shot_rel, evidence=shot_rel)
+            emit_action("shot", target=shot_rel, evidence=shot_rel)
             record("shot", shot=shot_rel)
             return {"data": {"action": "shot", "shot": shot_rel, "dir": dir_rel,
                              **session_fields()}, "exitCode": EXIT["OK"]}
@@ -358,14 +546,19 @@ def run(ctx):
                 nodes = cli.run_code(_SNAPSHOT_JS) or []
             except Exception as e:
                 safe = safe_exc(e)
-                audit.action("snapshot", ok=False, error=scrub(str(safe)))
+                emit_action("snapshot", ok=False, error=scrub(str(safe)))
                 raise safe from None
             add_secrets(url_secrets(url))
             shown_snap = redact_url(url)
             snap = out_dir / "snapshot.json"
+            if isinstance(nodes, list):
+                for node in nodes:
+                    if (isinstance(node, dict) and isinstance(node.get("href"), str)
+                            and node["href"]):
+                        node["href"] = redact_url(node["href"])[:200]
             snap.write_text(json.dumps(nodes, ensure_ascii=False, indent=2), encoding="utf-8")
             snap_rel = rel(snap)
-            audit.action("snapshot", target=shown_snap, count=len(nodes), evidence=snap_rel)
+            emit_action("snapshot", target=shown_snap, count=len(nodes), evidence=snap_rel)
             record("snapshot", url=shown_snap, count=len(nodes))
             return {"data": {"action": "snapshot", "url": shown_snap, "title": title,
                              "nodes": len(nodes), "path": snap_rel, "dir": dir_rel,
@@ -380,27 +573,43 @@ def run(ctx):
                 raise usage(f"不认识的 dialog 模式：{mode}", code="usage.bad-value",
                             fix="只支持 dismiss / accept：aatpy do dialog dismiss")
             audit_action = "dialog-dismiss" if mode == "dismiss" else "dialog-accept"
+            handled = 0
             try:
-                cli.dialog(mode)
+                if all_flag:
+                    while handled < 20:
+                        if not cli.dialog(mode):
+                            break
+                        handled += 1
+                elif cli.dialog(mode):
+                    handled = 1
             except AatError as e:
                 safe = safe_exc(e)
-                audit.action(audit_action, ok=False, mode=mode, error=scrub(str(safe)))
+                emit_action(audit_action, ok=False, mode=mode, handled=handled,
+                            error=scrub(str(safe)))
                 raise safe from None
             except Exception as e:
                 msg = scrub(str(e))
-                audit.action(audit_action, ok=False, mode=mode, error=msg)
+                emit_action(audit_action, ok=False, mode=mode, handled=handled, error=msg)
                 raise env(f"处理弹窗失败（{mode}）：{msg}", code="env.do-failed",
                           fix=f"先 aatpy do attach --session {session_name} 或 "
                               f"aatpy do snapshot --session {session_name} 确认页面；弹窗可能已经消失")
-            audit.action(audit_action, mode=mode)
-            record("dialog", mode=mode)
-            return {"data": {"action": "dialog", "mode": mode, **session_fields()},
+            truncated = bool(all_flag and handled >= 20)
+            if truncated:
+                print("warning: 已达到单次 --all 上限 20 条，可能还有弹窗；再执行一次",
+                      file=sys.stderr)
+            emit_action(audit_action, mode=mode, handled=handled)
+            record("dialog", mode=mode, handled=handled, all=all_flag, truncated=truncated)
+            return {"data": {"action": "dialog", "mode": mode, "all": all_flag,
+                             "handled": handled,
+                             "dismissed": bool(mode == "dismiss" and handled > 0),
+                             "accepted": bool(mode == "accept" and handled > 0),
+                             "truncated": truncated, **session_fields()},
                     "exitCode": EXIT["OK"]}
 
         if action == "close":
             # 幂等：CliDriver.close 吞异常；会话本来就没开也算收尾成功
             cli.close()
-            audit.action("close")
+            emit_action("close")
             record("close")
             return {"data": {"action": "close", "closed": True, **session_fields()},
                     "exitCode": EXIT["OK"]}
@@ -410,7 +619,7 @@ def run(ctx):
         raise                       # usage/content 原样冒上去，别裹成 env
     except Exception as e:
         msg = scrub(str(e))
-        record("error", action=action, error=msg[:300])
+        record("error", action=action, error=msg[:300], **_dialog_fields(msg))
         raise env(f"动作失败：{msg}", code="env.do-failed",
                   fix=f"先 aatpy do attach --session {session_name} 或 aatpy do snapshot 看页面；"
                       "弹窗先 aatpy do dialog dismiss；再看 .aat/explore/ 下的 actions.jsonl")
@@ -420,7 +629,12 @@ def render(d):
     action = d.get("action")
     sess = f"{d.get('session', '-')}（{d.get('browserSessionId', '-')}）"
     if action == "dialog":
-        return f"已处理弹窗：{d.get('mode')}\n  会话：{sess}"
+        if not d.get("handled"):
+            return f"当前没有待处理的弹窗（无操作）\n  会话：{sess}"
+        line = f"已处理弹窗：{d.get('mode')}（{d.get('handled')} 条）"
+        if d.get("truncated"):
+            line += "\n  已达单次 --all 上限 20 条，可能还有弹窗；再执行一次"
+        return f"{line}\n  会话：{sess}"
     if action == "close":
         return f"已关闭浏览器会话：{sess}"
     if action == "attach":

@@ -28,7 +28,7 @@ Windows 离线包用 `aatpy.cmd <命令>`，等价于 `python -m aatpy`。
 | `--x` 后面没有值 | `flags["x"] = True` |
 | 位置参数 | 第 1 个是命令，第 2 个是子命令，其余进 `positional` |
 
-布尔 flag 集合（与 `args.BOOL` 活跃集对账；这些不需要值）：`json` `check` `smoke` `apply` `force` `dry-run` `help` `html` `list` `print` `no-log` `probe` `with-venv` `headed` `no-ask` `password-stdin` `save-only`。
+布尔 flag 集合（与 `args.BOOL` 活跃集对账；这些不需要值）：`json` `check` `smoke` `apply` `force` `dry-run` `help` `html` `list` `print` `no-log` `probe` `with-venv` `headed` `no-ask` `password-stdin` `save-only` `all`。
 
 **参数白名单**（`aatpy/cli/args.py` 的 `COMMAND_FLAGS`）：每个命令只接受下表中列出的参数（**此外都接受全局参数 `--json` `--cwd` `--no-log` `--help`**）；其余一律 `usage.unknown-flag`（exit 2）并打印可用参数。**不认识的参数不再静默忽略**——`aatpy run --case CASE-02` 会直接报错，而不是跑全量。
 
@@ -37,13 +37,13 @@ Windows 离线包用 `aatpy.cmd <命令>`，等价于 `python -m aatpy`。
 | `version` `doctor` `plan` `verify` `status` | （无） |
 | `ingest` | `--source` `--out` `--probe` `--sheet` |
 | `gen` | `--force` `--dry-run` |
-| `run` | `--smoke` `--run` `--driver` `--headed` `--no-ask` `--workers` `--trace` |
+| `run` | `--smoke` `--run` `--driver` `--headed` `--no-ask` `--workers` `--trace` `--timeout` |
 | `triage` | `--run` `--apply` |
 | `decide` | `--kind` `--file` `--run` |
 | `report` | `--run` `--compare` `--check` `--html` `--xlsx` `--standalone` |
 | `pipeline` | `--smoke` `--check` |
 | `smoke` | `--pages` `--from-facts` `--name` `--smoke` `--headed` |
-| `do` | `<动作> [参数]`；`--session` `--headed` `--url` `--timeout` |
+| `do` | `<动作> [参数]`；`--session` `--headed` `--url` `--timeout` `--all` `--selector` `--nth` |
 | `login` | `--url` `--save` `--session` `--timeout` `--captcha-selector` `--captcha-input` `--submit` `--captcha` `--user-selector` `--password-selector` `--user` `--password` `--password-env` `--password-stdin` `--save-only` |
 | `recon` | `--url` `--name` `--from-pages` `--only-text` `--headed` `--driver` `--auth-state` `--session` |
 | `log` | `--run` `--kind` `--session` |
@@ -74,7 +74,7 @@ $ echo $?
 | 工作目录 | 默认当前目录；`--cwd <dir>` 指定项目根。**不向上搜索**，子目录里跑就是子目录 |
 | 参数 | 全局只有 `--json` `--cwd` `--no-log` `--help`；其余按上表白名单，未知即 exit 2 |
 | 无参数 | 打印帮助到 stdout，退出码 `2`（带 `--help` 时 `0`）。注意：这种情况下即使写了 `--json` 也是文本 |
-| `--help` / `-h` / `-V` | 不带命令：打印帮助；带命令：只打印该命令的 name / summary / usage 后 exit 0，**不执行命令**（参数表见本文件） |
+| `--help` / `-h` / `-V` | 不带命令：打印帮助；带命令：打印该命令的 name / summary / usage，并自动追加一行 `参数：`（该命令 `allowed_flags` 全量、排序、空格分隔）后 exit 0，**不执行命令**（参数说明见本文件） |
 | 幂等 | 同输入重复执行 = 产物相同 + 日志多一条；`gen`/`init` 用 `--force` 才覆盖已存在文件 |
 | 干跑 | 只有 `gen --dry-run`：只算清单与 sha256，不写生成物、不写 `.aat/gen.json` |
 | 日志 | 每条命令自动写 `.aat/logs/<run-id>.jsonl`，字段见 [`docs/04-AUDIT-LOG.md`](04-AUDIT-LOG.md)；`--no-log` 完全不创建日志。**参数校验在建日志之前**，所以 `usage.unknown-flag` 不留日志 |
@@ -111,6 +111,9 @@ $ echo $?
 | `runner.testDir` | `run` | `tests` | 用例目录 |
 | `runner.options.tracing` | `run`（pytest）/ `gen`（Node 执行器写 `playwright.config.ts` 的 `use.trace`） | 无（Node 缺省 `retain-on-failure`） | pytest：非空时加 `--tracing=<值>`；Node：`off` / `on` / `retain-on-failure` / `on-first-retry` / `on-all-retries` / `retain-on-first-failure`（非法值回退 `retain-on-failure`）。**本机 safe-delete 钩子与 trace 清理打架时设 `"off"`**——写在 config 里，gen/pipeline 不会像手改 `playwright.config.ts` 那样覆盖掉；本轮覆盖用 `run --trace`；新会话可用 `--profile batch-smoke` 一次写好 `tracing:"off"` + `workers:1`（见 `## init` / `## session`） |
 | `runner.options.workers` | `gen`（Node 执行器写 `playwright.config.ts` 的 `workers`） | 无（Playwright 默认） | 正整数；`1` = 串行（13 条并行关上下文撞 safe-delete 阈值，0.9.6 实测）；非法/缺省不写。本轮覆盖用 `run --workers` |
+| `runner.options.timeout` | `gen`（Node 执行器写 `playwright.config.ts` 顶层 `timeout`） | 无（Playwright 默认 30s） | v0.9.18 / #184：**秒**（number、非 bool，0 < 值 ≤ 86400）；gen 转毫秒写顶层 `timeout`（如 120 → `timeout: 120000,`）；缺省不写（旧 config 输出逐字节不变）；非法 → `content.config-bad`（exit 1，字段路径点名，不写文件）；**Node-only**（pytest 只校验不消费）；本轮覆盖用 `run --timeout`（CLI > config > 默认） |
+| `runner.options.actionTimeout` | 同上 | 无 | 秒 → 毫秒写 `use.actionTimeout`；校验/缺省/Node-only 同 `runner.options.timeout` |
+| `runner.options.navigationTimeout` | 同上 | 无 | 秒 → 毫秒写 `use.navigationTimeout`；校验/缺省/Node-only 同 `runner.options.timeout` |
 | `runner.options.trace` | `run`（pytest） | 无 | 旧键，仍生效（stderr 一行 warning 提醒改成 `tracing`） |
 | `report.outDir` | `report` | `test-report` | 报告目录（返回的 `path` 跟着变） |
 | `guards.maxP0` | `plan lint` | 8 | 冒烟上限。**批量冒烟（Excel 整表 13 条全 P0）把它调到 ≥ 条数**；`smoke.too-many` 的 fix 会提示（v0.9.10） |
@@ -272,6 +275,7 @@ aatpy gen [--dry-run] [--force] [--json]
 - `runner.kind=playwright-node`（默认）：`tests/<feature-slug>.spec.ts`、`support/evidence.ts`（+ 配了 `browser.authState` 时的 `support/auth.ts`）、`playwright.config.ts`
 - `runner.kind=pytest`：`tests/test_<feature-slug>.py`、`support/evidence.py`（模板原样拷贝）、`support/pages/<feature-slug>.py`（只挑 `stability: high` 且被引用到的锚点，最多 8 个）
 - **ARIA 语义适配层（v0.9.17 / #180 R1，`browser.aria` opt-in）**：启用时 Node 多生成 `support/aria.ts`（`generated:true`；`const ARIA_SCRIPT = <可逆的 aria_init_script(config) 原文>`、auto fixture `ariaPatch` 在用例体/首个 goto 前 `page.addInitScript({ content: ARIA_SCRIPT })`；spec 改为 `import { test, expect, shot } from '../support/aria'`，aria.ts 以 `./auth`（配了 `browser.authState`、仍生成 `support/auth.ts`）或 `./evidence` 为 base 继承 test；`support/auth.ts` 与 `playwright.config.ts` 内容不因 aria 改变）。启用时 pytest 多生成 `support/aria.py`（`generated:true`；`ARIA_SCRIPT = <同一原文>` + `@pytest.fixture(autouse=True)` 的 `aat_aria_patch(page)` 调用 `page.add_init_script(script=ARIA_SCRIPT)`），测试模块在既有 import 后、`FEATURE` 前多一行 `from support.aria import aat_aria_patch  # noqa: F401`（**不删** `support.evidence` import；`support/pages`/`support/evidence.py` 不变）。两栈内嵌同一字符串（由同一 helper 读出）；默认关时不生成 `support/aria.*`、不改 import、旧生成物逐字节不变。`browser.aria` 非法 → `content.config-bad`，在构建/写生成物前拒绝（`--dry-run` 也不写盘、不写 `.aat/gen.json`）。无新 flag/依赖；改配置后必须重跑 `gen`（`run`/`verify` 不读该配置）；旧 plan/lock 无需改、无需重新 lock |
+- **步骤超时 / 等待与 Node 超时配置（v0.9.18 / #184）**：`steps[].waitUntil`（仅 goto：`domcontentloaded|load|networkidle`）与 `steps[].timeout`（毫秒，1–600000，仅 goto/fill/click/select/check/upload/hover/waitForResponse）两栈同语义渲染（Node `page.goto("/x", { waitUntil: "domcontentloaded", timeout: 15000 })` / `.click({ timeout: 15000 })`；pytest `page.goto("/x", wait_until="domcontentloaded", timeout=15000)` / `.click(timeout=15000)`）；无字段时旧输出逐字节不变。lint 已拒的非法值绕过到 gen → `content.assert-unsupported`（不写任何生成物）。Node 另由 `runner_timeout_ms(config)` 把 `runner.options.{timeout,actionTimeout,navigationTimeout}`（秒）校验并转毫秒写进 `playwright.config.ts`（顶层 `timeout` / `use.actionTimeout` / `use.navigationTimeout`）；缺省不写，非法 → `content.config-bad` 不写文件；pytest 只校验不消费（Node-only）。
 - `.aat/gen.json`（`{"schemaVersion":1,"files":[{"path","sha256"}]}`，`verify` 靠它发现手改）
 
 ```json
@@ -311,6 +315,8 @@ aatpy verify [--json]
 
 **没有生成物清单时不放行**：`.aat/gen.json` 不存在 / 坏掉 / 空 → `content.not-generated`（exit 1），不会再返回 `checked: 0` 的假绿。
 
+**v0.9.18 / #184：`networkidle` 只放行 goto 的合法写法**——扫 `spec.forbidden` 前剥掉 `waitUntil: "networkidle"` 与 `wait_until="networkidle"` 两种（单/双引号都认）；其它位置（如 `wait_for_load_state("networkidle")`）仍报 `spec.forbidden`。`verify` 读 `plan.json` 用 `utf-8-sig`（带 BOM 的手写 plan 也能读）。
+
 ## run
 
 ```bash
@@ -323,6 +329,8 @@ aatpy run [--smoke] [--run <run-id>] [--driver <node|pytest>] [--headed] [--no-a
 - `--headed`：显示浏览器窗口（Node 与 pytest 两执行器均生效：pytest 命令末尾追加 `--headed`；`--no-ask` 优先于 `runner.options.headed`）；`--no-ask`：交互终端里不再询问"要不要看过程"
 - `--workers <n>`（v0.9.10，Node 执行器）：本轮加 `--workers=<n>`；`--workers 1` 串行（13 条并行关上下文会撞 safe-delete 的批量阈值）。pytest 执行器不支持（没装 pytest-xdist）→ `usage.bad-value`；非法值同样 `usage.bad-value`
 - `--trace <mode>`（v0.9.10）：本轮覆盖 trace——Node 加 `--trace=<mode>`，pytest 用 `--tracing=<mode>`；值：`off` / `on` / `retain-on-failure` / `on-first-retry` / `on-all-retries` / `retain-on-first-failure`；非法值 → `usage.bad-value`。只影响本轮，不改 config / 生成物
+- `--timeout <秒>`（v0.9.18 / #184，**Node-only**）：正数（int/小数）秒，0 < 值 ≤ 86400，否则 `usage.bad-value`；只覆盖 **test 级**超时，Node 在 `playwright test` 命令行追加 `--timeout=<round(秒*1000)>`。不改 config / 生成物；pytest 栈给 `--timeout` → `usage.bad-value`（用 `steps[].timeout` 或改 Node），在启动进程/写结果前拦。优先级：CLI `--timeout` > `runner.options.timeout` > Playwright 默认。**不改** `node_runner` 子进程硬上限 `env.node-timeout`（默认 1800s）——是两个旋钮，多用例 × 长 timeout 可能先撞子进程上限。`steps[].waitUntil` / `steps[].timeout` 是 step 级、两栈都生效；`runner.options.timeout`（秒）/actionTimeout/navigationTimeout 是 Node-only（pytest 用 step 级）。
+- **auth-state 过期预警（v0.9.18 / #184，仅 stderr）**：`load_config` 之后、任何可达性检查/子进程之前，读 `browser.authState` 指向文件的 cookies/localStorage/sessionStorage 里的 JWT `exp`：已过期 → `warning: 登录态已过期（expiresAt=…）…`；24h 内 → `warning: 登录态将在 24 小时内过期（expiresAt=…）…`（code 名 `auth-state-expired` / `auth-state-expiring` 只在 message 文档里，无新事件/字段）。无 authState/坏 JSON/无 JWT/无 exp → 静默；不改 exit code、不进 results、`--json` stdout 不变。
 - **准备步骤引用**（最近准备步骤引用）：当存在 `.aat/login/state.json` 或 plan 引用到锚点的 `.aat/facts/*.json`（且带 `runId`）时，`results.json` 额外写 `setup`（`login` / `recon`），没有则**不写该键**（旧形状不变）；`setup.login` 取最近一次成功 login 的 `state.json`（含 `--save-only`），不校验本轮 `browser.authState`；它是最近准备步骤引用，不是本轮实际使用证明（见 [docs/04-AUDIT-LOG.md](04-AUDIT-LOG.md)）
 - pytest 拼出的命令：`python -m pytest <testDir> -q --json-report --json-report-file=<raw/report.json> -p no:cacheprovider [--output=<run>/test-results] [--tracing=…] [--browser-channel=chrome] [--base-url=…] [-m smoke] [--headed]`（`--headed` 在末尾；两执行器均生效）
 - Node 拼出的命令：`node node_modules/@playwright/test/cli.js test [--headed] --output=<run>/test-results --reporter=json`（项目/随包没有 `cli.js` 时回退 `npx playwright test`）
@@ -355,6 +363,8 @@ aatpy triage --apply [--json]               # 合并本轮 decide，写 .aat/tri
 ```
 
 `--apply` 后：`items[].class` 来自本轮 `decide --kind triage`（只认同一 `runId`，其它轮次的决策计入 `ignoredDecisions`）；仍有 `未定性` → exit 1。`triage` 不读 `results.json.setup`。
+
+**v0.9.18 / #184 规则与 traceHint**：新增 `test-timeout`（A 0.4）、`test-timeout-env`（C 0.3）、`locator-timeout`（A 0.8）三条规则（顺序在 rate-limit 之后、locator-missing 之前）；`timeout-no-network` 的 why 去掉「没有请求记录」的假话；`cases[].error.detail` 存在时用它分类（否则仍 `message + " " + stackFirstLine`）。`triage` 读 config 的 `runner.options.tracing`（旧键 `trace` 也算，只认显式 `"off"`）；`tracing="off"` 且有超时类规则命中 → additive 顶层 `traceHint{code:"trace-off",cases:[…],message:…}`，render 在 items 后打印 `提示：<message>`；其它情况无该键。
 
 错误码：`content.no-run`（还没有任何 `results.json`）、`content.run-not-found`。
 
@@ -444,6 +454,7 @@ aatpy recon (--url <url> [--name <page>] | --from-pages <file>) [--only-text <�
 - **`semanticSource`（仅 recon 启用 aria 时）**：`COLLECT_JS` 每个节点多布尔 `ariaPatched`（`el.hasAttribute('data-aat-aria-patched')`，只在内存节点、不写 facts；选择器集合不扩）；anchor 在 `stability` 后写 `semanticSource: "patched" | "native"`（元素有 marker → patched，否则 native；按元素判定）。关闭 aria 时 anchor/facts 完全不含该键（旧 facts 字节不变）；`anchor.id` / `anchorDigest` 仍只由 `{id: locator}` 决定、`semanticSource` 不进摘要，locator 变了 `anchor.stale`/`content.anchor-stale` 照常；不写进 plan/lock/assets 摘要
 - **auth-state 输入解析与共享校验（两驱动）**：`--auth-state` 永远优先（flag 存在即不读/不校验 `browser.authState`，失败不回退）；无 flag 时读 `browser.authState`。`--auth-state` 无值/空串/纯空白 → `usage.bad-value`（exit 2，在 `browser.session` 之前）；`browser.authState` 非字符串 → `content.config-bad`（exit 1，在 `browser.session` 之前）；`browser.authState` 缺省/`null`/空串/纯空白视为未配置；目标路径原样用于审计 `target`，相对路径按项目根解析、绝对路径原样（不展开 `~`/env、允许根外路径）；不自动探测默认文件。文件不存在（含断链 symlink）→ `env.auth-state-missing`；存在但非普通文件/不可读/空或非 UTF-8/非法 JSON/顶层非对象/schema 非法/没有可注入的 cookies 或 origins 条目 → `env.auth-state-bad`（exit 3）；校验错误只给 `target` + 固定安全 reason，不含文件内容/JSON 原文/字段值。两驱动共用同一套校验，失败写 `state-apply` `ok:false`，不写任何 facts（JSON/PNG）、不启动浏览器/CLI
 - **审计**：开头写 `browser.session`（`driver` / `browserSessionId` / `browserSession` / `source`），随后按实际动作写 `browser.action`（`open` / `goto` / `state-apply` / `collect` / `shot` / `close`；失败 `ok:false`）；Python 驱动 `browserSessionId` 为 `null`、`source="driver"`。有 auth-state：CLI 既有 `state-apply`→`collect`→`shot`（不 close、keep-open）；pytest 为 `state-apply`(ok)→`collect`→`shot`→`close`（**不写 `open`**，`state-apply` 覆盖 launch/context/storage/init/goto），导入/launch/`new_context`/`add_init_script`/`new_page`/`goto` 失败写 `state-apply` `ok:false`，`collect`/`shot`/`close` 失败写对应动作 `ok:false`。无 auth-state 时 pytest 保持 `open`→`collect`→`shot`→`close`。`state-apply` 不记 auth-state 内容：成功只记原样 `target`；CLI 失败保持既有 R4 摘要（`addCookies`/`addInitScript` 步骤摘要、`open`/`goto` 清洗、超时只报子命令名）；pytest 的 `storage_state`/`sessionStorage` 步骤只给固定安全摘要（原文已隐去），`launch`/`goto`/`collect`/`shot` 用 auth-state 值 + URL 凭据清洗；不新增事件/动作/字段
+- **BOM 与 auth 过期预警（v0.9.18 / #184）**：`--from-pages` 页面清单按 `utf-8-sig` 读（带 U+FEFF 与无 BOM 行为一致）；`--auth-state`/`browser.authState` 文件里的 JWT exp 过期/24h 内临期在解析出 auth 目标后、任何浏览器/CLI 动作前 stderr 打 `warning: 登录态已过期…` / `登录态将在 24 小时内过期…`（单页与 `--from-pages` 各一次；无 JWT/无 exp/坏文件静默；不改 exit code / facts）。
 - facts 新增字段（additive）：`driver`（`cli`|`pytest`）、`runId`（`--no-log` 时 `null`）、`browserSessionId`、`browserSession`；`url` 经 `redact_url`（userinfo 去掉；凭据 query 与 fragment/hash query → `***`，`phone=` 等保留）
 
 ```json
@@ -579,7 +590,7 @@ aatpy assets verify --from <dir> [--json]
 
 - **正向白名单**：导出只读取上述文件；源项目里 `auth-state.json`、`.aat/login/`、`.aat/runs/`、`.aat/logs/`、`.aat/explore/`、`.aat/questions/`、`.aat/evidence/`、`test-report/`、`evidence/`、`node_modules/`、`tests/`、`support/`、`conftest.py`、`pytest.ini`、`.aat/gen.json`、`.aat/triage.json`、`plan.draft.json`、PNG/截图、旧结果/未知文件等**只跳过**（存在登录/运行产物时成功 + warning `login-or-run-artifacts-skipped`；白名单目录内非白名单普通文件先做凭据/文件名扫描，非凭据 → 跳过 + `unknown-source-entry-skipped`；facts 内非 JSON → 跳过 + `facts-non-json-skipped`）；源项目白名单**根路径**（`.aat`、`plan.json`、`.aat/config.json`、`.aat/plan.lock.json`）为符号链接也一律拒（`content.asset-invalid`，不跟随）；资产/白名单目录内符号链接：凭据文件名 → `content.asset-credential`，其余 → `content.asset-invalid`。**源项目 `.aat/decisions/` 只导出文件名字典序最后的 `kind=scope` 一个**（其它决策不导出 + `unknown-source-entry-skipped`）；**资产侧 `.aat/decisions/` 只允许 `_meta.scopeDecision` 指定一个文件**，多出文件即便重算 digest 也 `content.asset-invalid`。
 - **凭据硬门禁（导出/verify/import/session --from-assets/gen 校验均执行）**：允许内容/白名单目录/资产目录含凭据 → `content.asset-credential`（消息只给相对路径 + 字段/参数/文件名，不回显值）；覆盖 JSON 递归凭据键（`token`/`password`/`passwd`/`pwd`/`secret`/`authorization`/`cookie`/`cookies`/`authState`/`storageState`/`sessionStorage`/`localStorage`/`credential(s)`/`apiKey`/`accessKey`/`privateKey`；`passwordPolicy`/`tokenCount` 等自然词放行）、`cookies+origins` 结构、绝对 URL userinfo/敏感 query/fragment（`token`/`password`/`passwd`/`pwd`/`secret`/`authorization`/`cookie`/`access_token`/`refresh_token`/`id_token`/`api_key`/`apikey`/`credential`；允许 `***@`/`***:***@`/`token=***`/`phone=`/`account=` 等）、凭据文件名（`auth-state`/`cookie`/`credential`/`secret`/`token`/`password` 等，小写子串匹配**相对路径**：`facts/token.json`、`facts/auth-state.json`、`decisions/cookie-x.json` 均拒；page/scope 名含这些词时请改名）。**误报边界**：凭据键/文件名按设计命中——`sources.columns` 的**键**（如列名 `password`/`token`）或 `cases.json` 的键 `Token`/`Password` 会拒；列名/业务文本等**值**（`Token`/`Password`/`密码错误`/`phone=`/`account`）不拒；`passwordPolicy`/`tokenCount`/`cookiePolicy` 等自然词不拒。`browser.authState` 是导出特例：**剔除 + warning `browser-authState-stripped`**（不算失败）；资产内 config 若仍含 `browser.authState` 或任何凭据键 → `content.asset-credential`。
-- **config 白名单/规范 JSON**：导出取有效配置（`DEFAULTS` 合并）按白名单：`schemaVersion`、`baseUrl`、`browser.{driver,channel,cli,cliSession,timeout}`、`browser.aria.{enabled,presets}`（v0.9.17 / #180 R1：白名单放行这两个子键、不 warning 剔除、不当凭据；未知 aria 子键仍剔除/资产内仍拒；assets 侧不做 aria 行为校验）、`runner.{kind,testDir,options.{tracing,workers,trace,headed}}`、`report.{kind,outDir}`、`guards.{maxP0,redactLogs,forbidPatterns}`、`evidence.{shotWaitMs,shotStabilize,shotFullPage,shotReadyTimeoutMs}`、`sources.columns`（**整棵子树**合法：`expected`/`steps` 及任意列名键均放行，不再误报 `config-unknown-key-stripped`；值仍做凭据键/URL 扫描）；写 `sort_keys=True, indent=2, ensure_ascii=False` + 末尾换行；白名单外非凭据键剔除 + warning `config-unknown-key-stripped`；`browser.cli` 原样保留（若含凭据 → 拒）；资产内 config 必须为对象、仅白名单键（**`sources.columns.*` 子树允许**；其他未知 → `content.asset-invalid`）、不含凭据/authState（→ `content.asset-credential`）。误报负例（`密码错误`/`phone=`/`account`/`custom`/`passwordPolicy`/`tokenCount`/`token=***`/scope `account`/`url`/`acceptance`/sources `path`）允许通过。
+- **config 白名单/规范 JSON**：导出取有效配置（`DEFAULTS` 合并）按白名单：`schemaVersion`、`baseUrl`、`browser.{driver,channel,cli,cliSession,timeout}`、`browser.aria.{enabled,presets}`（v0.9.17 / #180 R1：白名单放行这两个子键、不 warning 剔除、不当凭据；未知 aria 子键仍剔除/资产内仍拒；assets 侧不做 aria 行为校验）、`runner.{kind,testDir,options.{tracing,workers,trace,headed,timeout,actionTimeout,navigationTimeout}}`、`report.{kind,outDir}`、`guards.{maxP0,redactLogs,forbidPatterns}`、`evidence.{shotWaitMs,shotStabilize,shotFullPage,shotReadyTimeoutMs}`、`sources.columns`（**整棵子树**合法：`expected`/`steps` 及任意列名键均放行，不再误报 `config-unknown-key-stripped`；值仍做凭据键/URL 扫描）；写 `sort_keys=True, indent=2, ensure_ascii=False` + 末尾换行；白名单外非凭据键剔除 + warning `config-unknown-key-stripped`；`browser.cli` 原样保留（若含凭据 → 拒）；资产内 config 必须为对象、仅白名单键（**`sources.columns.*` 子树允许**；其他未知 → `content.asset-invalid`）、不含凭据/authState（→ `content.asset-credential`）。误报负例（`密码错误`/`phone=`/`account`/`custom`/`passwordPolicy`/`tokenCount`/`token=***`/scope `account`/`url`/`acceptance`/sources `path`）允许通过。
 - **sha256-manifest-v1**：内容文件 = 白名单内容文件（排除 `README.md`/`_meta.json`/`.aat/assets-meta.json`），按 POSIX 路径升序；`files=[{path,bytes,sha256:"sha256:<hex>"}]`；`manifest=json.dumps(files, ensure_ascii=False, sort_keys=True, separators=(",",":"))`；`assetDigest="sha256:"+sha256(manifest)`；`_meta.digestAlgorithm=sha256-manifest-v1`、`_meta.files`、`_meta.assetDigest`、`_meta.createdAt`（不计入）。同内容同 hash；只改 README/`createdAt` 不变；改内容/增删文件变；重 lock（含 `lockedAt`）变。
 - **source sha256**：若 `.aat/sources/index.json` 存在，`_meta.sources` 绑定 `inputs[]` 的 `{path,sha256,bytes,kind}`（`path` 必须**相对**：允许 `..`，如 `../../x.xlsx`、`a/../b.xlsx`、`..\..\x.xlsx`；拒绝对路径 `/…`、`C:…`、UNC `\\…`；路径只是来源元数据、绑定靠 sha256，不归一/不改写 index；v0.9.14 / #163 起）；源 Excel/Word 二进制不入包；无 index → `sources=[]`；verify/import 校验 meta.sources 与 index 一致；README 列出来源路径/sha256/大小。
 - **anchor digest**：每页 facts 校验对象/`schemaVersion==1`/`page` 非空且等于文件名 stem/`anchors` 列表/每个 anchor `id`+`locator` 非空且 id 唯一；`{id: locator}` 规范 JSON（`sort_keys=True, separators=(",",":"), ensure_ascii=False`）sha256 → `_meta.pages` 按 page 升序 `{page,file,anchors,anchorDigest}`；导出时计算（不改 recon/008；过滤 facts 按保留锚点、原字节不变）。verify/import/from-assets：`_meta.pages` 与当前 facts 缺页/多页/摘要不符 → `content.asset-anchor-mismatch`（消息含 page + 摘要短前缀 + fix；不自动重绑）；`gen` 对 `.aat/assets-meta.json` 中**已有页**缺失/摘要不符 → `content.asset-anchor-mismatch`（写生成物前阻断），不在 meta 的新页允许 fresh，旧会话无 meta 行为不变。
@@ -646,19 +657,23 @@ aatpy do <goto|attach|click|fill|press|shot|snapshot|dialog|close> [参数...] [
 | `goto <url>` / `--url <url>` | 已开 → 复用当前页 `goto`；未开 → `open`；截图 `goto.png` | `action:"goto"` `url` `shot` `dir` `opened` `runId` `browserSessionId` `session` | 新建页 `open`、复用页 `goto`（`target=url` `evidence=shot`） |
 | `attach [--url <url>]` | 已开 → 不导航，返回当前 URL（`--url` 被忽略）；未开 + `--url` → `open`；未开无 `--url` → `env.browser-not-open` | `action:"attach"` `url` `opened` `session` `browserSessionId` `runId` | `attach`（`target` = 当前/目标 URL，`opened` 布尔；失败 `ok:false`） |
 | `click <text>` | 未开会话时先隐式 `open about:blank` 再重试。**定位（v0.9.10）**：精确文本+可见 → 精确文本 → 包含文本+可见 → 包含文本；找不到 → 立即报错并列出候选（`{text, visible}`）；不再 `getByText(...).first()` 盲点隐藏节点 | 保持 + `session` `browserSessionId` `runId` | `click`（`target` ≤200 字，`evidence`）；隐式 open 另记 `open`（`reason:"ensure-open"`） |
-| `fill <label> <value>` | 值只进页面；**argv 日志、audit、explore、错误文本里都打码为 `***`**（标签保留）；CLI 失败回显 `run-code` JS 时先清洗。**定位（v0.9.10）**：按 placeholder 找，可见命中必须恰好 1 个（多个 → 报错 + 候选清单）；`readonly` 控件 → 明确提示改用 click 选 | 保持 + 会话字段 | `fill`（`target=label`；**不记 value**） |
+| `fill <label> <value>` | 值不进 argv 日志/audit/explore/错误文本（都打码为星号，标签保留）；**成功时 stdout data / `--json` 返回回读 `actual`（≤200）与 `valueMatched`（见下方 v0.9.18 bullet；audit/explore 仍打码、不落 actual）**；CLI 失败回显 `run-code` JS 时先清洗。**定位（v0.9.10）**：按 placeholder 找，可见命中必须恰好 1 个（多个 → 报错 + 候选清单）；`readonly` 控件 → 明确提示改用 click 选 | 保持 + 会话字段 | `fill`（`target=label`；**不记 value**） |
 | `press [key]` | 默认 `Enter` | 保持 + 会话字段 | `press`（`target=key`） |
 | `shot [name]` | 截图 | 保持 + 会话字段 | `shot`（`target=evidence=相对路径`） |
 | `snapshot` | 当前 URL/title/可交互节点数，写 `snapshot.json` | `nodes` `path` 等 + 会话字段 | `snapshot`（`target=url` `count`；**不记节点文本**） |
 | `dialog <dismiss\|accept>` | 显式处理弹窗：`dialog-dismiss` / `dialog-accept`；失败不吞 | `action:"dialog"` `mode` `session` `browserSessionId` `runId` | `dialog-dismiss` / `dialog-accept`（`mode`；失败 `ok:false` 并抛 `env.do-failed`） |
 | `close` | 幂等收尾（没开也成功） | `action:"close"` `closed:true` `session` `browserSessionId` `runId` | `close` |
 
+- **定位与可观测（v0.9.18 / #184）**：`--selector <css>` 与 `--nth <n>` 仅 click/fill；`--selector` 与文字/标签互斥，`--nth` 1-based（去空白后 isdigit 且 ≥1）；其它动作给了 → `usage.bad-value`。click `--selector` → `page.locator(css)`（无 nth `.first()`，有 nth `.nth(n-1)`；不做 getByText 启发式/可见优先）；click 文字 + `--nth` → `getByText(text,{exact:true}).nth(n-1)`（不回退 substring）；fill `--selector` 的 positional 只剩 `<值>`（locator(css).first()/nth(n-1)）；fill 标签 + `--nth` → `getByPlaceholder(label).nth(n-1)`（仍校验可见/readonly）。data additive `selector`/`nth`，audit `target` 用 selector（截 200），explore 用 `selector`（不放 `text`）。
+- **dialog 幂等 / `--all`（v0.9.18 / #184）**：无弹窗（`requires an open dialog` / `no dialog is open`）→ `ok:true, handled:0, dismissed:false, accepted:false`，exit 0（不再 `env.do-failed`；render「当前没有待处理的弹窗（无操作）」）；`do dialog dismiss|accept --all` 循环排空，单次上限 20，到上限仍成功 → `truncated:true` + stderr warning（exit 0）；`--all` 只对 dialog。data 固定含 `action/mode/all/handled/dismissed/accepted/truncated` + 会话字段；audit `dialog-dismiss`/`dialog-accept` 增 `handled`（`--all` 一条 aggregate）；被挡错误的 `"alert" dialog with message "…"` 解析出 `dialogType`/`dialogMessage`（各 ≤300）写进该次失败 `browser.action` 与 explore `error` 行；explore 增 `record("dialog", mode, handled, all, truncated)`。
+- **snapshot / fill 回读（v0.9.18 / #184）**：snapshot 每节点 additive `value/placeholder/id/name/href/role/disabled`（截断；`href` 写盘前过 `redact_url`）；`fill` 的 run-code 返回 `{filled, actual}`，data additive `actual`（≤200）与 `valueMatched`（不一致加 `warnings:["fill-mismatch"]` + stderr warning 不回显值）；**actual 只进 stdout data（`--json`），不落 explore/audit**（explore 的 value 照旧打码、不落 actual）。
+- **过期预警（v0.9.18 / #184）**：`load_config` 后、任何 CLI 调用前读 `.aat/login/state.json` 的 `expiresAt`，过期/24h 内临期 → stderr `warning:`（同 `auth-state-expired`/`auth-state-expiring` 文案）；无该字段/坏数据静默；不阻断。
 - 每条 `do` 命令开头写一条 `browser.session`；未知动作的 `fix` 列出 9 个动作
 - `dialog` 缺模式 → `usage.missing-arg`；模式非法 → `usage.bad-value`
 - `do attach` 的 `current_url()` 探测失败：`CliError` 且非「未开」→ `env.session-unavailable`；CLI 缺失/超时（`AatError`）→ 原样透传 `env.cli-missing` / `env.cli-timeout`；会话确实未开且无 `--url` → `env.browser-not-open`
 - `--timeout <秒>`（v0.9.10）：click / fill 的 Playwright 动作超时（默认 30 s）+ 子进程超时（秒+15）；必须 > 0 的数字，否则 `usage.bad-value`。其它动作忽略
 - `--no-log` 下 explore 证据照写，`runId` 为 `null`；explore 里的 URL 同样经 `redact_url`
-- `do fill` 的值在 `command.start.argv`、`browser.action.error`、explore `error`、stderr、`--json` 里一律 `***`；只有页面收到真实值（见 [`docs/04-AUDIT-LOG.md`](04-AUDIT-LOG.md)）
+- `do fill` 的值在 `command.start.argv`、`browser.action.error`、explore `error`、stderr 里一律打码；成功时 `--json`（stdout data）返回回读 `actual`（≤200）与 `valueMatched`，**不落 audit/explore**（explore 的 value 照旧打码、不落 actual；见 [`docs/04-AUDIT-LOG.md`](04-AUDIT-LOG.md)）
 - `goto`/`attach`/`snapshot` 的 URL 字段（`--json`、explore、audit target）与失败文本里的 URL 凭据（userinfo / 凭据 query / **fragment/hash query**）统一打码为 `***`；非凭据参数（如 `phone=`）保留；外部 CLI 只回显无 scheme 片段（如 `secret@host`、`token=...`）时按 URL 提取的凭据值清洗；**N8 ①/③ 为 accepted residual（final fallback，old-main 行为）**：自由文本/相对 URL（`/path?token=...`、`?token=...`、`#/route?...`、`//u:p@host/...`、裸 `path?token=...`）与嵌套 `next=`/`redirect=` 不递归/不做结构遮罩（仅绝对 URL 走 old-main 规则）；`do` click/fill/press 仅在 `"://"` 时提取 `url_secrets`；**R1/R2/R10 old-main**：fill/结构 known 值（`#secret`、`//secret`、`?secret`、`https://`、`x?secret`、`/p?token=SECRET99`、`?`、`/`、`#` 等）在独立/fill 上下文整段 `***`；完整/绝对 URL known 值整段 `***`（含句末/中文标点/`:`/`/more`/`.&phone`）；R7 host/`phone=` 保持；不宣称“①/③ 已修/任意 URL 形态”
 - explore 的 `actions.jsonl` 所有字符串字段写盘前过 `redact_record`：`click.text`/`fill.label`/`press.key` 里的绝对 URL 凭据同样打码（old-main 规则：相对 URL/嵌套 `next=` 为 ①/③ residual），普通业务文本/路径/`phone=`/JS 保留；`do` click/fill/press 取 `url_secrets` 仅在 `"://"` 时（old-main）；fill 值一律 `***`；`do shot` 名若写成 URL 只取路由末段
 
@@ -699,11 +714,12 @@ aatpy login --url <登录页> [--session <名>] [--save <文件>] [--timeout <�
 `.aat/login/state.json`（成功与 `--save-only` 都写；`--no-log` 时 `runId` 为 `null`；`url` 经脱敏）：
 
 ```json
-{"schemaVersion": 1, "savedAt": "2026-12-14T20:30:00+08:00", "runId": "20261214-203000-abcd",
- "browserSessionId": "bs-0123456789ab", "browserSession": "login", "save": "auth-state.json",
- "mode": "login", "url": "http://site/#/home"}
+{"schemaVersion": 1, "savedAt": "2026-12-14T20:30:00+08:00", "expiresAt": "2026-12-14T22:30:00Z",
+ "runId": "20261214-203000-abcd", "browserSessionId": "bs-0123456789ab",
+ "browserSession": "login", "save": "auth-state.json", "mode": "login", "url": "http://site/#/home"}
 ```
 
+**`expiresAt`（v0.9.18 / #184，additive）**：登录/保存成功后从 `save` 文件（cookies/localStorage/sessionStorage 里的 JWT `exp`，多个取最早）算出 → 顶层 `expiresAt`（ISO UTC，如 `2026-12-14T22:30:00Z`，紧跟 `savedAt`）；只写这个时间，**不写 token/摘要**；无 exp（如现有 fake 的 `fake-token`）时 state.json 逐字节同旧（不含该键）。`login` 本身不预检、不因刚过期报错。
 审计事件：`browser.session` → `browser.action`（`open` / `login-fill`（`field ∈ user|password|captcha`，不记值）/ `captcha-shot` / `login-submit` / `state-save`）→ `human.intervention`（`captcha requested|resolved|timeout`、`manual-login completed|timeout`）。密码、验证码答案**不落盘、不进日志**（`.aat/logs`、`.aat/login/*`、explore、state 全文可扫）；`--json` 也不回显。
 
 CLI 错误文本可能回显 `run-code` 的 JS（里面带填充值）：写 `browser.action.error`、explore `error`、stderr、`--json` 之前会按本次运行的**密码、验证码答案、账号**（含 JSON/JS 转义形式）先清洗为 `***`，URL 里的凭据参数也一并脱敏。账号按 DECISION-003 仍保留在 `command.start.argv`（业务数据），但不会出现在错误载荷/`--json`/stderr/`question.json`/`state.json`；`question.json`/`state.json` 的 `url` 也会脱敏（userinfo 去掉；凭据 query 与 fragment/hash query 参数值 → `***`）。错误文本里的无 scheme 片段（如 `secret@host`、`token=...`）按登录页 URL 的凭据值一并清洗。
@@ -807,7 +823,7 @@ aatpy status [--json]
 
 1. **没命令时 `--json` 不输出 JSON**（打印帮助文本，exit 2）
 2. **`ingest --out` 可以写到项目根之外**
-3. **`--help` 只打印命令的 name/summary/usage**，不列出参数表（参数见本文件）
+3. **`--help` 的 `参数：` 行只列参数名（该命令 `allowed_flags` 全量），不含每个参数的说明**；参数说明仍以本文件为准
 4. **密码填表时仍会出现在 CLI 子进程参数里**：`--password-env`/`--password-stdin` 不进 shell 历史与审计 argv，但填表 JS 仍经 `code` 参数传给 CLI 子进程；本机进程列表可见。`--password` 已弃用并打码
 5. **`run` / `smoke` 执行期不接实时浏览器会话**：登录态经 `auth-state.json` 交接；执行期证据在 `.aat/runs/<run-id>/`，不逐动作写 `browser.action`（准备步骤靠 `results.json.setup` 与报告关联）
 6. **默认会话保持打开、不自动清理浏览器进程**：用完显式 `aatpy do close --session <名>`
@@ -816,4 +832,4 @@ aatpy status [--json]
 9. **页面文本与执行期原始证据边界（N7 已收窄：N7-A 已修 + N7-B 保留；Owner-Agent 已接受，不豁免 R10）**：**N7-A 已洗**新 run `results.json` 的 `cases[].shotIndex[].label`（`run` 写盘前）、`report` 的 `summary.md`/`report.html` 标签（旧 dirty results 也覆盖）、复制后的 `test-report/evidence/shots/index.jsonl` 标签（旧 run 再洗；**JSON 语法坏行/非对象行/`label` 非字符串或缺失行跳过（B2）**；合法行保留其余字段；当前 run 无源 index 时旧归档 index 不自动清理（O3））；N7-A 的 URL/已知凭据清洗遵循 old-main（完整/绝对 URL 与 fill/已知值整段；相对/嵌套 URL 片段按 N8 ①/③ residual）。**N7-B 仍保留原文**：页面正文、path 段、`raw/`、`test-results/`、`trace.zip`、PNG、源 `shots/index.jsonl`、旧 `results.json`/旧 `.aat`、Node 原始 events、plan/smoke 输入及生成 `tests/` 标签；`report` 只再洗复制 events（old-main URL 规则）、summary/HTML、labels/evidence index；不迁移旧 `.aat`；`.aat/` 与 `test-report/` 外发前自审
 10. **安全扫尾（N8；final fallback：①/③ 降级 accepted residual；②/④/⑤ 保留 accepted residual）**：**① residual（old-main）**：自由文本/相对 URL（`/path?token=...`、`?token=...`、`#/route?...`、`//u:p@host/...`、裸 `path?token=...`）不自动结构遮罩（`redact_text` 仅 `https?://`；`do` click/fill/press 仅 `"://"` 提取 `url_secrets`）；**③ residual（old-main）**：嵌套 `next=`/`redirect=` 内层 userinfo/token 不递归；嵌套 scheme-less/裸 userinfo、混合编码内层 path、顶层 percent-encoded userinfo、`goto alice:secret@host/...` username 部分保留（O7）。**R1–R10 old-main 恢复**：fill/结构 known 值整段 `***`、完整/绝对 URL known 整段、R7 host/phone、R1–R9 保持；**不宣称 ①/③ 已修/“任意 URL 形态”/“应洗面 0”**。② `<3` 短值不全局替换（完整 URL 敏感参数仍结构遮罩）；④ 旧 `.aat/logs`/旧 run 不迁移（读取/复制再脱敏）；⑤ `baseUrl` 运行期透传（输出/audit/report/doctor 脱敏保持）；详见 [`docs/06-ROADMAP.md`](06-ROADMAP.md) N8；N9 不重开
 
-> 最后核对：v0.9.17 · 2026-12-17 · 对应 aatpy 22 命令 / 990 测试
+> 最后核对：v0.9.18 · 2026-12-23 · 对应 aatpy 22 命令 / 1085 测试

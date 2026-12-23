@@ -821,3 +821,63 @@ class AfterAssertionShotTest(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class StepOptionsTest(unittest.TestCase):
+    """v0.9.18 / #184：Python 渲染器 steps[].waitUntil / timeout（无字段逐字节同旧）。"""
+
+    def _plan(self, step):
+        plan = copy.deepcopy(PLAN)
+        plan["cases"][0]["steps"] = [step]
+        return plan
+
+    def _spec(self, step):
+        files = {f["path"]: f["content"] for f in plan_files(self._plan(step), FACTS)}
+        return files["tests/test_登录与任务列表.py"]
+
+    def test_python_goto_wait_until_and_timeout(self):
+        spec = self._spec({"action": "goto", "value": "/x", "waitUntil": "domcontentloaded",
+                           "timeout": 15000})
+        self.assertIn('page.goto("/x", wait_until="domcontentloaded", timeout=15000)', spec)
+        spec = self._spec({"action": "goto", "value": "/x", "timeout": 15000})
+        self.assertIn('page.goto("/x", timeout=15000)', spec)
+        spec = self._spec({"action": "goto", "value": "/x", "waitUntil": "networkidle"})
+        self.assertIn('page.goto("/x", wait_until="networkidle")', spec)
+
+    def test_python_action_timeout(self):
+        expect = {
+            "click": '.click(timeout=15000)',
+            "fill": '.fill("v", timeout=15000)',
+            "select": '.select_option("v", timeout=15000)',
+            "check": ".check(timeout=15000)",
+            "upload": '.set_input_files("v", timeout=15000)',
+            "hover": ".hover(timeout=15000)",
+            "waitForResponse": 'page.wait_for_response("v", timeout=15000)',
+        }
+        for action, want in expect.items():
+            with self.subTest(action=action):
+                self.assertIn(want, self._spec({"action": action, "anchorId": "anchor-1",
+                                                 "value": "v", "timeout": 15000}))
+
+    def test_python_defaults_unchanged(self):
+        spec = self._spec({"action": "click", "anchorId": "anchor-1"})
+        self.assertIn('page.get_by_role("button", name="登录").click()', spec)
+        self.assertNotIn("timeout", spec)
+        spec = self._spec({"action": "goto", "value": "/x"})
+        self.assertIn('page.goto("/x")', spec)
+        self.assertNotIn("wait_until", spec)
+
+    def test_invalid_step_options_gen_error(self):
+        for step in ({"action": "goto", "value": "/x", "waitUntil": "bogus"},
+                     {"action": "goto", "value": "/x", "timeout": 0},
+                     {"action": "press", "anchorId": "anchor-1", "value": "Enter", "timeout": 10},
+                     {"action": "click", "anchorId": "anchor-1", "waitUntil": "load"}):
+            with self.subTest(step=step):
+                with tempfile.TemporaryDirectory() as d:
+                    force_pytest(d)
+                    root = Path(d)
+                    make_project(root, self._plan(step))
+                    with self.assertRaises(AatError) as caught:
+                        gen_cmd.run(gen_ctx(root))
+                    self.assertEqual(caught.exception.code, "content.assert-unsupported")
+                    self.assertFalse((root / "tests").exists(), "拒绝时不能留下半成品")

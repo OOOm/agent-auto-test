@@ -13,11 +13,62 @@ export { expect };
 
 // 证据格式版本：改了字段就 +1，并在 docs/03「证据」一节记迁移说明。
 // aat gen 会把这个文件当生成物刷新；项目若要自定义，请复制成自己的 helper。
-export const EVIDENCE_VERSION = 1;
+export const EVIDENCE_VERSION = 2;
 
 const SHOT_DIR = process.env.AAT_SHOTS_DIR ?? 'test-results/evidence/shots';
 const EVENT_DIR = process.env.AAT_EVIDENCE_DIR ?? 'test-results/evidence/events';
 const MAX_EVENTS = 3000;
+
+// 与 evidence.py 的 redact_url 同词表的最小 TS 实现（v0.9.18 / #184 R2-2）。
+const SENSITIVE_PARAMS = new Set([
+  'token', 'access_token', 'password', 'pwd', 'secret', 'key',
+  'sessionid', 'cookie', 'authorization',
+]);
+
+function redactQuery(query: string): string {
+  return query.split('&').map((seg) => {
+    if (!seg) return seg;
+    const i = seg.indexOf('=');
+    if (i < 0) return seg;
+    const rawKey = seg.slice(0, i);
+    let key = rawKey;
+    try {
+      key = decodeURIComponent(rawKey.replace(/\+/g, ' '));
+    } catch {
+      // 保留原 key
+    }
+    return SENSITIVE_PARAMS.has(key.trim().toLowerCase()) ? `${rawKey}=***` : seg;
+  }).join('&');
+}
+
+function redactFragment(fragment: string): string {
+  if (!fragment) return fragment;
+  const q = fragment.indexOf('?');
+  if (q >= 0) return fragment.slice(0, q) + '?' + redactQuery(fragment.slice(q + 1));
+  return redactQuery(fragment);
+}
+
+function redactUrl(input: string): string {
+  if (!input) return '';
+  let out = String(input);
+  const m = /^([a-zA-Z][a-zA-Z0-9+.-]*:\/\/)([^/?#]*)(.*)$/.exec(out);
+  if (m) {
+    const netloc = m[2].includes('@') ? m[2].slice(m[2].lastIndexOf('@') + 1) : m[2];
+    out = m[1] + netloc + m[3];
+  }
+  let hash = '';
+  const hpos = out.indexOf('#');
+  if (hpos >= 0) {
+    hash = out.slice(hpos + 1);
+    out = out.slice(0, hpos);
+  }
+  const qpos = out.indexOf('?');
+  if (qpos >= 0) {
+    out = out.slice(0, qpos) + '?' + redactQuery(out.slice(qpos + 1));
+  }
+  if (hpos >= 0) out += '#' + redactFragment(hash);
+  return out;
+}
 
 let seq = 0;
 
@@ -94,10 +145,42 @@ export async function shot(page: Page, caseId: string, step: number, label: stri
     seq += 1;
     const file = `${caseId}-${String(step).padStart(2, '0')}-${String(seq).padStart(3, '0')}.png`;
     await waitPageReady(page, shotWaitMs());
+    let meta: any = {};
+    let metaFailed = false;
+    try {
+      meta = await page.evaluate(() => {
+        const body = document.body;
+        let visible = 0;
+        if (body) {
+          for (const el of body.querySelectorAll('*')) {
+            if (visible >= 9999) break;
+            const r = el.getBoundingClientRect();
+            if (!(r.width > 0 && r.height > 0)) continue;
+            const cs = window.getComputedStyle(el);
+            if (cs.visibility === 'hidden' || cs.display === 'none' || cs.opacity === '0') continue;
+            visible += 1;
+          }
+        }
+        return { url: location.href, title: document.title || '',
+          textLength: body ? (body.innerText || '').trim().length : 0,
+          visibleElements: visible };
+      });
+    } catch {
+      metaFailed = true;
+      meta = {};
+    }
+    const url = metaFailed ? '' : redactUrl(String(meta.url || '')).slice(0, 500);
+    const title = metaFailed ? '' : String(meta.title || '').slice(0, 200);
+    const textLength = metaFailed || typeof meta.textLength !== 'number' ? null : meta.textLength;
+    const visibleElements = metaFailed || typeof meta.visibleElements !== 'number'
+      ? null : meta.visibleElements;
+    const blank = textLength === 0 && visibleElements === 0;
     await page.screenshot({ path: join(SHOT_DIR, file),
       fullPage: process.env.AAT_SHOT_FULL_PAGE !== 'false' });
-    appendFileSync(join(SHOT_DIR, 'index.jsonl'),
-      JSON.stringify({ schemaVersion: EVIDENCE_VERSION, caseId, step, label, file, ts: new Date().toISOString() }) + '\n');
+    const row: Record<string, unknown> = { schemaVersion: EVIDENCE_VERSION, caseId, step, label, file,
+      ts: new Date().toISOString(), url, title, textLength, visibleElements, blank };
+    if (blank) row.warnings = ['shot-blank'];
+    appendFileSync(join(SHOT_DIR, 'index.jsonl'), JSON.stringify(row) + '\n');
   } catch {
     // 截图失败不打断用例
   }

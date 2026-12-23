@@ -148,7 +148,10 @@ def _run_code(state: dict, js: str) -> None:
         state.setdefault("fills", []).append(js)
         if state.get("login_on_fill"):
             _go_home(state)
-        _emit(1)
+        if "fill_actual" in state:
+            _emit({"filled": 0, "actual": state["fill_actual"]})
+        else:
+            _emit(1)
         return
     if ".click(" in js:
         fail_click = state.get("fail_click_contains")
@@ -250,7 +253,14 @@ def main(argv) -> int:
         return 0
     if cmd in ("dialog-dismiss", "dialog-accept"):
         if state.get("fail_dialog"):
-            _fail("Error: no dialog is open")
+            _fail("Error: injected dialog failure")
+        if state.get("no_dialog"):
+            _fail("Error: no dialog is open (requires an open dialog)")
+        remaining = state.get("dialog_remaining")
+        if isinstance(remaining, int):
+            if remaining <= 0:
+                _fail("Error: no dialog is open (requires an open dialog)")
+            state["dialog_remaining"] = remaining - 1
         state["dialog"] = cmd
         state["dialog_count"] = int(state.get("dialog_count") or 0) + 1
         state["dialog_open"] = False

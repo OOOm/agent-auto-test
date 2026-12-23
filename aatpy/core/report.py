@@ -170,7 +170,10 @@ def render_markdown(run: dict, triage: dict | None, plan: dict | None, trace_ids
         for s in c.get("shotIndex") or []:
             where = shot_step_label(s.get("step"))
             label = redact_label(s.get("label") or "")
-            lines.append(f"- {where} · {label} · [看截图](evidence/shots/{s.get('file')})")
+            line = f"- {where} · {label} · [看截图](evidence/shots/{s.get('file')})"
+            if s.get("blank") is True:
+                line += " · 疑似空白（可能未渲染/登录态过期）"
+            lines.append(line)
     return "\n".join(lines) + "\n"
 
 

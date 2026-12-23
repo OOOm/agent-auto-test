@@ -24,6 +24,7 @@ from aatpy.core.anchors import (COLLECT_JS, anchor_digest, dedupe, filter_anchor
                                 parse_only_text, to_anchor)
 from aatpy.core.aria import aria_init_script
 from aatpy.core.audit import BrowserAudit
+from aatpy.core.auth_expiry import expiry_from_file, warning_for
 from aatpy.core.browser_session import resolve_session
 from aatpy.core.config import load_config
 from aatpy.core.errors import EXIT, AatError, content, env, usage
@@ -100,6 +101,18 @@ def _resolve_auth_state(flags: dict, browser_cfg: dict) -> str | None:
     if not value.strip():
         return None
     return value
+
+
+def _warn_auth_expiry(root: Path, target: str | None) -> None:
+    """v0.9.18 / #184（P0-4）：auth-state 文件里的 JWT exp 过期/临期 → stderr warning。"""
+    if not isinstance(target, str) or not target.strip():
+        return
+    p = Path(target)
+    if not p.is_absolute():
+        p = root / p
+    warn = warning_for(expiry_from_file(p))
+    if warn:
+        print(f"warning: {warn['message']}", file=sys.stderr)
 
 
 def _normalize_auth_state(doc: dict) -> tuple[dict, list[dict]]:
@@ -257,7 +270,7 @@ def _load_pages_file(root: Path, value: str) -> list:
     if not path.is_file():
         raise content(f"找不到页面清单：{value}", code="content.pages-missing", fix=_PAGES_FIX)
     try:
-        text = path.read_text(encoding="utf-8")
+        text = path.read_text(encoding="utf-8-sig")
     except (OSError, UnicodeDecodeError):
         raise content(f"页面清单不可读或不是 UTF-8：{value}", code="content.pages-missing",
                       fix=_PAGES_FIX) from None
@@ -393,6 +406,7 @@ def _run_from_pages(ctx) -> dict:
     # 预检顺序：页文件/URL/名/targets → session 解析 → auth 目标语法 → 全跳过短路
     session_name, session_id, source = resolve_session(flags, config)
     auth_target = _resolve_auth_state(flags, browser_cfg)
+    _warn_auth_expiry(root, auth_target)
 
     if all(p["skip"] for p in pages):
         out_pages = [{"page": p["page"], "url": redact_url(p["url"]), "status": "skipped",
@@ -515,6 +529,7 @@ def run(ctx):
     # 语法/优先级（usage.bad-value / content.config-bad）在 browser.session 与任何浏览器动作之前；
     # 文件存在性/内容校验在 browser.session 之后，失败写 state-apply ok=false（见 _load_auth_state）。
     auth_target = _resolve_auth_state(flags, browser_cfg)
+    _warn_auth_expiry(root, auth_target)
     log = ctx.get("log")
 
     if driver == "cli":

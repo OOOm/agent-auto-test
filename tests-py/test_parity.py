@@ -170,3 +170,32 @@ class RenderParityTest(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class StepOptionParityTest(unittest.TestCase):
+    """v0.9.18 / #184：step.waitUntil / step.timeout 两渲染器同接受/同拒绝。"""
+
+    def _attempt(self, step):
+        case = case_with([step], {"type": "url", "pattern": "/"})
+        out = []
+        for fn in (gen.plan_files, gen_node.plan_files):
+            try:
+                if fn is gen.plan_files:
+                    fn(plan_with(case), FACTS)
+                else:
+                    fn(plan_with(case), FACTS, "")
+                out.append(True)
+            except Exception:
+                out.append(False)
+        return out
+
+    def test_valid_and_invalid_steps_agree(self):
+        self.assertEqual(self._attempt({"action": "goto", "value": "/",
+                                        "waitUntil": "networkidle", "timeout": 5000}), [True, True])
+        self.assertEqual(self._attempt({"action": "click", "anchorId": "a1", "timeout": 5000}),
+                         [True, True])
+        for step in ({"action": "goto", "value": "/", "waitUntil": "bogus"},
+                     {"action": "press", "anchorId": "a1", "value": "Enter", "timeout": 10},
+                     {"action": "click", "anchorId": "a1", "timeout": True}):
+            with self.subTest(step=step):
+                self.assertEqual(self._attempt(step), [False, False])

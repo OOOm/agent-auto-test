@@ -7,7 +7,8 @@ TS 版走 @playwright/test（Node），没有原生扩展依赖，是受限环�
 import json
 from pathlib import Path
 
-from aatpy.core.gen import MIN_ROWS_SELECTOR, SHOT_AFTER_LABEL, UnsupportedAssert, is_smoke, slug
+from aatpy.core.gen import (MIN_ROWS_SELECTOR, SHOT_AFTER_LABEL, UnsupportedAssert, is_smoke,
+                            slug, step_options)
 from aatpy.core.plan import case_asserts, custom_language
 from aatpy.core.vocab import SHOT_STEP_AFTER, SHOT_STEP_BEFORE, SHOT_STEP_FAILURE
 
@@ -95,24 +96,36 @@ def step_lines(step: dict, anchors: dict, case_id: str, index: int) -> list[str]
     if needs.get("anchor") and not anchor:
         raise GenError(f"用例 {case_id} 第 {index + 1} 步的锚点不存在：{step.get('anchorId')}")
     value = step.get("value", "")
+    opts = step_options(step, case_id, index)
+    timeout_js = f"{{ timeout: {opts['timeout']} }}" if "timeout" in opts else ""
     if action == "goto":
-        return [f"  await page.goto({js_str(value)});"]
+        parts = []
+        if "waitUntil" in opts:
+            parts.append(f"waitUntil: {js_str(opts['waitUntil'])}")
+        if "timeout" in opts:
+            parts.append(f"timeout: {opts['timeout']}")
+        extra = f", {{ {', '.join(parts)} }}" if parts else ""
+        return [f"  await page.goto({js_str(value)}{extra});"]
     if action == "fill":
-        return [f"  await {anchor_expr(anchor)}.fill({js_str(value)});"]
+        extra = f", {timeout_js}" if timeout_js else ""
+        return [f"  await {anchor_expr(anchor)}.fill({js_str(value)}{extra});"]
     if action == "click":
-        return [f"  await {anchor_expr(anchor)}.click();"]
+        return [f"  await {anchor_expr(anchor)}.click({timeout_js});"]
     if action == "select":
-        return [f"  await {anchor_expr(anchor)}.selectOption({js_str(value)});"]
+        extra = f", {timeout_js}" if timeout_js else ""
+        return [f"  await {anchor_expr(anchor)}.selectOption({js_str(value)}{extra});"]
     if action == "check":
-        return [f"  await {anchor_expr(anchor)}.check();"]
+        return [f"  await {anchor_expr(anchor)}.check({timeout_js});"]
     if action == "upload":
-        return [f"  await {anchor_expr(anchor)}.setInputFiles({js_str(value)});"]
+        extra = f", {timeout_js}" if timeout_js else ""
+        return [f"  await {anchor_expr(anchor)}.setInputFiles({js_str(value)}{extra});"]
     if action == "hover":
-        return [f"  await {anchor_expr(anchor)}.hover();"]
+        return [f"  await {anchor_expr(anchor)}.hover({timeout_js});"]
     if action == "press":
         return [f"  await page.keyboard.press({js_str(value)});"]
     if action == "waitForResponse":
-        return [f"  await page.waitForResponse({js_str(value)});"]
+        extra = f", {timeout_js}" if timeout_js else ""
+        return [f"  await page.waitForResponse({js_str(value)}{extra});"]
     raise GenError(f"用例 {case_id} 第 {index + 1} 步的动作 {action} 在 Node 执行器里还不支持")
 
 
@@ -157,9 +170,8 @@ def render_case(case: dict, anchors: dict) -> str:
 AUTH_TS = """// 由 aatpy gen 生成 —— 把登录态（含 sessionStorage）注入每个测试上下文。
 // Playwright 的 storageState 只带 cookies + localStorage；这个站点的 token 在
 // sessionStorage 里，所以要用 addInitScript 在页面脚本执行前写回。
-import { test as base, expect } from '@playwright/test';
+import { test as base, expect, shot } from './evidence';
 import { existsSync, readFileSync } from 'node:fs';
-import { shot } from './evidence';
 
 export { expect, shot };
 
@@ -248,7 +260,10 @@ TRACE_MODES = ("off", "on", "retain-on-failure", "on-first-retry", "on-all-retri
 
 def config_ts(base_url: str, auth_state: str | None = None,
               tracing: str | None = "retain-on-failure",
-              workers: int | None = None) -> str:
+              workers: int | None = None,
+              timeout: int | None = None,
+              action_timeout: int | None = None,
+              navigation_timeout: int | None = None) -> str:
     """生成 playwright.config.ts。
 
     tracing 来自 `.aat/config.json` 的 `runner.options.tracing`（缺省 retain-on-failure）。
@@ -261,17 +276,25 @@ def config_ts(base_url: str, auth_state: str | None = None,
     trace = tracing if tracing in TRACE_MODES else "retain-on-failure"
     w = workers if isinstance(workers, int) and not isinstance(workers, bool) and workers >= 1 else None
     workers_line = f"  workers: {w},\n" if w else ""
+    def _ms(value) -> int | None:
+        return value if isinstance(value, int) and not isinstance(value, bool) and value > 0 else None
+    t = _ms(timeout)
+    at = _ms(action_timeout)
+    nt = _ms(navigation_timeout)
+    timeout_line = f"  timeout: {t},\n" if t else ""
+    action_line = f"    actionTimeout: {at},\n" if at else ""
+    navigation_line = f"    navigationTimeout: {nt},\n" if nt else ""
     state_line = (f"    storageState: {js_str(auth_state)},\n" if auth_state else "")
     return f"""// 由 aatpy gen 生成（Node 执行器）—— 改了会被下次 gen 覆盖
 import {{ defineConfig }} from '@playwright/test';
 
 export default defineConfig({{
   testDir: './tests',
-{workers_line}  use: {{
+{workers_line}{timeout_line}  use: {{
     baseURL: {js_str(base_url)},
     channel: process.env.AAT_BROWSER_CHANNEL || 'chrome',
     trace: {js_str(trace)},
-{state_line}  }},
+{action_line}{navigation_line}{state_line}  }},
   reporter: [['json', {{ outputFile: 'test-results/report.json' }}]],
 }});
 """

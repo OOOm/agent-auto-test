@@ -1,5 +1,6 @@
 """项目配置（.aat/config.json）。缺省值与 Node 版一致，但不写死 reporter/trace。"""
 import json
+import math
 from pathlib import Path
 
 from aatpy.core.errors import content
@@ -13,6 +14,34 @@ DEFAULTS = {
     "guards": {"maxP0": 8},
     "evidence": {"shotWaitMs": 3000, "shotStabilize": "load+frames", "shotFullPage": True},
 }
+
+# v0.9.18 / #184：runner.options 的三个 test/动作/导航超时（秒，Node-only）
+RUNNER_TIMEOUT_KEYS = ("timeout", "actionTimeout", "navigationTimeout")
+MAX_RUNNER_TIMEOUT_SECONDS = 86400
+
+
+def runner_timeout_ms(config: dict | None) -> dict:
+    """校验 runner.options.{timeout,actionTimeout,navigationTimeout}（秒）并转毫秒。
+
+    只在给出该键时返回它（缺省 {} → 生成物逐字节不变）。非法值 → content.config-bad；
+    pytest 栈只调用本函数做校验、不消费结果（文档写明 Node-only）。
+    """
+    opts = ((config or {}).get("runner") or {}).get("options") or {}
+    if not isinstance(opts, dict):
+        return {}
+    out: dict = {}
+    for key in RUNNER_TIMEOUT_KEYS:
+        if key not in opts:
+            continue
+        raw = opts.get(key)
+        if (isinstance(raw, bool) or not isinstance(raw, (int, float))
+                or not math.isfinite(raw) or raw <= 0 or raw > MAX_RUNNER_TIMEOUT_SECONDS):
+            raise content(
+                f"runner.options.{key} 必须是 0 < 秒数 ≤ {MAX_RUNNER_TIMEOUT_SECONDS} 的数字：{raw!r}",
+                code="content.config-bad",
+                fix=f"把 .aat/config.json 的 runner.options.{key} 改成秒数（如 120），或删掉该键用默认")
+        out[key] = int(round(raw * 1000))
+    return out
 
 
 def _evidence_cfg(config: dict | None) -> dict:
@@ -72,7 +101,7 @@ def load_config(root: Path) -> dict:
     if not p.exists():
         return DEFAULTS
     try:
-        data = json.loads(p.read_text(encoding="utf-8"))
+        data = json.loads(p.read_text(encoding="utf-8-sig"))
     except json.JSONDecodeError as err:
         raise content(f".aat/config.json 不是合法 JSON：{p}（第 {err.lineno} 行第 {err.colno} 列：{err.msg}）",
                       code="content.config-bad",

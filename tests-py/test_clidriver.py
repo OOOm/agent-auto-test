@@ -693,3 +693,30 @@ class SessionStorageTest(unittest.TestCase):
             self.assertIn("addInitScript", js)          # 在页面脚本之前恢复
             self.assertIn("sessionStorage.setItem", js)
             self.assertIn("goto", str(calls))
+
+
+class DialogIdempotentTest(unittest.TestCase):
+    """v0.9.18 / #184：无弹窗 → dialog() 返回 False（不抛）；其它 CliError 照抛；成功 True。"""
+
+    def test_no_dialog_returns_false(self):
+        d = CliDriver(["fake"])
+        for text in ("requires an open dialog", "Error: no dialog is open",
+                     "\x1b[2mNO DIALOG IS OPEN\x1b[22m"):
+            with self.subTest(text=text):
+                with mock.patch.object(d, "_run", side_effect=CliError(text)):
+                    self.assertFalse(d.dialog("dismiss"))
+                    self.assertFalse(d.dialog("accept"))
+
+    def test_other_errors_still_raise(self):
+        d = CliDriver(["fake"])
+        with mock.patch.object(d, "_run", side_effect=CliError("Error: injected dialog failure")):
+            with self.assertRaises(CliError):
+                d.dialog("dismiss")
+
+    def test_success_returns_true(self):
+        d = CliDriver(["fake"])
+        with mock.patch.object(d, "_run", return_value="") as run:
+            self.assertTrue(d.dialog("dismiss"))
+            self.assertTrue(d.dialog("accept"))
+        self.assertEqual([c[0][0] for c in run.call_args_list],
+                         ["dialog-dismiss", "dialog-accept"])

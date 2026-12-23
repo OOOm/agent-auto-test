@@ -1428,3 +1428,82 @@ class AuditRedactionTest(unittest.TestCase):
     def test_keeps_ordinary_args(self):
         from aatpy.core.audit import redact_argv
         self.assertEqual(redact_argv(["plan", "lint", "--json"]), ["plan", "lint", "--json"])
+
+
+class HelpAutoFlagsTest(unittest.TestCase):
+    """v0.9.18 / #184：--help 自动追加 allowed_flags 全量参数行。"""
+
+    def test_every_command_help_lists_allowed_flags(self):
+        from aatpy.cli.args import allowed_flags
+        from aatpy.cli.registry import implemented
+        with tempfile.TemporaryDirectory() as d:
+            for cmd in implemented():
+                with self.subTest(cmd=cmd):
+                    rc, out, err = run_cli([cmd, "--help", "--cwd", d])
+                    self.assertEqual(rc, 0, err)
+                    self.assertIn("用法：", out)
+                    self.assertIn("参数：", out)
+                    for flag in allowed_flags(cmd):
+                        self.assertIn(f"--{flag}", out)
+                    self.assertFalse((Path(d) / ".aat").exists(), "help 不建日志/不执行命令")
+
+    def test_run_timeout_gen_dryrun_do_flags_in_help(self):
+        with tempfile.TemporaryDirectory() as d:
+            rc, out, err = run_cli(["run", "--help", "--cwd", d])
+            self.assertEqual(rc, 0, err)
+            for flag in ("--timeout", "--workers", "--trace", "--headed", "--driver",
+                         "--no-ask", "--smoke", "--run"):
+                self.assertIn(flag, out)
+            rc, out, err = run_cli(["gen", "--help", "--cwd", d])
+            for flag in ("--dry-run", "--force"):
+                self.assertIn(flag, out)
+            rc, out, err = run_cli(["do", "--help", "--cwd", d])
+            for flag in ("--selector", "--nth", "--all", "--timeout"):
+                self.assertIn(flag, out)
+
+
+class RunTimeoutCliTest(unittest.TestCase):
+    """P0-2：run --timeout <秒> 校验（正数、非法、pytest 栈拒）且不写任何结果。"""
+
+    def _root(self, kind):
+        import tempfile as _tf
+        self._tmp = _tf.TemporaryDirectory()
+        self.addCleanup(self._tmp.cleanup)
+        root = Path(self._tmp.name)
+        write_json(root / ".aat" / "config.json", {"runner": {"kind": kind}})
+        (root / "tests").mkdir()
+        return root
+
+    def test_timeout_invalid_values_are_usage_errors(self):
+        root = self._root("playwright-node")
+        for bad in ("0", "-1", "abc", "86401", "inf", "nan"):
+            with self.subTest(bad=bad):
+                rc, out, err = run_cli(["run", "--timeout", bad, "--cwd", str(root), "--json"])
+                self.assertEqual(rc, 2, err)
+                self.assertEqual(json.loads(out)["error"]["code"], "usage.bad-value")
+        rc, out, err = run_cli(["run", "--timeout", "--cwd", str(root), "--json"])
+        self.assertEqual(rc, 2, err + " --timeout 无值也是 usage.bad-value")
+        self.assertFalse((root / ".aat" / "runs").exists(), "校验失败不写任何结果")
+
+    def test_timeout_on_pytest_stack_is_rejected(self):
+        root = self._root("pytest")
+        rc, out, err = run_cli(["run", "--timeout", "30", "--cwd", str(root), "--json"])
+        self.assertEqual(rc, 2, err)
+        self.assertEqual(json.loads(out)["error"]["code"], "usage.bad-value")
+        self.assertIn("steps[].timeout", err)
+        self.assertFalse((root / ".aat" / "runs").exists())
+
+    def test_timeout_reaches_node_runner(self):
+        root = self._root("playwright-node")
+        seen = {}
+
+        def fake_run_node(root_arg, run_dir, config, **kw):
+            seen.update(kw)
+            return ({"schemaVersion": 1, "runId": run_dir.name,
+                     "summary": {"total": 1, "passed": 1, "failed": 0, "skipped": 0, "flaky": 0},
+                     "cases": []}, 0)
+
+        with patch("aatpy.core.node_runner.run_node", side_effect=fake_run_node):
+            rc, out, err = run_cli(["run", "--timeout", "12.5", "--cwd", str(root), "--json"])
+        self.assertEqual(rc, 0, err)
+        self.assertEqual(seen.get("test_timeout"), 12500)

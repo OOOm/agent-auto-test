@@ -4635,3 +4635,259 @@ class AriaReconFailureTest(ReconAuthBase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+# ---------------- v0.9.18 / #184：do dialog 幂等 + --all + 文案 ----------------
+
+class DoDialogTest(FakeCliBase):
+    def test_no_dialog_is_ok_noop(self):
+        self.patch_state(open=True, url=HOME_URL, no_dialog=True)
+        rc, out, err = self.invoke("do", "dialog", "dismiss", "--json")
+        self.assertEqual(rc, 0, err)
+        data = json.loads(out)
+        self.assertEqual((data["action"], data["mode"], data["all"]), ("dialog", "dismiss", False))
+        self.assertEqual((data["handled"], data["dismissed"], data["accepted"], data["truncated"]),
+                         (0, False, False, False))
+        action = self.actions(self.last_run_id)[0]
+        self.assertEqual((action["action"], action["ok"], action["handled"]),
+                         ("dialog-dismiss", True, 0))
+        row = [r for r in self.explore_rows() if r.get("kind") == "dialog"][0]
+        self.assertEqual((row["handled"], row["all"], row["truncated"]), (0, False, False))
+
+    def test_no_dialog_render_message(self):
+        self.patch_state(open=True, url=HOME_URL, no_dialog=True)
+        rc, out, err = self.invoke("do", "dialog", "dismiss")
+        self.assertEqual(rc, 0, err)
+        self.assertIn("当前没有待处理的弹窗（无操作）", out)
+
+    def test_single_dialog_handled(self):
+        self.patch_state(open=True, url=HOME_URL)
+        rc, out, err = self.invoke("do", "dialog", "accept", "--json")
+        self.assertEqual(rc, 0, err)
+        data = json.loads(out)
+        self.assertEqual((data["handled"], data["accepted"], data["dismissed"]),
+                         (1, True, False))
+        action = self.actions(self.last_run_id)[0]
+        self.assertEqual((action["action"], action["handled"]), ("dialog-accept", 1))
+        self.assertNotIn("dialogType", action)
+        self.assertNotIn("dialogMessage", action)
+
+    def test_all_drains_queue_into_one_aggregate(self):
+        self.patch_state(open=True, url=HOME_URL, dialog_remaining=3)
+        rc, out, err = self.invoke("do", "dialog", "dismiss", "--all", "--json")
+        self.assertEqual(rc, 0, err)
+        data = json.loads(out)
+        self.assertEqual((data["handled"], data["dismissed"], data["all"], data["truncated"]),
+                         (3, True, True, False))
+        self.assertEqual(self.state().get("dialog_count"), 3)
+        actions = self.actions(self.last_run_id)
+        self.assertEqual(len(actions), 1, "--all 一次命令只写一条 aggregate")
+        self.assertEqual((actions[0]["action"], actions[0]["handled"]), ("dialog-dismiss", 3))
+        row = [r for r in self.explore_rows() if r.get("kind") == "dialog"][0]
+        self.assertEqual((row["handled"], row["all"], row["truncated"]), (3, True, False))
+
+    def test_all_caps_at_20_and_warns(self):
+        self.patch_state(open=True, url=HOME_URL, dialog_remaining=25)
+        rc, out, err = self.invoke("do", "dialog", "dismiss", "--all", "--json")
+        self.assertEqual(rc, 0, err)
+        data = json.loads(out)
+        self.assertEqual((data["handled"], data["truncated"]), (20, True))
+        self.assertIn("上限 20", err)
+        self.assertEqual(self.state().get("dialog_count"), 20)
+
+    def test_all_only_for_dialog(self):
+        self.patch_state(open=True, url=HOME_URL)
+        rc, out, err = self.invoke("do", "snapshot", "--all", "--json")
+        self.assertEqual(rc, 2, err)
+        self.assertEqual(json.loads(out)["error"]["code"], "usage.bad-value")
+        self.assertEqual(self.calls(), [])
+
+    def test_true_dialog_error_still_do_failed(self):
+        self.patch_state(open=True, url=HOME_URL, fail_dialog=True)
+        rc, out, err = self.invoke("do", "dialog", "dismiss", "--json")
+        self.assertEqual(rc, 3, err)
+        self.assertEqual(json.loads(out)["error"]["code"], "env.do-failed")
+
+
+class DoDialogDetailTest(FakeCliBase):
+    def test_blocked_error_dialog_fields_in_audit_and_explore(self):
+        self.patch_state(open=True, url=HOME_URL, dialog_open=True)
+        rc, out, err = self.invoke("do", "click", "查询", "--json")
+        self.assertEqual(rc, 3, err)
+        action = self.actions(self.last_run_id)[0]
+        self.assertEqual(action["ok"], False)
+        self.assertEqual(action["dialogType"], "alert")
+        self.assertIn("系统有新版本可用", action["dialogMessage"])
+        self.assertTrue(len(action["dialogMessage"]) <= 300)
+        errrow = [r for r in self.explore_rows() if r.get("kind") == "error"][-1]
+        self.assertEqual(errrow["dialogType"], "alert")
+        self.assertIn("系统有新版本可用", errrow["dialogMessage"])
+
+    def test_dialog_fields_are_whitelisted(self):
+        from aatpy.core.audit import ACTION_FIELDS
+        for key in ("handled", "dialogType", "dialogMessage"):
+            self.assertIn(key, ACTION_FIELDS)
+
+
+class DoSelectorNthTest(FakeCliBase):
+    def test_click_selector_js_and_data(self):
+        self.patch_state(open=True, url=HOME_URL)
+        rc, out, err = self.invoke("do", "click", "--selector", ".toolbar .search", "--json")
+        self.assertEqual(rc, 0, err)
+        data = json.loads(out)
+        self.assertEqual(data["selector"], ".toolbar .search")
+        self.assertNotIn("text", data)
+        js = self.state()["clicks"][-1]
+        self.assertIn("page.locator(sel)", js)
+        self.assertIn(".toolbar .search", js)
+        self.assertNotIn("getByText", js)
+        action = self.actions(self.last_run_id)[0]
+        self.assertEqual(action["target"], ".toolbar .search")
+        row = [r for r in self.explore_rows() if r.get("kind") == "click"][-1]
+        self.assertEqual(row["selector"], ".toolbar .search")
+        self.assertNotIn("text", row)
+
+    def test_click_selector_nth_is_one_based(self):
+        self.patch_state(open=True, url=HOME_URL)
+        rc, out, err = self.invoke("do", "click", "--selector", ".x", "--nth", "2", "--json")
+        self.assertEqual(rc, 0, err)
+        data = json.loads(out)
+        self.assertEqual((data["selector"], data["nth"]), (".x", 2))
+        js = self.state()["clicks"][-1]
+        self.assertIn(".nth(nth - 1)", js)
+        self.assertIn("const nth = 2", js)
+
+    def test_click_text_nth_uses_exact_only(self):
+        self.patch_state(open=True, url=HOME_URL)
+        rc, out, err = self.invoke("do", "click", "查询", "--nth", "2", "--json")
+        self.assertEqual(rc, 0, err)
+        js = self.state()["clicks"][-1]
+        self.assertIn("getByText(want, { exact: true })", js)
+        self.assertIn("const nth = 2", js)
+        self.assertIn(".nth(nth - 1)", js)
+        self.assertNotIn("getByText(want) ", js, "不回退 substring")
+        self.assertEqual(json.loads(out)["nth"], 2)
+
+    def test_fill_selector_positional_is_only_value(self):
+        self.patch_state(open=True, url=HOME_URL)
+        rc, out, err = self.invoke("do", "fill", "--selector", "#accidentNo", "905001",
+                                   "--json")
+        self.assertEqual(rc, 0, err)
+        data = json.loads(out)
+        self.assertEqual(data["selector"], "#accidentNo")
+        self.assertNotIn("actual", data, "旧 fake 返回 1 时不写 actual")
+        js = self.state()["fills"][-1]
+        self.assertIn("page.locator(sel)", js)
+        self.assertIn("#accidentNo", js)
+        self.assertIn("905001", js)
+        row = [r for r in self.explore_rows() if r.get("kind") == "fill"][-1]
+        self.assertEqual((row["selector"], row["value"]), ("#accidentNo", "***"))
+        action = self.actions(self.last_run_id)[0]
+        self.assertEqual(action["target"], "#accidentNo")
+
+    def test_fill_placeholder_nth(self):
+        self.patch_state(open=True, url=HOME_URL)
+        rc, out, err = self.invoke("do", "fill", "请输入", "值", "--nth", "2", "--json")
+        self.assertEqual(rc, 0, err)
+        js = self.state()["fills"][-1]
+        self.assertIn("getByPlaceholder(label)", js)
+        self.assertIn("const nth = 2", js)
+        self.assertIn("nth(pick.i)", js)
+
+    def test_selector_and_text_are_mutually_exclusive(self):
+        self.patch_state(open=True, url=HOME_URL)
+        rc, out, err = self.invoke("do", "click", "--selector", ".x", "查询", "--json")
+        self.assertEqual(rc, 2, err)
+        self.assertEqual(json.loads(out)["error"]["code"], "usage.bad-value")
+        rc, out, err = self.invoke("do", "fill", "--selector", "#a", "v", "extra", "--json")
+        self.assertEqual(rc, 2, err)
+        self.assertEqual(self.calls(), [], "校验失败不调用 CLI")
+
+    def test_nth_validation_and_scope(self):
+        self.patch_state(open=True, url=HOME_URL)
+        for bad in ("0", "-1", "abc", "1.5"):
+            with self.subTest(bad=bad):
+                rc, out, err = self.invoke("do", "click", "查询", "--nth", bad, "--json")
+                self.assertEqual(rc, 2, err)
+                self.assertEqual(json.loads(out)["error"]["code"], "usage.bad-value")
+        rc, out, err = self.invoke("do", "click", "--selector", "", "--json")
+        self.assertEqual(rc, 2, err)
+        rc, out, err = self.invoke("do", "snapshot", "--selector", ".x", "--json")
+        self.assertEqual(rc, 2, err)
+        rc, out, err = self.invoke("do", "goto", "http://fake/#/x", "--nth", "2", "--json")
+        self.assertEqual(rc, 2, err)
+        self.assertEqual(self.calls(), [])
+
+    def test_error_texts_present_in_generated_js(self):
+        from aatpy.cli.commands.do import _click_selector_js, _click_nth_js
+        js = _click_selector_js("#a", 2, 5000)
+        self.assertIn("没找到匹配选择器的元素", js)
+        self.assertIn("匹配选择器的元素只有", js)
+        self.assertIn("--nth", js)
+        self.assertIn("超出范围", js)
+        self.assertIn("timeout: 5000", js)
+        self.assertIn("匹配选择器的元素只有", _click_nth_js("x", 3, None))
+        self.assertIn("do snapshot", _click_nth_js("x", 3, None))
+
+
+class DoSnapshotFillTest(FakeCliBase):
+    def test_snapshot_new_fields_and_href_redaction(self):
+        self.patch_state(open=True, url=HOME_URL, nodes=[
+            {"tag": "input", "text": "账号", "value": "v" * 120,
+             "placeholder": "请输入账号", "id": "acc", "name": "accidentNo",
+             "href": "https://alice:secret@site.example/x?token=TOK&phone=1",
+             "role": "textbox", "disabled": True},
+        ])
+        rc, out, err = self.invoke("do", "snapshot", "--json")
+        self.assertEqual(rc, 0, err)
+        path = self.root / json.loads(out)["path"]
+        nodes = json.loads(path.read_text(encoding="utf-8"))
+        self.assertEqual(nodes[0]["value"], "v" * 120)
+        self.assertEqual(nodes[0]["id"], "acc")
+        self.assertEqual(nodes[0]["name"], "accidentNo")
+        self.assertEqual(nodes[0]["role"], "textbox")
+        self.assertTrue(nodes[0]["disabled"])
+        self.assertEqual(nodes[0]["href"],
+                         "https://site.example/x?token=***&phone=1")
+
+    def test_snapshot_js_has_seven_fields(self):
+        from aatpy.cli.commands.do import _SNAPSHOT_JS
+        for token in ("value:", "placeholder:", "id:", "name:", "href:", "role:", "disabled:"):
+            self.assertIn(token, _SNAPSHOT_JS)
+        self.assertIn("aria-disabled", _SNAPSHOT_JS)
+        self.assertIn(".slice(0, 80)", _SNAPSHOT_JS)
+        self.assertIn(".slice(0, 200)", _SNAPSHOT_JS)
+        self.assertIn(".slice(0, 40)", _SNAPSHOT_JS)
+
+    def test_fill_readback_actual_and_value_matched(self):
+        self.patch_state(open=True, url=HOME_URL, fill_actual="905001")
+        rc, out, err = self.invoke("do", "fill", "请输入", "905001", "--json")
+        self.assertEqual(rc, 0, err)
+        data = json.loads(out)
+        self.assertEqual(data["actual"], "905001")
+        self.assertTrue(data["valueMatched"])
+        self.assertNotIn("warnings", data)
+        row = [r for r in self.explore_rows() if r.get("kind") == "fill"][-1]
+        self.assertEqual(row["value"], "***")
+        self.assertNotIn("actual", row)
+        self.assertNotIn("actual", json.dumps(self.actions(self.last_run_id), ensure_ascii=False))
+
+    def test_fill_mismatch_warns_without_echo(self):
+        self.patch_state(open=True, url=HOME_URL, fill_actual="903000")
+        rc, out, err = self.invoke("do", "fill", "请输入", "905001", "--json")
+        self.assertEqual(rc, 0, err)
+        data = json.loads(out)
+        self.assertFalse(data["valueMatched"])
+        self.assertEqual(data["warnings"], ["fill-mismatch"])
+        self.assertIn("warning:", err)
+        self.assertNotIn("905001", err)
+        self.assertNotIn("903000", err)
+        self.assertIn("fill-mismatch", err)
+
+    def test_fill_actual_capped_and_not_in_default_render(self):
+        self.patch_state(open=True, url=HOME_URL, fill_actual="A" * 300)
+        rc, out, err = self.invoke("do", "fill", "请输入", "A" * 300, "--json")
+        self.assertEqual(len(json.loads(out)["actual"]), 200)
+        rc, out, err = self.invoke("do", "fill", "请输入", "B" * 30, "--json")
+        rc, out, err = self.invoke("do", "fill", "请输入", "B" * 30)
+        self.assertNotIn("B" * 30, out, "默认 render 不回显 actual")

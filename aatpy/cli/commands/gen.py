@@ -60,8 +60,9 @@ def run(ctx):
             fix="先 aatpy plan lint 看失配：按新 facts 更新 plan 的锚点/断言，再 aatpy plan lock 刷新摘要；"
                 "gen 不写生成物（不会自动重绑/自动重 lock）")
 
-    from aatpy.core.config import load_config
+    from aatpy.core.config import load_config, runner_timeout_ms
     config = load_config(root)
+    timeouts = runner_timeout_ms(config)
     from aatpy.core.aria import aria_init_script
     aria_script = aria_init_script(config)
     runner_kind = (config.get("runner") or {}).get("kind", "playwright-node")
@@ -76,7 +77,10 @@ def run(ctx):
                           "content": config_ts(config.get("baseUrl") or "http://127.0.0.1:4173",
                                                auth_state=(config.get("browser") or {}).get("authState"),
                                                tracing=node_opts.get("tracing") or node_opts.get("trace"),
-                                               workers=node_opts.get("workers")),
+                                               workers=node_opts.get("workers"),
+                                               timeout=timeouts.get("timeout"),
+                                               action_timeout=timeouts.get("actionTimeout"),
+                                               navigation_timeout=timeouts.get("navigationTimeout")),
                           "generated": True})
         else:
             files = plan_files(plan, facts, aria_script=aria_script)

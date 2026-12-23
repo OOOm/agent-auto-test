@@ -267,6 +267,14 @@ cd sessions\20261214-101530-订单冒烟
 - **关闭 / 回退**：把 `browser.aria` 设为 `{"enabled": false}`、`null` 或删掉，然后**重跑 `aatpy gen`** 去掉已生成的 `support/aria.*` 与 import；旧 facts 没有 `semanticSource` 照常使用，旧 plan/lock 不用改。
 - **已知边界（如实说）**：这是 opt-in 的启发式，可能误伤（例如把容器当按钮）或漏检；无名字的候选跳过；只监听 childList（不监听 class/onclick 属性变化），后改属性可能漏扫；不刷新已变文案；不补表单 label（规则 A）、不从 title/img alt/icon class 补名字（规则 C）、不写 `aria-required`；`cursor:pointer` 单独信号在 `table` 内保守跳过；table 内 div/span/li 若有 onclick/class 强信号仍可补。注入是**全帧**的，但 `COLLECT_JS` 仍只读主文档（不产 frame anchor/`frameLocator`，R4 不做）。CLI 启用 aria 时目标页会**多一次导航**（第一次文档可能未 patch、不用于采集）；该 CLI 会话的 init script 对后续页面持续生效（`do` 不读 aria 配置也会被 patch；要清用 `do close` / 新会话；`do`/`login` 不主动注入）。页面自己写 `data-aat-aria-patched` 可能被误判为 patched。真实 GWT 站点效果未验证（只用离线 GWT-style fixture + 合成 DOM）。
 
+## 超时 / 登录过期 / 截图空白 / do 定位（v0.9.18 / #184）
+
+- **超时三处旋钮，单位别混**：`runner.options.{timeout,actionTimeout,navigationTimeout}` 是**秒**、**Node-only**（写进 `playwright.config.ts` 的顶层 `timeout` / `use.actionTimeout` / `use.navigationTimeout`；缺省不写、旧 config 逐字节不变；非法值 `content.config-bad` 不写文件）；`steps[].timeout` 是**毫秒**（1–600000，仅 goto/fill/click/select/check/upload/hover/waitForResponse；pytest/Node 两栈都生效）；`run --timeout <秒>` 是**秒**、仅 Node、只覆盖 test 级超时（CLI > config > Playwright 默认），不改 config/生成物；pytest 栈给 `run --timeout` → `usage.bad-value`（改用 step 级）。`run --timeout` 与子进程硬上限 `env.node-timeout`（1800s）是两个旋钮。`steps[].waitUntil`（仅 goto：`domcontentloaded|load|networkidle`）决定 goto 等哪种 load 事件；`networkidle` 合法，但 `verify` 只对 goto 的两种合法写法豁免禁用词。页慢优先 `domcontentloaded` + 放宽 `steps[].timeout`；不要让 step 超时大于 test 级超时。`--help` 会按 `allowed_flags` 自动打印该命令全部参数（含全局参数），不再手写。
+- **登录态过期预警**：`login` 成功保存后从 auth-state 的 cookies/localStorage/sessionStorage 里的 JWT `exp` 取最早值写进 `.aat/login/state.json` 的 `expiresAt`（只写时间，不写 token；无 exp 不写、逐字节同旧）。之后 `run`（`browser.authState`）、`recon`（`--auth-state`/config）、`do`（读 `login/state.json` 的 `expiresAt`）在启动前若已过期或 24 小时内临期 → stderr 打 `warning: 登录态已过期…` / `登录态将在 24 小时内过期…`（`auth-state-expired` / `auth-state-expiring` 文案，仅 stderr，不改 exit code / results）；无 JWT/无 exp/坏数据静默（不误报）。看到提示就重新 `aatpy login`（或更新 auth-state）；阈值固定 24h，无新 flag/config。
+- **截图空白提示**：新生成物/新结果的截图 index 行 additive `url/title/textLength/visibleElements/blank`（`EVIDENCE_VERSION` 1→2；`url` 已脱敏）；只有 `textLength==0 && visibleElements==0` 才 `blank:true` 并加 `warnings:["shot-blank"]`；`report` 的 Markdown 证据行尾加 `· 疑似空白（可能未渲染/登录态过期）`，**不阻断 `report --check`**。判定保守：骨架屏/图片页/只有背景色不会标；evaluate 失败不标；旧 index/旧 results 无新键照常读、不迁移。看到「疑似空白」先看登录态/是否真的白屏，不要只看文件大小。
+- **do 定位 / 弹窗 / 回读**：`do click --selector ".x"`、`do click "查询" --nth 2`、`do fill --selector "#acc" "905…"`（`--selector` 与文字/标签互斥；`--nth` 1-based；仅 click/fill，其它动作 `usage.bad-value`；无 selector/nth 时旧路径不变）。`do dialog dismiss --all` 循环排空（单次上限 20，`truncated:true` 提示再执行一次）；没有弹窗是 `ok:true, handled:0` 的 no-op（exit 0），不是失败。`do snapshot` 每节点增 `value/placeholder/id/name/href/role/disabled`（href 写盘前脱敏）；`do fill` 的 `--json` data 增 `actual`/`valueMatched`（不一致 `warnings:["fill-mismatch"]` + stderr warning），**actual 只进 stdout，不进 audit/explore**（仍 `value:"***"`）；默认文本不显示 actual。
+- **边界**：`--selector` 不做可见优先（需要可加 `:visible`）；`--nth` 对文字只走 exact 族（不回退 substring），越界报错会列精确匹配总数并建议 `--selector`/`do snapshot`；被遮挡快速诊断（elementFromPoint 预检）与 plan 变量/custom step/凭据 warning 是 follow-up（R3-c/d），本轮不做，默认 30s 动作等待不变（`--timeout` 可缩）。
+
 ## 验证码：截下来交给模型自己读
 
 **登录表单会自动识别，selector 可省略**：`login` 打开登录页后会认出用户名 / 密码 / 验证码输入框、验证码图片、提交按钮，
@@ -364,6 +372,7 @@ Node 执行器会把它写进 `playwright.config.ts` 的 `trace: "off"`；**写�
 
 - **`do click <文字>`**：精确文本+可见 → 精确文本 → 包含文本+可见 → 包含文本；**不再盲点第一个**（以前 `getByText().first()` 会点到隐藏菜单项、空等 30 s）。找不到 → 立刻报错并列出候选（`text` / `visible`）。
 - **`do fill <placeholder> <值>`**：只按 placeholder 找；可见的命中必须恰好 1 个（多个 → 报错 + 候选清单）；控件是 `readonly` → 明确提示改用 `do click` 点它再选选项。
+- **`--selector <css>` / `--nth <n>`（v0.9.18）**：`do click --selector ".toolbar .search"` 直接 `page.locator(css)`（无 nth `.first()`，有 nth `.nth(n-1)`）；`do click "查询" --nth 2` 只走 `getByText(text,{exact:true}).nth(1)`；`do fill --selector "#accidentNo" "905…"` 的 positional 只剩 `<值>`；`do fill "请输入" "值" --nth 2` 用 `getByPlaceholder(label).nth(1)` 仍校验可见/readonly。越界/0 匹配报可读错误并建议 `--selector`/`do snapshot`。
 - **`--timeout <秒>`**：click / fill 的动作超时（默认 Playwright 30 s）；探索失败不再干等。
 - **`run --workers <n>` / `run --trace <mode>`**：本轮覆盖执行参数（不改 config / 生成物）；写在 `.aat/config.json` 的 `runner.options.workers` / `runner.options.tracing` 则由 `gen` 写进 `playwright.config.ts`。
 
@@ -380,7 +389,7 @@ aatpy.cmd do close --session login                                          # �
 ```
 
 - `recon` 不再隐式关浏览器；`do goto` 已开会话时复用当前页（不重新 open）
-- 弹窗显式处理：`do dialog dismiss` → CLI `dialog-dismiss`；`do dialog accept` → `dialog-accept`；失败报 `env.do-failed` 不吞（不隐式 accept）
+- 弹窗显式处理：`do dialog dismiss` → CLI `dialog-dismiss`；`do dialog accept` → `dialog-accept`；失败报 `env.do-failed` 不吞（不隐式 accept）；v0.9.18 起没有弹窗时返回 no-op（`handled:0`，exit 0），`--all` 循环排空（上限 20）
 - 每个语义动作都写 `browser.action`、人工节点写 `human.intervention` 到 `.aat/logs/<runId>.jsonl`；`browserSessionId` 同名跨命令一致，`aatpy log list --session login` 可过滤
 - 错误路径不会丢会话：下一步照常执行，或 `do attach` 恢复；但**会话不会自动清理**，用完 `do close`
 
@@ -522,4 +531,4 @@ aatpy.cmd pipeline --check                :: 一条命令：gen → verify → r
 
 退出码：`0` 通过 · `1` 内容不达标 · `2` 用法错 · `3` 环境问题 · `4` 需要人工（`login` 的待验证码 `human.captcha-required` / 登录超时 `human.login-timeout`）。
 
-> 最后核对：v0.9.17 · 2026-12-17 · 对应 aatpy 22 命令 / 990 测试
+> 最后核对：v0.9.18 · 2026-12-23 · 对应 aatpy 22 命令 / 1085 测试

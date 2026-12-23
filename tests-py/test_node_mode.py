@@ -371,6 +371,45 @@ class ReportMapTest(unittest.TestCase):
             self.assertEqual(idx["CASE-01"][1]["step"], 99)
 
 
+    def test_error_doc_detail_and_call_log(self):
+        from aatpy.core.node_runner import _error_doc
+        raw = ("TimeoutError: locator.click: Timeout 8000ms exceeded.\n"
+               "Call log:\n"
+               "  - waiting for locator('.top-bar-icon.upload:visible').first()\n"
+               "    - locator resolved to <div class=\"upload\">…</div>\n"
+               "  - attempting click action\n"
+               "      - <div class=\"sweet-overlay\"></div> intercepts pointer events\n"
+               "\n"
+               "# Page snapshot\n"
+               "- button 查询")
+        err = _error_doc(raw)
+        self.assertEqual(err["message"], "TimeoutError: locator.click: Timeout 8000ms exceeded.")
+        self.assertEqual(err["stackFirstLine"], err["message"])
+        self.assertEqual(err["signature"], "TimeoutError: locator.click: Timeout Nms exceeded.")
+        self.assertEqual(err["detail"], raw.strip()[:2000])
+        self.assertIsInstance(err["callLog"], list)
+        self.assertIn("  - waiting for locator('.top-bar-icon.upload:visible').first()", err["callLog"])
+        self.assertTrue(any("intercepts pointer events" in x for x in err["callLog"]))
+        self.assertNotIn("# Page snapshot", "\n".join(err["callLog"]))
+
+    def test_error_doc_without_call_log_unchanged(self):
+        from aatpy.core.node_runner import _error_doc
+        self.assertEqual(_error_doc("boom\nstack"),
+                         {"message": "boom", "stackFirstLine": "boom", "signature": "boom"})
+        self.assertEqual(set(_error_doc("boom\nstack")), {"message", "stackFirstLine", "signature"})
+
+    def test_error_doc_caps_detail_and_call_log(self):
+        from aatpy.core.node_runner import _error_doc
+        body = "\n".join("    - line %02d " % i + "x" * 100 for i in range(60))
+        err = _error_doc("head\nCall log:\n" + body)
+        self.assertLessEqual(len(err["detail"]), 2000)
+        self.assertLessEqual(len(err["callLog"]), 30)
+        self.assertLessEqual(len("\n".join(err["callLog"])), 1500)
+        # 无 Call log 的超长文本只保留旧 3 键
+        self.assertEqual(set(_error_doc("head\n" + "y" * 5000)),
+                         {"message", "stackFirstLine", "signature"})
+
+
 if __name__ == "__main__":
     unittest.main()
 
@@ -402,3 +441,141 @@ class AuthFixtureTest(unittest.TestCase):
             [], "// ev", auth_state=False)
         spec = next(f["content"] for f in files if f["path"].endswith(".spec.ts"))
         self.assertIn("from '../support/evidence'", spec)
+
+
+# ---------------- v0.9.18 / #184：AUTH_TS 接回 evidence auto fixture ----------------
+
+class AuthFixtureEvidenceBaseTest(unittest.TestCase):
+    """P0-1：auth_state=True 的 support/auth.ts 顶部从 ./evidence 取 test（auto fixture 祖先链）。"""
+
+    PLAN = {"feature": "p", "cases": [{"id": "CASE-01", "title": "t",
+                                       "steps": [{"action": "goto", "value": "/"}],
+                                       "assert": {"type": "url", "pattern": "/"}}]}
+
+    def _files(self, **kw):
+        from aatpy.core import gen_node
+        return gen_node.plan_files(self.PLAN, [], "// ev", **kw)
+
+    def test_auth_ts_imports_test_from_evidence(self):
+        auth = next(f["content"] for f in self._files(auth_state=True)
+                    if f["path"] == "support/auth.ts")
+        self.assertIn("import { test as base, expect, shot } from './evidence';", auth)
+        self.assertIn("export { expect, shot };", auth)
+
+    def test_auth_ts_drops_playwright_test_import(self):
+        auth = next(f["content"] for f in self._files(auth_state=True)
+                    if f["path"] == "support/auth.ts")
+        self.assertNotIn("@playwright/test", auth)
+        self.assertNotIn("import { shot } from './evidence'", auth)
+
+    def test_aria_auth_chain_uses_auth_base(self):
+        from aatpy.core import gen_node
+        aria = gen_node.aria_source("// aria", auth_state=True)
+        self.assertIn("import { test as base, expect, shot } from './auth';", aria)
+        files = gen_node.plan_files(self.PLAN, [], "// ev", auth_state=True, aria_script="// aria")
+        spec = next(f["content"] for f in files if f["path"].endswith(".spec.ts"))
+        self.assertIn("from '../support/aria'", spec)
+
+
+class NodeStepOptionsTest(unittest.TestCase):
+    """P0-2：steps[].waitUntil / steps[].timeout 的 Node 渲染（无字段逐字节同旧）。"""
+
+    ANCHORS = [{"anchors": ANCHORS["a1"].values() and list(ANCHORS.values())}]
+
+    def _spec(self, steps, **kw):
+        from aatpy.core import gen_node
+        plan = {"feature": "p", "cases": [{"id": "CASE-01", "title": "t", "steps": steps,
+                                           "assert": {"type": "url", "pattern": "/"}}]}
+        files = gen_node.plan_files(plan, self.ANCHORS, "", **kw)
+        return next(f["content"] for f in files if f["path"].endswith(".spec.ts"))
+
+    def test_goto_wait_until_and_timeout(self):
+        spec = self._spec([{"action": "goto", "value": "/x", "waitUntil": "domcontentloaded",
+                            "timeout": 15000}])
+        self.assertIn('await page.goto("/x", { waitUntil: "domcontentloaded", timeout: 15000 });', spec)
+        spec = self._spec([{"action": "goto", "value": "/x", "timeout": 15000}])
+        self.assertIn('await page.goto("/x", { timeout: 15000 });', spec)
+        spec = self._spec([{"action": "goto", "value": "/x", "waitUntil": "load"}])
+        self.assertIn('await page.goto("/x", { waitUntil: "load" });', spec)
+
+    def test_action_timeout_option(self):
+        expect = {
+            "click": ".click({ timeout: 15000 });",
+            "fill": '.fill("v", { timeout: 15000 });',
+            "select": '.selectOption("v", { timeout: 15000 });',
+            "check": ".check({ timeout: 15000 });",
+            "upload": '.setInputFiles("v", { timeout: 15000 });',
+            "hover": ".hover({ timeout: 15000 });",
+            "waitForResponse": 'await page.waitForResponse("v", { timeout: 15000 });',
+        }
+        for action, want in expect.items():
+            with self.subTest(action=action):
+                spec = self._spec([{"action": action, "anchorId": "a1", "value": "v",
+                                    "timeout": 15000}])
+                self.assertIn(want, spec)
+
+    def test_goto_default_unchanged(self):
+        spec = self._spec([{"action": "goto", "value": "/x"}])
+        self.assertIn('await page.goto("/x");', spec)
+        self.assertNotIn("timeout", spec)
+        self.assertNotIn("waitUntil", spec)
+
+    def test_invalid_step_options_raise(self):
+        from aatpy.core import gen_node
+        for step in ({"action": "press", "anchorId": "a1", "value": "Enter", "timeout": 10},
+                     {"action": "click", "anchorId": "a1", "timeout": 0},
+                     {"action": "click", "anchorId": "a1", "timeout": True},
+                     {"action": "click", "anchorId": "a1", "waitUntil": "load"},
+                     {"action": "goto", "value": "/x", "waitUntil": "bogus"}):
+            with self.subTest(step=step):
+                with self.assertRaises(gen_node.GenError):
+                    self._spec([step])
+
+
+class NodeTimeoutConfigTest(unittest.TestCase):
+    """P0-2：runner.options.{timeout,actionTimeout,navigationTimeout}（秒）→ config_ts 毫秒。"""
+
+    GOLDEN_V0917 = ('// 由 aatpy gen 生成（Node 执行器）—— 改了会被下次 gen 覆盖\n'
+                    "import { defineConfig } from '@playwright/test';\n\n"
+                    "export default defineConfig({\n  testDir: './tests',\n  use: {\n"
+                    '    baseURL: "http://x",\n'
+                    "    channel: process.env.AAT_BROWSER_CHANNEL || 'chrome',\n"
+                    '    trace: "retain-on-failure",\n  },\n'
+                    "  reporter: [['json', { outputFile: 'test-results/report.json' }]],\n});\n")
+
+    def test_config_ts_timeouts_emitted(self):
+        conf = gen_node.config_ts("http://x", timeout=120000, action_timeout=15000,
+                                  navigation_timeout=60000)
+        self.assertIn("  timeout: 120000,\n", conf)
+        self.assertIn("    actionTimeout: 15000,\n", conf)
+        self.assertIn("    navigationTimeout: 60000,\n", conf)
+
+    def test_config_ts_no_timeouts_unchanged(self):
+        self.assertEqual(gen_node.config_ts("http://x"), self.GOLDEN_V0917)
+        self.assertEqual(gen_node.config_ts("http://x", None, "retain-on-failure"), self.GOLDEN_V0917)
+
+
+class NodeTimeoutFlagTest(unittest.TestCase):
+    def _run(self, **kw):
+        import json
+        import tempfile
+        from unittest import mock
+        from aatpy.core import node_runner
+        with tempfile.TemporaryDirectory() as d:
+            root = Path(d)
+            (root / "tests").mkdir()
+            seen = {}
+            report = {"suites": [{"specs": [{"title": "CASE-01 查询", "tests": [
+                {"results": [{"status": "passed", "duration": 10}]}]}]}]}
+
+            def fake(cmd, **k):
+                seen["cmd"] = cmd
+                return mock.Mock(returncode=0, stdout=json.dumps(report), stderr="")
+
+            with mock.patch.object(node_runner.subprocess, "run", side_effect=fake):
+                node_runner.run_node(root, root / ".aat" / "runs" / "R", {}, **kw)
+            return seen["cmd"]
+
+    def test_run_node_passes_timeout_flag(self):
+        self.assertIn("--timeout=120000", self._run(test_timeout=120000))
+        self.assertNotIn("--timeout=", " ".join(self._run()))
