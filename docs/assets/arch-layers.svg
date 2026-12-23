@@ -58,7 +58,7 @@
   <g>
     <rect x="60" y="528" width="1120" height="62" rx="8" fill="#ffffff" stroke="#c9d1d9" stroke-width="1.3"/>
     <text x="620.0" y="550.0" text-anchor="middle" font-size="15" font-weight="600" fill="#1f6feb">⑤ tests-py · 离线测试</text>
-    <text x="620.0" y="568.0" text-anchor="middle" font-size="12.5" fill="#57606a">27 个测试文件 / 990 项 unittest（从仓库派生）；不碰网络与浏览器</text>
+    <text x="620.0" y="568.0" text-anchor="middle" font-size="12.5" fill="#57606a">28 个测试文件 / 1085 项 unittest（从仓库派生）；不碰网络与浏览器</text>
   </g>
 <text x="60" y="622" font-size="13" fill="#57606a" text-anchor="start" font-weight="600">产物（谁写谁负责；.aat/ 与 test-report/ 不进版本库）</text>
 
@@ -88,5 +88,5 @@
 <text x="60" y="730" font-size="12.5" fill="#57606a" text-anchor="start" font-weight="400">两条执行路径：runner.kind=playwright-node（默认）/ pytest；两种浏览器驱动：browser.driver=cli（默认）/ pytest。</text>
 <text x="60" y="754" font-size="12.5" fill="#57606a" text-anchor="start" font-weight="400">当前实现：单栈按配置分支；core/cli 仍直接使用 playwright / net / subprocess（core：annotate · clidriver · net · node_runner；cli：recon · run · doctor）；无独立适配器层；无外部结构文件。</text>
 <text x="60" y="778" font-size="12" fill="#57606a" text-anchor="start" font-weight="400">事实源：docs/00-ARCHITECTURE.md（五层 / 真实边界）· docs/08-IMPLEMENTATION.md（目录 / 模块 / 数据流）· docs/05-ADAPTERS.md（换栈清单）</text>
-<text x="60" y="806" font-size="12" fill="#57606a" text-anchor="start" font-weight="400">v0.9.17 · 22 命令 · 990 测试 · 27 个测试文件 · 图源 tools/render_arch.py</text>
+<text x="60" y="806" font-size="12" fill="#57606a" text-anchor="start" font-weight="400">v0.9.18 · 22 命令 · 1085 测试 · 28 个测试文件 · 图源 tools/render_arch.py</text>
 </svg>

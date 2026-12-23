@@ -1501,3 +1501,64 @@ class FromAssetsFreshnessTest(unittest.TestCase):
         # plan lint 不因来源 sha 变化报错（来源只提示）
         rc, out, err = _asset_invoke(["plan", "lint", "--json"], self.work)
         self.assertEqual(rc, 0, out + err)
+
+
+class ConfigTimeoutGenTest(unittest.TestCase):
+    """v0.9.18 / #184 P0-2：runner.options.* 秒 → playwright.config.ts 毫秒；非法 → content.config-bad 不写。"""
+
+    PLAN = {"schemaVersion": 1, "feature": "f", "cases": [{
+        "id": "CASE-01", "title": "t", "priority": "P0",
+        "steps": [{"action": "goto", "value": "/"}],
+        "assert": {"type": "url", "pattern": "/"}}]}
+
+    def _project(self, root: Path, options):
+        from aatpy.core.gen import plan_hash
+        (root / ".aat").mkdir(parents=True, exist_ok=True)
+        (root / ".aat" / "config.json").write_text(json.dumps({
+            "runner": {"kind": "playwright-node", "options": options}}), encoding="utf-8")
+        (root / "plan.json").write_text(json.dumps(self.PLAN), encoding="utf-8")
+        (root / ".aat" / "plan.lock.json").write_text(json.dumps({
+            "schemaVersion": 1, "hash": plan_hash(self.PLAN)}), encoding="utf-8")
+
+    def test_gen_writes_timeout_config(self):
+        from aatpy.cli.commands import gen as gen_cmd
+        with tempfile.TemporaryDirectory() as d:
+            root = Path(d)
+            self._project(root, {"timeout": 120, "actionTimeout": 15, "navigationTimeout": 60})
+            gen_cmd.run(ctx(root, command="gen"))
+            conf = (root / "playwright.config.ts").read_text(encoding="utf-8")
+            self.assertIn("  timeout: 120000,\n", conf)
+            self.assertIn("    actionTimeout: 15000,\n", conf)
+            self.assertIn("    navigationTimeout: 60000,\n", conf)
+
+    def test_invalid_config_is_content_error_and_writes_nothing(self):
+        from aatpy.cli.commands import gen as gen_cmd
+        from aatpy.core.errors import AatError
+        for bad in (True, "10", 0, -1, 86401):
+            with self.subTest(bad=bad):
+                with tempfile.TemporaryDirectory() as d:
+                    root = Path(d)
+                    self._project(root, {"timeout": bad})
+                    with self.assertRaises(AatError) as caught:
+                        gen_cmd.run(ctx(root, command="gen"))
+                    self.assertEqual(caught.exception.code, "content.config-bad")
+                    self.assertEqual(caught.exception.exit_code, 1)
+                    self.assertIn("runner.options.timeout", caught.exception.message)
+                    self.assertFalse((root / "tests").exists())
+                    self.assertFalse((root / "playwright.config.ts").exists())
+
+
+class AssetsRunnerOptionsWhitelistTest(unittest.TestCase):
+    def test_whitelist_keeps_three_timeout_keys(self):
+        from aatpy.core.assets import CFG_RUNNER_OPTIONS, _config_allowed_path, _filter_config
+        keys = ("timeout", "actionTimeout", "navigationTimeout")
+        for key in keys:
+            self.assertIn(key, CFG_RUNNER_OPTIONS)
+            self.assertTrue(_config_allowed_path(f"runner.options.{key}"))
+        config = {"runner": {"kind": "playwright-node", "options": {
+            "timeout": 120, "actionTimeout": 15, "navigationTimeout": 60}}}
+        warnings = set()
+        out = _filter_config(config, config, warnings)
+        self.assertEqual(out["runner"]["options"],
+                         {"timeout": 120, "actionTimeout": 15, "navigationTimeout": 60})
+        self.assertNotIn("config-unknown-key-stripped", warnings)

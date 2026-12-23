@@ -4,6 +4,7 @@ from pathlib import Path
 
 from aatpy.core.decide import load_decisions
 from aatpy.core.errors import EXIT, content
+from aatpy.core.config import load_config
 from aatpy.core.triage import apply_decisions, triage_run
 
 meta = {"name": "triage", "summary": "失败归因：规则初判 + apply", "usage": "aatpy triage [--run <id>] [--apply] [--json]"}
@@ -29,7 +30,10 @@ def run(ctx):
         raise content(f"没有这一轮的结果：{run_id}", code="content.run-not-found", fix="aatpy log list 看现有 run-id")
     run_doc = json.loads(results.read_text(encoding="utf-8"))
 
-    doc = triage_run(run_doc, events_dir=root / ".aat" / "runs" / run_id / "events")
+    opts = ((load_config(root).get("runner") or {}).get("options") or {})
+    tracing = opts.get("tracing") if "tracing" in opts else opts.get("trace")
+    doc = triage_run(run_doc, events_dir=root / ".aat" / "runs" / run_id / "events",
+                     tracing=tracing if isinstance(tracing, str) else None)
 
     if flags.get("apply"):
         doc = apply_decisions(doc, load_decisions(root))
@@ -58,6 +62,10 @@ def render(d):
             lines.append(f"      定性依据：{it['rationale']}")
     if d.get("ignoredDecisions"):
         lines.append(f"  （忽略了 {d['ignoredDecisions']} 条非本轮的旧决策）")
+    hint = d.get("traceHint")
+    if isinstance(hint, dict) and hint.get("message"):
+        lines.append("")
+        lines.append(f"提示：{hint['message']}")
     if d.get("stillUndetermined"):
         lines.append("")
         lines.append("下一步：aatpy decide --kind triage --file <json>，然后 aatpy triage --apply")

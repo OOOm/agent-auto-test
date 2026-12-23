@@ -54,6 +54,36 @@ class ClassifyTest(unittest.TestCase):
         self.assertEqual(classify("something weird happened"), [])
 
 
+    # ---- v0.9.18 / #184：测试级超时 / locator 超时 / why 修正 ----
+
+    def test_test_timeout_is_A(self):
+        cands = classify("Test timeout of 30000ms exceeded.")
+        self.assertEqual([c["rule"] for c in cands], ["test-timeout", "test-timeout-env"])
+        self.assertEqual((cands[0]["class"], cands[0]["confidence"]), ("A", 0.4))
+        self.assertIn("steps[].timeout", cands[0]["why"])
+
+    def test_test_timeout_env_candidate_is_C(self):
+        cands = classify("Test timeout of 30000ms exceeded.")
+        self.assertEqual((cands[1]["class"], cands[1]["confidence"]), ("C", 0.3))
+
+    def test_locator_timeout_is_A_top(self):
+        cands = classify("TimeoutError: locator.click: Timeout 8000ms exceeded.")
+        self.assertEqual((cands[0]["rule"], cands[0]["class"], cands[0]["confidence"]),
+                         ("locator-timeout", "A", 0.8))
+        self.assertIn("timeout-no-network", [c["rule"] for c in cands])
+
+    def test_locator_resolved_to_is_A(self):
+        top = classify("locator resolved to <div class=\"x\">")[0]
+        self.assertEqual((top["rule"], top["class"], top["confidence"]), ("locator-timeout", "A", 0.8))
+
+    def test_timeout_no_network_why_removed_events_claim(self):
+        top = next(c for c in classify("Timeout 7000ms exceeded")
+                   if c["rule"] == "timeout-no-network")
+        self.assertEqual((top["class"], top["confidence"]), ("C", 0.5))
+        self.assertNotIn("没有请求记录", top["why"])
+        self.assertIn("Call log", top["why"])
+
+
 class TriageRunTest(unittest.TestCase):
     def test_only_failed_cases(self):
         doc = triage_run(RUN)
@@ -170,3 +200,69 @@ class DecideTest(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+REAL_TEST_TIMEOUT = "Test timeout of 30000ms exceeded."
+REAL_LOCATOR_TIMEOUT = "TimeoutError: locator.click: Timeout 8000ms exceeded."
+
+
+class RealErrorsTest(unittest.TestCase):
+    """7 条真实 error（.analysis 的 results.json 原文）分类回归。"""
+
+    def test_seven_real_failures_classified(self):
+        for _ in range(5):
+            self.assertEqual([c["rule"] for c in classify(REAL_TEST_TIMEOUT)],
+                             ["test-timeout", "test-timeout-env"])
+        for _ in range(2):
+            top = classify(REAL_LOCATOR_TIMEOUT)[0]
+            self.assertEqual((top["rule"], top["class"], top["confidence"]),
+                             ("locator-timeout", "A", 0.8))
+
+    def test_detail_is_used_for_classification(self):
+        detail = (REAL_LOCATOR_TIMEOUT + "\n\nCall log:\n"
+                  "  - waiting for locator('.top-bar-icon.upload:visible').first()\n"
+                  "    - locator resolved to <div class=\"sweet-overlay\"></div>")
+        doc = triage_run({"runId": "R", "cases": [{"id": "CASE-01", "title": "t",
+                                                   "status": "failed",
+                                                   "error": {"message": REAL_LOCATOR_TIMEOUT,
+                                                             "signature": "sig",
+                                                             "stackFirstLine": REAL_LOCATOR_TIMEOUT,
+                                                             "detail": detail}}]})
+        hits = doc["items"][0]["ruleHits"]
+        self.assertEqual(hits[:1], ["locator-timeout"])
+        self.assertIn("locator-missing", hits)
+        self.assertEqual(doc["items"][0]["errorSignature"], "sig")
+
+    def test_old_error_without_detail_still_works(self):
+        old = {"message": REAL_LOCATOR_TIMEOUT, "stackFirstLine": REAL_LOCATOR_TIMEOUT,
+               "signature": "TimeoutError: locator.click: Timeout Nms exceeded."}
+        doc = triage_run({"runId": "R", "cases": [{"id": "CASE-01", "status": "failed",
+                                                   "error": old}]})
+        hits = doc["items"][0]["ruleHits"]
+        self.assertEqual(hits, ["locator-timeout", "timeout-no-network"])
+
+
+class TraceHintTest(unittest.TestCase):
+    """R2-4：tracing=off 且超时类规则命中 → additive 顶层 traceHint；其它情况没有该键。"""
+
+    def _doc(self, message, tracing="off"):
+        return triage_run({"runId": "R", "cases": [{"id": "CASE-01", "title": "t",
+                                                    "status": "failed",
+                                                    "error": {"message": message,
+                                                              "stackFirstLine": message}}]},
+                          tracing=tracing)
+
+    def test_trace_hint_when_off_and_timeout(self):
+        doc = self._doc(REAL_TEST_TIMEOUT)
+        hint = doc.get("traceHint")
+        self.assertEqual(hint["code"], "trace-off")
+        self.assertEqual(hint["cases"], ["CASE-01"])
+        self.assertIn("run --trace retain-on-failure", hint["message"])
+        self.assertIn('runner.options.tracing="off"', hint["message"])
+
+    def test_no_trace_hint_when_not_off(self):
+        self.assertNotIn("traceHint", self._doc(REAL_TEST_TIMEOUT, tracing=None))
+        self.assertNotIn("traceHint", self._doc(REAL_TEST_TIMEOUT, tracing="on"))
+
+    def test_no_trace_hint_for_non_timeout(self):
+        self.assertNotIn("traceHint", self._doc("locator not found", tracing="off"))

@@ -88,3 +88,56 @@ class VerifyTest(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class NetworkIdleExemptionTest(unittest.TestCase):
+    """v0.9.18 / #184：goto 的两种合法 waitUntil 写法豁免；其它位置仍 spec.forbidden。"""
+
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.root = Path(self.tmp.name)
+        (self.root / "tests").mkdir()
+        (self.root / ".aat").mkdir()
+
+    def tearDown(self):
+        self.tmp.cleanup()
+
+    def _verify(self, body):
+        (self.root / "tests/a.py").write_text(body, encoding="utf-8")
+        (self.root / ".aat/gen.json").write_text(json.dumps(
+            {"schemaVersion": 1, "files": [{"path": "tests/a.py", "sha256": sha256(body)}]}),
+            encoding="utf-8")
+        return run(ctx(self.root))
+
+    def test_goto_wait_until_networkidle_passes(self):
+        for line in ('await page.goto("/x", { waitUntil: "networkidle" });',
+                     "page.goto('/x', { waitUntil: 'networkidle' })",
+                     'page.goto("/x", wait_until="networkidle")',
+                     "page.goto('/x', wait_until='networkidle')"):
+            with self.subTest(line=line):
+                body = ("from playwright.sync_api import expect\n\ndef test_x(page):\n"
+                        f"    {line}\n    expect(page.locator('#a')).to_be_visible()\n")
+                r = self._verify(body)
+                self.assertEqual(r["exitCode"], 0, r["data"])
+
+    def test_other_networkidle_still_forbidden(self):
+        for line in ('page.wait_for_load_state("networkidle")',
+                     'await page.waitForLoadState("networkidle")',
+                     "page.wait_for_timeout(1) if 'networkidle' else None"):
+            with self.subTest(line=line):
+                body = ("from playwright.sync_api import expect\n\ndef test_x(page):\n"
+                        f"    {line}\n    expect(page.locator('#a')).to_be_visible()\n")
+                r = self._verify(body)
+                self.assertEqual(r["exitCode"], 1)
+                self.assertIn("spec.forbidden", {v["rule"] for v in r["data"]["violations"]})
+
+    def test_verify_reads_plan_with_bom(self):
+        plan = {"schemaVersion": 1, "feature": "演示", "cases": [
+            {"id": "CASE-01", "title": "t", "priority": "P0", "steps": [],
+             "assert": {"type": "custom", "anchorId": "anchor-1", "snippet": "  "},
+             "needsHumanReview": True}]}
+        (self.root / "plan.json").write_text("\ufeff" + json.dumps(plan, ensure_ascii=False),
+                                             encoding="utf-8")
+        r = self._verify(GOOD)
+        self.assertEqual(r["exitCode"], 1)
+        self.assertIn("spec.custom-snippet", {v["rule"] for v in r["data"]["violations"]})

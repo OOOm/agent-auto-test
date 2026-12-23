@@ -38,6 +38,13 @@ CASE_ID = re.compile(r"^CASE-\d+$")
 PLAN_REQUIRED = ["schemaVersion", "feature", "cases"]
 CASE_REQUIRED = ["id", "title", "priority", "steps", "assert"]
 
+# v0.9.18 / #184：steps[].waitUntil / steps[].timeout 的契约（与 Node 版 lint 同词表）
+WAIT_UNTIL_VALUES = ("domcontentloaded", "load", "networkidle")
+STEP_TIMEOUT_ACTIONS = frozenset({
+    "goto", "fill", "click", "select", "check", "upload", "hover", "waitForResponse",
+})
+MAX_STEP_TIMEOUT_MS = 600000
+
 
 class PlanError(Exception):
     """plan.json 读不出来。"""
@@ -59,7 +66,7 @@ def load_plan(root: Path) -> dict:
     if not p.exists():
         raise PlanMissing(f"没有 plan.json：{p}")
     try:
-        data = json.loads(p.read_text(encoding="utf-8"))
+        data = json.loads(p.read_text(encoding="utf-8-sig"))
     except json.JSONDecodeError as e:
         raise PlanBadJson(f"plan.json 不是合法 JSON：{e.msg}（第 {e.lineno} 行）")
     version = data.get("schemaVersion") if isinstance(data, dict) else None
@@ -219,7 +226,7 @@ def load_plan_lock(root: Path) -> dict | None:
     """宽容读 .aat/plan.lock.json（lint 用）：缺/不可读/坏 JSON/非对象 → None。"""
     p = Path(root) / ".aat" / "plan.lock.json"
     try:
-        doc = json.loads(p.read_text(encoding="utf-8"))
+        doc = json.loads(p.read_text(encoding="utf-8-sig"))
     except (OSError, json.JSONDecodeError, UnicodeDecodeError):
         return None
     return doc if isinstance(doc, dict) else None
@@ -389,6 +396,31 @@ def lint(plan, facts=None, config=None, lock=None) -> list[dict]:
         for i, s in enumerate(c.get("steps") or []):
             if isinstance(s, dict) and s.get("action") not in ACTIONS:
                 push("step.action", cid, f"第 {i + 1} 步的 action={s.get('action')} 不在词表", f"用 {'|'.join(ACTIONS)}")
+        for i, s in enumerate(c.get("steps") or []):
+            if not isinstance(s, dict):
+                continue
+            action = s.get("action")
+            if "waitUntil" in s:
+                wu = s.get("waitUntil")
+                if action != "goto":
+                    push("step.waitUntil", cid,
+                         f"第 {i + 1} 步的 waitUntil 只有 goto 支持（当前 action={action!r}）",
+                         'waitUntil 只用于 goto：{"action":"goto","value":"/x","waitUntil":"domcontentloaded"}')
+                elif not isinstance(wu, str) or wu not in WAIT_UNTIL_VALUES:
+                    push("step.waitUntil", cid,
+                         f"第 {i + 1} 步的 waitUntil 必须是 {'|'.join(WAIT_UNTIL_VALUES)} 之一：{wu!r}",
+                         f'waitUntil 只能是 {"|".join(WAIT_UNTIL_VALUES)}（字符串）')
+            if "timeout" in s:
+                t = s.get("timeout")
+                if isinstance(t, bool) or not isinstance(t, int) or t < 1 or t > MAX_STEP_TIMEOUT_MS:
+                    push("step.timeout", cid,
+                         f"第 {i + 1} 步的 timeout 必须是 1–{MAX_STEP_TIMEOUT_MS} 的整数毫秒：{t!r}",
+                         f'写整数毫秒，如 "timeout": 15000（1–{MAX_STEP_TIMEOUT_MS}）')
+                elif action not in STEP_TIMEOUT_ACTIONS:
+                    push("step.timeout", cid,
+                         f"第 {i + 1} 步的 action={action!r} 不支持 timeout（只有 "
+                         f"{'/'.join(sorted(STEP_TIMEOUT_ACTIONS))} 支持）",
+                         "去掉这一步的 timeout；press 等动作没有 Playwright timeout 语义")
 
     custom_langs = set()
     for c in cases:

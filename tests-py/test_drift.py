@@ -468,3 +468,19 @@ class AriaContractTest(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class FeedbackFlagsDriftTest(unittest.TestCase):
+    """v0.9.18 / #184：flags 83 → 87 且新 token 进 docs/02 / SKILL。"""
+
+    def test_flags_87_and_new_tokens(self):
+        counts, errors = check_drift.check(ROOT)
+        self.assertEqual(errors, [], messages(errors))
+        self.assertEqual(counts["flags"], 87)
+        self.assertEqual(counts["commands"], 22)
+        self.assertEqual(counts["asserts"], 11)
+        self.assertEqual(counts["actions"], 9)
+        self.assertEqual(counts["events"], 6)
+        from aatpy.cli.commands.install import SKILL_MD
+        for token in ("--selector", "--nth", "--timeout", "scope.example.json", "rationale"):
+            self.assertIn(token, SKILL_MD)

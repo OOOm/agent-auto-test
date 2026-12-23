@@ -20,6 +20,7 @@ from datetime import datetime
 from pathlib import Path
 
 from aatpy.core.audit import BrowserAudit
+from aatpy.core.auth_expiry import expiry_from_file, expiry_iso
 from aatpy.core.browser_session import resolve_session
 from aatpy.core.clidriver import CliDriver, CliError
 from aatpy.core.config import load_config
@@ -263,18 +264,23 @@ def _remove_question(root: Path) -> None:
         pass
 
 
-def _write_state(root: Path, *, run_id, session_id, session_name, save_rel, mode, url) -> None:
+def _write_state(root: Path, *, run_id, session_id, session_name, save_rel, mode, url,
+                 expires_at=None) -> None:
     """`.aat/login/state.json`：登录/保存成功后的元数据（不含任何凭据）。"""
     doc = {
         "schemaVersion": 1,
         "savedAt": datetime.now().astimezone().isoformat(timespec="seconds"),
+    }
+    if expires_at:
+        doc["expiresAt"] = expires_at
+    doc.update({
         "runId": run_id,
         "browserSessionId": session_id,
         "browserSession": session_name,
         "save": save_rel,
         "mode": mode,
         "url": redact_url(url or "") if url else "",
-    }
+    })
     p = root / ".aat" / "login" / "state.json"
     p.parent.mkdir(parents=True, exist_ok=True)
     p.write_text(json.dumps(doc, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
@@ -458,8 +464,10 @@ def _finish_success(cli, root: Path, save: Path, audit: BrowserAudit, *, url: st
                     run_id, session_id, session_name, values=()) -> dict:
     """登录/保存成功：存登录态 → 写 state.json → 删 question.json → 记 config → 返回 data。"""
     _save_state(cli, save, audit, root, values)
+    exp = expiry_from_file(save)
     _write_state(root, run_id=run_id, session_id=session_id, session_name=session_name,
-                 save_rel=_rel_or_abs(root, save), mode=mode, url=url)
+                 save_rel=_rel_or_abs(root, save), mode=mode, url=url,
+                 expires_at=expiry_iso(exp) if exp is not None else None)
     _remove_question(root)
     changed = _remember_config(root, save, url)
     shown_url = redact_url(url or "")

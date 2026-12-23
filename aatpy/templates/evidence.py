@@ -13,7 +13,7 @@ import re
 import time
 from urllib.parse import unquote_plus, urlsplit, urlunsplit
 
-EVIDENCE_VERSION = 1
+EVIDENCE_VERSION = 2
 MAX_EVENTS = 3000
 API_RE = re.compile(r"/(?:api|graphql|rpc)/")
 SENSITIVE_PARAMS = frozenset({
@@ -82,6 +82,25 @@ def case_id_of(node_name: str) -> str:
 
 
 SHOT_WAIT_DEFAULT_MS = 3000
+
+# 截图前用 evaluate 取页面元信息（v0.9.18 / #184 R2-2）：空白判定保守（严格 0/0）。
+_SHOT_META_JS = """() => {
+  const body = document.body;
+  let visible = 0;
+  if (body) {
+    for (const el of body.querySelectorAll('*')) {
+      if (visible >= 9999) break;
+      const r = el.getBoundingClientRect();
+      if (!(r.width > 0 && r.height > 0)) continue;
+      const cs = window.getComputedStyle(el);
+      if (cs.visibility === 'hidden' || cs.display === 'none' || cs.opacity === '0') continue;
+      visible += 1;
+    }
+  }
+  return { url: location.href, title: document.title || '',
+           textLength: body ? (body.innerText || '').trim().length : 0,
+           visibleElements: visible };
+}"""
 
 
 def _shot_wait_ms() -> int:
@@ -159,14 +178,32 @@ def shot(page, case_id: str, step: int, label: str) -> None:
         seq = len([p for p in shots.glob(f"{case_id}-*.png")]) + 1
         name = f"{case_id}-{int(step):02d}-{seq:03d}.png"
         _wait_page_ready(page, _shot_wait_ms())
+        url, title, text_length, visible_elements = "", "", None, None
+        try:
+            meta = page.evaluate(_SHOT_META_JS)
+            if not isinstance(meta, dict):
+                raise ValueError("shot meta is not a dict")
+            url = redact_url(str(meta.get("url") or ""))[:500]
+            title = str(meta.get("title") or "")[:200]
+            tl, ve = meta.get("textLength"), meta.get("visibleElements")
+            text_length = tl if isinstance(tl, int) and not isinstance(tl, bool) else None
+            visible_elements = ve if isinstance(ve, int) and not isinstance(ve, bool) else None
+        except Exception:
+            url, title, text_length, visible_elements = "", "", None, None
+        blank = text_length == 0 and visible_elements == 0
         page.screenshot(path=str(shots / name),
                         full_page=os.environ.get("AAT_SHOT_FULL_PAGE", "true") != "false")
+        row = {
+            "schemaVersion": EVIDENCE_VERSION, "caseId": case_id,
+            "step": int(step), "label": str(label)[:200], "file": name,
+            "ts": time.strftime("%Y-%m-%dT%H:%M:%S%z"),
+            "url": url, "title": title, "textLength": text_length,
+            "visibleElements": visible_elements, "blank": blank,
+        }
+        if blank:
+            row["warnings"] = ["shot-blank"]
         with (shots / "index.jsonl").open("a", encoding="utf-8") as fh:
-            fh.write(json.dumps({
-                "schemaVersion": EVIDENCE_VERSION, "caseId": case_id,
-                "step": int(step), "label": str(label)[:200], "file": name,
-                "ts": time.strftime("%Y-%m-%dT%H:%M:%S%z"),
-            }, ensure_ascii=False) + "\n")
+            fh.write(json.dumps(row, ensure_ascii=False) + "\n")
     except Exception:
         pass
 

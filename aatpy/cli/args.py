@@ -1,7 +1,7 @@
 """极简参数解析：`aatpy <command> [sub] [--flag] [--key value]`。"""
 BOOL = {"json", "check", "smoke", "apply", "force", "dry-run", "help", "html", "list", "print",
         "no-log", "probe", "follow", "resume", "with-venv", "headed", "no-ask",
-        "password-stdin", "save-only"}
+        "password-stdin", "save-only", "all"}
 
 # 全局参数：任何命令都接受
 GLOBAL_FLAGS = frozenset({"json", "cwd", "no-log", "help"})
@@ -16,7 +16,7 @@ COMMAND_FLAGS = {
     "plan": frozenset(),
     "gen": frozenset({"force", "dry-run"}),
     "verify": frozenset(),
-    "run": frozenset({"smoke", "run", "driver", "headed", "no-ask", "workers", "trace"}),
+    "run": frozenset({"smoke", "run", "driver", "headed", "no-ask", "workers", "trace", "timeout"}),
     "triage": frozenset({"run", "apply"}),
     "decide": frozenset({"kind", "file", "run"}),
     "report": frozenset({"run", "check", "html", "xlsx", "standalone", "compare"}),
@@ -31,7 +31,7 @@ COMMAND_FLAGS = {
                         "password-selector", "user", "password",
                         "password-env", "password-stdin", "save-only"}),
     "status": frozenset(),
-    "do": frozenset({"session", "headed", "url", "timeout"}),
+    "do": frozenset({"session", "headed", "url", "timeout", "all", "selector", "nth"}),
     "smoke": frozenset({"pages", "from-facts", "name", "smoke", "headed"}),
     "recon": frozenset({"url", "name", "headed", "driver", "auth-state", "session",
                         "from-pages", "only-text"}),

@@ -26,10 +26,30 @@ def _error_doc(message: str) -> dict:
     Node 执行器曾经把它写成裸字符串（带 ANSI 颜色码）：docs 说是
     {message, stackFirstLine, signature}，triage 也按 dict 读 → 崩。
     """
-    text = strip_ansi(message).strip()
+    text = strip_ansi(message).replace("\r\n", "\n").strip()
     first = text.splitlines()[0][:800] if text else ""
-    return {"message": first[:500], "stackFirstLine": first,
-            "signature": re.sub(r"\d+", "N", first)[:200]}
+    doc = {"message": first[:500], "stackFirstLine": first,
+           "signature": re.sub(r"\d+", "N", first)[:200]}
+    lines = text.splitlines()
+    idx = next((i for i, line in enumerate(lines) if line.strip() == "Call log:"), None)
+    if idx is not None:
+        doc["detail"] = text[:2000]
+        call_log: list[str] = []
+        for raw in lines[idx + 1:]:
+            if not raw.strip() or raw.lstrip().startswith("# "):
+                break
+            line = raw.rstrip()
+            if len(call_log) >= 30:
+                break
+            joined = "\n".join(call_log + [line])
+            if len(joined) > 1500:
+                room = 1500 - (len("\n".join(call_log)) + 1 if call_log else 0)
+                if room > 0:
+                    call_log.append(line[:room])
+                break
+            call_log.append(line)
+        doc["callLog"] = call_log
+    return doc
 
 
 def _cases_from_report(report: dict) -> list[dict]:
@@ -84,10 +104,14 @@ def _shot_index(shots_dir: Path) -> dict[str, list[dict]]:
         case = str(row.get("caseId") or "")
         if not case:
             continue
-        by_case.setdefault(case, []).append({
+        entry = {
             "step": row.get("step"), "label": row.get("label"),
             "file": row.get("file"), "schemaVersion": row.get("schemaVersion", 1),
-        })
+        }
+        for key in ("url", "title", "textLength", "visibleElements", "blank", "warnings"):
+            if key in row:
+                entry[key] = row[key]
+        by_case.setdefault(case, []).append(entry)
     return by_case
 
 
@@ -125,7 +149,8 @@ def _ensure_node_modules(root: Path) -> None:
 
 def run_node(root: Path, run_dir: Path, config: dict, timeout: int = 1800,
              headed: bool = False, workers: int | None = None,
-             trace: str | None = None) -> tuple[dict, int]:
+             trace: str | None = None,
+             test_timeout: int | None = None) -> tuple[dict, int]:
     root = Path(root)
     run_dir = Path(run_dir)
     shots = run_dir / "shots"
@@ -152,6 +177,8 @@ def run_node(root: Path, run_dir: Path, config: dict, timeout: int = 1800,
         base.append(f"--workers={workers}")
     if trace:
         base.append(f"--trace={trace}")
+    if isinstance(test_timeout, int) and not isinstance(test_timeout, bool) and test_timeout > 0:
+        base.append(f"--timeout={test_timeout}")
     # 每轮输出到自己的目录：项目根的 test-results 会积累几千个旧文件，
     # 被 IDE 的 safe-delete 保护拦住后 Playwright 清理失败 → 收集到 0 条
     test_results = run_dir / "test-results"

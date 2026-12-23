@@ -93,7 +93,7 @@ PYTHONPATH=<本 skill 目录> python3 -m aatpy <command>
 
 - 默认会话名 `default`（`browser.cliSession` 可改）；`do` / `login` / `recon` 用同一个 `--session <名>` 就接同一个浏览器
 - `aatpy do attach --session <名> [--url <url>]`：已开 → 不导航、返回当前 URL；未开 + `--url` → 打开；未开且无 `--url` → `env.browser-not-open`
-- `aatpy do dialog dismiss --session <名>` / `aatpy do dialog accept --session <名>`：显式处理 alert/confirm（对应 CLI 的 `dialog-dismiss` / `dialog-accept`）；**不隐式 accept**，失败报 `env.do-failed` 不吞
+- `aatpy do dialog dismiss --session <名>` / `aatpy do dialog accept --session <名>`：显式处理 alert/confirm（对应 CLI 的 `dialog-dismiss` / `dialog-accept`）；**不隐式 accept**，失败报 `env.do-failed` 不吞；无弹窗返回 no-op（`handled:0`，exit 0）；`--all` 循环排空（单次上限 20，`truncated:true` 时再执行一次）
 - `aatpy do close --session <名>`：收尾关闭（幂等）；`recon` / `do` / `login` 成功与失败都**不隐式关闭**会话
 - 出错后会话仍在：下一步可直接继续，或 `do attach` / `do goto <url>` 恢复
 - `recon` 复用已开会话：已开用 `goto` 保留 `sessionStorage`，未开才 `open`；不传 `--name` 时默认 `page` 只取 URL 的 hash 路由 / path 末段（userinfo、query、fragment 内 query 不参与；都没有时取 host[:port]），文件名/audit/输出不带凭据
@@ -129,6 +129,7 @@ PYTHONPATH=<本 skill 目录> python3 -m aatpy <command>
 
 - 9 个动作：`goto` `attach` `click` `fill` `press` `shot` `snapshot` `dialog` `close`
 - `aatpy do goto <url>` / `do click <文字>` / `do fill <标签> <值>` / `do press [键]` / `do shot [名]` / `do snapshot`
+- 定位与回读（v0.9.18）：`do click --selector ".x"` / `do click "查询" --nth 2` / `do fill --selector "#acc" "905…"`；`--selector` 与文字/标签互斥，`--nth` 1-based；`do dialog dismiss --all`（无弹窗 no-op）；`do snapshot` 每节点增 `value/placeholder/id/name/href/role/disabled`；`do fill` 回读 `actual`/`valueMatched`（只 `--json` data，不落 audit/explore）
 - 证据落 `.aat/explore/<ts>/`（截图/快照 + `actions.jsonl`，含 `runId` / `browserSessionId` / `browserSession`；`fill` 的值记 `***`；`click.text`/`fill.label`/`press.key` 等字段里的 URL 凭据同样打码；`do shot` 名若写成 URL 只取路由末段）
 - 未开会话时 `click`/`fill`/`press`/`shot`/`snapshot` 会先隐式 `open about:blank` 再重试（隐式 open 也进审计）
 
@@ -144,6 +145,7 @@ PYTHONPATH=<本 skill 目录> python3 -m aatpy <command>
 - URL 凭据（userinfo / 凭据 query / **fragment/hash 路由 query**，以及 CLI/urllib 只回显的无 scheme 片段 `secret@host`、`token=...`）在输出（`--json`、stderr、audit、explore 的绝对 URL、facts、`question.json`/`state.json`、`run` 的 results 错误、`report` 的 summary/HTML、doctor/run 的 URL 消息）一律打码为 `***`；非凭据参数（如 `phone=`）保留；**fill 值/已知敏感值在独立/fill 上下文整段 `***`（含 `#secret`、`//secret`、`?secret`、`https://`、`x?secret`、`/p?token=SECRET99` 等）；完整/绝对 URL known 值整段 `***`（R10，含句末/中文标点/`:`/`/more`/`.&phone`）**；**N8 ①/③ 为 accepted residual（final fallback，old-main）：自由文本/相对 URL（`/path?token=...`、`?token=...`、`#/route?...`、`//u:p@host/...`）与嵌套 `next=`/`redirect=` 不自动结构遮罩/不递归**；`--no-log` 下 explore/facts 也按同规则脱敏
 - **边界（N7 已收窄 + N8 ①/③ accepted residual；Owner-Agent 已接受，不豁免 R10）**：N7-A 已洗新 run `results.json` 的 `shotIndex[].label`（多行 `完成：` 标签同样结构遮罩；URL 清洗遵循 old-main）、`report` 的 summary/HTML 标签、`test-report/evidence/shots/index.jsonl`（旧 run 再洗；**JSON 语法坏行、非对象行、`label` 非字符串/缺失行跳过（B2）**；合法行其余字段保留；当前 run 无源 index 时旧归档 index 不自动清理（O3），外发前自审）；N7-B 保留原文：源 `.aat/runs/<id>/shots/index.jsonl`、旧 `results.json`/旧 `.aat`、`raw/`、`test-results/`、`trace.zip`、PNG、Node 原始 events、页面正文/path/`--name`/`--save`/plan·smoke 输入/生成 `tests/` 标签；`report` 只再洗复制 events（old-main URL 规则）、summary/HTML、labels/evidence index；`.aat/` 与 `test-report/` 外发前自审。N8 ①/③ 残差（old-main）：相对 URL 自由文本、嵌套 `next=`/`redirect=`、嵌套 scheme-less/裸 userinfo、混合编码内层 path、顶层 percent-encoded userinfo、`goto alice:secret@host/...` username 部分；② `<3` 短值不全局替换（完整 URL 敏感参数仍结构遮罩）、④ 旧日志/旧 run 不迁移、⑤ `baseUrl` 运行期透传；不宣称“①/③ 已修/任意 URL 形态/应洗面 0”；详见 `docs/06` N8
 - `run` / `smoke` 执行期证据在 `.aat/runs/<runId>/`；`results.json` 的 `collectError.stderr`/`cases[].error` 写盘前清洗；准备步骤通过 `results.json.setup` 与报告「准备步骤」引用 setup runId
+- **超时与等待（v0.9.18 / #184）**：`steps[].waitUntil`（仅 goto：domcontentloaded/load/networkidle）与 `steps[].timeout`（毫秒；goto/fill/click/select/check/upload/hover/waitForResponse）两栈同语义；`runner.options.{timeout,actionTimeout,navigationTimeout}`（秒，Node-only；`runner.options.timeout` 写 `playwright.config.ts` 顶层）与 `run --timeout <秒>`（仅 Node，覆盖 test 级；CLI > config > 默认）不改 config/生成物。auth-state 的 JWT exp 过期或 24h 内临期会在 run/recon/do 启动前 stderr 打 `auth-state-expired` / `auth-state-expiring` warning（无 JWT/无 exp 静默）。新截图 index 增 `url/title/textLength/visibleElements/blank`，仅空页面 `blank:true` + `warnings:["shot-blank"]`（report md 标「疑似空白」，不阻断 `report --check`）。
 
 ## 第一次：装与自检（你可以自己做）
 
@@ -192,7 +194,7 @@ PYTHONPATH=<本 skill 目录> python3 -m aatpy doctor   # 核心零依赖，默�
 - 1 / 3 / 4 / 5 拿不到就先问，**不许自己猜**，猜出来的期望值会把测试变成摆设
 - 2 / 6 拿不到按最保守处理：只读、只跑冒烟，并在报告里写明"因为没确认环境，本轮只做了只读验证"
 - 第 7 问的答案直接决定 `run` 带不带 `--headed`（Node 与 pytest 两执行器都生效：pytest 命令末尾追加 `--headed`；`--no-ask` 优先于 `runner.options.headed`）；用户没说就默认后台（headless），别自己开窗口；`smoke --headed` 同样透传
-- 问完用一条 scope 决策把它们记下来：`decide --kind scope`，payload 带 `url/env/account/scope/acceptance/canWriteData/headed`
+- 问完用一条 scope 决策把它们记下来：把范围写成 JSON（照项目根 `scope.example.json`：url/env/account/scope/notInScope/acceptance/canWriteData/headed 平铺 + rationale ≥20 字），再执行 `aatpy decide --kind scope --file .aat/scope.json --json`；decide 只认 `--file`，没有 `--payload`
 - 中途换环境、换范围、换账号，**重新问一遍**并补一条 scope 决策
 
 ## 资产目录：跨会话复用（`assets`，v0.9.12 / #146）

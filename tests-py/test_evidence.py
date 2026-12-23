@@ -95,3 +95,90 @@ class ShotWaitTest(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class _ShotPage:
+    def __init__(self, meta):
+        self.meta = meta
+        self.frames = []
+        self.main_frame = None
+
+    def evaluate(self, js):
+        if isinstance(self.meta, Exception):
+            raise self.meta
+        return self.meta
+
+    def screenshot(self, path, full_page=True):
+        Path(path).write_bytes(b"png")
+
+    def wait_for_load_state(self, *a, **k):
+        pass
+
+
+class ShotMetaTest(unittest.TestCase):
+    """v0.9.18 / #184 R2-2：两模板 EVIDENCE_VERSION=2 + 截图 meta + 空白判定。"""
+
+    def test_templates_have_version_two_and_new_fields(self):
+        base = Path(__file__).resolve().parents[1] / "aatpy" / "templates"
+        py = (base / "evidence.py").read_text(encoding="utf-8")
+        ts = (base / "evidence.ts").read_text(encoding="utf-8")
+        for text in (py, ts):
+            self.assertIn("EVIDENCE_VERSION = 2", text)
+            for token in ("url", "title", "textLength", "visibleElements", "blank",
+                          "shot-blank", "warnings"):
+                self.assertIn(token, text)
+        self.assertIn("function redactUrl", ts)
+        self.assertIn("SENSITIVE_PARAMS", ts)
+        self.assertIn("textLength === 0 && visibleElements === 0", ts)
+        self.assertIn("text_length == 0 and visible_elements == 0", py)
+        self.assertEqual(evidence.EVIDENCE_VERSION, 2)
+
+    def test_shot_writes_meta_and_blank_warning(self):
+        import os
+        from unittest.mock import patch
+        with tempfile.TemporaryDirectory() as d:
+            env = {"AAT_SHOTS_DIR": d, "AAT_SHOT_WAIT_MS": "0"}
+            with patch.dict(os.environ, env):
+                evidence.shot(_ShotPage({"url": "https://u:p@host/x?token=T&phone=1",
+                                         "title": "t", "textLength": 0,
+                                         "visibleElements": 0}), "CASE-01", 1, "lbl")
+            row = json.loads((Path(d) / "index.jsonl").read_text(encoding="utf-8").splitlines()[0])
+            self.assertEqual(row["schemaVersion"], 2)
+            self.assertEqual(row["url"], "https://host/x?token=***&phone=1")
+            self.assertEqual(row["title"], "t")
+            self.assertEqual(row["textLength"], 0)
+            self.assertEqual(row["visibleElements"], 0)
+            self.assertIs(row["blank"], True)
+            self.assertEqual(row["warnings"], ["shot-blank"])
+
+    def test_shot_nonblank_has_no_warnings(self):
+        import os
+        from unittest.mock import patch
+        with tempfile.TemporaryDirectory() as d:
+            env = {"AAT_SHOTS_DIR": d, "AAT_SHOT_WAIT_MS": "0"}
+            with patch.dict(os.environ, env):
+                evidence.shot(_ShotPage({"url": "https://host/x", "title": "t",
+                                         "textLength": 12, "visibleElements": 3}),
+                              "CASE-02", 1, "lbl")
+                evidence.shot(_ShotPage({"url": "https://host/x", "title": "t",
+                                         "textLength": 0, "visibleElements": 3}),
+                              "CASE-02", 2, "lbl")
+            rows = [json.loads(l) for l in
+                    (Path(d) / "index.jsonl").read_text(encoding="utf-8").splitlines()]
+            self.assertIs(rows[0]["blank"], False)
+            self.assertNotIn("warnings", rows[0])
+            self.assertIs(rows[1]["blank"], False, "有可见元素不算空白（保守阈值）")
+
+    def test_shot_evaluate_failure_is_not_blank(self):
+        import os
+        from unittest.mock import patch
+        with tempfile.TemporaryDirectory() as d:
+            env = {"AAT_SHOTS_DIR": d, "AAT_SHOT_WAIT_MS": "0"}
+            with patch.dict(os.environ, env):
+                evidence.shot(_ShotPage(RuntimeError("eval failed")), "CASE-03", 1, "lbl")
+            row = json.loads((Path(d) / "index.jsonl").read_text(encoding="utf-8").splitlines()[0])
+            self.assertEqual((row["url"], row["title"]), ("", ""))
+            self.assertIsNone(row["textLength"])
+            self.assertIsNone(row["visibleElements"])
+            self.assertIs(row["blank"], False)
+            self.assertNotIn("warnings", row)

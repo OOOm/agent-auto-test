@@ -86,6 +86,8 @@ session → doctor → ingest → login → recon → plan           → gen+ver
 
 **ARIA 语义适配层（v0.9.17 / #180 R1，opt-in）**：`.aat/config.json` 配了 `browser.aria`（`{"enabled": true, "presets": ["gwt"]}`；缺省/`null`/`enabled:false` = 关；严格校验，非法 → `content.config-bad`）时，`recon` 在页面脚本执行前注入**同一份组合脚本**（preset(s) 文本在前、core 在后，一次 `addInitScript`；Context/Page 级、全帧）——CLI 在既有 open/auth 动作成功后注册并**再 goto 一次**（已有 page 也重载），pytest 无 auth 在 `new_page` 后、`goto` 前 `page.add_init_script`，有 auth 在 `context.add_init_script(sessionStorage)` 后、`new_page`/`goto` 前 `context.add_init_script`（不依赖 auth 与 aria 两个 init script 的执行先后）。核心只给原本没有 role 的可见控件加 `role`（button/listbox/option）与 `data-aat-aria-patched="1"`，不写 `aria-label`、不改文字/class/style/事件/结构；gwt preset 仅 3 条 selector（`.gwt-FilterPopupPanel`→listbox、其 `.gwt-Label`→option、`.gwt-StackPanelItem`→button）。启用时 anchor 才会在 `stability` 之后多 `semanticSource: "native" | "patched"`（按元素 marker 判定；additive）；`anchor.id` / `anchorDigest` / lock 摘要算法不变。`COLLECT_JS` 仍只读主文档（全帧注入 ≠ frame anchors；R4 不做）。关闭时旧 config/facts/生成物/行为逐字节不变。
 
+**v0.9.18 / #184**：`--from-pages` 页面清单按 `utf-8-sig` 读（带 BOM 也可）；解析出 auth 目标后、任何浏览器/CLI 动作前，若 auth-state 里的 JWT exp 已过期/24h 内临期 → stderr `warning:`（`auth-state-expired`/`auth-state-expiring`；无 JWT/无 exp 静默；不阻断、不改 exit code/facts）。
+
 CLI 驱动默认**保持会话打开**（成功与失败都不 close）：已开用 `goto` 复用当前页（保留 `sessionStorage`），未开才 `open`；收尾用 `aatpy do close --session <名>`。需要登录的流程先 `login`（见 [`docs/09-USAGE.md`](09-USAGE.md)），再 `recon --session <名>` 复用已登录会话。
 
 ## 阶段 4 · 设计清单（唯一必须人确认的关）
@@ -116,6 +118,7 @@ CLI 驱动默认**保持会话打开**（成功与失败都不 close）：已开
 - 带 `draft: true` 的用例一律拦（草稿不能冻结）
 - **`anchor.stale`（v0.9.15 / #168，plan 级、`caseId=null`）**：lock 之后 facts 被重采且被引用锚点的 `{id: locator}` 摘要变了 → plan lint 报 `anchor.stale`（消息带锁定/当前摘要短前缀与数量，不回显 locator）；`anchor.unknown` 优先、`lock.hash != plan_hash(plan)` 不判、旧/畸形 lock 跳过、旧 facts 照常现算、未引用锚点变化不报
 - **`plan lock` 绑锚点摘要**：有可解析的被引用锚点时写 `anchorDigest`/`anchorCount`（去重；无锚点或 facts 为空 → 不写、不绑定）；`hash` 仍只算 plan（语义不变）；`plan lock` 不传 lock → 不会被 `anchor.stale` 卡死，可重新 lock 刷新摘要
+- **`steps[].waitUntil` / `steps[].timeout`（v0.9.18 / #184；additive、schemaVersion 1）**：`waitUntil` 只允许 goto 的 `domcontentloaded|load|networkidle`；`timeout` 是 1–600000 的整数毫秒，仅 goto/fill/click/select/check/upload/hover/waitForResponse（press 不支持）。lint 规则 `step.waitUntil` / `step.timeout`；旧 plan（无这两个键）lint 输出不变、plan_hash 不变。
 
 断言/动作/事件/参数的**事实源**是代码与 [`docs/02-CLI-CONTRACT.md`](02-CLI-CONTRACT.md)、[`docs/03-DATA-MODEL.md`](03-DATA-MODEL.md)、[`docs/04-AUDIT-LOG.md`](04-AUDIT-LOG.md)；`python3 tools/check_docs.py`（向内调用 `tools/check_drift.py`）会核对文档与词表/表头/计数/版本是否漂移。
 
@@ -134,6 +137,8 @@ CLI 驱动默认**保持会话打开**（成功与失败都不 close）：已开
 有 `.aat/assets-meta.json` 的会话（import / `session new --from-assets`）里，若当前 `.aat/sources/index.json` 的 sha 与 `meta.sources` 不一致，`gen` 仍 exit 0 照常生成，但 stderr/render 提示 `资产/plan 可能过期…重新导出资产`、JSON additive `warnings:[{code:"sources-stale",paths}]`（**非阻断**；无 assets-meta 不提示；不读源 Excel）。
 
 **改配置后重跑 `gen`**：`gen` 在 `load_config` 后读取并严格校验 `browser.aria`（校验先于构建/写任何生成物）；`run` / `verify` / `doctor` **不读**该字段，只是执行已生成的文件。因此改 `browser.aria` 后要重新 `aatpy gen`；旧 plan / 旧 lock 无需改、无需重新 lock（`semanticSource` 不进 plan_hash / lock / anchorDigest）。关闭 aria 后已生成的 `support/aria.*` 与注入 import 需重跑 `gen` 才会去掉；默认关的旧生成物不变。
+
+**v0.9.18 / #184**：两栈渲染 `steps[].waitUntil`/`steps[].timeout`（Node `/x` + `{ waitUntil: "…", timeout: 15000 }`；pytest `wait_until="…"`/`timeout=15000`；无字段则旧输出逐字节不变）。Node 栈把 `runner.options.{timeout,actionTimeout,navigationTimeout}`（秒）经 `runner_timeout_ms` 校验转毫秒写进 `playwright.config.ts`（顶层 `timeout` / `use.actionTimeout` / `use.navigationTimeout`；缺省不写、非法 `content.config-bad` 不写文件）；pytest 只校验不消费（Node-only）。`verify` 仅对 goto 的 `waitUntil:"networkidle"` / `wait_until="networkidle"` 两种写法豁免 `spec.forbidden`。
 
 `gen` 已生成的用例打 `@pytest.mark.smoke` 的条件是 plan 的 `tags` 里含 `@smoke`。`run --smoke` 传的是 `-m smoke`：**没打标签的用例在冒烟里一条都不会跑**（那时 `run` 会以 `content.run-failed` 退出，不会假装成功）。
 
@@ -157,6 +162,8 @@ CLI 驱动默认**保持会话打开**（成功与失败都不 close）：已开
 2. pytest 退出码不是 0/1（2 中断 / 3 内部错 / 4 用法 / 5 没收集到用例）→ `content.run-failed`（exit 1）；Node 执行器失败/超时 → `env.node-missing` / `env.node-timeout`
 3. 退出码 0/1 但收集到 0 条用例 → 同样 `content.run-failed`，**空跑不算成功**
 
+**v0.9.18 / #184**：`run --timeout <秒>`（Node-only，0<秒≤86400；pytest 栈 `usage.bad-value`）在 `playwright test` 追加 `--timeout=<ms>`，只覆盖 test 级、不改 config/生成物；优先级 CLI > `runner.options.timeout` > 默认。`run` 在启动前对 `browser.authState` 的 JWT 过期/临期打 stderr warning。`triage` 在 `runner.options.tracing="off"` 且有超时类规则命中时输出 additive `traceHint`（含 `run --trace retain-on-failure` 建议）；`error.detail`（含 Call log）参与分类。
+
 跑完后，若存在 `.aat/login/state.json` 或被 plan 引用到锚点的 `.aat/facts/*.json`（带 `runId`），`results.json` 会写可选 `setup` 字段；它是**最近准备步骤引用**：`setup.login` 取项目最近一次成功 `login`（含 `--save-only`）的 `state.json`，不校验本轮 `browser.authState`，也不代表本轮实际使用了这些登录态/事实卡。`report` 据此在「结果」之后、「失败归因」之前输出「准备步骤（setup）」一节（列出 login/recon 的 runId 与 browserSessionId），有 setup 时附说明。
 
 ## 阶段 7 · 归因（第二次人可介入的机会）
@@ -177,6 +184,8 @@ CLI 驱动默认**保持会话打开**（成功与失败都不 close）：已开
 | `B` | 断言不通过 / 接口业务错误（可能是产品缺陷） | `expect(...)` 不通过、业务错误码、`data=null` | 手工复现；同样失败就保留红并提缺陷 |
 | `C` | 网络/限流/超时（环境问题） | `net::ERR_*`、`429/502/503`、`Timeout ... exceeded` | 排查环境后重跑 |
 | `未定性` | 人还没点头 | 没有决策或决策不合法 | 补 `decide`，闸门会拦 |
+
+**v0.9.18 / #184**：规则新增 `test-timeout`（A .4）、`test-timeout-env`（C .3）、`locator-timeout`（A .8），`timeout-no-network` 的 why 去掉「证据里没有请求记录」；`cases[].error.detail`/`callLog`（仅 `Call log:` 出现时 additive）参与详情分类；`runner.options.tracing` 为 `off` 且命中超时类规则时 triage 顶层输出 `traceHint`。
 
 规则只给候选与置信度，最终定性由人 `decide`。`decide --kind triage` 必须带 `evidence[]`（项目内相对路径且文件真实存在），否则 `usage.evidence-required`。
 
@@ -237,4 +246,4 @@ CLI 驱动默认**保持会话打开**（成功与失败都不 close）：已开
 我不想动的东西：[例如"不装依赖""不改 .aat/config.json 的账号"]
 ```
 
-> 最后核对：v0.9.17 · 2026-12-17 · 对应 aatpy 22 命令 / 990 测试
+> 最后核对：v0.9.18 · 2026-12-23 · 对应 aatpy 22 命令 / 1085 测试

@@ -1088,3 +1088,24 @@ class ShotTimingTest(unittest.TestCase):
             self.assertIn("<figcaption>断言后 · 断言后：全部断言通过</figcaption>", share)
             self.assertEqual(share.count('src="data:image/png;base64,'), 4, "101 图也内嵌（4 张图各一次）")
             self.assertNotIn("evidence/shots/", share)
+
+
+class BlankShotReportTest(unittest.TestCase):
+    """v0.9.18 / #184 R2-2：blank 截图行尾后缀；report --check 判定不变。"""
+
+    def test_blank_shot_line_suffix(self):
+        run = copy.deepcopy(RUN)
+        run["cases"][0]["shotIndex"][0].update({"blank": True, "textLength": 0,
+                                                "visibleElements": 0})
+        md = render_markdown(run, triage(), PLAN)
+        self.assertIn("疑似空白（可能未渲染/登录态过期）", md)
+        base_md = render_markdown(RUN, triage(), PLAN)
+        self.assertNotIn("疑似空白", base_md)
+        self.assertEqual(check(run, triage(), PLAN, md),
+                         check(RUN, triage(), PLAN, base_md),
+                         "blank 不改变 report --check 的判定集合")
+
+    def test_blank_false_has_no_suffix(self):
+        run = copy.deepcopy(RUN)
+        run["cases"][0]["shotIndex"][0].update({"blank": False})
+        self.assertNotIn("疑似空白", render_markdown(run, triage(), PLAN))

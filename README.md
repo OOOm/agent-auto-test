@@ -7,8 +7,8 @@
 命令负责：登录与会话 · 探查 · 渲染用例 · 执行 · 归因初判 · 出报告 · 记日志
 ```
 
-- 当前版本 **v0.9.17**（`python3 -m aatpy version`；**已发布**，含 v0.9.16 全部内容），变更见 [`CHANGELOG.md`](CHANGELOG.md)
-- 唯一实现是 **`aatpy/`**（Python 3.10+）；22 个命令全部已实现，990 项 unittest 全绿，27 个测试文件
+- 当前版本 **v0.9.18**（`python3 -m aatpy version`；**候选·未发布**，含 v0.9.17 全部内容），变更见 [`CHANGELOG.md`](CHANGELOG.md)
+- 唯一实现是 **`aatpy/`**（Python 3.10+）；22 个命令全部已实现，1085 项 unittest 全绿，28 个测试文件
 - 第一次用看 [`docs/09-USAGE.md`](docs/09-USAGE.md)；要改工具看 [`docs/08-IMPLEMENTATION.md`](docs/08-IMPLEMENTATION.md)
 
 ## 是什么
@@ -76,12 +76,12 @@ python3 -m aatpy pipeline --check    # gen → verify → run → [triage] → r
 自检：
 
 ```bash
-python3 tools/check.py           # 语法编译 + 全部 unittest（990 项）
+python3 tools/check.py           # 语法编译 + 全部 unittest（1085 项）
 python3 tools/check_docs.py      # 文档编号/链接/过时说法 + 漂移检查（命令/参数/词表/事件/SKILL/版本）
 python3 tools/check_drift.py     # 只跑漂移检查（代码 vs 契约文档/README/SKILL）
 python3 tools/check_install.py   # 离线包自检（无 dist/ 时跳过）
 python3 tools/check_labels.py    # 标签自检（gh 未登录时跳过）
-python3 -m aatpy version         # 0.9.17 / 22 个命令
+python3 -m aatpy version         # 0.9.18 / 22 个命令
 ```
 
 ## 0.9.13 实测三坑修复（v0.9.14 / #163）
@@ -111,9 +111,25 @@ Mission ATO-2026-018。三处已确认缺口：成功用例最后一张截图固
 - **D · 文档/计数/资产**：docs/01、02、03、06、09、13 + README + CHANGELOG + 内嵌 SKILL_MD 写清 99/100/101 截图时机、`minRows` 数据行口径与边界、draft 自动补与 `plan fill` 边界；版本 0.9.16（已并入 v0.9.17 发布）；docs/assets 由 `render_arch.py` 重生成。
 - **不做 / residual**：不判定 CASE-03 / CASE-13 当时最终态（0.9.13 run 无断言后截图，不追溯、不重跑真实环境）；旧 run / 旧生成物不迁移、不补 101；`report --check` 不要求 101；`minRows` 不是空态检测器；`plan fill` 不改；0.9.16 当时为候选，已并入 v0.9.17 发布；`rowCount` 不改。
 
+## v0.9.18 / #184 · VEHCLAIM-8591 实测反馈（候选·未发布）
+
+Mission ATO-2026-020（issue #184；**0.9.18 是候选，未发布**，无 tag/Release/离线包/PR）。老反馈里的三个痛点——证据可信度、超时/诊断失明、`do` 定位不好用——本轮做 **R1 五项 P0 + R2 四项 + R3-a/b**；**R3-c/d、P2、#180 R2–R5、#141 不做**。命令 22 / flags 83→**87** / 断言 11 / 动作 9 / 事件 6 不变，无新依赖/错误码；测试 990 → **1085**（**28** 个测试文件）。
+
+- **R1-1 AUTH_TS 接回 evidence**：`support/auth.ts` 顶部改 `import { test as base, expect, shot } from './evidence'`（删 `@playwright/test` 的 test 导入与单独 shot 导入）→ Node 的 evidence auto fixture 在祖先链上生效；`aria.ts` 的 `./auth` 链自动继承；无 authState 生成物逐字节不变。
+- **R1-2 超时/等待可配**：`steps[].waitUntil`（仅 goto：`domcontentloaded|load|networkidle`）与 `steps[].timeout`（毫秒，1–600000，8 个动作）两栈同语义渲染；`runner.options.{timeout,actionTimeout,navigationTimeout}`（**秒**、Node-only、转毫秒写 `playwright.config.ts`；缺省不写、非法 `content.config-bad`）；`run --timeout <秒>`（**Node-only**，只覆盖 test 级，`playwright test --timeout=<ms>`；pytest 栈 `usage.bad-value`）；`--help` 自动追加 `参数：<allowed_flags>` 行。
+- **R1-3 error 多行 + triage**：`_error_doc` 在 `Call log:` 出现时 additive `detail`（≤2000）/`callLog`（≤30 行/≤1500 字）；新规则 `test-timeout`(A .4) / `test-timeout-env`(C .3) / `locator-timeout`(A .8)；`timeout-no-network` 的 why 去掉「没有请求记录」；triage 用 `detail` 分类、`errorSignature` 不变。
+- **R1-4 auth-state 过期预警**：新 `aatpy/core/auth_expiry.py`（JWT exp 解析、最早到期、24h 阈值）；`login` 的 state.json additive `expiresAt`（不写 token）；`run`/`recon`/`do` 在启动前对过期/临期打 stderr `warning:`（无 exp/坏数据静默；不改 exit code）。
+- **R1-5 BOM**：`--from-pages` 页面清单 + `plan.load_plan`/`load_plan_lock`/`config.load_config`/`verify` 读 plan 改 `utf-8-sig`。
+- **R2-1 dialog**：无弹窗 → `ok:true, handled:0, dismissed:false, accepted:false`（exit 0，不再 `env.do-failed`）；`do dialog dismiss|accept --all` 循环排空（上限 20 / `truncated`）；被挡错误的 `dialogType`/`dialogMessage` 进 audit/explore；`ACTION_FIELDS` 增 `handled`/`dialogType`/`dialogMessage`。
+- **R2-2 截图 url/title + 空白识别**：`EVIDENCE_VERSION` 1→2；shot index additive `url`(脱敏)/`title`/`textLength`/`visibleElements`/`blank`/`warnings:["shot-blank"]`（严格 `textLength==0 && visibleElements==0`；evaluate 失败不标）；`shotIndex` 透传 + scrub；report md 空行后缀，不改 `report --check`。
+- **R2-3 SKILL / `--help` 对齐**：SKILL_MD 改 `decide --kind scope --file .aat/scope.json --json`（平铺字段 + rationale≥20 字 + `scope.example.json`）、新 flag/超时/过期/空白说明；`check_drift` 新 token（flags 87）。
+- **R2-4 triage traceHint**：`tracing=="off"` 且超时类规则命中 → additive 顶层 `traceHint{code:"trace-off",cases,message}`；render 打印 `提示：…`；其它情况无该键。
+- **R3-a/b `do`**：`do click/fill --selector/--nth`（1-based；selector 与文字/标签互斥；其它动作拒）；`do snapshot` 每节点 7 个新字段（href 脱敏）；`do fill` 回读 `actual`/`valueMatched`（只 stdout data，不落 audit/explore）。
+- **不做 / residual / follow-up**：R3-c（plan 变量/custom step/凭据 warning）与 R3-d（遮挡快速诊断）留 follow-up（FOLLOWUP-184-A/B）；P2 全不做。test 级超时仅 Node（pytest 用 step 级）；`--timeout` 与子进程 `env.node-timeout` 是两个旋钮；`blank` 判定保守；JWT 仅覆盖三类存储里的标准 JWT；`detail`/`callLog` 已 scrub；dialog 文案只在被挡错误里可得；`fill actual` 只进 stdout（调用方存整个 stdout 需知）；`networkidle` 只对 goto 两种写法豁免。0.9.18 仅候选，发布另批。
+
 ## 语义适配层（v0.9.17 / #180 R1）
 
-Mission ATO-2026-019（issue #180 **只做 R1**；R2–R5 / #141 不做）。老系统页面里「看起来能点但没有 role」的 div/span 按钮、下拉项进不了锚点：默认关闭的 `browser.aria` 让页面脚本执行前补上 `role`，`getByRole` 才能定位。**默认不开启时旧 config / facts / 生成物 / 行为逐字节不变；命令 22 / flags 83 / 断言 11 / 动作 9 / 事件 6 不变；无新错误码/依赖；测试 943 → 990（27 个测试文件）；0.9.17 已发布。**
+Mission ATO-2026-019（issue #180 **只做 R1**；R2–R5 / #141 不做）。老系统页面里「看起来能点但没有 role」的 div/span 按钮、下拉项进不了锚点：默认关闭的 `browser.aria` 让页面脚本执行前补上 `role`，`getByRole` 才能定位。**默认不开启时旧 config / facts / 生成物 / 行为逐字节不变；命令 22 / flags 83 / 断言 11 / 动作 9 / 事件 6 不变；无新错误码/依赖；测试 943 → 990 项（当时 27 个文件）；0.9.17 已发布。**
 
 - **配置（opt-in，无新 CLI flag）**：`.aat/config.json` 的 `browser.aria` 精确形状 `{"enabled": true, "presets": ["gwt"]}`；缺省 / `null` / `enabled:false` = 关；`enabled` 只接受 JSON bool；`presets` 当前只支持 `"gwt"`（数组、按首次出现去重；`enabled:true, presets:[]` = 只核心规则）。只要 `browser.aria` 是对象就做结构校验，类型错 / 未知 preset / 未知键 → 既有 `content.config-bad`（exit 1，字段路径，不回显 config）；不写进 `DEFAULTS`；`run`/`verify`/`doctor` 不读，改配置要重跑 `gen`。
 - **补丁（自写最小 core + gwt preset）**：`aatpy/templates/aria/core.js` 只给原本没有 role 的可见控件加 `role`（button/listbox/option）与 `data-aat-aria-patched="1"`——**不写 aria-label**、不改文字/class/style/事件/结构，名字一律取现有可访问名（空名不转正）；带共享守卫（已有 role/原生元素/含子交互/aria-hidden/不可见/表格 cursor-only 等跳过）与 MutationObserver childList 重扫；**核心零站点类名**。`presets/gwt.js` 仅 3 条 selector：`.gwt-FilterPopupPanel`→`listbox`、`.gwt-FilterPopupPanel .gwt-Label`→`option`、`.gwt-StackPanelItem`→`button`（参考实现无上游 LICENSE：只借鉴思想、clean-room 自写，来源/许可边界见 docs/14）。
@@ -197,7 +213,7 @@ agent-auto-test/
 │   │                         anchors/clidriver/browser_session/setup_refs/triage…
 │   ├── ingest/               xlsx/docx 零依赖解析（zip + XML）
 │   └── templates/            evidence.py / evidence.ts（拷进项目的证据层模板）；aria/core.js + aria/presets/gwt.js
-├── tests-py/                 27 个测试文件、990 项 unittest（离线可跑，不需要浏览器）
+├── tests-py/                 28 个测试文件、1085 项 unittest（离线可跑，不需要浏览器）
 ├── docs/                     00–12 文档（本文末有地图）
 ├── scaffold/                 可跑的测试工程样例（demo 站点）
 ├── tools/                    check.py · check_docs.py · check_drift.py · check_labels.py · build_doc.py …
@@ -216,7 +232,7 @@ agent-auto-test/
 - **auth-state 校验与错误**：文件缺失 → `env.auth-state-missing`（exit 3，消息/fix 同旧）；存在但非普通文件/不可读/空或非 UTF-8/非法 JSON/顶层非对象/schema 非法/无可注入 → `env.auth-state-bad`（exit 3，只报路径 + 固定安全原因、不写任何 facts（JSON/PNG））；`--auth-state` 无值/空/纯空白 → `usage.bad-value`（exit 2）；`browser.authState` 非字符串 → `content.config-bad`（exit 1）。CLI 驱动下坏文件/坏 flag/坏 config 是显式行为变化：坏文件此前未定义——可能落 `internal.unexpected`、裸崩、目录被误判为 `env.auth-state-missing`，或走到 CLI 注入失败；现统一为 `env.auth-state-bad`（缺失仍保持 `env.auth-state-missing`）；`--auth-state` 无值/空 → `usage.bad-value`；`browser.authState` 非字符串 → `content.config-bad`。有效/缺失/注入失败摘要/keep-open/动作顺序不变。
 - **`recon --auth-state` 注入失败摘要**：CLI 的 `addCookies`/`addInitScript` 步骤只给摘要、`open`/`goto` 只留清洗后的 URL/错误、超时只报子命令名；pytest 的 `new_context(storage_state)` 失败给 `env.auth-state-bad` 固定安全摘要（`原文已隐去`）、`add_init_script(sessionStorage)` 失败给 `env.browser-launch` 固定安全摘要，`launch`/`new_page`/`goto`/`collect`/`shot` 用 auth-state 值 + URL 凭据清洗；排障看步骤名、错误码与 `doctor`。**非注入步骤**（`launch`/`new_page`/`goto`/`collect`/`shot`/`close`）的清洗后文本不剥离脚本结构，可能保留静态 JS 关键字（如 `const stores`/`location.origin`）或 URL 形态值的裸路径片段（无已知 auth-state 值/完整 URL 凭据；见 [`docs/06-ROADMAP.md`](docs/06-ROADMAP.md) N9）；注入步骤失败只给固定安全摘要，校验错误只含 `target` + 固定 reason。
 - **配置写坏会让所有命令停下**：`.aat/config.json` 不是合法 JSON（或 `browser.cliSession` 不是非空字符串）时，任何命令（含 `version` / `log`）都报 `content.config-bad`（exit 1）——配置在读日志之前加载，所以连日志都没有。修好 JSON 或删掉它用默认值（`--no-log` 能绕过，但不建议）。
-- **`--help` 只打印命令的 name/summary/usage**，不列参数表；参数以 [`docs/02-CLI-CONTRACT.md`](docs/02-CLI-CONTRACT.md) 为准。
+- **`--help` 打印命令的 name/summary/usage，并自动追加 `参数：` 行（该命令 `allowed_flags` 全量）**；参数说明以 [`docs/02-CLI-CONTRACT.md`](docs/02-CLI-CONTRACT.md) 为准。
 - **离线 Python 栈（可选；T14 未真机）**：离线包随带 13 个 win_amd64 wheels（`wheels/`）与可选 `install-python.cmd`；默认 Node 栈不需要。推荐先 `install.cmd` 再 `install-python.cmd`（反向也支持）；`install-python.cmd` 离线执行 `pip install --no-index --find-links wheels -r requirements-pytest.txt`、用临时 pytest 项目跑 `doctor --json`、整文件重写 `aatpy-mode.cmd`（保留 `AATPY_NODE`）并刷新 skill 注册；`.venv` 优先、不可用时回退 `.deps`；pip 失败 exit 1 / doctor 失败 exit 3 均不改 mode/注册；`install-python.cmd`/`wheels/` 永不进 skill。**Windows 真机两序、Python doctor 7 探针、pytest/Chrome/greenlet/Device Guard/IT 白名单/包体积/版本匹配尚未在本机验证（T14 手工项，不宣称 Windows 已验证）。**
 - **只覆盖 Web UI**：接口测试、App、性能压测不在范围内；不支持 `.xls`/`.doc`（97-2003 二进制），请另存为 `.xlsx`/`.docx`。
 - **Windows 上未做完整实测**：离线包按 Windows 打的，第一次跑遇到环境问题请把 `doctor` 原文和窗口截图发回来；普通终端请保持 `PYTHONUTF8=1`（`aatpy.cmd` 已内置）。
@@ -257,4 +273,4 @@ agent-auto-test/
 | [`CHANGELOG.md`](CHANGELOG.md) | 版本变更（历史与新栈相关的记录都在这里） |
 | [`DELIVERY-PROFILE.md`](DELIVERY-PROFILE.md) | 交付/CI 事实与规则 |
 
-> 最后核对：v0.9.17 · 2026-12-17 · 对应 aatpy 22 命令 / 990 测试
+> 最后核对：v0.9.18 · 2026-12-23 · 对应 aatpy 22 命令 / 1085 测试
