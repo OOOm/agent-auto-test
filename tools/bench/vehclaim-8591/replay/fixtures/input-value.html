@@ -1,0 +1,29 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>OCR 识别值只在 input.value</title>
+  <style>
+    body { font-family: -apple-system, "PingFang SC", sans-serif; margin: 24px; }
+    input { width: 240px; padding: 6px 8px; font-size: 16px; }
+  </style>
+</head>
+<body>
+  <h1>OCR 识别值只在 &lt;input&gt;.value（VEHCLAIM-8591 R2-P0-3）</h1>
+  <p>页面正文故意不含识别出来的号码；号码由脚本写入输入框的 value。</p>
+
+  <label for="plate">号牌号码</label>
+  <input id="plate" data-testid="plate" type="text" autocomplete="off">
+
+  <p data-testid="status">识别完成：已回填到输入框</p>
+  <p data-testid="hint">输入框里的值不会出现在 body 的 innerText 里</p>
+
+  <script>
+    (function () {
+      // 用 unicode 转义写死，确保页面正文/HTML 文本里也没有字面量。
+      document.getElementById('plate').value = '\u4eacAA5599';
+    })();
+  </script>
+</body>
+</html>
