@@ -4754,7 +4754,9 @@ class DoSelectorNthTest(FakeCliBase):
         data = json.loads(out)
         self.assertEqual((data["selector"], data["nth"]), (".x", 2))
         js = self.state()["clicks"][-1]
-        self.assertIn(".nth(nth - 1)", js)
+        from aatpy.core.targets import Target, render_do, with_nth
+        self.assertIn(render_do(with_nth(Target(kind="css", value=".x"), 2), var="sel"), js)
+        self.assertIn(".nth(1)", js)
         self.assertIn("const nth = 2", js)
 
     def test_click_text_nth_uses_exact_only(self):
@@ -4764,7 +4766,10 @@ class DoSelectorNthTest(FakeCliBase):
         js = self.state()["clicks"][-1]
         self.assertIn("getByText(want, { exact: true })", js)
         self.assertIn("const nth = 2", js)
-        self.assertIn(".nth(nth - 1)", js)
+        from aatpy.core.targets import Target, render_do, with_nth
+        self.assertIn(render_do(with_nth(Target(kind="text", value="查询", exact=True), 2),
+                                var="want"), js)
+        self.assertIn("getByText(want, { exact: true }).nth(1)", js)
         self.assertNotIn("getByText(want) ", js, "不回退 substring")
         self.assertEqual(json.loads(out)["nth"], 2)
 
@@ -4792,7 +4797,10 @@ class DoSelectorNthTest(FakeCliBase):
         js = self.state()["fills"][-1]
         self.assertIn("getByPlaceholder(label)", js)
         self.assertIn("const nth = 2", js)
-        self.assertIn("nth(pick.i)", js)
+        from aatpy.core.targets import Target, render_do, with_nth
+        self.assertIn(render_do(with_nth(Target(kind="placeholder", value="请输入"), 2),
+                                var="label"), js)
+        self.assertIn("getByPlaceholder(label).nth(1)", js)
 
     def test_selector_and_text_are_mutually_exclusive(self):
         self.patch_state(open=True, url=HOME_URL)

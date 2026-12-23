@@ -22,6 +22,7 @@ from aatpy.core.clidriver import CliDriver
 from aatpy.core.config import load_config
 from aatpy.core.errors import EXIT, AatError, env, usage
 from aatpy.core.redact import redact_record, redact_url, scrub_exception, scrub_text, url_secrets
+from aatpy.core.targets import Target, render_do, with_nth
 
 ACTIONS = ("goto", "attach", "click", "fill", "press", "shot", "snapshot", "dialog", "close")
 ACTION_FIX = ("aatpy do goto <url> | attach [--url <url>] | click <文字> | fill <标签> <值> | "
@@ -52,9 +53,14 @@ def _aria_ok_js() -> str:
 def _click_js(text: str, timeout_ms: int | None = None) -> str:
     """do click 的 run-code JS（v0.9.10）：精确+可见优先 → 精确 → 可见 → 任一；找不到 → 带候选报错。
 
-    旧写法 `page.getByText(text).first().click()` 会点到隐藏菜单项（「诉讼查询」）并空耗 30 s。
+    旧写法只取文字的第一个匹配再 click，会点到隐藏菜单项（「诉讼查询」）并空耗 30 s。
     """
     call = ".click(" + (f"{{ timeout: {timeout_ms} }}" if timeout_ms else "") + ");"
+    exact_visible = render_do(Target(kind="text", value=text, exact=True),
+                              var="want", visible=True)
+    exact = render_do(Target(kind="text", value=text, exact=True), var="want")
+    any_visible = render_do(Target(kind="text", value=text), var="want", visible=True)
+    any_loc = render_do(Target(kind="text", value=text), var="want")
     return (
         "async page => {"
         f" const want = {json.dumps(text, ensure_ascii=False)};"
@@ -63,12 +69,13 @@ def _click_js(text: str, timeout_ms: int | None = None) -> str:
         " const pick = async (loc) => { const n = await loc.count(); if (!n) return null;"
         "   const info = await loc.evaluateAll(els => els.map(e => ({text: (e.innerText || '').trim().replace(/\\s+/g, ' ').slice(0, 40), visible: !!(e.offsetWidth || e.offsetHeight || e.getClientRects().length)})));"
         "   return {loc, n, info}; };"
-        " let hit = await pick(page.getByText(want, { exact: true }).filter({ visible: true }));"
-        " if (!hit) hit = await pick(page.getByText(want, { exact: true }));"
-        " if (!hit) hit = await pick(page.getByText(want).filter({ visible: true }));"
-        " if (!hit) hit = await pick(page.getByText(want));"
+        " let hit = await pick(" + exact_visible + ");"
+        " if (!hit) hit = await pick(" + exact + ");"
+        " if (!hit) hit = await pick(" + any_visible + ");"
+        " if (!hit) hit = await pick(" + any_loc + ");"
         " if (!hit) {"
-        "   const near = await page.getByText(want).evaluateAll(els => els.slice(0, 8).map(e => ({text: (e.innerText || '').trim().replace(/\\s+/g, ' ').slice(0, 40), visible: !!(e.offsetWidth || e.offsetHeight || e.getClientRects().length)})));"
+        "   const near = await " + any_loc +
+        ".evaluateAll(els => els.slice(0, 8).map(e => ({text: (e.innerText || '').trim().replace(/\\s+/g, ' ').slice(0, 40), visible: !!(e.offsetWidth || e.offsetHeight || e.getClientRects().length)})));"
         "   throw new Error('没找到可点的元素：' + JSON.stringify({text: want, candidates: near}));"
         " }"
         " await hit.loc.first()" + call +
@@ -80,12 +87,13 @@ def _click_js(text: str, timeout_ms: int | None = None) -> str:
 def _fill_js(label: str, value: str, timeout_ms: int | None = None) -> str:
     """do fill 的 run-code JS（v0.9.10）：placeholder 多命中给候选、readonly 给明确提示。"""
     call = (".fill(val" + (f", {{ timeout: {timeout_ms} }}" if timeout_ms else "") + ")")
+    loc_expr = render_do(Target(kind="placeholder", value=label), var="label")
     return (
         "async page => {"
         # 值放最前面：CLI 回显的 JS 会被截断到 500 字，值在开头才能被 scrub 成 ***（R2 回归）
         f" const val = {json.dumps(value, ensure_ascii=False)};"
         f" const label = {json.dumps(label, ensure_ascii=False)};"
-        " const loc = page.getByPlaceholder(label);"
+        " const loc = " + loc_expr + ";"
         " const n = await loc.count();"
         " if (!n) throw new Error('找不到 placeholder 为 ' + JSON.stringify(label) + ' 的输入框（do fill 只按 placeholder 找）');"
         " const info = await loc.evaluateAll(els => els.map((e, i) => ({i, visible: !!(e.offsetWidth || e.offsetHeight || e.getClientRects().length), readOnly: !!(e.readOnly || e.getAttribute('readonly')), tag: e.tagName.toLowerCase(), type: e.type || ''})));"
@@ -103,32 +111,38 @@ def _fill_js(label: str, value: str, timeout_ms: int | None = None) -> str:
 def _click_selector_js(selector: str, nth: int | None, timeout_ms: int | None = None) -> str:
     """do click --selector <css>：不再做 getByText 启发式/可见优先（需要可加 :visible）。"""
     call = ".click(" + (f"{{ timeout: {timeout_ms} }}" if timeout_ms else "") + ");"
+    base = Target(kind="css", value=selector)
+    loc_expr = render_do(base, var="sel")
+    action = render_do(with_nth(base, nth), var="sel") if nth else loc_expr + ".first()"
     return (
         "async page => {"
         f" const sel = {json.dumps(selector, ensure_ascii=False)};"
         f" const nth = {nth or 0};"
-        " const loc = page.locator(sel);"
+        " const loc = " + loc_expr + ";"
         " const total = await loc.count();"
         " if (!total) throw new Error('没找到匹配选择器的元素：' + JSON.stringify({selector: sel, nth: nth || null, total: 0}));"
         " if (nth && nth > total) throw new Error('匹配选择器的元素只有 ' + total + ' 个，--nth ' + nth + ' 超出范围：' + JSON.stringify({selector: sel, nth: nth, total: total}) + '；换更具体的 --selector 或先 do snapshot');"
-        " await (nth ? loc.nth(nth - 1) : loc.first())" + call +
+        " await " + action + call +
         " return {clicked: total};"
         "}"
     )
 
 
 def _click_nth_js(text: str, nth: int, timeout_ms: int | None = None) -> str:
-    """do click <文字> --nth <n>：只走 getByText(exact) 族，不回退 substring。"""
+    """do click <文字> --nth <n>：只走文字精确匹配族，不回退 substring。"""
     call = ".click(" + (f"{{ timeout: {timeout_ms} }}" if timeout_ms else "") + ");"
+    base = Target(kind="text", value=text, exact=True)
+    loc_expr = render_do(base, var="want")
+    action = render_do(with_nth(base, nth), var="want")
     return (
         "async page => {"
         f" const want = {json.dumps(text, ensure_ascii=False)};"
         f" const nth = {nth};"
-        " const loc = page.getByText(want, { exact: true });"
+        " const loc = " + loc_expr + ";"
         " const total = await loc.count();"
         " if (!total) throw new Error('没找到匹配选择器的元素：' + JSON.stringify({text: want, nth: nth, total: 0}) + '；换 --selector <css> 或先 do snapshot 看页面');"
         " if (nth > total) throw new Error('匹配选择器的元素只有 ' + total + ' 个，--nth ' + nth + ' 超出范围：' + JSON.stringify({text: want, nth: nth, total: total}) + '；换 --selector <css> 或先 do snapshot 看页面');"
-        " await loc.nth(nth - 1)" + call +
+        " await " + action + call +
         " return {clicked: total};"
         "}"
     )
@@ -136,19 +150,22 @@ def _click_nth_js(text: str, nth: int, timeout_ms: int | None = None) -> str:
 
 def _fill_selector_js(selector: str, value: str, nth: int | None,
                       timeout_ms: int | None = None) -> str:
-    """do fill --selector <css> <值>：positional 只剩值；locator(css).first()/nth(n-1)。"""
+    """do fill --selector <css> <值>：positional 只剩值；CSS 定位取 first() 或 1-based nth。"""
     call = ".fill(val" + (f", {{ timeout: {timeout_ms} }}" if timeout_ms else "") + ")"
+    base = Target(kind="css", value=selector)
+    loc_expr = render_do(base, var="sel")
+    action = render_do(with_nth(base, nth), var="sel") if nth else loc_expr + ".first()"
     return (
         "async page => {"
         # 值放最前面：CLI 回显的 JS 会被截断到 500 字，值在开头才能被 scrub 成 ***
         f" const val = {json.dumps(value, ensure_ascii=False)};"
         f" const sel = {json.dumps(selector, ensure_ascii=False)};"
         f" const nth = {nth or 0};"
-        " const loc = page.locator(sel);"
+        " const loc = " + loc_expr + ";"
         " const total = await loc.count();"
         " if (!total) throw new Error('没找到匹配选择器的元素：' + JSON.stringify({selector: sel, nth: nth || null, total: 0}));"
         " if (nth && nth > total) throw new Error('匹配选择器的元素只有 ' + total + ' 个，--nth ' + nth + ' 超出范围：' + JSON.stringify({selector: sel, nth: nth, total: total}) + '；换更具体的 --selector 或先 do snapshot');"
-        " const pick = nth ? loc.nth(nth - 1) : loc.first();"
+        " const pick = " + action + ";"
         " await pick" + call + ";"
         " return {filled: nth ? nth - 1 : 0, actual: await pick.inputValue()};"
         "}"
@@ -156,14 +173,17 @@ def _fill_selector_js(selector: str, value: str, nth: int | None,
 
 
 def _fill_nth_js(label: str, value: str, nth: int, timeout_ms: int | None = None) -> str:
-    """do fill <标签> <值> --nth <n>：getByPlaceholder(label).nth(n-1)，仍校验可见/readonly。"""
+    """do fill <标签> <值> --nth <n>：placeholder 定位 + 1-based nth，仍校验可见/readonly。"""
     call = ".fill(val" + (f", {{ timeout: {timeout_ms} }}" if timeout_ms else "") + ")"
+    base = Target(kind="placeholder", value=label)
+    loc_expr = render_do(base, var="label")
+    action = render_do(with_nth(base, nth), var="label")
     return (
         "async page => {"
         f" const val = {json.dumps(value, ensure_ascii=False)};"
         f" const label = {json.dumps(label, ensure_ascii=False)};"
         f" const nth = {nth};"
-        " const loc = page.getByPlaceholder(label);"
+        " const loc = " + loc_expr + ";"
         " const n = await loc.count();"
         " if (!n) throw new Error('找不到 placeholder 为 ' + JSON.stringify(label) + ' 的输入框（do fill 只按 placeholder 找）');"
         " if (nth > n) throw new Error('匹配选择器的元素只有 ' + n + ' 个，--nth ' + nth + ' 超出范围：' + JSON.stringify({placeholder: label, nth: nth, total: n}) + '；换 --selector <css> 或先 do snapshot 看页面');"
@@ -171,8 +191,8 @@ def _fill_nth_js(label: str, value: str, nth: int, timeout_ms: int | None = None
         " const pick = info[nth - 1];"
         " if (!pick.visible) throw new Error('placeholder 为 ' + JSON.stringify(label) + ' 的输入框都不可见：' + JSON.stringify(info));"
         " if (pick.readOnly) throw new Error('placeholder 为 ' + JSON.stringify(label) + ' 的输入框是 readonly → 用 do click 点它再选选项，或换一个可输入的控件');"
-        " await loc.nth(pick.i)" + call + ";"
-        " return {filled: pick.i, actual: await loc.nth(pick.i).inputValue()};"
+        " await " + action + call + ";"
+        " return {filled: pick.i, actual: await " + action + ".inputValue()};"
         "}"
     )
 
