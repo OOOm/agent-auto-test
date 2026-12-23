@@ -2,8 +2,9 @@
 import unittest
 
 from aatpy.core import gen, gen_node
-from aatpy.core.targets import (Target, render_do_selector, render_node, render_python,
-                                target_from_anchor, target_from_locator, with_nth)
+from aatpy.core.targets import (Target, render_do, render_do_selector, render_node,
+                                render_python, target_from_anchor, target_from_locator,
+                                with_nth)
 
 LOCATOR_FORMS = [
     ("getByRole('button', { name: '查询', exact: true })",
@@ -205,6 +206,90 @@ class NthTargetTest(unittest.TestCase):
                 t = with_nth(target_from_locator(locator), 2)
                 self.assertEqual(render_do_selector(t),
                                  render_node(t)[len("page."):])
+
+
+class DoTargetRenderTest(unittest.TestCase):
+    """C 切：do 的 JS locator 与 plan 的表达式来自同一个 Target renderer。"""
+
+    def test_render_do_matches_render_node_for_same_target(self):
+        targets = [
+            Target(kind="text", value="查询", exact=True),
+            Target(kind="text", value="查询"),
+            Target(kind="placeholder", value="请输入"),
+            Target(kind="css", value="#submit"),
+            target_from_locator('getByRole("button", { name: "查询" })'),
+            with_nth(Target(kind="text", value="查询", exact=True), 3),
+            with_nth(Target(kind="placeholder", value="请输入"), 2),
+            with_nth(Target(kind="css", value="#submit"), 2),
+        ]
+        for t in targets:
+            with self.subTest(t=t):
+                self.assertEqual(render_do(t), render_node(t))
+
+    def test_render_do_var_exact_substring_visible_and_nth(self):
+        self.assertEqual(
+            render_do(Target(kind="text", value="查询", exact=True),
+                      var="want", visible=True),
+            "page.getByText(want, { exact: true }).filter({ visible: true })")
+        self.assertEqual(
+            render_do(Target(kind="text", value="查询"), var="want", visible=True),
+            "page.getByText(want).filter({ visible: true })")
+        self.assertEqual(render_do(Target(kind="text", value="查询"), var="want"),
+                         "page.getByText(want)")
+        self.assertEqual(render_do(Target(kind="placeholder", value="请输入"), var="label"),
+                         "page.getByPlaceholder(label)")
+        self.assertEqual(render_do(Target(kind="css", value="#a"), var="sel"),
+                         "page.locator(sel)")
+        self.assertEqual(
+            render_do(with_nth(Target(kind="text", value="查询", exact=True), 2),
+                      var="want"),
+            "page.getByText(want, { exact: true }).nth(1)")
+        self.assertEqual(
+            render_do(with_nth(Target(kind="css", value="#a"), 2), var="sel"),
+            "page.locator(sel).nth(1)")
+
+    def test_do_js_uses_the_same_renderer_as_plan_targets(self):
+        from aatpy.cli.commands import do as do_mod
+
+        click = do_mod._click_js("查询")
+        self.assertIn(
+            render_do(Target(kind="text", value="查询", exact=True),
+                      var="want", visible=True), click)
+        self.assertIn(
+            render_do(Target(kind="text", value="查询", exact=True), var="want"), click)
+        self.assertIn(
+            render_do(Target(kind="text", value="查询"), var="want", visible=True), click)
+        self.assertIn(render_do(Target(kind="text", value="查询"), var="want"), click)
+        self.assertIn(
+            render_do(Target(kind="placeholder", value="请输入"), var="label"),
+            do_mod._fill_js("请输入", "值"))
+        self.assertIn(
+            render_do(Target(kind="css", value=".x"), var="sel"),
+            do_mod._click_selector_js(".x", None, None))
+        # nth 是同一 Target 的字段：do 与 plan（render_node）走同一个 .nth(n-1) 规则。
+        nth_text = with_nth(Target(kind="text", value="查询", exact=True), 2)
+        self.assertEqual(render_do(nth_text, var="want"),
+                         "page.getByText(want, { exact: true }).nth(1)")
+        self.assertIn(render_do(nth_text, var="want"),
+                      do_mod._click_nth_js("查询", 2, None))
+        nth_css = with_nth(Target(kind="css", value=".x"), 2)
+        self.assertIn(render_do(nth_css, var="sel"),
+                      do_mod._click_selector_js(".x", 2, 5000))
+        self.assertIn(render_do(nth_css, var="sel"),
+                      do_mod._fill_selector_js(".x", "v", 2, None))
+        nth_placeholder = with_nth(Target(kind="placeholder", value="请输入"), 2)
+        self.assertIn(render_do(nth_placeholder, var="label"),
+                      do_mod._fill_nth_js("请输入", "v", 2, None))
+
+    def test_do_source_does_not_hand_build_locator_expressions(self):
+        from pathlib import Path
+
+        from aatpy.cli.commands import do as do_mod
+
+        src = Path(do_mod.__file__).read_text(encoding="utf-8")
+        for forbidden in ("getByText(", "getByPlaceholder(", "locator("):
+            with self.subTest(forbidden=forbidden):
+                self.assertNotIn(forbidden, src)
 
 
 MIXED_FACTS = [{

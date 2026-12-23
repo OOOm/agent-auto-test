@@ -231,6 +231,48 @@ def render_do_selector(t: Target) -> str:
     return expr[len("page."):] if expr.startswith("page.") else expr
 
 
+def render_do(t: Target, *, var: str | None = None, visible: bool = False) -> str:
+    """Target → do run-code 里的 Playwright JS locator 表达式（含 ``page.`` 前缀）。
+
+    C 切：do 的 click/fill（文字 / placeholder / --selector / --nth）都从这里生成
+    定位表达式，不再由 do.py 自己拼 ``getByText(...)`` / ``getByPlaceholder(...)``
+    / ``locator(...)``。
+
+    - ``var``：用 JS 变量名（如 ``want`` / ``label`` / ``sel``）代替字面量参数。
+      do 保留 ``const want = ...`` 等变量与既有 candidate/info/error 逻辑；值走
+      变量名与直接内联只是同一表达式的两种写法。
+    - ``visible``：追加 ``.filter({ visible: true })``（do click 的可见优先候选）。
+    - ``nth``：使用 Target.nth（1-based），与 render_node 共用 ``_nth_suffix``。
+      先 nth 再 visible（当前 do 没有同时使用两者的路径）。
+    - ``var is None`` 且 Target 带 facts 原始 locator 时，沿用 render_node 的原样
+      输出（与 B 切 Node 兼容规则一致）；do 自己构造的 Target 不带 locator。
+
+    旧生成物不受影响：这是新增入口，不改 render_node / gen / gen_node 的输出。
+    """
+    if var is None and t.locator:
+        expr = render_node(t)
+        if visible:
+            expr += ".filter({ visible: true })"
+        return expr
+
+    if t.kind == "role":
+        arg = var if var is not None else _js_quote(t.role or "")
+        base = f"page.getByRole({arg}{_node_options(t)})"
+    elif t.kind == "css":
+        arg = var if var is not None else _js_quote(t.value or "")
+        base = f"page.locator({arg})"
+    else:
+        fn = _JS_FN.get(t.kind)
+        if fn is None:
+            raise ValueError(f"未知 Target kind：{t.kind}")
+        arg = var if var is not None else _js_quote(t.value or "")
+        base = f"page.{fn}({arg}{_node_options(t)})"
+    expr = base + _nth_suffix(t)
+    if visible:
+        expr += ".filter({ visible: true })"
+    return expr
+
+
 __all__ = [
     "Target",
     "target_from_locator",
@@ -239,4 +281,5 @@ __all__ = [
     "render_node",
     "render_python",
     "render_do_selector",
+    "render_do",
 ]
