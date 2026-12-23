@@ -1,0 +1,17 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>DOM 文本「关 闭」带空白（已知 gap）</title>
+  <style>
+    body { font-family: -apple-system, "PingFang SC", sans-serif; margin: 24px; }
+    button { padding: 6px 14px; }
+  </style>
+</head>
+<body>
+  <h1>视觉是「关闭」，DOM 文本是「关 闭」（VEHCLAIM-8591 R2-P1-7）</h1>
+  <p>本页只记录已知 gap：当前 contains / 文字匹配不做空白归一，不要求 runner 通过。</p>
+  <button type="button" data-testid="close" onclick="document.body.dataset.closed='true'">关 闭</button>
+</body>
+</html>

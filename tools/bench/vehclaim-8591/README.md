@@ -2,7 +2,7 @@
 
 目的：把 VEHCLAIM-8591 OCR 切换两次真机实测变成**可比较的常设资产**——同一条 case-id、同一组指标，下一轮修完可以回答「这个类关没关、有没有复发」，而不是等下一份反馈 zip。
 
-> 状态（阶段 0，2026-12-23）：**账本 + 基线 + runbook 已落地**；离线 replay fixtures / runner **未实现**（明确的下一步）；0.9.19 之后的真机基线也**尚未重跑**。不要把这个目录当成已可一键执行的 benchmark。
+> 状态（阶段 0，2026-12-23）：**账本 + 基线 + runbook + 离线 replay fixtures/runner 已落地**；离线 replay 可一条命令本地跑（见 `replay/README.md`）；0.9.19 之后的真机基线也**尚未重跑**。离线 replay 不等于真机验收，真机 runbook 仍需执行。
 
 ## 文件
 
@@ -10,7 +10,8 @@
 |---|---|
 | `cases.json` | 13 条最终用例账本（CASE-01..13：标题 / 维度 / 6 次 run 的通过情况 / 观察到的失败 / 目标），以及两轮基线数字 |
 | `ledger.json` | 两轮反馈 P0/P1 的**类别账本**（20 类：R1-P0-1…R2-P1-8；来源轮次、是否复发、对应 case-id、处置） |
-| `README.md` | 本文件：基线、指标口径、真机 runbook、离线 replay 计划 |
+| `README.md` | 本文件：基线、指标口径、真机 runbook、离线 replay 计划与状态 |
+| `replay/` | 离线 replay fixtures + `run_replay.py`：本地静态服务 → 真 `recon` → `plan lint/lock` → `gen` → `verify` → `run`；详情见 `replay/README.md` |
 
 **为什么没有完整 plan.json**：原 plan 含内网 URL、车牌/证件号等业务数据，不入库；本目录只保留 id/标题/维度/基线/目标。真机运行需从原始反馈包（`debug/plan.json`、`debug/scope.json`）取得并只放在本机工程（不要提交）。
 
@@ -110,24 +111,33 @@ print({"runId": run["runId"], "passed": run["summary"]["passed"],
 - 账本 id 就是 plan 的 `caseId`（CASE-01..13）；每条 case 的 `baseline.round2Outcomes` 是按 run 顺序的 6 个 `failed/passed`。
 - `ledger.json` 的每类有 `caseIds`；发现新一轮失败时先把失败归到已有类别，**不要新开 surface**；没有对应类别的才记「新类」并补账本。
 
-## 离线 replay 计划（**未实现**，明确的下一步）
+## 离线 replay（**已实现**）
 
-目标：不依赖内网/账号，在本地 Chromium 离线复现同类 DOM 事实，并能在 CI 跑（真浏览器可选 lane）。建议放在 `tools/bench/vehclaim-8591/replay/`：
+一条命令（仓库根，依赖仓库现有 `node_modules/@playwright/test` + `@playwright/cli` + 系统 Chrome；不需要 Python playwright / 内网 / 账号）：
+
+```bash
+python3 tools/bench/vehclaim-8591/replay/run_replay.py
+```
+
+- 本地 `http.server` 起 `replay/fixtures/` → 临时工程 `aatpy session new` → 真 `aatpy recon`（本地 CLI + Chrome）→ 用 recon anchor 写**声明式** plan → `plan lint` → `plan lock` → `gen` → `verify` → `run`（playwright-node）→ 默认再跑一个 `contains` 负基线（期望失败）。
+- stdout 是机器可读的 metrics JSON（`summary`、`cases`、`durationMs`、`customAssertions`、`capabilitiesVerified`、`fixtureChecks`、`negativeControl`、`steps`）；exit 0 仅当 4/4 case passed 且负基线按预期失败。进度写 stderr。临时工程默认成功即清，失败/`--keep` 时保留。
+- 本轮已覆盖：`steps[].nth`（5 个带入 + 3 个一键带入中的第 2/第 3 个）、`asserts[].nth`、`inputValueContains`（body 文本 baseline 用 `contains` 实测失败）、`cases[].timeoutMs` 的声明入口、默认安全档（`tracing off`, `workers 1`）；0 个 custom 断言（7 条断言全部内置）。实跑证据见 `.analysis/architecture-review-20261223/PHASE0-REPLAY-EVIDENCE.md`。
+- **未覆盖**：safe-delete / Windows teardown、Element UI 动画、深链 localStorage、接口层/慢接口、登录态/报告；`fixtures/whitespace-close.html` 只记录「关 闭」gap、不跑。完整清单与 bench 细节见 [`replay/README.md`](replay/README.md)。
+
+原计划的 fixture 清单（保留为后续 backlog；状态以 `replay/README.md` 为准）：
 
 | fixture（合成 HTML） | 复现什么 | 对应 case / 类别 |
 |---|---|---|
-| 同名按钮页 | 5 个【带入】+ 3 个【一键带入】同名 | CASE-02..05，R2-P0-2 / R1-P1-1 |
-| input value 页 | OCR 值只在 `<input>.value`，body 文本没有 | CASE-01/06/09/10，R2-P0-3 |
-| Element UI 动画页 | 动画中点击、DOM 文本「关 闭」带空白 | CASE-07/08/10，R2-P1-6 / P1-7 |
-| 深链 storage 页 | 直接 goto 深链依赖上一路由写的 localStorage | CASE-06/07/08，R2-P1-5 |
-| 慢接口页 | 串行多次接口超过 30s，需要 per-case timeout | CASE-13，R2-P1-4 |
-| safe-delete / teardown | Windows 清理钩子（离线难仿真，保留真机专属） | CASE-05/09/11/13，R2-P0-1 |
-
-建议的 runner 形态（尚未写）：`run_replay.py` 起本地静态服务器 → 用同一个 `aatpy` CLI `plan lint → gen → verify → run` → 汇总 `passed/total`、时长、custom 占比；CI 无浏览器时跳过，有 Chromium 时跑可选 lane；**不要在本目录放真实站点/账号数据**。
+| 同名按钮页 | 5 个【带入】+ 3 个【一键带入】同名 | CASE-02..05，R2-P0-2 / R1-P1-1（**已实现并跑**） |
+| input value 页 | OCR 值只在 `<input>.value`，body 文本没有 | CASE-01/06/09/10，R2-P0-3（**已实现并跑**） |
+| Element UI 动画页 / 「关 闭」空白 | 动画中点击、DOM 文本「关 闭」带空白 | CASE-07/08/10，R2-P1-6 / P1-7（whitespace fixture 已落、未跑；动画未做） |
+| 深链 storage 页 | 直接 goto 深链依赖上一路由写的 localStorage | CASE-06/07/08，R2-P1-5（**未覆盖**） |
+| 慢接口页 | 串行多次接口超过 30s，需要 per-case timeout | CASE-13，R2-P1-4（**未覆盖**） |
+| safe-delete / teardown | Windows 清理钩子（离线难仿真，保留真机专属） | CASE-05/09/11/13，R2-P0-1（**未覆盖/真机专属**） |
 
 ## 下一步（按顺序）
 
-1. 按上表落离线 replay fixtures + `run_replay.py`（先 5 个 DOM 类，safe-delete 留真机）。
+1. 离线 replay 已实现（`replay/`，同名按钮 + input-value 两类 DOM，0 custom；whitespace-close fixture 只记录 gap）。剩余 DOM 类（动画 / 深链 storage / 慢接口）待补；safe-delete 留真机。
 2. 在目标 Windows 机用默认配置重跑 13 条，把 0.9.19 之后的 runId/结果写回本目录的基线（目前仍是 0.9.17 基线）。
 3. 给 CI 加可选真浏览器 lane，并让每轮发布前固定跑这个 benchmark。
 4. 每类 P0/P1 关闭时引用 ledger id + case id；复发率按 `ledger.json.recurrenceSummary` 更新。

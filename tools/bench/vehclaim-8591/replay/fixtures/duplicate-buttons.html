@@ -1,0 +1,62 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>同名按钮：5 个带入 / 3 个一键带入</title>
+  <style>
+    body { font-family: -apple-system, "PingFang SC", sans-serif; margin: 24px; }
+    button { margin: 4px; padding: 6px 14px; }
+    #result { font-weight: 600; color: #0a6; }
+  </style>
+</head>
+<body>
+  <h1>同名按钮消歧（VEHCLAIM-8591 R2-P0-2）</h1>
+
+  <h2>第一组：5 个同名【带入】</h2>
+  <div id="group-bring">
+    <button type="button" data-kind="bring" data-index="1">带入</button>
+    <button type="button" data-kind="bring" data-index="2">带入</button>
+    <button type="button" data-kind="bring" data-index="3">带入</button>
+    <button type="button" data-kind="bring" data-index="4">带入</button>
+    <button type="button" data-kind="bring" data-index="5">带入</button>
+  </div>
+
+  <h2>第二组：3 个同名【一键带入】</h2>
+  <div id="group-all">
+    <button type="button" data-kind="all" data-index="1">一键带入</button>
+    <button type="button" data-kind="all" data-index="2">一键带入</button>
+    <button type="button" data-kind="all" data-index="3">一键带入</button>
+  </div>
+
+  <h2>点击结果</h2>
+  <p>最后点击：<span id="result" data-testid="result">未点击</span></p>
+  <p>点击次数：<strong data-testid="click-count">0</strong></p>
+
+  <h2>断言 nth 用：同 testid 的三个槽位</h2>
+  <div id="slots">
+    <span data-testid="slot">第一格</span>
+    <span data-testid="slot">第二格</span>
+    <span data-testid="slot">第三格</span>
+  </div>
+
+  <script>
+    (function () {
+      var result = document.getElementById('result');
+      var count = document.querySelector('[data-testid="click-count"]');
+      var clicks = 0;
+      document.querySelectorAll('button[data-kind]').forEach(function (btn) {
+        btn.addEventListener('click', function () {
+          var kind = btn.dataset.kind === 'bring' ? '带入' : '一键带入';
+          var n = Number(btn.dataset.index);
+          clicks += 1;
+          result.textContent = kind + '#' + n;
+          count.textContent = String(clicks);
+          document.body.dataset.clicked = kind + '#' + n;
+          btn.dataset.clicked = 'true';
+        });
+      });
+    })();
+  </script>
+</body>
+</html>
