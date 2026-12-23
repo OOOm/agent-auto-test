@@ -1,4 +1,4 @@
-"""文档自检：编号、链接、正文引用、过时说法、口径一致、测试计数 + 漂移检查。
+"""文档自检：编号、链接、正文引用、过时说法、口径一致、README status 块 + 漂移检查。
 
 与旧 check-docs.mjs 同规则；因为现在只有 Python 一种实现，扫描面是 aatpy/ + tests-py/。
 漂移检查（命令/参数/断言/动作/事件/SKILL/计数/版本）由 `tools/check_drift.py` 提供，
@@ -16,6 +16,7 @@ if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
 import check_drift  # noqa: E402  （tools/ 与脚本同目录；check_drift 自己把仓库根放进 sys.path）
+import gen_status  # noqa: E402
 
 STALE = [
     (re.compile(r"六个阶段"), "工作流是八个阶段（docs/01）"),
@@ -69,7 +70,7 @@ def walk(roots, exts):
 
 
 def count_tests(root: Path = ROOT, enabled: bool = True) -> int | None:
-    """跑一次 unittest 拿真实数量（文档里的数字必须和它对得上）。"""
+    """跑一次 unittest 拿真实数量（README 生成 status 块的测试数来源）。"""
     if not enabled:
         return None
     try:
@@ -80,27 +81,6 @@ def count_tests(root: Path = ROOT, enabled: bool = True) -> int | None:
         return None
     m = re.search(r"Ran (\d+) tests?", proc.stderr or "")
     return int(m.group(1)) if m else None
-
-
-def count_test_files(root: Path = ROOT) -> int:
-    return len(list((Path(root) / "tests-py").glob("test_*.py")))
-
-
-def check_counts(errors: list, root: Path, actual: int | None) -> None:
-    """文档里的测试数量与测试文件数必须是真实值（曾漂到 251，实际 308）。"""
-    files = list((Path(root) / "docs").glob("*.md")) + [Path(root) / "README.md"]
-    test_files = count_test_files(root)
-    for f in files:
-        if not f.is_file():
-            continue
-        text = f.read_text(encoding="utf-8")
-        if actual is not None:
-            for m in re.finditer(r"(\d+)\s*(?:项 unittest|项测试|测试)", text):
-                if int(m.group(1)) != actual:
-                    errors.append({"file": f.name, "msg": f"测试数写成 {m.group(1)}，实际 {actual}"})
-        for m in re.finditer(r"(\d+)\s*个测试文件", text):
-            if int(m.group(1)) != test_files:
-                errors.append({"file": f.name, "msg": f"测试文件数写成 {m.group(1)}，实际 {test_files}"})
 
 
 def run_checks(root: Path = ROOT, *, run_tests: bool = True):
@@ -187,8 +167,9 @@ def run_checks(root: Path = ROOT, *, run_tests: bool = True):
         if re.search(r"试验品|随时可能删除|可能扔", text):
             errors.append({"file": f, "msg": '仍把 ingest 称作试验品（与"已转正"冲突）'})
 
+    # 只校验 README 的 generated status 块；历史文档里的「N 测试」不再全局对账。
     actual = count_tests(root, enabled=run_tests)
-    check_counts(errors, root, actual)
+    gen_status.check_block(root, errors, tests=actual)
 
     drift_counts, drift_errors = check_drift.check(root)
     errors.extend(drift_errors)

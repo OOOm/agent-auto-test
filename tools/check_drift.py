@@ -14,7 +14,7 @@
 - 版本：`aatpy.__version__`
 - 内嵌技能说明：`aatpy.cli.commands.install.SKILL_MD`
 - 安装资产单一映射（N6）：`INSTALL_ASSET_MAP`；`--driver` 静态契约（N6）：`DRIVER_CONTRACT`
-- 测试数 / 测试文件数：由 `tools/check_docs.py` 对账（本模块不重复跑测试）
+- 测试数 / 测试文件数：由 `tools/gen_status.py` 生成并校验 README status 块（本模块不重复跑测试）
 """
 import argparse
 import ast

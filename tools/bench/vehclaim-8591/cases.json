@@ -1,0 +1,457 @@
+{
+  "schemaVersion": 1,
+  "benchmark": "vehclaim-8591",
+  "description": "VEHCLAIM-8591 OCR 切换前端回归实测的 13 条最终用例账本（id / 标题 / 维度 / 基线 / 目标）",
+  "sourceNote": "数据来自第二轮 0.9.17 反馈的 debug/plan.json 与 6 个 runs/*/results.json（本地 .analysis/feedback-0930/…，不入库）；基线以结果文件重算，不照抄反馈叙述。",
+  "baseline": {
+    "round1": {
+      "product": "v0.9.15",
+      "commands": 230,
+      "durationSeconds": 1102.5,
+      "runs": 10,
+      "passedRuns": 3,
+      "failedRuns": 7
+    },
+    "round2": {
+      "product": "v0.9.17",
+      "runs": [
+        {
+          "runId": "20261223-112036-e078",
+          "passed": 0,
+          "failed": 13,
+          "total": 13,
+          "durationSeconds": 768.0
+        },
+        {
+          "runId": "20261223-113537-7b0b",
+          "passed": 0,
+          "failed": 13,
+          "total": 13,
+          "durationSeconds": 1599.3
+        },
+        {
+          "runId": "20261223-120335-791d",
+          "passed": 9,
+          "failed": 4,
+          "total": 13,
+          "durationSeconds": 562.6
+        },
+        {
+          "runId": "20261223-121358-7757",
+          "passed": 10,
+          "failed": 3,
+          "total": 13,
+          "durationSeconds": 209.2
+        },
+        {
+          "runId": "20261223-121808-3d5e",
+          "passed": 11,
+          "failed": 2,
+          "total": 13,
+          "durationSeconds": 142.2
+        },
+        {
+          "runId": "20261223-122117-ceb0",
+          "passed": 13,
+          "failed": 0,
+          "total": 13,
+          "durationSeconds": 151.1
+        }
+      ],
+      "totalDurationSeconds": 3432.4,
+      "firstTwoRunsSeconds": 2367.3,
+      "firstTwoRunsAllFailed": true,
+      "bestSeconds": 151.1,
+      "worstSeconds": 1599.3,
+      "customAssertions": 13,
+      "customAssertionsTotal": 13,
+      "customChars": 8389,
+      "planCases": 13,
+      "planSteps": 30
+    }
+  },
+  "cases": [
+    {
+      "id": "CASE-01",
+      "title": "车辆定损-智能录入：行驶证/驾驶证/身份证识别结果展示（机构901 HTNEWOCR）",
+      "dimension": "input-value",
+      "dimensions": [
+        "input-value"
+      ],
+      "source": "第二轮最终 plan（13 cases / 30 steps），case id 与 plan.json 一致",
+      "assertType": "custom",
+      "baseline": {
+        "round2Outcomes": [
+          "failed",
+          "failed",
+          "passed",
+          "passed",
+          "passed",
+          "passed"
+        ],
+        "round2PassedRuns": 4,
+        "round2Runs": 6,
+        "lastRun": "passed"
+      },
+      "observed": [
+        "run1: expect(locator).toContainText(expected) failed",
+        "run2: expect(locator).toBeVisible() failed"
+      ],
+      "target": "内置 input-value 断言（`inputValueContains` / value）通过，不依赖 custom；OCR 识别结果展示不再靠 body contains"
+    },
+    {
+      "id": "CASE-02",
+      "title": "车辆定损-行驶证：单字段【带入】（号牌号码）",
+      "dimension": "locate",
+      "dimensions": [
+        "locate"
+      ],
+      "source": "第二轮最终 plan（13 cases / 30 steps），case id 与 plan.json 一致",
+      "assertType": "custom",
+      "baseline": {
+        "round2Outcomes": [
+          "failed",
+          "failed",
+          "passed",
+          "passed",
+          "passed",
+          "passed"
+        ],
+        "round2PassedRuns": 4,
+        "round2Runs": 6,
+        "lastRun": "passed"
+      },
+      "observed": [
+        "run1: contains 断言失败（OCR value 在 input）",
+        "run2: Tearing down context 120000ms"
+      ],
+      "target": "Target 支持序号/选择器消歧（`nth` 归 Target 修饰），5 个同名【带入】可分别定位，plan 不写 custom"
+    },
+    {
+      "id": "CASE-03",
+      "title": "车辆定损-行驶证：【一键带入】（号牌号码/发动机号回填）",
+      "dimension": "locate",
+      "dimensions": [
+        "locate"
+      ],
+      "source": "第二轮最终 plan（13 cases / 30 steps），case id 与 plan.json 一致",
+      "assertType": "custom",
+      "baseline": {
+        "round2Outcomes": [
+          "failed",
+          "failed",
+          "passed",
+          "passed",
+          "passed",
+          "passed"
+        ],
+        "round2PassedRuns": 4,
+        "round2Runs": 6,
+        "lastRun": "passed"
+      },
+      "observed": [
+        "run1: contains 断言失败",
+        "run2: Tearing down context 120000ms"
+      ],
+      "target": "同上；3 个同名【一键带入】可按序号定位，回填值用内置断言验证"
+    },
+    {
+      "id": "CASE-04",
+      "title": "车辆定损-驾驶证：单字段【带入】（驾驶员姓名）",
+      "dimension": "locate",
+      "dimensions": [
+        "locate"
+      ],
+      "source": "第二轮最终 plan（13 cases / 30 steps），case id 与 plan.json 一致",
+      "assertType": "custom",
+      "baseline": {
+        "round2Outcomes": [
+          "failed",
+          "failed",
+          "passed",
+          "passed",
+          "passed",
+          "passed"
+        ],
+        "round2PassedRuns": 4,
+        "round2Runs": 6,
+        "lastRun": "passed"
+      },
+      "observed": [
+        "run1: contains 断言失败",
+        "run2: Tearing down context 120000ms"
+      ],
+      "target": "Target 序号消歧（驾驶证单字段【带入】），plan 不写 custom"
+    },
+    {
+      "id": "CASE-05",
+      "title": "车辆定损-驾驶证：【一键带入】（驾驶员姓名回填）",
+      "dimension": "locate",
+      "dimensions": [
+        "locate",
+        "timeout"
+      ],
+      "source": "第二轮最终 plan（13 cases / 30 steps），case id 与 plan.json 一致",
+      "assertType": "custom",
+      "baseline": {
+        "round2Outcomes": [
+          "failed",
+          "failed",
+          "passed",
+          "passed",
+          "passed",
+          "passed"
+        ],
+        "round2PassedRuns": 4,
+        "round2Runs": 6,
+        "lastRun": "passed"
+      },
+      "observed": [
+        "run1: contains 断言失败",
+        "run2: SAFE_DELETE_BULK_CONFIRM_REQUIRED"
+      ],
+      "target": "Target 序号消歧 + 默认配置无 safe-delete / teardown 假红"
+    },
+    {
+      "id": "CASE-06",
+      "title": "支付信息收集-银行卡智能录入：银行名称/卡号识别结果展示",
+      "dimension": "context",
+      "dimensions": [
+        "context"
+      ],
+      "source": "第二轮最终 plan（13 cases / 30 steps），case id 与 plan.json 一致",
+      "assertType": "custom",
+      "baseline": {
+        "round2Outcomes": [
+          "failed",
+          "failed",
+          "failed",
+          "passed",
+          "passed",
+          "passed"
+        ],
+        "round2PassedRuns": 3,
+        "round2Runs": 6,
+        "lastRun": "passed"
+      },
+      "observed": [
+        "run1: contains 断言失败",
+        "run2: expect(received).toContain 失败",
+        "run3: expect(received).toContain 失败（深链空弹窗）"
+      ],
+      "target": "声明式深链上下文 / 前置步骤（不写 goto→goto 两条 steps 也能过），OCR 结果用内置断言"
+    },
+    {
+      "id": "CASE-07",
+      "title": "支付信息收集-银行卡：单字段【带入】（卡号）",
+      "dimension": "locate",
+      "dimensions": [
+        "locate",
+        "timeout"
+      ],
+      "source": "第二轮最终 plan（13 cases / 30 steps），case id 与 plan.json 一致",
+      "assertType": "custom",
+      "baseline": {
+        "round2Outcomes": [
+          "failed",
+          "failed",
+          "failed",
+          "failed",
+          "failed",
+          "passed"
+        ],
+        "round2PassedRuns": 1,
+        "round2Runs": 6,
+        "lastRun": "passed"
+      },
+      "observed": [
+        "run1: contains 断言失败",
+        "run2: contains 断言失败",
+        "run3: Test timeout 120000ms",
+        "run4: locator.click 15000ms",
+        "run5: toBeGreaterThan 失败（只回填账号）"
+      ],
+      "target": "`关 闭` 空白归一或 wait/force 稳定策略；无点击 15s 超时，回填断言走内置"
+    },
+    {
+      "id": "CASE-08",
+      "title": "支付信息收集-银行卡：【一键带入】（银行名称/卡号回填）",
+      "dimension": "locate",
+      "dimensions": [
+        "locate",
+        "timeout"
+      ],
+      "source": "第二轮最终 plan（13 cases / 30 steps），case id 与 plan.json 一致",
+      "assertType": "custom",
+      "baseline": {
+        "round2Outcomes": [
+          "failed",
+          "failed",
+          "failed",
+          "failed",
+          "failed",
+          "passed"
+        ],
+        "round2PassedRuns": 1,
+        "round2Runs": 6,
+        "lastRun": "passed"
+      },
+      "observed": [
+        "run1: contains 断言失败",
+        "run2: contains 断言失败",
+        "run3: Test timeout 120000ms",
+        "run4: locator.click 15000ms",
+        "run5: toBeGreaterThan 失败"
+      ],
+      "target": "同上；银行名称 / 卡号一键带入用内置 value 断言"
+    },
+    {
+      "id": "CASE-09",
+      "title": "人伤定损-智能录入：身份证识别结果展示",
+      "dimension": "input-value",
+      "dimensions": [
+        "input-value",
+        "timeout"
+      ],
+      "source": "第二轮最终 plan（13 cases / 30 steps），case id 与 plan.json 一致",
+      "assertType": "custom",
+      "baseline": {
+        "round2Outcomes": [
+          "failed",
+          "failed",
+          "passed",
+          "passed",
+          "passed",
+          "passed"
+        ],
+        "round2PassedRuns": 4,
+        "round2Runs": 6,
+        "lastRun": "passed"
+      },
+      "observed": [
+        "run1: contains 断言失败",
+        "run2: SAFE_DELETE_BULK_CONFIRM_REQUIRED"
+      ],
+      "target": "内置 input-value 断言 + 默认配置无 safe-delete 假红"
+    },
+    {
+      "id": "CASE-10",
+      "title": "反洗钱（自然人）-智能录入：身份证识别 + 选择被保险人【一键带入】",
+      "dimension": "locate",
+      "dimensions": [
+        "locate",
+        "timeout"
+      ],
+      "source": "第二轮最终 plan（13 cases / 30 steps），case id 与 plan.json 一致",
+      "assertType": "custom",
+      "baseline": {
+        "round2Outcomes": [
+          "failed",
+          "failed",
+          "failed",
+          "failed",
+          "passed",
+          "passed"
+        ],
+        "round2PassedRuns": 2,
+        "round2Runs": 6,
+        "lastRun": "passed"
+      },
+      "observed": [
+        "run1: contains 断言失败",
+        "run2: Test timeout 120000ms",
+        "run3: Test timeout 180000ms",
+        "run4: locator.click 15000ms"
+      ],
+      "target": "Target 消歧（关闭动画弹窗）+ 用例级超时声明，不写 custom test.setTimeout"
+    },
+    {
+      "id": "CASE-11",
+      "title": "反洗钱（非自然人）-接口层覆盖：OCRByDirTypes[8901,8905] 返回身份证+营业执照（页面级不可达见 notCovered）",
+      "dimension": "api",
+      "dimensions": [
+        "api",
+        "evidence",
+        "timeout"
+      ],
+      "source": "第二轮最终 plan（13 cases / 30 steps），case id 与 plan.json 一致",
+      "assertType": "custom",
+      "baseline": {
+        "round2Outcomes": [
+          "failed",
+          "failed",
+          "passed",
+          "passed",
+          "passed",
+          "passed"
+        ],
+        "round2PassedRuns": 4,
+        "round2Runs": 6,
+        "lastRun": "passed"
+      },
+      "observed": [
+        "run1: expect(received).toContain 失败",
+        "run2: SAFE_DELETE_BULK_CONFIRM_REQUIRED"
+      ],
+      "target": "接口层保留受支持的 custom 逃生口（page.request），默认配置无 safe-delete 假红"
+    },
+    {
+      "id": "CASE-12",
+      "title": "领款人（自然人/非自然人）-接口层覆盖：OCRByDirTypes 身份证 / 身份证+营业执照（页面级不可达见 notCovered）",
+      "dimension": "api",
+      "dimensions": [
+        "api",
+        "evidence"
+      ],
+      "source": "第二轮最终 plan（13 cases / 30 steps），case id 与 plan.json 一致",
+      "assertType": "custom",
+      "baseline": {
+        "round2Outcomes": [
+          "failed",
+          "failed",
+          "passed",
+          "passed",
+          "passed",
+          "passed"
+        ],
+        "round2PassedRuns": 4,
+        "round2Runs": 6,
+        "lastRun": "passed"
+      },
+      "observed": [
+        "run1: expect(received).toContain 失败",
+        "run2: expect(received).toBe 失败"
+      ],
+      "target": "接口层 custom 逃生口（page.request）+ 断言回归正确"
+    },
+    {
+      "id": "CASE-13",
+      "title": "机构 901（HTNEWOCR）vs 机构 9（BAIDU）供应商路由对比：同图 OCRBaiDuByType 双 registNo",
+      "dimension": "api",
+      "dimensions": [
+        "api",
+        "timeout"
+      ],
+      "source": "第二轮最终 plan（13 cases / 30 steps），case id 与 plan.json 一致",
+      "assertType": "custom",
+      "baseline": {
+        "round2Outcomes": [
+          "failed",
+          "failed",
+          "passed",
+          "passed",
+          "passed",
+          "passed"
+        ],
+        "round2PassedRuns": 4,
+        "round2Runs": 6,
+        "lastRun": "passed"
+      },
+      "observed": [
+        "run1: Tearing down context exceeded test timeout 30000ms",
+        "run2: SAFE_DELETE_BULK_CONFIRM_REQUIRED"
+      ],
+      "target": "声明式 `cases[].timeoutMs`（≥240000）承接串行 10 次接口，无需 custom test.setTimeout；无 teardown 30s 假红"
+    }
+  ]
+}

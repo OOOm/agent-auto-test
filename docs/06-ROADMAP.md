@@ -5,6 +5,16 @@
 当前版本 **v0.9.19**（已发布；含 v0.9.18 已发布全部内容）：22 个命令全部已实现，1126 项 unittest 全绿（28 个测试文件），唯一实现是 `aatpy/`（Python 3.10+）。
 本文件只写**现在真实的状态**；历史演进（含旧栈时期）看 [`CHANGELOG.md`](../CHANGELOG.md)。
 
+## 0.10.0 架构收敛 · 阶段 0（冻结，2026-12-23 起 90 天）
+
+Owner 已批准按独立架构师评审（issue #196）执行阶段 0「止血与量尺」，当前基线 v0.9.19。**冻结令**：
+
+- 90 天内**不新增**命令 / flag / 动作 / 断言类型 / 事件 / 错误码；只允许现有维度的组合、删减、别名、bugfix 与安全修复。新增 surface 的改在评审环节拒绝。
+- #186、#187、#191–#194 不进实现队列，统一归入 **`Target / Wait / Lifecycle` 主题 backlog**，等 0.10.0 出口后按主题评审；**不单独实现**（#191–#194 不拆成四个 Mission）。
+- 0.10.0 后续方向：**Target / Query / Wait IR**、**单解析器**（`do` 与 plan 共用一套 Target）、**Node 唯一主栈 / pytest 冻结**、**docs 15 → 7**、**timeout 入口 6 → 3**。
+- 阶段 0 只做量尺与止血：`tools/gen_status.py` 从代码单一来源生成 README 的 status 块并做 `--check` 门禁（历史文档里的计数不再全局对账）；常设 benchmark 见 `tools/bench/vehclaim-8591/`；轻量流程为「行为 CODE-REVIEW 保留 1 轮；DOC-SYNC-REVIEW 仅在公共契约文档实质变化时启用」。
+- 评审依据：独立架构师报告（本地分析副本 `.analysis/architecture-review-20261223/ARCHITECT-REPORT.md`，**不入库**）与 issue #196。
+
 ## 分级与状态
 
 | 级别 | 交付 | 状态 | 验收命令 |
