@@ -141,3 +141,41 @@ class NetworkIdleExemptionTest(unittest.TestCase):
         r = self._verify(GOOD)
         self.assertEqual(r["exitCode"], 1)
         self.assertIn("spec.custom-snippet", {v["rule"] for v in r["data"]["violations"]})
+
+
+class ExpectRegexTest(unittest.TestCase):
+    """v0.9.19 / #189 P0-3：EXPECT_RE 认 expect.poll( / wait_for_function(；无断言仍报。"""
+
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.root = Path(self.tmp.name)
+        (self.root / "tests").mkdir()
+        (self.root / ".aat").mkdir()
+
+    def tearDown(self):
+        self.tmp.cleanup()
+
+    def _write(self, body):
+        (self.root / "tests/a.py").write_text(body, encoding="utf-8")
+        (self.root / ".aat/gen.json").write_text(json.dumps(
+            {"schemaVersion": 1, "files": [{"path": "tests/a.py", "sha256": sha256(body)}]}),
+            encoding="utf-8")
+
+    def test_wait_for_function_and_expect_poll_count_as_assertion(self):
+        for body in (
+                "def test_x(page):\n    page.wait_for_function('() => true')\n",
+                "test('x', async () => {\n  await expect.poll(async () => 1).toBe(1);\n});\n",
+                GOOD):
+            with self.subTest(body=body):
+                self._write(body)
+                r = run(ctx(self.root))
+                self.assertEqual(r["exitCode"], 0, r["data"])
+                self.assertNotIn("spec.no-assert",
+                                 {v["rule"] for v in r["data"]["violations"]})
+
+    def test_file_without_any_assertion_still_flagged(self):
+        body = "def test_x(page):\n    page.goto('/')\n"
+        self._write(body)
+        r = run(ctx(self.root))
+        self.assertEqual(r["exitCode"], 1)
+        self.assertIn("spec.no-assert", {v["rule"] for v in r["data"]["violations"]})

@@ -11,8 +11,9 @@ import json
 import re
 from pathlib import Path
 
-from aatpy.core.plan import (ANCHOR_REQUIRED, MAX_STEP_TIMEOUT_MS, STEP_TIMEOUT_ACTIONS,
-                             WAIT_UNTIL_VALUES, case_asserts, custom_language, plan_hash)
+from aatpy.core.plan import (ANCHOR_REQUIRED, MAX_CASE_TIMEOUT_MS, MAX_STEP_TIMEOUT_MS,
+                             NTH_ACTIONS, NTH_ASSERTS, STEP_TIMEOUT_ACTIONS, WAIT_UNTIL_VALUES,
+                             case_asserts, custom_language, plan_hash)
 from aatpy.core.vocab import SHOT_STEP_AFTER, SHOT_STEP_BEFORE, SHOT_STEP_FAILURE
 
 FORBIDDEN_HINT = "不要手改"
@@ -41,6 +42,58 @@ class UnsupportedAssert(ValueError):
     def __init__(self, message: str, fix: str = ""):
         super().__init__(message)
         self.fix = fix
+
+
+INPUT_VALUE_TIMEOUT_MS = 5000
+INPUT_VALUE_JS = ("(exp) => Array.from(document.querySelectorAll('input, textarea, select'))"
+                  ".some((el) => ((el.value || '').includes(exp)))")
+
+
+def step_nth(step: dict, case_id: str, index: int | None = None) -> int | None:
+    """校验并取 steps[].nth（1-based）；没有该键返回 None。"""
+    if "nth" not in step:
+        return None
+    nth = step.get("nth")
+    where = f"用例 {case_id}" + (f" 第 {index + 1} 步" if index is not None else "")
+    if isinstance(nth, bool) or not isinstance(nth, int) or nth < 1:
+        raise UnsupportedAssert(
+            f"{where} 的 nth 必须是 ≥1 的整数（1-based）：{nth!r}",
+            fix='写整数，如 "nth": 2；1 表示第一个匹配')
+    if step.get("action") not in NTH_ACTIONS or not step.get("anchorId"):
+        raise UnsupportedAssert(
+            f"{where} 的 action={step.get('action')} 不支持 nth"
+            f"（只有 fill/click/select/check/upload/hover 且带 anchorId 的步骤可用）",
+            fix="给这一步加 anchorId，或删掉 nth")
+    return nth
+
+
+def assert_nth(assertion: dict, case_id: str) -> int | None:
+    """校验并取 asserts[].nth（1-based）；没有该键返回 None。"""
+    if "nth" not in assertion:
+        return None
+    nth = assertion.get("nth")
+    kind = assertion.get("type")
+    if isinstance(nth, bool) or not isinstance(nth, int) or nth < 1:
+        raise UnsupportedAssert(
+            f"用例 {case_id} 的 {kind} 断言 nth 必须是 ≥1 的整数（1-based）：{nth!r}",
+            fix='写整数，如 "nth": 2；1 表示第一个匹配')
+    if kind not in NTH_ASSERTS:
+        raise UnsupportedAssert(
+            f"用例 {case_id} 的 {kind} 断言不支持 nth（只有 visible/hidden/text/value 支持）",
+            fix="count/rowCount 是整组计数，不接受 nth；删掉 nth，或用 text/value 断言第 N 个")
+    return nth
+
+
+def case_timeout_ms(case: dict, case_id: str) -> int | None:
+    """校验并取 cases[].timeoutMs（1..3600000）；没有该键返回 None。"""
+    if "timeoutMs" not in case:
+        return None
+    t = case.get("timeoutMs")
+    if isinstance(t, bool) or not isinstance(t, int) or t < 1 or t > MAX_CASE_TIMEOUT_MS:
+        raise UnsupportedAssert(
+            f"用例 {case_id} 的 timeoutMs 必须是 1–{MAX_CASE_TIMEOUT_MS} 的整数毫秒：{t!r}",
+            fix=f'写整数毫秒，如 "timeoutMs": 240000（1–{MAX_CASE_TIMEOUT_MS}）')
+    return t
 
 
 def step_options(step: dict, case_id: str, index: int | None = None) -> dict:
@@ -161,6 +214,7 @@ def assert_code(assertion: dict, anchors: dict, case_id: str) -> str:
         raise UnsupportedAssert(
             f"{kind} 断言没有 anchorId，gen 不生成 expect(None)：{case_id}",
             fix="先跑 aatpy recon 拿到锚点，再在 plan 的 assert.anchorId 里引用它")
+    nth = assert_nth(assertion, case_id)
     if kind == "custom":
         if custom_language(assertion) == "js":
             raise UnsupportedAssert(
@@ -175,10 +229,25 @@ def assert_code(assertion: dict, anchors: dict, case_id: str) -> str:
         return "    # custom 断言（needsHumanReview）：原样来自 plan.assert.snippet\n" + body
 
     loc = anchor_expr(anchors[assertion["anchorId"]]) if assertion.get("anchorId") else None
+    if loc is not None and nth is not None:
+        loc = f"{loc}.nth({nth - 1})"
     if kind == "contains":
         return f'    expect(page.locator("body")).to_contain_text({py_str(assertion.get("expected"))})'
     if kind == "notContains":
         return f'    expect(page.locator("body")).not_to_contain_text({py_str(assertion.get("expected"))})'
+    if kind == "inputValueContains":
+        exp = assertion.get("expected")
+        if not isinstance(exp, str) or exp == "":
+            raise UnsupportedAssert(
+                f"{case_id} 的 inputValueContains 断言 expected 必须是非空字符串",
+                fix='写一个非空字符串，如 "京AA5599"')
+        message = (f"inputValueContains 失败：5s 内页面没有任何 input/textarea/select "
+                   f"的 value 包含 \"{exp}\"")
+        return ("    try:\n"
+                f"        page.wait_for_function({py_str(INPUT_VALUE_JS)},\n"
+                f"                              arg={py_str(exp)}, timeout={INPUT_VALUE_TIMEOUT_MS})\n"
+                "    except Exception:\n"
+                f"        raise AssertionError({py_str(message)})")
 
     if kind == "visible":
         return f"    expect({loc}).to_be_visible()"
@@ -218,6 +287,9 @@ def glob_to_regex(pattern: str) -> str:
 def step_code(step: dict, anchors: dict, case_id: str) -> tuple[str, str]:
     action = step.get("action")
     loc = anchor_expr(anchors[step["anchorId"]]) if step.get("anchorId") else None
+    nth = step_nth(step, case_id)
+    if loc is not None and nth is not None:
+        loc = f"{loc}.nth({nth - 1})"
     label = f"{action} {step.get('anchorId') or step.get('value') or ''}".strip()
     opts = step_options(step, case_id)
     tkw = f", timeout={opts['timeout']}" if "timeout" in opts else ""
@@ -262,6 +334,7 @@ def _indent_block(text: str, prefix: str = "    ") -> str:
 
 def render_case(case: dict, anchors: dict) -> str:
     cid = case["id"]
+    case_timeout_ms(case, cid)         # 校验；pytest 栈不消费 cases[].timeoutMs（Node-only）
     title = case.get("title") or cid
     fn = "test_" + re.sub(r"[^A-Za-z0-9]+", "_", f"{cid}_{title}").strip("_")[:80].lower()
     body = []

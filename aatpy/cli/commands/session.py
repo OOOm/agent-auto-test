@@ -116,8 +116,8 @@ def run(ctx):
                         fix="用 session new --from-assets <dir> 从资产包新建会话；adopt 只规整已有目录")
         if flags.get("profile") is not None:
             raise usage("session adopt 不支持 --profile", code="usage.bad-value",
-                        fix="adopt 只规整已有目录、不改配置；新任务用 aatpy session new --profile batch-smoke，"
-                            "或导入后手改 .aat/config.json")
+                        fix="adopt 只规整已有目录、不改配置；新任务默认已是安全档"
+                            "（--profile batch-smoke 兼容保留），或导入后手改 .aat/config.json")
         return _adopt(root, flags)
 
     if ctx.get("sub") != "new":

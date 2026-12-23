@@ -47,7 +47,9 @@ class VocabContractTest(unittest.TestCase):
     def test_assert_vocab(self):
         self.assertEqual(set(ASSERTS), {"visible", "hidden", "text", "count", "rowCount",
                                         "value", "url", "contains", "notContains", "custom",
-                                        "minRows"})
+                                        "minRows", "inputValueContains"})
+        self.assertEqual(ASSERTS["inputValueContains"],
+                         {"anchor": False, "expected": True, "pattern": False})
         self.assertEqual(ASSERTS["minRows"], {"anchor": False, "expected": True, "pattern": False})
         self.assertEqual(ASSERTS["contains"], {"anchor": False, "expected": True, "pattern": False})
         self.assertEqual(ASSERTS["notContains"], {"anchor": False, "expected": True, "pattern": False})
@@ -528,7 +530,7 @@ class MinRowsSelectorTest(unittest.TestCase):
         with self.assertRaises(gen_node.GenError):
             gen_node.assert_code({"type": "minRows", "expected": 0}, {}, "CASE-01")
         # 不新增断言类型
-        self.assertEqual(len(ASSERTS), 11)
+        self.assertEqual(len(ASSERTS), 12)
 
 
 class MinRowsSelectorBrowserTest(unittest.TestCase):
@@ -671,3 +673,72 @@ if (skip) {
         self.assertEqual(m["single_cell_colspan_total"]["count"], 1)
         self.assertEqual(m["single_cell_colspan_total"]["texts"], ["数据11"])
         self.assertEqual(m["single_cell_colspan_total"]["oldCount"], 2)
+
+
+class InputValueContainsTest(unittest.TestCase):
+    """v0.9.19 / #189 P0-3：无锚点新断言 inputValueContains（整页 .value，5s 自动等待）。"""
+
+    def _plan(self, assertion, **case_over):
+        return base_plan(assertion, **case_over)
+
+    def test_vocab_and_lint_requires_expected(self):
+        self.assertEqual(ASSERTS["inputValueContains"],
+                         {"anchor": False, "expected": True, "pattern": False})
+        self.assertEqual(rules_of(self._plan({"type": "inputValueContains",
+                                              "expected": "京AA5599"})), [])
+        for bad in ({"type": "inputValueContains"},
+                    {"type": "inputValueContains", "expected": ""},
+                    {"type": "inputValueContains", "expected": 5},
+                    {"type": "inputValueContains", "expected": True}):
+            with self.subTest(bad=bad):
+                self.assertIn("assert.expected", [v["rule"] for v in rules_of(self._plan(bad))])
+
+    def test_lint_rejects_anchor_id_scope(self):
+        plan = self._plan({"type": "inputValueContains", "expected": "京AA5599",
+                           "anchorId": "anchor-1"})
+        rules = [v["rule"] for v in rules_of(plan)]
+        self.assertIn("assert.inputValueContains", rules)
+        self.assertIn("assert.nth", [v["rule"] for v in rules_of(self._plan(
+            {"type": "inputValueContains", "expected": "京AA5599", "nth": 2}))])
+
+    def test_node_renders_expect_poll(self):
+        files = gen_node.plan_files(self._plan({"type": "inputValueContains",
+                                                "expected": "京AA5599"}), FACTS, "// ev")
+        spec = files[0]["content"]
+        self.assertIn("expect.poll(", spec)
+        self.assertIn("document.querySelectorAll('input, textarea, select')", spec)
+        self.assertIn(".value", spec)
+        self.assertIn("timeout: 5000", spec)
+
+    def test_python_renders_wait_for_function(self):
+        files = gen.plan_files(self._plan({"type": "inputValueContains",
+                                           "expected": "京AA5599"}), FACTS)
+        spec = files[0]["content"]
+        self.assertIn("wait_for_function(", spec)
+        self.assertIn('arg="京AA5599"', spec)
+        self.assertIn("timeout=5000", spec)
+        self.assertNotIn("expect.poll", spec)
+        compile(spec, "gen_input_value.py", "exec")
+
+    def test_failure_message_and_timeout(self):
+        assertion = {"type": "inputValueContains", "expected": "京AA5599"}
+        for spec in (gen.plan_files(self._plan(assertion), FACTS)[0]["content"],
+                     gen_node.plan_files(self._plan(assertion), FACTS, "// ev")[0]["content"]):
+            self.assertIn("inputValueContains 失败：5s 内页面没有任何 input/textarea/select "
+                          "的 value 包含", spec)
+            self.assertIn("京AA5599", spec)
+            self.assertIn("5000", spec)
+            self.assertNotIn("wait_for_timeout", spec)
+            self.assertNotIn(".catch(", spec)
+
+    def test_contains_semantics_unchanged(self):
+        plan = self._plan([{"type": "contains", "expected": "订单列表"},
+                           {"type": "notContains", "expected": "无权限"}])
+        py = gen.plan_files(plan, FACTS)[0]["content"]
+        self.assertIn('expect(page.locator("body")).to_contain_text("订单列表")', py)
+        self.assertIn('expect(page.locator("body")).not_to_contain_text("无权限")', py)
+        self.assertNotIn("querySelectorAll", py)
+        node = gen_node.plan_files(plan, FACTS, "// ev")[0]["content"]
+        self.assertIn("await expect(page.locator('body')).toContainText(\"订单列表\");", node)
+        self.assertIn("await expect(page.locator('body')).not.toContainText(\"无权限\");", node)
+        self.assertNotIn("querySelectorAll", node)

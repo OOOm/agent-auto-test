@@ -104,7 +104,7 @@ CLI 驱动默认**保持会话打开**（成功与失败都不 close）：已开
 
 - 用例 id 必须 `^CASE-\d+$`；`priority` ∈ `P0–P3`；`steps[].action` ∈ `goto|fill|click|select|check|press|upload|waitForResponse|hover`
 - `assert` 可为**单对象**或**非空对象数组**（数组为空 / 元素不是对象 / 元素缺 `type` → `schema`）；旧 plan 单对象与 `plan_hash` 不变
-- 断言 `type` ∈ `visible|hidden|text|count|rowCount|minRows|value|url|contains|notContains|custom`
+- 断言 `type` ∈ `visible|hidden|text|count|rowCount|minRows|value|url|contains|notContains|custom|inputValueContains`（v0.9.19 新）
 - 有锚点：`visible`/`hidden`/`text`/`count`/`rowCount`/`value` 必须有 `anchorId`；`text`/`count`/`rowCount`/`value`/`minRows`/`contains`/`notContains` 必须有 `expected`（`minRows` 是 ≥1 的整数：表格至少 N 行），`contains`/`notContains` 的 `expected` 必须是非空**字符串**（页面正文文本）；`url` 必须有 `pattern`（或 `expected`）
 - 无锚点：`contains`、`notContains`、`url`、`custom`、`minRows`（`custom` 不再强制 `anchorId`）
 - 断言按数组顺序执行：**等待型断言放最前**（`minRows` / 轮询型 `custom`），`notContains「暂无数据」` 这类放后面，否则页面还在加载时会先失败（v0.9.11 R4）
@@ -119,6 +119,7 @@ CLI 驱动默认**保持会话打开**（成功与失败都不 close）：已开
 - **`anchor.stale`（v0.9.15 / #168，plan 级、`caseId=null`）**：lock 之后 facts 被重采且被引用锚点的 `{id: locator}` 摘要变了 → plan lint 报 `anchor.stale`（消息带锁定/当前摘要短前缀与数量，不回显 locator）；`anchor.unknown` 优先、`lock.hash != plan_hash(plan)` 不判、旧/畸形 lock 跳过、旧 facts 照常现算、未引用锚点变化不报
 - **`plan lock` 绑锚点摘要**：有可解析的被引用锚点时写 `anchorDigest`/`anchorCount`（去重；无锚点或 facts 为空 → 不写、不绑定）；`hash` 仍只算 plan（语义不变）；`plan lock` 不传 lock → 不会被 `anchor.stale` 卡死，可重新 lock 刷新摘要
 - **`steps[].waitUntil` / `steps[].timeout`（v0.9.18 / #184；additive、schemaVersion 1）**：`waitUntil` 只允许 goto 的 `domcontentloaded|load|networkidle`；`timeout` 是 1–600000 的整数毫秒，仅 goto/fill/click/select/check/upload/hover/waitForResponse（press 不支持）。lint 规则 `step.waitUntil` / `step.timeout`；旧 plan（无这两个键）lint 输出不变、plan_hash 不变。
+- **v0.9.19 / #189（additive、schemaVersion 1）**：`steps[].nth` / `asserts[].nth` 为 1-based 整数——steps 只限带 `anchorId` 的 fill/click/select/check/upload/hover，asserts 只限 visible/hidden/text/value（count/rowCount 不接受）；lint 规则 `step.nth` / `assert.nth`。`cases[].timeoutMs` 是 1–3600000 整数毫秒（Node-only；`case.timeoutMs`）。`inputValueContains` 无锚点、expected 非空字符串、整页 `input/textarea/select` 的 DOM `.value` 任一 includes（`assert.expected` / 给了 anchorId → `assert.inputValueContains`；nth 不接受）。旧 plan（无新字段）lint 输出与 `plan_hash` 不变；加了 nth/timeoutMs 后 `plan_hash` 自然变化 → 需 `plan lock`（`anchor.id`/`anchorDigest` 不变）。
 
 断言/动作/事件/参数的**事实源**是代码与 [`docs/02-CLI-CONTRACT.md`](02-CLI-CONTRACT.md)、[`docs/03-DATA-MODEL.md`](03-DATA-MODEL.md)、[`docs/04-AUDIT-LOG.md`](04-AUDIT-LOG.md)；`python3 tools/check_docs.py`（向内调用 `tools/check_drift.py`）会核对文档与词表/表头/计数/版本是否漂移。
 
@@ -138,11 +139,13 @@ CLI 驱动默认**保持会话打开**（成功与失败都不 close）：已开
 
 **改配置后重跑 `gen`**：`gen` 在 `load_config` 后读取并严格校验 `browser.aria`（校验先于构建/写任何生成物）；`run` / `verify` / `doctor` **不读**该字段，只是执行已生成的文件。因此改 `browser.aria` 后要重新 `aatpy gen`；旧 plan / 旧 lock 无需改、无需重新 lock（`semanticSource` 不进 plan_hash / lock / anchorDigest）。关闭 aria 后已生成的 `support/aria.*` 与注入 import 需重跑 `gen` 才会去掉；默认关的旧生成物不变。
 
+**v0.9.19 / #189**：新工程默认安全档（`init`/`session new` 模板写 `runner.options.tracing="off"` + `workers=1`；`DEFAULTS`/`config_ts` 缺省不变，旧 config 输出同旧）。`steps[].nth`/`asserts[].nth` 两栈渲染 `.nth(n-1)`（在 options 之前）；`inputValueContains` Node 用 `expect.poll(..., { timeout: 5000 })`、pytest 用 `page.wait_for_function(..., arg=expected, timeout=5000)`（固定 5s；含隐藏 input）；`cases[].timeoutMs` 在 Node 的 test 函数体 `try {` 前生成 `test.setTimeout(ms);`，pytest 不消费（gen stderr warning `cases[].timeoutMs 只在 Node 执行器生效`）。`verify` 的 `EXPECT_RE` 认 `expect.poll(`/`wait_for_function(`。
+
 **v0.9.18 / #184**：两栈渲染 `steps[].waitUntil`/`steps[].timeout`（Node `/x` + `{ waitUntil: "…", timeout: 15000 }`；pytest `wait_until="…"`/`timeout=15000`；无字段则旧输出逐字节不变）。Node 栈把 `runner.options.{timeout,actionTimeout,navigationTimeout}`（秒）经 `runner_timeout_ms` 校验转毫秒写进 `playwright.config.ts`（顶层 `timeout` / `use.actionTimeout` / `use.navigationTimeout`；缺省不写、非法 `content.config-bad` 不写文件）；pytest 只校验不消费（Node-only）。`verify` 仅对 goto 的 `waitUntil:"networkidle"` / `wait_until="networkidle"` 两种写法豁免 `spec.forbidden`。
 
 `gen` 已生成的用例打 `@pytest.mark.smoke` 的条件是 plan 的 `tags` 里含 `@smoke`。`run --smoke` 传的是 `-m smoke`：**没打标签的用例在冒烟里一条都不会跑**（那时 `run` 会以 `content.run-failed` 退出，不会假装成功）。
 
-`verify` 查五类问题：生成物不见了（`gen.missing`）、被手改（`gen.hand-edited`）、出现禁用写法（`spec.forbidden`：`wait_for_timeout` / `networkidle` / `.catch(`，以及 `.aat/config.json` 的 `guards.forbidPatterns`）、`tests/` 下没有 `expect(`（`spec.no-assert`）、`custom` 断言没写 `snippet`（`spec.custom-snippet`，`assert` 数组逐条检查）。
+`verify` 查五类问题：生成物不见了（`gen.missing`）、被手改（`gen.hand-edited`）、出现禁用写法（`spec.forbidden`：`wait_for_timeout` / `networkidle` / `.catch(`，以及 `.aat/config.json` 的 `guards.forbidPatterns`）、`tests/` 下没有 `expect(` / `expect.poll(` / `wait_for_function(`（`spec.no-assert`，v0.9.19 起后两者也算断言）、`custom` 断言没写 `snippet`（`spec.custom-snippet`，`assert` 数组逐条检查）。
 
 `verify` **不会在空工程上放行**：没有 / 空的 / 坏掉的 `.aat/gen.json` → `content.not-generated`（exit 1）。
 
@@ -161,6 +164,8 @@ CLI 驱动默认**保持会话打开**（成功与失败都不 close）：已开
 1. 配了 `baseUrl` 先探活：连不上直接 `env.site-unreachable`（exit 3），**一轮都不跑**
 2. pytest 退出码不是 0/1（2 中断 / 3 内部错 / 4 用法 / 5 没收集到用例）→ `content.run-failed`（exit 1）；Node 执行器失败/超时 → `env.node-missing` / `env.node-timeout`
 3. 退出码 0/1 但收集到 0 条用例 → 同样 `content.run-failed`，**空跑不算成功**
+
+**v0.9.19 / #189**：`run`（Node/pytest 两条路径）在写 results 前算 `triage.safe_delete_hint`——仅 `status=="failed"` 且 error 文本含 `SAFE_DELETE_BULK_CONFIRM_REQUIRED` 或匹配 `Tearing down .*exceeded` 的 case 命中 → results 顶层 additive `hints:[{code:"safe-delete-fix",cases,message}]`、`--json` data 同 key、render「下一步」后 `提示：<message>`（固定模板：config 设 tracing off + workers 1 → gen → run）；无命中输出逐字节同旧、旧 results 不迁移。超时优先级：`cases[].timeoutMs` > `run --timeout` > `runner.options.timeout` > Playwright 30s 默认；`steps[].timeout` 是动作级。
 
 **v0.9.18 / #184**：`run --timeout <秒>`（Node-only，0<秒≤86400；pytest 栈 `usage.bad-value`）在 `playwright test` 追加 `--timeout=<ms>`，只覆盖 test 级、不改 config/生成物；优先级 CLI > `runner.options.timeout` > 默认。`run` 在启动前对 `browser.authState` 的 JWT 过期/临期打 stderr warning。`triage` 在 `runner.options.tracing="off"` 且有超时类规则命中时输出 additive `traceHint`（含 `run --trace retain-on-failure` 建议）；`error.detail`（含 Call log）参与分类。
 
@@ -186,6 +191,8 @@ CLI 驱动默认**保持会话打开**（成功与失败都不 close）：已开
 | `未定性` | 人还没点头 | 没有决策或决策不合法 | 补 `decide`，闸门会拦 |
 
 **v0.9.18 / #184**：规则新增 `test-timeout`（A .4）、`test-timeout-env`（C .3）、`locator-timeout`（A .8），`timeout-no-network` 的 why 去掉「证据里没有请求记录」；`cases[].error.detail`/`callLog`（仅 `Call log:` 出现时 additive）参与详情分类；`runner.options.tracing` 为 `off` 且命中超时类规则时 triage 顶层输出 `traceHint`。
+
+**v0.9.19 / #189**：`assertion-failed` 正则增 `inputValueContains` 关键词；`teardown-timeout.why` 改为可执行修法（`runner.options.tracing="off"` + `workers=1` → `aatpy gen` → `aatpy run`，或 `aatpy run --trace off --workers 1`）；class/confidence/regex 不变，不新增 rule。
 
 规则只给候选与置信度，最终定性由人 `decide`。`decide --kind triage` 必须带 `evidence[]`（项目内相对路径且文件真实存在），否则 `usage.evidence-required`。
 
@@ -246,4 +253,4 @@ CLI 驱动默认**保持会话打开**（成功与失败都不 close）：已开
 我不想动的东西：[例如"不装依赖""不改 .aat/config.json 的账号"]
 ```
 
-> 最后核对：v0.9.18 · 2026-12-23 · 对应 aatpy 22 命令 / 1085 测试
+> 最后核对：v0.9.19 · 2026-12-23 · 对应 aatpy 22 命令 / 1126 测试

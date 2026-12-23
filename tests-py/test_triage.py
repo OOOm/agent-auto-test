@@ -266,3 +266,31 @@ class TraceHintTest(unittest.TestCase):
 
     def test_no_trace_hint_for_non_timeout(self):
         self.assertNotIn("traceHint", self._doc("locator not found", tracing="off"))
+
+
+class TeardownWhyTest(unittest.TestCase):
+    """v0.9.19 / #189 P0-1：teardown-timeout 的 why 补可执行 config → gen → rerun 修法。"""
+
+    def test_why_has_actionable_config_gen_rerun_fix(self):
+        for text in ('Tearing down "context" exceeded the test timeout of 30000ms.',
+                     "Error: browserContext.close: [safe-delete] 操作失败: genie-trash ETIMEDOUT"):
+            top = classify(text)[0]
+            self.assertEqual((top["rule"], top["class"], top["confidence"]),
+                             ("teardown-timeout", "C", 0.8))
+            why = top["why"]
+            self.assertIn('runner.options.tracing="off"', why)
+            self.assertIn("workers=1", why)
+            self.assertIn("aatpy gen", why)
+            self.assertIn("aatpy run", why)
+            self.assertIn("--trace off", why)
+
+
+class InputValueTriageTest(unittest.TestCase):
+    """v0.9.19 / #189 P0-3：inputValueContains 失败归到 B / assertion-failed（不新增 rule）。"""
+
+    def test_input_value_contains_failure_is_assertion_failed(self):
+        msg = ('inputValueContains 失败：5s 内页面没有任何 input/textarea/select 的 value 包含 '
+               '"京AA5599"')
+        hits = classify(msg)
+        self.assertIn("assertion-failed", [h["rule"] for h in hits])
+        self.assertEqual(next(h for h in hits if h["rule"] == "assertion-failed")["class"], "B")

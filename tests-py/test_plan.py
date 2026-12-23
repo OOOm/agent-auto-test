@@ -717,3 +717,131 @@ class PlanBomTest(unittest.TestCase):
                 "\ufeff" + json.dumps({"schemaVersion": 1, "hash": "sha256:" + "0" * 64}),
                 encoding="utf-8")
             self.assertEqual(load_plan_lock(root)["hash"], "sha256:" + "0" * 64)
+
+
+class StepNthLintTest(unittest.TestCase):
+    """v0.9.19 / #189 P0-2：steps[].nth（1-based，6 个带锚点动作）。"""
+
+    FACTS = [{"anchors": [{"id": "anchor-1", "locator": "getByRole('button', { name: '带入' })",
+                           "stability": "high"}]}]
+
+    def _plan(self, step):
+        import copy
+        plan = copy.deepcopy(GOOD)
+        plan["cases"][0]["steps"] = [step]
+        return plan
+
+    def _rules(self, step):
+        return [v["rule"] for v in lint(self._plan(step), self.FACTS)]
+
+    def test_step_nth_valid_for_six_actions(self):
+        for action in ("fill", "click", "select", "check", "upload", "hover"):
+            step = {"action": action, "anchorId": "anchor-1", "value": "v", "nth": 2}
+            self.assertNotIn("step.nth", self._rules(step), action)
+
+    def test_step_nth_rejects_non_positive_non_int(self):
+        for bad in (0, -1, True, "2", 2.5, None):
+            with self.subTest(bad=bad):
+                self.assertIn("step.nth", self._rules(
+                    {"action": "click", "anchorId": "anchor-1", "nth": bad}))
+
+    def test_step_nth_rejects_unanchored_or_unsupported_action(self):
+        for step in ({"action": "goto", "value": "/", "nth": 2},
+                     {"action": "press", "anchorId": "anchor-1", "value": "Enter", "nth": 2},
+                     {"action": "waitForResponse", "anchorId": "anchor-1", "value": "/x", "nth": 2},
+                     {"action": "click", "nth": 2}):
+            with self.subTest(step=step):
+                self.assertIn("step.nth", self._rules(step))
+
+    def test_plan_without_nth_lint_unchanged(self):
+        self.assertEqual(lint(GOOD, self.FACTS), [])
+
+
+class AssertNthLintTest(unittest.TestCase):
+    """v0.9.19 / #189 P0-2：asserts[].nth 仅 visible/hidden/text/value。"""
+
+    FACTS = [{"anchors": [{"id": "anchor-1", "locator": "getByRole('button', { name: '带入' })",
+                           "stability": "high"}]}]
+
+    def _plan(self, assertion):
+        import copy
+        plan = copy.deepcopy(GOOD)
+        plan["cases"][0]["assert"] = assertion
+        return plan
+
+    def _rules(self, assertion):
+        return [v["rule"] for v in lint(self._plan(assertion), self.FACTS)]
+
+    def test_assert_nth_valid_for_single_element_kinds(self):
+        self.assertNotIn("assert.nth", self._rules(
+            {"type": "visible", "anchorId": "anchor-1", "nth": 2}))
+        self.assertNotIn("assert.nth", self._rules(
+            {"type": "hidden", "anchorId": "anchor-1", "nth": 2}))
+        self.assertNotIn("assert.nth", self._rules(
+            {"type": "text", "anchorId": "anchor-1", "nth": 2, "expected": "带入"}))
+        self.assertNotIn("assert.nth", self._rules(
+            {"type": "value", "anchorId": "anchor-1", "nth": 2, "expected": "x"}))
+
+    def test_assert_nth_rejects_count_rowcount_and_other_kinds(self):
+        for assertion in (
+                {"type": "count", "anchorId": "anchor-1", "expected": 1, "nth": 2},
+                {"type": "rowCount", "anchorId": "anchor-1", "expected": 1, "nth": 2},
+                {"type": "contains", "expected": "x", "nth": 2},
+                {"type": "url", "pattern": "/", "nth": 2},
+                {"type": "custom", "snippet": "pass", "nth": 2},
+                {"type": "inputValueContains", "expected": "x", "nth": 2}):
+            with self.subTest(assertion=assertion):
+                self.assertIn("assert.nth", self._rules(assertion))
+
+    def test_assert_nth_rejects_bad_values(self):
+        for bad in (0, True, "2", -1, 2.5):
+            with self.subTest(bad=bad):
+                self.assertIn("assert.nth", self._rules(
+                    {"type": "visible", "anchorId": "anchor-1", "nth": bad}))
+
+
+class AnchorDigestNthTest(unittest.TestCase):
+    """P0-2：加 nth 不改 anchor.id / anchorDigest / anchor_snapshot；plan_hash 自然变化。"""
+
+    FACTS = [{"anchors": [{"id": "anchor-1", "locator": "getByRole('button', { name: '带入' })",
+                           "stability": "high"}]}]
+
+    def test_anchor_digest_ids_and_snapshot_unchanged(self):
+        import copy
+        from aatpy.core.plan import anchor_snapshot, referenced_anchor_ids
+        a = copy.deepcopy(GOOD)
+        a["cases"][0]["steps"] = [{"action": "click", "anchorId": "anchor-1"}]
+        a["cases"][0]["assert"] = {"type": "visible", "anchorId": "anchor-1"}
+        b = copy.deepcopy(a)
+        b["cases"][0]["steps"][0]["nth"] = 2
+        b["cases"][0]["assert"]["nth"] = 2
+        self.assertEqual(anchor_snapshot(a, self.FACTS), anchor_snapshot(b, self.FACTS))
+        self.assertEqual(referenced_anchor_ids(a), referenced_anchor_ids(b))
+        self.assertNotEqual(plan_hash(a), plan_hash(b))
+        self.assertEqual([v["rule"] for v in lint(b, self.FACTS)], [])
+
+
+class CaseTimeoutLintTest(unittest.TestCase):
+    """v0.9.19 / #189 P1-4：cases[].timeoutMs 是 1..3600000 的整数毫秒。"""
+
+    FACTS = [{"anchors": [{"id": "anchor-1", "locator": "getByRole('button')",
+                           "stability": "high"}]}]
+
+    def _plan(self, value):
+        import copy
+        plan = copy.deepcopy(GOOD)
+        plan["cases"][0]["timeoutMs"] = value
+        return plan
+
+    def test_case_timeout_valid(self):
+        for value in (1, 240000, 3600000):
+            with self.subTest(value=value):
+                self.assertNotIn("case.timeoutMs",
+                                 [v["rule"] for v in lint(self._plan(value), self.FACTS)])
+        self.assertEqual(lint(GOOD, self.FACTS), [], "无字段 lint 输出不变")
+
+    def test_case_timeout_invalid_values(self):
+        for bad in (0, -1, True, "240000", 1.5, 3600001):
+            with self.subTest(bad=bad):
+                self.assertIn("case.timeoutMs",
+                              [v["rule"] for v in lint(self._plan(bad), self.FACTS)])

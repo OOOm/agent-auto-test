@@ -7,8 +7,9 @@ TS 版走 @playwright/test（Node），没有原生扩展依赖，是受限环�
 import json
 from pathlib import Path
 
-from aatpy.core.gen import (MIN_ROWS_SELECTOR, SHOT_AFTER_LABEL, UnsupportedAssert, is_smoke,
-                            slug, step_options)
+from aatpy.core.gen import (INPUT_VALUE_TIMEOUT_MS, MIN_ROWS_SELECTOR, SHOT_AFTER_LABEL,
+                            UnsupportedAssert, assert_nth, case_timeout_ms, is_smoke, slug,
+                            step_nth, step_options)
 from aatpy.core.plan import case_asserts, custom_language
 from aatpy.core.vocab import SHOT_STEP_AFTER, SHOT_STEP_BEFORE, SHOT_STEP_FAILURE
 
@@ -34,14 +35,17 @@ def assert_code(assertion: dict, anchors: dict, case_id: str) -> str:
     anchor = anchors.get(assertion.get("anchorId") or "")
     if needs.get("anchor") and not anchor:
         raise GenError(f"用例 {case_id} 的断言锚点不存在：{assertion.get('anchorId')}")
+    nth = assert_nth(assertion, case_id)
+    loc = f"{anchor_expr(anchor)}.nth({nth - 1})" if nth is not None else (
+        anchor_expr(anchor) if anchor else None)
     if kind == "visible":
-        return f"  await expect({anchor_expr(anchor)}).toBeVisible();"
+        return f"  await expect({loc}).toBeVisible();"
     if kind == "hidden":
-        return f"  await expect({anchor_expr(anchor)}).toBeHidden();"
+        return f"  await expect({loc}).toBeHidden();"
     if kind == "text":
-        return f"  await expect({anchor_expr(anchor)}).toHaveText({js_str(assertion.get('expected'))});"
+        return f"  await expect({loc}).toHaveText({js_str(assertion.get('expected'))});"
     if kind == "count":
-        return f"  await expect({anchor_expr(anchor)}).toHaveCount({int(assertion.get('expected') or 0)});"
+        return f"  await expect({loc}).toHaveCount({int(assertion.get('expected') or 0)});"
     if kind == "rowCount":
         return f"  await expect(page.getByRole('row')).toHaveCount({int(assertion.get('expected') or 0)});"
     if kind == "minRows":
@@ -51,7 +55,7 @@ def assert_code(assertion: dict, anchors: dict, case_id: str) -> str:
                            fix='写数字，如 {"type":"minRows","expected":1}')
         return f"  await expect(page.locator('{MIN_ROWS_SELECTOR}').nth({n - 1})).toBeVisible();"
     if kind == "value":
-        return f"  await expect({anchor_expr(anchor)}).toHaveValue({js_str(assertion.get('expected'))});"
+        return f"  await expect({loc}).toHaveValue({js_str(assertion.get('expected'))});"
     if kind == "url":
         pattern = assertion.get("pattern") or assertion.get("expected")
         if not pattern:
@@ -61,6 +65,21 @@ def assert_code(assertion: dict, anchors: dict, case_id: str) -> str:
         return f"  await expect(page.locator('body')).toContainText({js_str(assertion.get('expected'))});"
     if kind == "notContains":
         return f"  await expect(page.locator('body')).not.toContainText({js_str(assertion.get('expected'))});"
+    if kind == "inputValueContains":
+        exp = assertion.get("expected")
+        if not isinstance(exp, str) or exp == "":
+            raise GenError(f"用例 {case_id} 的 inputValueContains 断言 expected 必须是非空字符串",
+                           fix='写一个非空字符串，如 "京AA5599"')
+        message = (f"inputValueContains 失败：5s 内页面没有任何 input/textarea/select "
+                   f"的 value 包含 \"{exp}\"")
+        return ("  try {\n"
+                "    await expect.poll(async () => page.evaluate((exp: string) => "
+                "Array.from(document.querySelectorAll('input, textarea, select'))"
+                ".some((el) => ((el as HTMLInputElement).value || '').includes(exp)), "
+                f"{js_str(exp)}), {{ timeout: {INPUT_VALUE_TIMEOUT_MS} }}).toBe(true);\n"
+                "  } catch (e) {\n"
+                f"    throw new Error({js_str(message)});\n"
+                "  }")
     if kind == "custom":
         lang = custom_language(assertion)
         if lang != "js":
@@ -97,6 +116,9 @@ def step_lines(step: dict, anchors: dict, case_id: str, index: int) -> list[str]
         raise GenError(f"用例 {case_id} 第 {index + 1} 步的锚点不存在：{step.get('anchorId')}")
     value = step.get("value", "")
     opts = step_options(step, case_id, index)
+    nth = step_nth(step, case_id, index)
+    loc = f"{anchor_expr(anchor)}.nth({nth - 1})" if nth is not None else (
+        anchor_expr(anchor) if anchor else None)
     timeout_js = f"{{ timeout: {opts['timeout']} }}" if "timeout" in opts else ""
     if action == "goto":
         parts = []
@@ -108,19 +130,19 @@ def step_lines(step: dict, anchors: dict, case_id: str, index: int) -> list[str]
         return [f"  await page.goto({js_str(value)}{extra});"]
     if action == "fill":
         extra = f", {timeout_js}" if timeout_js else ""
-        return [f"  await {anchor_expr(anchor)}.fill({js_str(value)}{extra});"]
+        return [f"  await {loc}.fill({js_str(value)}{extra});"]
     if action == "click":
-        return [f"  await {anchor_expr(anchor)}.click({timeout_js});"]
+        return [f"  await {loc}.click({timeout_js});"]
     if action == "select":
         extra = f", {timeout_js}" if timeout_js else ""
-        return [f"  await {anchor_expr(anchor)}.selectOption({js_str(value)}{extra});"]
+        return [f"  await {loc}.selectOption({js_str(value)}{extra});"]
     if action == "check":
-        return [f"  await {anchor_expr(anchor)}.check({timeout_js});"]
+        return [f"  await {loc}.check({timeout_js});"]
     if action == "upload":
         extra = f", {timeout_js}" if timeout_js else ""
-        return [f"  await {anchor_expr(anchor)}.setInputFiles({js_str(value)}{extra});"]
+        return [f"  await {loc}.setInputFiles({js_str(value)}{extra});"]
     if action == "hover":
-        return [f"  await {anchor_expr(anchor)}.hover({timeout_js});"]
+        return [f"  await {loc}.hover({timeout_js});"]
     if action == "press":
         return [f"  await page.keyboard.press({js_str(value)});"]
     if action == "waitForResponse":
@@ -136,6 +158,7 @@ def _indent_block(text: str, prefix: str = "  ") -> str:
 
 def render_case(case: dict, anchors: dict) -> str:
     case_id = case["id"]
+    timeout_ms = case_timeout_ms(case, case_id)
     body = []
     for i, step in enumerate(case.get("steps") or []):
         body += step_lines(step, anchors, case_id, i)
@@ -156,6 +179,10 @@ def render_case(case: dict, anchors: dict) -> str:
     # 用 try/catch 而不是 `.catch(`（verify 禁用词）。
     lines = [
         f"test({js_str(case_id + ' ' + case['title'] + (' @smoke' if is_smoke(case) else ''))}, async ({{ page }}) => {{",
+    ]
+    if timeout_ms is not None:
+        lines.append(f"  test.setTimeout({timeout_ms});")
+    lines += [
         "  try {",
         _indent_block("\n".join(body)),
         "  } catch (e) {",

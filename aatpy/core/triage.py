@@ -16,7 +16,10 @@ RULES = [
     # （v0.9.3 实测：safe-delete / genie-trash ETIMEDOUT → `Tearing down "context" exceeded...`）
     {"id": "teardown-timeout", "re": r"Tearing down .*exceeded the test timeout|browserContext\.close|safe-delete|genie-trash|ETIMEDOUT",
      "class": "C", "confidence": 0.8,
-     "why": "context teardown 超时 / 关闭浏览器失败（本机安全删除钩子等环境问题），断言可能已通过；Node 执行器可设 runner.options.tracing=off 绕过 trace 清理冲突"},
+     "why": "context teardown 超时 / 关闭浏览器失败（本机 safe-delete 钩子等环境问题），"
+            "断言可能已通过；修法：.aat/config.json 的 runner.options.tracing=\"off\" 且 workers=1 "
+            "→ aatpy gen → aatpy run（新的 session new/init 默认已是这两个值）；"
+            "也可本轮 aatpy run --trace off --workers 1 重跑。"},
     {"id": "rate-limit", "re": r"\b(429|502|503)\b|rate limit|too many requests",
      "class": "C", "confidence": 0.8, "why": "被限流或网关错误，不是产品逻辑问题"},
     # v0.9.18 / #184：测试级超时（与后续 timeout-no-network 同时命中，先给更具体的候选）
@@ -35,7 +38,7 @@ RULES = [
     {"id": "locator-missing", "re": r"strict mode violation|located? [^\n]*not found|waiting for (locator|selector)|resolved to 0 elements|element\(s\) not found",
      "class": "A", "confidence": 0.7, "why": "定位器失效，多半是用例/锚点问题，先手工过一遍再定性"},
     # 正则同时覆盖 JS 与 Python 两套 matcher（本仓库现在生成的是 Python 用例）
-    {"id": "assertion-failed", "re": r"expect\([^)]*\)\.(toBe|toHave|toContain|toMatch|to_be|to_have|to_contain|to_match)[A-Za-z_]*\(",
+    {"id": "assertion-failed", "re": r"expect\([^)]*\)\.(toBe|toHave|toContain|toMatch|to_be|to_have|to_contain|to_match)[A-Za-z_]*\(|inputValueContains",
      "class": "B", "confidence": 0.55, "why": "断言不通过；若手工复现同样失败，按产品缺陷处理"},
     {"id": "api-business-error", "re": r"code:\s*(?!0\b)\d+|business error|业务异常|data\s*=\s*null",
      "class": "B", "confidence": 0.6, "why": "接口返回业务错误码或空数据，可能是产品缺陷"},
@@ -53,6 +56,34 @@ _ANSI_RE = re.compile(r"\x1b\[[0-9;]*[A-Za-z]")
 TIMEOUT_RULE_IDS = frozenset({
     "timeout-no-network", "test-timeout", "test-timeout-env", "locator-timeout", "teardown-timeout",
 })
+
+# v0.9.19 / #189：safe-delete 清理假红的可执行修法（固定模板文本，不含页面值/secrets）
+SAFE_DELETE_TOKEN = "SAFE_DELETE_BULK_CONFIRM_REQUIRED"
+_TEARDOWN_EXCEEDED_RE = re.compile(r"Tearing down .*exceeded")
+SAFE_DELETE_MESSAGE = (
+    "疑似 safe-delete 清理假红（命中 {cases}）。修法：把 .aat/config.json 的 runner.options 设为 "
+    "\"tracing\": \"off\" 与 \"workers\": 1 → aatpy gen → aatpy run；"
+    "新的 aatpy session new / init 默认已是这两个值。"
+    "也可本轮直接 aatpy run --trace off --workers 1 重跑（不改 config）。"
+)
+
+
+def safe_delete_hint(run_doc: dict) -> dict | None:
+    """从本轮 failed case 的错误文本里找 safe-delete / teardown 超时 → 可执行 fix；无命中 None。"""
+    cases: list[str] = []
+    for c in (run_doc or {}).get("cases") or []:
+        if not isinstance(c, dict) or c.get("status") != "failed":
+            continue
+        message, _signature, stack, detail = _error_parts(c.get("error"))
+        msg = detail if detail.strip() else f"{message} {stack}"
+        if SAFE_DELETE_TOKEN in msg or _TEARDOWN_EXCEEDED_RE.search(msg):
+            cid = c.get("id")
+            if cid and cid not in cases:
+                cases.append(cid)
+    if not cases:
+        return None
+    return {"code": "safe-delete-fix", "cases": cases,
+            "message": SAFE_DELETE_MESSAGE.format(cases="、".join(cases))}
 
 
 def strip_ansi(text: str) -> str:

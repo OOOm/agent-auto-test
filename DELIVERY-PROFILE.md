@@ -17,6 +17,10 @@ Next review: 2026-12-16 v0.9.13 发布后：008 已合并 3+1（PR 85/77/65 s + 
 | 5 | How it ships | 不发 PyPI/npm；"交付"= 打 `vX.Y.Z` tag + GitHub Release + 离线 zip（按需构建）。当前 latest tag/Release = **v0.9.18**；**v0.9.18 已发布**（2026-12-23，Human Owner「发布」授权（A3）；含 ATO-2026-020 / #184；PR #185 → `034cf73`；tag `v0.9.18` + GitHub Release + 离线包 `agent-auto-test-v0.9.18-python-3.12-win_amd64.zip`）；**v0.9.17 已发布**（2026-12-22，Human Owner「发布 0.9.17」授权（A3）；含 v0.9.16 全部内容 + Mission ATO-2026-019 / #180 R1；PR #182 → `82ebdfe`；tag `v0.9.17` + GitHub Release + 离线包 `agent-auto-test-v0.9.17-python-3.12-win_amd64.zip`）；**v0.9.15 已发布**（2026-12-17，含 v0.9.14 全部内容）；**v0.9.13 已发布**（2026-12-16）；历史已发范围 **v0.1.0–v0.9.18（39 个 tag / 39 个 Release）**；仓库**无 dist**（`dist/` 不入库，资产在 Release；本机工作区有未跟踪 `dist/` 旧包，不提交/不发版） | verified（发布状态事实） | `git tag -l --sort=-v:refname`（latest v0.9.18，39 个）；`gh release list --limit 100`（latest v0.9.18，39 个）；`aatpy/__init__.py` / `package.json` / `pyproject.toml` = 0.9.18（已发布）；latest tag/Release = v0.9.18 |
 | 6 | Docs and small changes | 无 path filter：docs / README / CHANGELOG / 本档案 / 锁文件改动与代码改动同价，都跑同一个 `offline checks` job（`check.py` → `check_docs.py` → `check_labels.py`）；无 docs-only 专用 job | verified | `.github/workflows/ci.yml`（无 `paths` 过滤、单 job 3 步）；2026-12-15 复核 |
 
+## Candidate（未发布）
+
+- **v0.9.19 候选（未发布）**：ATO-2026-021 / #189（R1 四项 + R2 两项纯文档）。**候选·未发布**（无 tag / Release / 离线包 / PR；Owner 收口）；测试 **1126**（28 个测试文件）；命令 22 / flags 87 / 断言 12 / 动作 9 / 事件 6；`python3 tools/check.py` → Ran 1126 tests / OK；证据 `missions/ATO-2026-021/evidence/EVIDENCE-001.md`；0.9.18 仍为 latest 已发布。
+
 ## Batching plan derived from the profile
 
 ```text

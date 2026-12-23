@@ -881,3 +881,126 @@ class StepOptionsTest(unittest.TestCase):
                         gen_cmd.run(gen_ctx(root))
                     self.assertEqual(caught.exception.code, "content.assert-unsupported")
                     self.assertFalse((root / "tests").exists(), "拒绝时不能留下半成品")
+
+
+# ---------------- v0.9.19 / #189：Python 渲染 nth / cases[].timeoutMs ----------------
+
+class PythonNthTest(unittest.TestCase):
+    """P0-2：steps[].nth / asserts[].nth（1-based）pytest 渲染；无 nth 输出同旧。"""
+
+    FACT = [{"page": "index", "url": "http://x/index.html", "anchors": [
+        {"id": "anchor-1", "locator": "getByRole('button', { name: '登录' })",
+         "role": "button", "name": "登录", "stability": "high"}]}]
+    GOLDEN = ('# 由 aat gen 生成 —— 不要手改。改了 aat verify 会报「与 plan 不一致」。\n'
+              "import re\nimport pytest\nfrom playwright.sync_api import expect\n"
+              "from support.evidence import shot\n\n"
+              'FEATURE = "登录与任务列表"\n\n'
+              'def test_case_01(page):\n    """登录页可用"""\n    try:\n'
+              '        page.get_by_role("button", name="登录").click()\n'
+              '        shot(page, "CASE-01", 1, "完成：click anchor-1")\n'
+              '        shot(page, "CASE-01", 99, "断言前：visible")\n'
+              '        expect(page.get_by_role("button", name="登录")).to_be_visible()\n'
+              '        shot(page, "CASE-01", 101, "断言后：全部断言通过")\n'
+              '    except Exception:\n        shot(page, "CASE-01", 100, "失败")\n'
+              "        raise\n")
+
+    def _plan(self, step=None, assertion=None):
+        case = {"id": "CASE-01", "title": "登录页可用", "priority": "P0", "page": "index",
+                "steps": [{"action": "click", "anchorId": "anchor-1"}],
+                "assert": {"type": "visible", "anchorId": "anchor-1"}}
+        if step is not None:
+            case["steps"] = [step]
+        if assertion is not None:
+            case["assert"] = assertion
+        return {"schemaVersion": 1, "feature": "登录与任务列表", "cases": [case]}
+
+    def _spec(self, step=None, assertion=None):
+        files = {f["path"]: f["content"] for f in plan_files(self._plan(step, assertion), self.FACT)}
+        return files["tests/test_登录与任务列表.py"]
+
+    def test_step_nth_renders(self):
+        expect = {
+            "fill": '.nth(1).fill("v")',
+            "click": ".nth(1).click()",
+            "select": '.nth(1).select_option("v")',
+            "check": ".nth(1).check()",
+            "upload": '.nth(1).set_input_files("v")',
+            "hover": ".nth(1).hover()",
+        }
+        for action, want in expect.items():
+            with self.subTest(action=action):
+                spec = self._spec({"action": action, "anchorId": "anchor-1", "value": "v",
+                                   "nth": 2})
+                self.assertIn(want, spec)
+        spec = self._spec({"action": "click", "anchorId": "anchor-1", "nth": 2,
+                           "timeout": 15000})
+        self.assertIn(".nth(1).click(timeout=15000)", spec)
+        for bad in ({"action": "goto", "value": "/", "nth": 2},
+                    {"action": "click", "nth": 2},
+                    {"action": "click", "anchorId": "anchor-1", "nth": 0}):
+            with self.subTest(step=bad):
+                with self.assertRaises(UnsupportedAssert):
+                    self._spec(bad)
+
+    def test_assert_nth_renders(self):
+        base = 'page.get_by_role("button", name="登录").nth(1)'
+        spec = self._spec(assertion={"type": "visible", "anchorId": "anchor-1", "nth": 2})
+        self.assertIn(f"expect({base}).to_be_visible()", spec)
+        spec = self._spec(assertion={"type": "hidden", "anchorId": "anchor-1", "nth": 2})
+        self.assertIn(f"expect({base}).to_be_hidden()", spec)
+        spec = self._spec(assertion={"type": "text", "anchorId": "anchor-1", "nth": 2,
+                                     "expected": "欢迎"})
+        self.assertIn(f'expect({base}).to_have_text("欢迎")', spec)
+        spec = self._spec(assertion={"type": "value", "anchorId": "anchor-1", "nth": 2,
+                                     "expected": "abc"})
+        self.assertIn(f'expect({base}).to_have_value("abc")', spec)
+        with self.assertRaises(UnsupportedAssert):
+            self._spec(assertion={"type": "count", "anchorId": "anchor-1", "nth": 2,
+                                  "expected": 1})
+
+    def test_no_nth_output_unchanged(self):
+        self.assertEqual(self._spec(), self.GOLDEN)
+        self.assertNotIn(".nth(", self._spec())
+
+
+class CaseTimeoutTest(unittest.TestCase):
+    """P1-4：pytest 只校验不消费 timeoutMs；非法 → content.assert-unsupported；stderr warning。"""
+
+    def _with_timeout(self, timeout_ms):
+        plan = copy.deepcopy(PLAN)
+        plan["cases"][0]["timeoutMs"] = timeout_ms
+        return plan
+
+    def test_python_ignores_valid_timeout(self):
+        with tempfile.TemporaryDirectory() as d:
+            root = Path(d)
+            force_pytest(root)
+            make_project(root, self._with_timeout(240000))
+            gen_cmd.run(gen_ctx(root))
+            spec = (root / "tests/test_登录与任务列表.py").read_text(encoding="utf-8")
+        self.assertNotIn("setTimeout", spec)
+        self.assertIn('page.get_by_role("button", name="登录").click()', spec)
+
+    def test_invalid_timeout_gen_error(self):
+        for bad in (0, -1, True, "240000", 1.5, 3600001):
+            with self.subTest(bad=bad):
+                with tempfile.TemporaryDirectory() as d:
+                    root = Path(d)
+                    force_pytest(root)
+                    make_project(root, self._with_timeout(bad))
+                    with self.assertRaises(AatError) as caught:
+                        gen_cmd.run(gen_ctx(root))
+                    self.assertEqual(caught.exception.code, "content.assert-unsupported")
+                    self.assertFalse((root / "tests").exists(), "拒绝时不能留下半成品")
+
+    def test_pytest_warns_node_only(self):
+        with tempfile.TemporaryDirectory() as d:
+            root = Path(d)
+            force_pytest(root)
+            make_project(root, self._with_timeout(240000))
+            err = io.StringIO()
+            with redirect_stderr(err):
+                r = gen_cmd.run(gen_ctx(root))
+            self.assertEqual(r["exitCode"], 0)
+            self.assertIn("warning:", err.getvalue())
+            self.assertIn("只在 Node 执行器生效", err.getvalue())

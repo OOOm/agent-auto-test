@@ -758,3 +758,85 @@ class ScratchNewFieldsTest(unittest.TestCase):
         self.assertNotIn("TOPSECRET", shot["url"])
         self.assertNotIn("TOPSECRET", shot["title"])
         self.assertIs(shot["blank"], True)
+
+
+class SafeDeleteHintTest(unittest.TestCase):
+    """v0.9.19 / #189 P0-1：run 命中 safe-delete/teardown 失败 → hints + data.hints + render 提示。"""
+
+    def _doc(self):
+        cases = []
+        for i in range(1, 5):
+            cases.append({"id": f"CASE-{i:02d}", "title": "t", "status": "failed",
+                          "error": {"message": "SAFE_DELETE_BULK_CONFIRM_REQUIRED 批量删除被拦",
+                                    "stackFirstLine": "", "signature": ""}})
+        for i in range(5, 8):
+            cases.append({"id": f"CASE-{i:02d}", "title": "t", "status": "failed",
+                          "error": {"message": 'Tearing down "context" exceeded the test timeout',
+                                    "stackFirstLine": "", "signature": ""}})
+        for i in range(8, 14):
+            cases.append({"id": f"CASE-{i:02d}", "title": "t", "status": "failed",
+                          "error": {"message": "expect(locator).toHaveText() failed " + str(i),
+                                    "stackFirstLine": "", "signature": ""}})
+        return {"cases": cases}
+
+    def test_hint_for_bulk_confirm_and_teardown(self):
+        from aatpy.core.triage import safe_delete_hint
+        hint = safe_delete_hint(self._doc())
+        self.assertEqual(hint["code"], "safe-delete-fix")
+        self.assertEqual(hint["cases"], [f"CASE-{i:02d}" for i in range(1, 8)])
+        for token in ("runner.options", "tracing", "off", "workers", "1", "gen", "run"):
+            self.assertIn(token, hint["message"])
+
+    def test_hint_only_for_matching_cases(self):
+        from aatpy.core.triage import safe_delete_hint
+        self.assertIsNone(safe_delete_hint(self._doc() | {"cases": [
+            {"id": "CASE-01", "status": "failed",
+             "error": {"message": "expect(locator).toHaveText() failed"}}]}))
+        passed = {"id": "CASE-02", "status": "passed",
+                  "error": {"message": "SAFE_DELETE_BULK_CONFIRM_REQUIRED"}}
+        self.assertIsNone(safe_delete_hint({"cases": [passed]}))
+        detail = {"cases": [{"id": "CASE-03", "status": "failed",
+                             "error": {"message": "boom", "detail": 'Tearing down "context" exceeded'}}]}
+        self.assertEqual(safe_delete_hint(detail)["cases"], ["CASE-03"])
+
+    def test_run_render_and_data_hint_only_on_hit(self):
+        from aatpy.core.triage import safe_delete_hint  # noqa: F401（同包可导入）
+        tests = [
+            {"nodeid": "tests/test_x.py::test_case_05_fail", "outcome": "failed", "duration": 0.1,
+             "call": {"longrepr": "Error: SAFE_DELETE_BULK_CONFIRM_REQUIRED 批量删除被拦"}},
+            {"nodeid": "tests/test_x.py::test_case_09_fail", "outcome": "failed", "duration": 0.1,
+             "call": {"longrepr": 'Tearing down "context" exceeded the test timeout of 30000ms.'}},
+        ]
+        with tempfile.TemporaryDirectory() as d:
+            (Path(d) / "tests").mkdir()
+            with patch.object(run_cmd.subprocess, "run", side_effect=_fake_pytest(tests, 1)):
+                r = run_cmd.run(_ctx(d, run="R-hit"))
+            doc = json.loads((Path(d) / ".aat/runs/R-hit/results.json").read_text(encoding="utf-8"))
+            self.assertEqual(r["exitCode"], 1)
+            self.assertEqual(doc["hints"][0]["cases"], ["CASE-05", "CASE-09"])
+            self.assertEqual(r["data"]["hints"], doc["hints"])
+            text = run_cmd.render(r["data"])
+            self.assertIn("提示：", text)
+            self.assertIn("tracing", text)
+            self.assertIn("aatpy gen", text)
+
+        with tempfile.TemporaryDirectory() as d:
+            (Path(d) / "tests").mkdir()
+            old_dir = Path(d) / ".aat/runs/R-old"
+            old_dir.mkdir(parents=True)
+            old_text = '{"schemaVersion":1,"cases":[{"id":"CASE-01","status":"failed"}]}'
+            (old_dir / "results.json").write_text(old_text, encoding="utf-8")
+            tests = [{"nodeid": "tests/test_x.py::test_case_01_fail", "outcome": "failed",
+                      "duration": 0.1, "call": {"longrepr": "assert 1 == 2"}}]
+            with patch.object(run_cmd.subprocess, "run", side_effect=_fake_pytest(tests, 1)):
+                r2 = run_cmd.run(_ctx(d, run="R-nohit"))
+            doc2 = json.loads((Path(d) / ".aat/runs/R-nohit/results.json").read_text(encoding="utf-8"))
+            self.assertNotIn("hints", doc2)
+            self.assertNotIn("hints", r2["data"])
+            self.assertNotIn("提示：", run_cmd.render(r2["data"]))
+            self.assertEqual(run_cmd.render(r2["data"]),
+                             "跑完 1 条：0 通过 / 1 失败 / 0 跳过\n"
+                             "结果：.aat/runs/R-nohit/results.json\n"
+                             "下一步：aatpy triage（或先看 results.json 的 error）")
+            self.assertEqual((old_dir / "results.json").read_text(encoding="utf-8"), old_text,
+                             "旧 results 不迁移")

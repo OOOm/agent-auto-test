@@ -38,7 +38,7 @@ CONFIG = """{
   "schemaVersion": 1,
   "baseUrl": "http://127.0.0.1:4173",
   "browser": { "driver": "cli", "channel": "chrome", "cli": "npx -y @playwright/cli" },
-  "runner": { "kind": "playwright-node", "testDir": "tests", "options": {} },
+  "runner": { "kind": "playwright-node", "testDir": "tests", "options": { "tracing": "off", "workers": 1 } },
   "report": { "kind": "markdown", "outDir": "test-report" },
   "guards": { "maxP0": 8 }
 }
@@ -76,8 +76,8 @@ PLAN = """{
 }
 """
 
-# --profile 预设：显式 opt-in（默认 config 不变）。batch-smoke：避开 safe-delete 钩子引起的
-# trace 清理假红（tracing off + workers 1），面向默认 Node 执行器。
+# 新工程默认安全档（tracing off + workers 1，避开 safe-delete 钩子引起的 trace 清理假红）；
+# --profile batch-smoke 兼容保留（与默认等价）。
 PROFILES = {"batch-smoke": {"tracing": "off", "workers": 1}}
 
 

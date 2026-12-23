@@ -84,7 +84,7 @@ class DriftCleanTest(unittest.TestCase):
         counts, errors = check_drift.check(ROOT)
         self.assertEqual(errors, [], messages(errors))
         self.assertEqual(counts["commands"], 22)
-        self.assertEqual(counts["asserts"], 11)
+        self.assertEqual(counts["asserts"], 12)
         self.assertEqual(counts["actions"], 9)
         self.assertEqual(counts["events"], 6)
         self.assertGreater(counts["flags"], 40)
@@ -478,7 +478,7 @@ class FeedbackFlagsDriftTest(unittest.TestCase):
         self.assertEqual(errors, [], messages(errors))
         self.assertEqual(counts["flags"], 87)
         self.assertEqual(counts["commands"], 22)
-        self.assertEqual(counts["asserts"], 11)
+        self.assertEqual(counts["asserts"], 12)
         self.assertEqual(counts["actions"], 9)
         self.assertEqual(counts["events"], 6)
         from aatpy.cli.commands.install import SKILL_MD

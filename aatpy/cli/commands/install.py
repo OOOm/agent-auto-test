@@ -30,7 +30,7 @@ description: 给 Web 页面或业务流程写、跑、修端到端自动化测�
    遇到工具 bug：把命令、输出、报错原样告诉用户，不要自己打补丁——
    你改的是用户的安装，下次装回来还会冲突。
 1. **每个任务从 `aatpy session new --name <任务>` 开始**，不要自己 `mkdir`
-   （名字必须是 `<时间戳>-<任务名>`，放在 `sessions/` 下；已经建了用 `aatpy session adopt`；批量冒烟加 `--profile batch-smoke`：写好 `runner.options.tracing="off"` + `workers=1`，避开 safe-delete 假红）。
+   （名字必须是 `<时间戳>-<任务名>`，放在 `sessions/` 下；已经建了用 `aatpy session adopt`；新工程默认已是安全档：`runner.options.tracing="off"` + `workers=1`，避开 safe-delete 假红；`--profile batch-smoke` 兼容保留，与默认等价）。
 2. **不许写一次性脚本**（`*.js` / `*.py` / `*.mjs`）去替代命令，也**不许手工调 `@playwright/cli` 完成受支持流程**：
    浏览器会话用 `aatpy do` / `aatpy login` / `aatpy recon`；要批量页面用 `aatpy smoke --pages`；要回归用 `plan → gen → run`。
 3. `plan` 是唯一必须人确认的关；不许自己改 `plan.json` 里的期望值。
@@ -223,7 +223,7 @@ cd sessions/20261214-161530-查询冒烟
 
 `--base-url` 会把 `.aat/config.json` 的 `baseUrl` 直接写好（不给就是模板默认 `127.0.0.1:4173`，记得改）。
 
-批量冒烟（整表 10+ 条）建议加 `--profile batch-smoke`：一次写好 `runner.options.tracing="off"` + `workers=1`（避开本机 safe-delete 钩子的 trace 清理假红）。`init` 也支持：`aatpy init --profile batch-smoke`。只认 `batch-smoke`（大小写敏感）；非法/缺值 → `usage.bad-value`（exit 2，不建目录）；`--profile` 不能与 `--from-assets` 同用，`session adopt` 不支持 `--profile`（均 `usage.bad-value`）；不给 `--profile` 时 config 逐字节不变。
+新工程默认已是安全档：`init` / `session new` 不传 `--profile` 也写出 `runner.options.tracing="off"` + `workers=1`（全平台统一，避开本机 safe-delete 钩子的 trace 清理假红；代价是慢、失败无 trace，`aatpy run --trace retain-on-failure` 是 opt-in 回 trace）。`--profile batch-smoke` 兼容保留，与默认等价（仍写 profile 字段与文案）。只认 `batch-smoke`（大小写敏感）；非法/缺值 → `usage.bad-value`（exit 2，不建目录）；`--profile` 不能与 `--from-assets` 同用，`session adopt` 不支持 `--profile`（均 `usage.bad-value`）。老 config（`options:{}` 或无该键）不自动改，仍按旧默认（`retain-on-failure`）；`run` 命中 `SAFE_DELETE_BULK_CONFIRM_REQUIRED` / `Tearing down … exceeded` 时给 `提示：` + fix（改 config → gen → run），`triage` 的 teardown-timeout why 也补了修法；`doctor` 不探测 safe-delete。
 
 **不要**自己 `mkdir vclmop-smoke-20261214` 然后在里面 `init`——名字不符合约定、也不在
 `sessions/` 下，之后分不清是哪次会话。
@@ -259,14 +259,19 @@ aatpy session adopt --name 查询冒烟    # 把当前目录改名并挪进 sess
 ### 断言词表（`assert.type`；`assert` 可为单对象或非空数组）
 
 <!-- AATPY:ASSERTS -->
-`visible` `hidden` `text` `count` `rowCount` `minRows` `value` `url` `contains` `notContains` `custom`
+`visible` `hidden` `text` `count` `rowCount` `minRows` `value` `url` `contains` `notContains` `custom` `inputValueContains`
 <!-- /AATPY:ASSERTS -->
 
-- 有锚点：`visible` `hidden` `text` `count` `rowCount` `value`；无锚点：`url` `contains` `notContains` `custom` `minRows`
-- **无锚点快路径（O3）**：断言 `url` / `contains` / `notContains` / `minRows` / `custom` 和动作 `goto` / `waitForResponse` **不需要锚点**；只有当 **case 的全部步骤与断言都无锚点** 时才可以 0 次 `recon`（直接 `plan lint`/`lock`→`gen`→`run`）；任一 `visible`/`hidden`/`text`/`count`/`rowCount`/`value`/`click`/`fill`/`select`/`check`/`press`/`upload`/`hover` 等需要 `anchorId` 时仍必须先 recon；`smoke --pages pages.json` 适合无 plan 的批量页面冒烟（`[{"title":"派工人员","url":"/#/personManage"}]`），也支持带 `targets` 的批量 recon；本工具**不会自动跳过 recon**，只是文档化的快路径
+- 有锚点：`visible` `hidden` `text` `count` `rowCount` `value`；无锚点：`url` `contains` `notContains` `custom` `minRows` `inputValueContains`
+- **新增 `inputValueContains`（v0.9.19 / #189）**：无锚点、`expected` 非空字符串；整页所有 `input`/`textarea`/`select`（含隐藏/disabled，不按可见性过滤）的 DOM `.value` 任一包含 `expected`（区分大小写子串）即通过；Node 用 `expect.poll`、pytest 用 `page.wait_for_function`，固定 5000ms 自动等待；不接受 `anchorId`（给了报 `assert.inputValueContains`）/`nth`。input 的 value 不是文本节点，`contains` 看不到，要用它；`contains` 旧语义不变；失败只回显 expected，不回显页面值。
+- **同名锚点 `nth`（v0.9.19 / #189，1-based）**：`steps[].nth`（仅 fill/click/select/check/upload/hover 且必须带 anchorId）/ `asserts[].nth`（仅 visible/hidden/text/value）；渲染为 `.nth(n-1)`。`count`/`rowCount` 是整组计数，不接受 nth。例：`getByRole('button', {name:'带入'})` 命中多个 → `"nth": 2` 取第 2 个。不改 `anchor.id`/`anchorDigest`/lock 语义（字段进 plan_hash，改后需 `aatpy plan lock`）。
+- **用例超时 `cases[].timeoutMs`（v0.9.19 / #189）**：1..3600000 整数毫秒；Node 在该 test 的 `try` 之前生成 `test.setTimeout(ms);`。优先级：`cases[].timeoutMs` > `run --timeout` > `runner.options.timeout` > Playwright 30s 默认；`steps[].timeout` 是动作级、可能先触发。pytest 只校验不消费（gen stderr warning；慢步骤用 `steps[].timeout`）。
+- **深链 warm-up（docs 提示）**：若直接深链打开弹窗为空，页面可能依赖上一路由写入的 localStorage → 先 `{"action":"goto","value":"/<业务页>"}` 再 `goto` 目标页（两步 warm-up）。当前没有 `preSteps`/`storage`/`init` 字段。
+- **无锚点快路径（O3）**：断言 `url` / `contains` / `notContains` / `minRows` / `custom` / `inputValueContains` 和动作 `goto` / `waitForResponse` **不需要锚点**；只有当 **case 的全部步骤与断言都无锚点** 时才可以 0 次 `recon`（直接 `plan lint`/`lock`→`gen`→`run`）；任一 `visible`/`hidden`/`text`/`count`/`rowCount`/`value`/`click`/`fill`/`select`/`check`/`press`/`upload`/`hover` 等需要 `anchorId` 时仍必须先 recon；`smoke --pages pages.json` 适合无 plan 的批量页面冒烟（`[{"title":"派工人员","url":"/#/personManage"}]`），也支持带 `targets` 的批量 recon；本工具**不会自动跳过 recon**，只是文档化的快路径
 - `minRows`：`{"type":"minRows","expected":1}` = 表格至少 1 行**数据**（v0.9.16 起只数数据行：`table tbody tr` 排除 `.ant-table-placeholder` / `.ant-table-measure-row` / `.el-table__empty-row` / `.v-data-table__empty-wrapper` 与单格 `td[colspan]` 行；`rowCount` 不变；单格 colspan 合法数据行 / 未知组件多格空态用 `custom`）；第 N 个过滤后数据行可见、自动等待——别再写 custom 轮询；**等待型断言（minRows / 轮询 custom）放 assert 数组最前**，`notContains「暂无数据」` 放后面（数组按顺序执行，v0.9.11）
 - `contains` / `notContains`：`expected` 必须是非空字符串（页面正文文本）
 - `custom`：`snippet` 非空；`language: "python"`（默认，Python 执行器）或 `"js"`（Node 执行器）；同一个 plan 里只能用一种语言（混用报 `assert.custom-language`）；case 必须标 `needsHumanReview: true`；`custom` 不再强制 `anchorId`
+- **custom（Node 栈）可用能力（v0.9.19 docs）**：`language:"js"` 片段在 test 函数体内执行，可用 `require('fs')` 等 Node 内置模块（不是任意 npm 包，不加依赖）、`page.request.get(...)` 做接口层断言、`test.setTimeout(ms)` 调该用例超时（优先用 `cases[].timeoutMs`）、`page.locator(...).click({ force: true })`（`force:true` 跳过可操作性等待；可能点到被遮挡元素，慎用）、generated spec 已 `import { test, expect, shot }`，可 `await shot(page, 'CASE-01', 102, '说明')` 中间截图（99/100/101 是自动截图保留号，102+ 可用）。限制：仅 Node 栈（`language:"js"`）；Python 栈 `language:"python"` 不能照搬 Node API；不保证任意 page API/自定义 fixture；片段错误会让用例失败；不绕过 verify 禁词。
 - 旧 plan（单对象、`custom` 不写 `language`）继续有效且 `plan_hash` 不变
 
 ### 步骤动作词表（`steps[].action`）
@@ -298,7 +303,7 @@ aatpy session adopt --name 查询冒烟    # 把当前目录改名并挪进 sess
 | 会话好像断了（`browser is not open`） | `aatpy do attach --url <url> --session <名>` 重新打开，或 `aatpy do goto <url>`；错误不会丢会话 |
 | 探不到登录后页面 | CLI 驱动：`aatpy recon --url <url> --session <名>`（复用已登录会话）或 `--auth-state auth-state.json`；pytest 驱动：`aatpy recon --url <url> --auth-state auth-state.json`（或 config `browser.authState`；`--session` 仅 CLI；坏/缺文件分别报 `env.auth-state-bad` / `env.auth-state-missing`） |
 | 报 `strict mode violation: locator resolved to N elements` | recon 对 `role + name` 的锚点**默认 `exact: true`**（v0.9.10；隐藏菜单项「诉讼查询」这类不在锚点里的同名也挡得住）——重新 recon 生成事实卡即可；**name 完全相同的重复元素** dedupe 后仍会命中多个（exact 救不了）→ 换更具体的锚点，或用 `exact: true` 的 custom 步骤（写进 plan，别手改生成物） |
-| 8 条全红、error 是 `Tearing down "context" exceeded…` / `[safe-delete] …` | 先看断言前截图（断言其实过了）：本机 safe-delete 钩子在 context 关闭时清 trace 临时文件被拦。新会话直接 `aatpy session new --name <任务> --profile batch-smoke`（或 `aatpy init --profile batch-smoke`）一次写好 `runner.options.tracing="off"` + `workers=1`；或在 `.aat/config.json` 设 `"runner": {"options": {"tracing": "off"}}`（gen 写进 `playwright.config.ts` 的 `trace: "off"`，pipeline 也不会覆盖）再跑；**别手改 `playwright.config.ts`**（下次 gen 覆盖） |
+| 8 条全红、error 是 `Tearing down "context" exceeded…` / `[safe-delete] …` | 先看断言前截图（断言其实过了）：本机 safe-delete 钩子在 context 关闭时清 trace 临时文件被拦。新工程默认已是安全档（`tracing="off"` + `workers=1`）；老工程按 `run` 的 `提示：` 做：把 `.aat/config.json` 的 `runner.options` 设为 `"tracing": "off"` + `"workers": 1` → `aatpy gen` → `aatpy run`（也可本轮直接 `aatpy run --trace off --workers 1` 重跑，不改 config）；**别手改 `playwright.config.ts`**（下次 gen 覆盖）；`doctor` 不探测 safe-delete |
 | 只想点一下看看 | `aatpy do click "查询" --session <名>` / `do snapshot` / `do shot`，证据落 `.aat/explore/`（v0.9.10：click 精确+可见优先、找不到给候选；fill 多命中给候选、readonly 有提示；`--timeout <秒>` 可缩等待） |
 | 就是要跑一批页面 | `aatpy smoke --pages pages.json`（`[{"title":"派工人员","url":"/#/personManage"}]`）；要批量取锚点用 `aatpy recon --from-pages pages.json --session login`（推荐带已登录会话；可加 `--only-text "查询,新增"`；auto dismiss 是兜底） |
 | 没有 plan 但要结果 | 用 `smoke`；它自己生成清单、冻结、跑、出报告 |
