@@ -579,3 +579,151 @@ class NodeTimeoutFlagTest(unittest.TestCase):
     def test_run_node_passes_timeout_flag(self):
         self.assertIn("--timeout=120000", self._run(test_timeout=120000))
         self.assertNotIn("--timeout=", " ".join(self._run()))
+
+
+# ---------------- v0.9.19 / #189：safe-delete 默认 / nth / cases[].timeoutMs ----------------
+
+def _v0919_plan(**case_over):
+    case = {"id": "CASE-01", "title": "t", "priority": "P0",
+            "steps": [{"action": "goto", "value": "/"}],
+            "assert": {"type": "url", "pattern": "/"}}
+    case.update(case_over)
+    return {"schemaVersion": 1, "feature": "safe", "cases": [case]}
+
+
+class SafeDeleteDefaultsTest(unittest.TestCase):
+    """P0-1：新工程模板默认安全档 → gen 写 trace off + workers 1；旧 config 仍逐字节同旧。"""
+
+    def _gen(self, root, cfg=None):
+        import json
+        from aatpy.cli.commands import gen as gen_cmd
+        from aatpy.core.plan import plan_hash
+        root = Path(root)
+        plan = _v0919_plan()
+        if cfg is not None:
+            (root / ".aat").mkdir(parents=True, exist_ok=True)
+            (root / ".aat" / "config.json").write_text(json.dumps(cfg), encoding="utf-8")
+        (root / "plan.json").write_text(json.dumps(plan, ensure_ascii=False), encoding="utf-8")
+        (root / ".aat" / "plan.lock.json").write_text(
+            json.dumps({"schemaVersion": 1, "hash": plan_hash(plan)}), encoding="utf-8")
+        r = gen_cmd.run({"root": root, "flags": {}, "sub": None, "positional": [],
+                         "command": "gen"})
+        self.assertEqual(r["exitCode"], 0)
+        return (root / "playwright.config.ts").read_text(encoding="utf-8")
+
+    def test_default_scaffold_config_generates_safe_config(self):
+        import tempfile
+        from aatpy.cli.commands import init as init_cmd
+        with tempfile.TemporaryDirectory() as d:
+            init_cmd.write_scaffold(Path(d))
+            conf = self._gen(Path(d))
+            self.assertIn('trace: "off"', conf)
+            self.assertIn("workers: 1,", conf)
+
+    def test_legacy_config_without_options_keeps_old_output(self):
+        import tempfile
+        with tempfile.TemporaryDirectory() as d:
+            conf = self._gen(Path(d), {"runner": {"kind": "playwright-node"},
+                                       "browser": {"driver": "cli"}})
+            self.assertIn('trace: "retain-on-failure"', conf)
+            self.assertNotIn("workers:", conf)
+
+    def test_explicit_options_override_default(self):
+        import tempfile
+        with tempfile.TemporaryDirectory() as d:
+            conf = self._gen(Path(d), {"runner": {"kind": "playwright-node",
+                                                  "options": {"tracing": "on", "workers": 2}}})
+            self.assertIn('trace: "on"', conf)
+            self.assertIn("workers: 2,", conf)
+
+
+class NodeNthTest(unittest.TestCase):
+    """P0-2：steps[].nth / asserts[].nth（1-based）Node 渲染；无 nth 输出同旧。"""
+
+    GOLDEN = ('// 由 aatpy gen 生成（Node 执行器）—— 不要手改。改了 verify 会报“与 plan 不一致”。\n'
+              "import { test, expect, shot } from '../support/evidence';\n\n"
+              'test("CASE-01 t", async ({ page }) => {\n  try {\n'
+              "    await page.getByRole('button', { name: '登录' }).click();\n"
+              '    await shot(page, "CASE-01", 1, "完成：click a1");\n'
+              '    await shot(page, "CASE-01", 99, "断言前：visible");\n'
+              "    await expect(page.getByRole('button', { name: '登录' })).toBeVisible();\n"
+              '    await shot(page, "CASE-01", 101, "断言后：全部断言通过");\n'
+              '  } catch (e) {\n    await shot(page, "CASE-01", 100, "失败");\n'
+              "    throw e;\n  }\n});\n")
+
+    def _spec(self, steps=None, assertion=None):
+        plan = {"feature": "p", "cases": [{"id": "CASE-01", "title": "t",
+                "steps": steps or [{"action": "click", "anchorId": "a1"}],
+                "assert": assertion or {"type": "visible", "anchorId": "a1"}}]}
+        files = gen_node.plan_files(plan, [{"anchors": list(ANCHORS.values())}], "")
+        return next(f["content"] for f in files if f["path"].endswith(".spec.ts"))
+
+    def test_step_nth_renders(self):
+        expect = {
+            "fill": '.nth(1).fill("v");',
+            "click": ".nth(1).click();",
+            "select": '.nth(1).selectOption("v");',
+            "check": ".nth(1).check();",
+            "upload": '.nth(1).setInputFiles("v");',
+            "hover": ".nth(1).hover();",
+        }
+        for action, want in expect.items():
+            with self.subTest(action=action):
+                spec = self._spec(steps=[{"action": action, "anchorId": "a1", "value": "v",
+                                          "nth": 2}])
+                self.assertIn(want, spec)
+        spec = self._spec(steps=[{"action": "click", "anchorId": "a1", "nth": 2,
+                                  "timeout": 15000}])
+        self.assertIn(".nth(1).click({ timeout: 15000 });", spec)
+        with self.assertRaises(gen_node.GenError):
+            self._spec(steps=[{"action": "goto", "value": "/", "nth": 2}],
+                       assertion={"type": "url", "pattern": "/"})
+
+    def test_assert_nth_renders(self):
+        base = "page.getByRole('button', { name: '登录' }).nth(1)"
+        spec = self._spec(assertion={"type": "visible", "anchorId": "a1", "nth": 2})
+        self.assertIn(f"await expect({base}).toBeVisible();", spec)
+        spec = self._spec(assertion={"type": "hidden", "anchorId": "a1", "nth": 2})
+        self.assertIn(f"await expect({base}).toBeHidden();", spec)
+        spec = self._spec(assertion={"type": "text", "anchorId": "a1", "nth": 2,
+                                     "expected": "欢迎"})
+        self.assertIn(f'await expect({base}).toHaveText("欢迎");', spec)
+        spec = self._spec(assertion={"type": "value", "anchorId": "a1", "nth": 2,
+                                     "expected": "abc"})
+        self.assertIn(f'await expect({base}).toHaveValue("abc");', spec)
+        with self.assertRaises(gen_node.GenError):
+            self._spec(assertion={"type": "count", "anchorId": "a1", "nth": 2, "expected": 1})
+
+    def test_no_nth_output_unchanged(self):
+        self.assertEqual(self._spec(), self.GOLDEN)
+        self.assertNotIn(".nth(", self._spec())
+
+
+class NodeCaseTimeoutTest(unittest.TestCase):
+    """P1-4：cases[].timeoutMs → Node test.setTimeout(ms) 在 try 之前；无字段同旧。"""
+
+    GOLDEN = NodeNthTest.GOLDEN
+
+    def _spec(self, timeout_ms=None):
+        case = {"id": "CASE-01", "title": "t",
+                "steps": [{"action": "click", "anchorId": "a1"}],
+                "assert": {"type": "visible", "anchorId": "a1"}}
+        if timeout_ms is not None:
+            case["timeoutMs"] = timeout_ms
+        plan = {"feature": "p", "cases": [case]}
+        files = gen_node.plan_files(plan, [{"anchors": list(ANCHORS.values())}], "")
+        return next(f["content"] for f in files if f["path"].endswith(".spec.ts"))
+
+    def test_test_set_timeout_before_try(self):
+        spec = self._spec(240000)
+        lines = spec.splitlines()
+        idx = next(i for i, line in enumerate(lines) if line.startswith('test("CASE-01'))
+        self.assertEqual(lines[idx + 1].strip(), "test.setTimeout(240000);")
+        self.assertEqual(lines[idx + 2].strip(), "try {")
+        self.assertLess(spec.index("test.setTimeout(240000);"), spec.index("  try {"))
+
+    def test_no_case_timeout_output_unchanged(self):
+        self.assertEqual(self._spec(), self.GOLDEN)
+        self.assertNotIn("setTimeout", self._spec())
+        with self.assertRaises(gen_node.GenError):
+            self._spec(0)

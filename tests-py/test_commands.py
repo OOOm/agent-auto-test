@@ -1562,3 +1562,18 @@ class AssetsRunnerOptionsWhitelistTest(unittest.TestCase):
         self.assertEqual(out["runner"]["options"],
                          {"timeout": 120, "actionTimeout": 15, "navigationTimeout": 60})
         self.assertNotIn("config-unknown-key-stripped", warnings)
+
+
+class SkillCustomCapabilityTest(unittest.TestCase):
+    """v0.9.19 / #189 R2：SKILL_MD 写清 custom（Node）可用能力 + 深链 warm-up 边界。"""
+
+    def test_skill_documents_custom_capabilities(self):
+        from aatpy.cli.commands.install import SKILL_MD
+        for token in ("require('fs')", "page.request", "test.setTimeout", "force:true",
+                      "shot(page", "102", "99/100/101", "steps[].nth", "cases[].timeoutMs",
+                      "inputValueContains", "timeoutMs", "深链 warm-up",
+                      "当前没有 `preSteps`/`storage`/`init` 字段"):
+            with self.subTest(token=token):
+                self.assertIn(token, SKILL_MD)
+        self.assertIn("新工程默认已是安全档", SKILL_MD)
+        self.assertIn("--profile batch-smoke` 兼容保留", SKILL_MD)

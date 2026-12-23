@@ -644,9 +644,10 @@ class SessionProfileTest(unittest.TestCase):
         r = new_session(self.root, name="plain")
         target = Path(r["data"]["path"])
         config_text = (target / ".aat/config.json").read_text(encoding="utf-8")
-        self.assertEqual(config_text, init_cmd.CONFIG, "不给 --profile：config 与旧模板逐字节相同")
-        self.assertNotIn("tracing", config_text)
-        self.assertNotIn("workers", config_text)
+        self.assertEqual(config_text, init_cmd.CONFIG, "不给 --profile：config 就是新模板（默认安全档）")
+        cfg = json.loads(config_text)
+        self.assertEqual(cfg["runner"]["options"], {"tracing": "off", "workers": 1},
+                         "v0.9.19 / #189：新工程默认安全档")
         self.assertNotIn("profile", r["data"])
         self.assertNotIn("profile", session_cmd.render(r["data"]))
         init_target = self.root / "plain-init"
@@ -733,3 +734,44 @@ class SessionProfileTest(unittest.TestCase):
         conf = (target / "playwright.config.ts").read_text(encoding="utf-8")
         self.assertIn('trace: "off"', conf)
         self.assertIn("workers: 1,", conf)
+
+
+class SafeDeleteDefaultsTest(unittest.TestCase):
+    """v0.9.19 / #189 P0-1：新工程默认安全档（tracing off + workers 1）。"""
+
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.root = Path(self.tmp.name)
+
+    def tearDown(self):
+        self.tmp.cleanup()
+
+    def _config(self, target):
+        return json.loads((Path(target) / ".aat" / "config.json").read_text(encoding="utf-8"))
+
+    def test_session_new_default_is_safe(self):
+        r = new_session(self.root, name="safe-default")
+        self.assertEqual(r["exitCode"], 0)
+        cfg = self._config(r["data"]["path"])
+        self.assertEqual(cfg["runner"]["options"], {"tracing": "off", "workers": 1})
+        self.assertNotIn("profile", r["data"])
+        self.assertNotIn("profile", session_cmd.render(r["data"]))
+
+    def test_init_default_is_safe(self):
+        target = self.root / "safe-init"
+        r = init_cmd.run(ctx(self.root, sub=None, flags={"dir": str(target)},
+                             positional=["init"]))
+        self.assertEqual(r["exitCode"], 0)
+        self.assertEqual(self._config(target)["runner"]["options"],
+                         {"tracing": "off", "workers": 1})
+        self.assertNotIn("profile", r["data"])
+        self.assertNotIn("profile", init_cmd.render(r["data"]))
+
+    def test_default_equals_batch_smoke_profile(self):
+        a = new_session(self.root, name="plain-default")
+        b = new_session(self.root, name="profile-smoke", profile="batch-smoke")
+        ca, cb = self._config(a["data"]["path"]), self._config(b["data"]["path"])
+        self.assertEqual(ca["runner"]["options"], cb["runner"]["options"])
+        self.assertEqual(cb["runner"]["options"], {"tracing": "off", "workers": 1})
+        self.assertEqual(b["data"]["profile"], "batch-smoke")
+        self.assertNotIn("profile", a["data"])

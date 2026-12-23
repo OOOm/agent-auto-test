@@ -216,7 +216,7 @@ cd sessions\20261214-101530-订单冒烟
 
 - **批量 recon 弹窗 + 会话**：`--from-pages` 推荐带已登录会话——`aatpy recon --from-pages pages.json --session login --only-text "查询,重置"`（`default` 会话不是登录会话；不带 `--session` 时走 default 并按 `browser.authState` / `--auth-state` 注入）。CLI 驱动在 `open`/`state-apply` 后自动 `dialog-dismiss`；`is_open`/`current_url`、state-apply 的 run-code 步骤、`collect`/title 被 alert 挡（`run-code is blocked by an open … dialog`）时自动 `dialog-dismiss` 一次并重试一次（每次最多 1 次；持续被挡仍 `env.cli-failed`，失败页不写/不覆盖 facts）。`do click/fill` 的 run-code 默认**不**自动 dismiss（显式 `do dialog accept/dismiss` 不变）；pytest 驱动不处理弹窗。**自动 dismiss 是兜底，复用已登录会话仍是最稳路径**。
 - **assets 源路径允许相对 `..`**：`sources/index.json` 的 `inputs[].path` 与 `_meta.sources[].path` 允许相对路径含 `..`（如 `../../辅助人管理查询冒烟-测试用例-13条.xlsx`、`a/../b.xlsx`、`..\..\x.xlsx`；路径只是来源元数据、绑定靠 `sha256`，不归一/不改写 index）；仍拒绝对路径 `/…`、`C:…`、UNC `\\…`。`assets export → verify → import → session new --from-assets` 全通。
-- **`--profile batch-smoke`（避开 safe-delete 假红）**：`aatpy session new --name <任务> --profile batch-smoke` 或 `aatpy init --dir <目录> --profile batch-smoke` 会一次写好 `.aat/config.json` 的 `runner.options.tracing="off"` + `workers=1`（只 merge 这两键；可与 `--base-url` 同用）；不给 `--profile` 时 config 逐字节不变。只认 `batch-smoke`（大小写敏感）；非法/缺值/与 `--from-assets` 同用、`session adopt --profile` → `usage.bad-value`（exit 2，不建目录/不改文件）。只影响默认 Node 执行器（pytest 栈的 tracing 仍由 pytest.ini 决定）。
+- **`--profile batch-smoke`（避开 safe-delete 假红）**：`aatpy session new --name <任务> --profile batch-smoke` 或 `aatpy init --dir <目录> --profile batch-smoke` 会一次写好 `.aat/config.json` 的 `runner.options.tracing="off"` + `workers=1`（只 merge 这两键；可与 `--base-url` 同用）；不给 `--profile` 时 config 逐字节不变（v0.9.14 当时；v0.9.19 起默认已安全，见新节）。只认 `batch-smoke`（大小写敏感）；非法/缺值/与 `--from-assets` 同用、`session adopt --profile` → `usage.bad-value`（exit 2，不建目录/不改文件）。只影响默认 Node 执行器（pytest 栈的 tracing 仍由 pytest.ini 决定）。
 
 ## 探索加速（v0.9.13 / #140）：批量 recon / 文案过滤 / 无锚点快路径 / pytest --headed
 
@@ -274,6 +274,16 @@ cd sessions\20261214-101530-订单冒烟
 - **截图空白提示**：新生成物/新结果的截图 index 行 additive `url/title/textLength/visibleElements/blank`（`EVIDENCE_VERSION` 1→2；`url` 已脱敏）；只有 `textLength==0 && visibleElements==0` 才 `blank:true` 并加 `warnings:["shot-blank"]`；`report` 的 Markdown 证据行尾加 `· 疑似空白（可能未渲染/登录态过期）`，**不阻断 `report --check`**。判定保守：骨架屏/图片页/只有背景色不会标；evaluate 失败不标；旧 index/旧 results 无新键照常读、不迁移。看到「疑似空白」先看登录态/是否真的白屏，不要只看文件大小。
 - **do 定位 / 弹窗 / 回读**：`do click --selector ".x"`、`do click "查询" --nth 2`、`do fill --selector "#acc" "905…"`（`--selector` 与文字/标签互斥；`--nth` 1-based；仅 click/fill，其它动作 `usage.bad-value`；无 selector/nth 时旧路径不变）。`do dialog dismiss --all` 循环排空（单次上限 20，`truncated:true` 提示再执行一次）；没有弹窗是 `ok:true, handled:0` 的 no-op（exit 0），不是失败。`do snapshot` 每节点增 `value/placeholder/id/name/href/role/disabled`（href 写盘前脱敏）；`do fill` 的 `--json` data 增 `actual`/`valueMatched`（不一致 `warnings:["fill-mismatch"]` + stderr warning），**actual 只进 stdout，不进 audit/explore**（仍 `value:"***"`）；默认文本不显示 actual。
 - **边界**：`--selector` 不做可见优先（需要可加 `:visible`）；`--nth` 对文字只走 exact 族（不回退 substring），越界报错会列精确匹配总数并建议 `--selector`/`do snapshot`；被遮挡快速诊断（elementFromPoint 预检）与 plan 变量/custom step/凭据 warning 是 follow-up（R3-c/d），本轮不做，默认 30s 动作等待不变（`--timeout` 可缩）。
+
+## 同名锚点、输入框值、用例超时、默认安全（v0.9.19 / #189）
+
+- **新工程默认安全档**：`init` / `session new` 不传 `--profile` 也写 `runner.options: {"tracing":"off","workers":1}`（全平台统一）——避开本机 safe-delete 钩子清理 trace 造成的假红。`DEFAULTS`/`config_ts` 缺省不变：老 config（`options:{}` 或无该键）仍输出 `retain-on-failure` 且无 `workers`、不自动改；要回 trace 用 `run --trace retain-on-failure` 显式 opt-in；`--profile batch-smoke` 兼容保留（与默认等价）。`doctor` 不探测 safe-delete。
+- **命中 safe-delete 的提示**：`run` 的 failed case error 里含 `SAFE_DELETE_BULK_CONFIRM_REQUIRED` 或 `Tearing down … exceeded` 时，results 顶层 / `--json` data 增 `hints`，render 在「下一步」后打 `提示：…`（固定模板）：把 `.aat/config.json` 的 `runner.options` 设 `"tracing":"off"` + `"workers":1` → `aatpy gen` → `aatpy run`；也可本轮 `aatpy run --trace off --workers 1` 重跑。只收集真正命中的 case；无命中时 data/render/results 逐字节同旧；旧 results 不迁移。
+- **同名按钮用序号**：`steps[].nth` / `asserts[].nth`（1-based）——步骤只限 fill/click/select/check/upload/hover 且带 `anchorId`；断言只限 visible/hidden/text/value；`count`/`rowCount` 是整组计数，不接受 nth。车辆定损里 `getByRole('button', {name:'带入', exact:true})` 匹配 5 个时，第 2 个写 `"nth": 2` → 渲染 `.nth(1)`（Node `.nth(1).click()` / `expect(...nth(1)).toBeVisible()`，pytest `.nth(1).click()`）；在动作 options 之前，`anchor.id`/`anchorDigest`/lock 绑定不变（加字段会改 `plan_hash`，需重新 `plan lock`）。
+- **input 里的值用 `inputValueContains`**：`contains` 只看 body 文本，input 的 value 不是文本节点 → 看不到。用 `{"type":"inputValueContains","expected":"京AA5599"}`：整页 `input, textarea, select` 的 DOM `.value` 任一 includes（含隐藏/disabled，不按可见性过滤；`select` 取当前 value），区分大小写子串；固定 5000ms 自动等待（Node `expect.poll` / pytest `wait_for_function`）；**无锚点 scope、不接受 `nth`**；失败文案 `inputValueContains 失败：5s 内页面没有任何 input/textarea/select 的 value 包含 "<expected>"`（不回显页面 value）；`contains`/`notContains` 旧语义不变；断言词表 11 → 12。
+- **用例自带超时 `cases[].timeoutMs`**：1–3600000 整数毫秒；Node 在 test 函数体 `try` 之前生成 `test.setTimeout(ms);`；优先级 `cases[].timeoutMs` > `run --timeout` > `runner.options.timeout` > Playwright 30s 默认；`steps[].timeout` 动作级、可能先触发。**pytest 栈只校验不消费**（gen stderr warning `cases[].timeoutMs 只在 Node 执行器生效`；慢步骤用 `steps[].timeout`）。
+- **custom（Node）可用能力 / 边界**：generated spec 已 `import { test, expect, shot }`，`language:"js"` 的 custom 片段在 test 函数体内执行，可用 `require('fs')` 等 Node 内置模块（不是任意 npm 包，不加依赖）、`page.request.get(...)` 接口层断言、`test.setTimeout(ms)`（优先用 `cases[].timeoutMs`）、`page.locator(...).click({ force: true })`（`force:true` 跳过可操作性等待，可能点到被遮挡元素，慎用）、`await shot(page, 'CASE-01', 102, '说明')` 中间截图（99/100/101 是自动截图保留号，102+ 可用）。限制：仅 Node 栈（`language:"js"`）、Python 栈 `language:"python"` 不能照搬 Node API、不保证任意 page API/自定义 fixture、片段错误会让用例失败、不绕过 verify 禁词。
+- **深链 warm-up**：若直接深链打开弹窗为空，页面可能依赖上一路由写入的 localStorage → 先 `{"action":"goto","value":"/<业务页>"}` 再 `goto` 目标页（两步 warm-up）。当前**没有** `preSteps`/`storage`/`init` 字段（follow-up）。
 
 ## 验证码：截下来交给模型自己读
 
@@ -341,7 +351,7 @@ aatpy.cmd login --url <登录页> --session login \
 
 Node 执行器会把它写进 `playwright.config.ts` 的 `trace: "off"`；**写在 config 里，`gen`/`pipeline` 不会覆盖**（手改生成物才会被下次 gen 冲掉）。实测：关 trace 后 8 条从 451 s（8 条全红）→ 43 s、8/8 全绿。
 
-新会话更省事：直接 `aatpy session new --name <任务> --profile batch-smoke`（或 `aatpy init --profile batch-smoke`）一次写好 `runner.options.tracing="off"` + `workers=1`（并行关 context 容易撞 safe-delete 的批量阈值，串行执行稳）——等价于手动写 `"runner": {"options": {"tracing": "off", "workers": 1}}`；不自动探测 safe-delete，不给 `--profile` 时 config 不变。
+新会话更省事：直接 `aatpy session new --name <任务> --profile batch-smoke`（或 `aatpy init --profile batch-smoke`）一次写好 `runner.options.tracing="off"` + `workers=1`（并行关 context 容易撞 safe-delete 的批量阈值，串行执行稳）——等价于手动写 `"runner": {"options": {"tracing": "off", "workers": 1}}`；不自动探测 safe-delete；v0.9.19 起新工程不传 `--profile` 也默认安全档（runner.options 两键见上），旧 config 不改。
 
 **截图时机（v0.9.16 / #176）**：生成的用例（Python / Node 同）按下面的时机截图——`step=1..N` 是每步动作后的「完成」截图；`99` 是**断言前**（全部断言之前，只发一次）；**`101` 是断言后**（v0.9.16 起：全部断言通过后在 `try` 末尾补 `shot(page, caseId, 101, "断言后：全部断言通过")`）——**通过用例的最后一张截图就是它**；`100` 是**失败**（动作或断言抛错时在异常分支先 `shot(page, caseId, 100, "失败")` 再 re-raise，v0.9.9 起；这样 `goto` 抛错也有失败那一刻的页面）。失败用例只有 `99` + `100`、**没有 101**；动作就抛错（还没到 99）时只有 `100`。
 
@@ -513,9 +523,9 @@ Node 栈下 `plan` / `ingest` / `gen` / `verify` / `run` / `report` / `recon` / 
 ```bat
 aatpy.cmd doctor                          :: 环境自检（按 runner.kind × browser.driver 的探针；exit 3 = 环境不满足）
 aatpy.cmd session new --name 订单冒烟      :: 多任务并行时先建会话目录（单任务可跳过）
-aatpy.cmd session new --name 订单冒烟 --profile batch-smoke   :: 批量冒烟：写 tracing=off + workers=1（避开 safe-delete 假红）
+aatpy.cmd session new --name 订单冒烟 --profile batch-smoke   :: 兼容保留（新工程默认已是安全档：tracing=off + workers=1）
 aatpy.cmd init --dir my-e2e               :: 建一个测试工程（注意是 --dir，不是位置参数）
-aatpy.cmd init --dir my-e2e --profile batch-smoke             :: init 也一样可加 profile（与上一行二选一）
+aatpy.cmd init --dir my-e2e --profile batch-smoke             :: init 同样默认安全档；--profile 兼容保留（与上一行二选一）
 cd my-e2e
 aatpy.cmd login --url https://你的页面/#/login --session login --save auth-state.json  :: 需要登录时先登录（验证码读图后续跑）
 aatpy.cmd recon --url https://你的页面 --session login  :: 取锚点事实卡（复用已登录会话）
@@ -531,4 +541,4 @@ aatpy.cmd pipeline --check                :: 一条命令：gen → verify → r
 
 退出码：`0` 通过 · `1` 内容不达标 · `2` 用法错 · `3` 环境问题 · `4` 需要人工（`login` 的待验证码 `human.captcha-required` / 登录超时 `human.login-timeout`）。
 
-> 最后核对：v0.9.18 · 2026-12-23 · 对应 aatpy 22 命令 / 1085 测试
+> 最后核对：v0.9.19 · 2026-12-23 · 对应 aatpy 22 命令 / 1126 测试

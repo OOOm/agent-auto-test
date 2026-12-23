@@ -141,7 +141,7 @@ aatpy 阶段骨架（scope → session → doctor → recon → plan lint/lock �
 | 问人机制 | 无（靠反复 dumpTree 猜 name、改预设） | `questions.json` + 红框编号标注图，硬性带图问人不许猜 |
 | 注入时机 | `addInitScript` 全帧 + 后建 iframe/popup + rAF keepFrames | 无注入（0.9.16 之前没这条） |
 | 预置/配置 | presets（gwt/vue/jsp）可叠加；`__runtimeAriaPatchConfig` 一堆开关 | config.json 扁平字段；无 preset 概念 |
-| 自动化测试 | zip 内**没有**测试目录（注释提到 test/） | 1085 测试 / 28 文件 + `check_docs` 漂移对账 + CI |
+| 自动化测试 | zip 内**没有**测试目录（注释提到 test/） | 1126 测试 / 28 文件 + `check_docs` 漂移对账 + CI |
 | 平台 | Windows 为主（.bat） | Windows 离线包 + 跨平台核心 |
 
 ## 4. 精华清单：值得吸收的（逐条，含落地建议）
@@ -194,7 +194,7 @@ aatpy 阶段骨架（scope → session → doctor → recon → plan lint/lock �
 | **手写 spec + 直调 Playwright CLI** | 与 aatpy 的硬规则冲突；选择器靠模型手写会漂 | 锚点制 + `gen` + `verify` |
 | **明文凭据**（`credentials.txt`、录制原样记密码、`auth.json` 在包里） | 泄漏面大；不可审计 | env/stdin 凭据 + 脱敏 + 资产白名单拒凭据 |
 | 「跑通即通过」、无闸门、无归因 | 无法回答「这次通过可信吗」 | `report --check` + `triage/decide` |
-| 无自动化测试的交付 | 补丁改了 1700 行没有随包测试（注释里提到 test/，zip 里没有） | 1085 测试 + drift 对账 + CI |
+| 无自动化测试的交付 | 补丁改了 1700 行没有随包测试（注释里提到 test/，zip 里没有） | 1126 测试 + drift 对账 + CI |
 | 把运行产物（trace / `_order` / 截图 / auth）打进交付包 | 包 34 MB、含凭据与登录态：分享/外发风险 | 资产白名单 + 选择性地打包 + 保密边界 |
 
 **另外一条要警惕的**：aria 的「跑通」高度依赖**人**（DevTools 敲 `__ariaTree`、看 name、改预设）——这套流程给熟练工用很棒，但**不能直接套到 aatpy 的「模型可执行、可审计」承诺上**；吸收时要把它变成**可被命令读到的 facts**，而不是要求人肉 console。
@@ -208,7 +208,7 @@ aatpy 阶段骨架（scope → session → doctor → recon → plan lint/lock �
 | **P2** | 预置与 playbook | 3 个 preset（gwt/vue/jsp）+ 可叠加；老系统适配 playbook 文档；可选 keepFrames | 预设与页面版本漂移的维护；评测「有没有真的多拿到锚点」 |
 | **不做** | 用例内联、手写 spec、明文凭据、录制式生成 | — | — |
 
-**建议的第一刀**：一个 P0 spike（issue 可写作「语义适配层预研：recon 前置 ARIA 补丁（对标 runtime-aria-patch）」）。验证三件事：①CCLI 侧注入成立；②GWT 页面上「原来拿不到 anchor 的控件」能拿到；③启用/不启用都不破坏现有 1085 测试与 `anchorDigest` 语义。
+**建议的第一刀**：一个 P0 spike（issue 可写作「语义适配层预研：recon 前置 ARIA 补丁（对标 runtime-aria-patch）」）。验证三件事：①CCLI 侧注入成立；②GWT 页面上「原来拿不到 anchor 的控件」能拿到；③启用/不启用都不破坏现有 1126 测试与 `anchorDigest` 语义。
 
 **2026-12-17 补充（按「提升 × 成本」排序，已并入 issue #180 的 R1–R5）**：R4「**多 frame（iframe / 新窗口）**」与 R5「**稳定性：失败重试 / flaky 区分**」——不属于 aria 对标，但属「老系统可测性」同一战场：aatpy 现在没有 `frameLocator` 概念（iframe 内的业务页测不了）；`retries`/`flaky` 字段恒为 0（没有重试机制）。二者详见 issue #180。
 
@@ -229,4 +229,4 @@ aatpy 阶段骨架（scope → session → doctor → recon → plan lint/lock �
 - **GWT selector 来源**：`.gwt-FilterPopupPanel`、`.gwt-FilterPopupPanel .gwt-Label`、`.gwt-StackPanelItem` 是 GWT 的公开 DOM 约定（CSS class 名，属公开事实），不是从参考实现复制 preset 全文；只覆盖 R1 验收需要的 3 条。
 - **aatpy 新增代码的许可**：新增 `core.js` / `gwt.js` / `aria.py` 为 **aatpy MIT** 自有代码（源码头注已写明）；仓库 `LICENSE` 不改，不新增第三方许可证文件，无 vendored 代码、无新依赖。参考实现仍保留在 Git 忽略的 `.cache/`，不随产品分发。
 
-> 最后核对：v0.9.18 · 2026-12-23 · 对应 aatpy 22 命令 / 1085 测试
+> 最后核对：v0.9.19 · 2026-12-23 · 对应 aatpy 22 命令 / 1126 测试

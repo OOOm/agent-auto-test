@@ -18,6 +18,7 @@ from aatpy.core.facts import load_facts
 from aatpy.core.plan import PlanError, load_plan
 from aatpy.core.redact import redact_label, scrub_text, url_secrets
 from aatpy.core.setup_refs import collect_setup
+from aatpy.core.triage import safe_delete_hint
 
 meta = {"name": "run", "summary": "执行用例并归一结果", "usage": "aatpy run [--smoke] [--json]"}
 
@@ -295,11 +296,17 @@ def run(ctx):
         setup = collect_setup(root, plan)
         if setup:
             results["setup"] = setup
+        hint = safe_delete_hint(results)
+        if hint is not None:
+            results["hints"] = [hint]
         (run_dir / "results.json").write_text(json.dumps(results, ensure_ascii=False, indent=2) + "\n",
                                               encoding="utf-8")
         summary = results["summary"]
-        return {"data": {"runId": run_id, "results": str((run_dir / "results.json").relative_to(root).as_posix()),
-                         "summary": summary, "runner": "playwright-node"}, "exitCode": code}
+        data = {"runId": run_id, "results": str((run_dir / "results.json").relative_to(root).as_posix()),
+                "summary": summary, "runner": "playwright-node"}
+        if hint is not None:
+            data["hints"] = [hint]
+        return {"data": data, "exitCode": code}
 
     report_path = raw / "report.json"
     opts = (config.get("runner") or {}).get("options") or {}
@@ -373,6 +380,9 @@ def run(ctx):
     setup = collect_setup(root, plan)
     if setup:
         doc["setup"] = setup
+    hint = safe_delete_hint(doc)
+    if hint is not None:
+        doc["hints"] = [hint]
     (run_dir / "results.json").write_text(json.dumps(doc, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
 
     if collect_error is not None:
@@ -382,10 +392,12 @@ def run(ctx):
                               "results": f".aat/runs/{run_id}/results.json"})
 
     failed = doc["summary"]["failed"]
-    return {"data": {"runId": run_id, "summary": doc["summary"],
-                     "results": f".aat/runs/{run_id}/results.json",
-                     "exitCode": 1 if failed else 0},
-            "exitCode": EXIT["CONTENT"] if failed else EXIT["OK"]}
+    data = {"runId": run_id, "summary": doc["summary"],
+            "results": f".aat/runs/{run_id}/results.json",
+            "exitCode": 1 if failed else 0}
+    if hint is not None:
+        data["hints"] = [hint]
+    return {"data": data, "exitCode": EXIT["CONTENT"] if failed else EXIT["OK"]}
 
 
 def render(d):
@@ -393,4 +405,7 @@ def render(d):
     head = f"跑完 {s['total']} 条：{s['passed']} 通过 / {s['failed']} 失败 / {s['skipped']} 跳过"
     tail = f"结果：{d['results']}"
     nxt = "" if not s["failed"] else "\n下一步：aatpy triage（或先看 results.json 的 error）"
-    return f"{head}\n{tail}{nxt}"
+    out = f"{head}\n{tail}{nxt}"
+    for hint in d.get("hints") or []:
+        out += f"\n提示：{hint.get('message', '')}"
+    return out

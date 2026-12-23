@@ -7,8 +7,8 @@
 命令负责：登录与会话 · 探查 · 渲染用例 · 执行 · 归因初判 · 出报告 · 记日志
 ```
 
-- 当前版本 **v0.9.18**（`python3 -m aatpy version`；**已发布**，含 v0.9.17 全部内容），变更见 [`CHANGELOG.md`](CHANGELOG.md)
-- 唯一实现是 **`aatpy/`**（Python 3.10+）；22 个命令全部已实现，1085 项 unittest 全绿，28 个测试文件
+- 当前版本 **v0.9.19**（`python3 -m aatpy version`；**候选·未发布**，含 v0.9.18 已发布全部内容），变更见 [`CHANGELOG.md`](CHANGELOG.md)
+- 唯一实现是 **`aatpy/`**（Python 3.10+）；22 个命令全部已实现，1126 项 unittest 全绿，28 个测试文件
 - 第一次用看 [`docs/09-USAGE.md`](docs/09-USAGE.md)；要改工具看 [`docs/08-IMPLEMENTATION.md`](docs/08-IMPLEMENTATION.md)
 
 ## 是什么
@@ -76,19 +76,19 @@ python3 -m aatpy pipeline --check    # gen → verify → run → [triage] → r
 自检：
 
 ```bash
-python3 tools/check.py           # 语法编译 + 全部 unittest（1085 项）
+python3 tools/check.py           # 语法编译 + 全部 unittest（1126 项）
 python3 tools/check_docs.py      # 文档编号/链接/过时说法 + 漂移检查（命令/参数/词表/事件/SKILL/版本）
 python3 tools/check_drift.py     # 只跑漂移检查（代码 vs 契约文档/README/SKILL）
 python3 tools/check_install.py   # 离线包自检（无 dist/ 时跳过）
 python3 tools/check_labels.py    # 标签自检（gh 未登录时跳过）
-python3 -m aatpy version         # 0.9.18 / 22 个命令
+python3 -m aatpy version         # 0.9.19 / 22 个命令
 ```
 
 ## 0.9.13 实测三坑修复（v0.9.14 / #163）
 
 - **F1 批量 recon 弹窗 + 会话**：CLI 驱动 `open`/`state-apply` 后自动 `dialog-dismiss`；`is_open`/`current_url`、state-apply 的 run-code 步骤、`collect`/title 被 alert 挡（`run-code is blocked by an open … dialog`）→ dismiss 一次 + 重试一次（`run_code` 默认 opt-in，`do click/fill` 不会悄悄吞弹窗；pytest 驱动不动）。`--from-pages` 示例统一带 `--session <已登录会话>`（如 `--session login`；`default` ≠ `login`），自动 dismiss 是兜底，复用已登录会话仍是最稳路径。
 - **F2 assets 源路径允许相对 `..`**：`sources/index.json` 的 `inputs[].path` 与 `_meta.sources[].path` 允许 `../../x.xlsx`、`a/../b.xlsx`、`..\..\x.xlsx` 这类相对路径（来源元数据、绑定靠 `sha256`；不归一/不改写 index）；仍拒绝对路径 `/…`、`C:…`、UNC `\\…`（收紧：旧规则漏网的 UNC/单反斜杠根也拒）。`export → verify → import → session new --from-assets` 全通。
-- **F3 `--profile batch-smoke`**：`aatpy session new --name <任务> --profile batch-smoke` / `aatpy init --profile batch-smoke` 一次写好 `runner.options.tracing="off"` + `workers=1`（避开本机 safe-delete 钩子 trace 清理假红；可与 `--base-url` 同用）；不给 `--profile` 时 config 逐字节不变；非法/缺值/`--from-assets` 冲突/`session adopt --profile` → `usage.bad-value`（exit 2，不建目录）；只影响默认 Node 执行器（pytest 栈的 tracing 仍由 pytest.ini 决定）。
+- **F3 `--profile batch-smoke`**：`aatpy session new --name <任务> --profile batch-smoke` / `aatpy init --profile batch-smoke` 一次写好 `runner.options.tracing="off"` + `workers=1`（避开本机 safe-delete 钩子 trace 清理假红；可与 `--base-url` 同用）；不给 `--profile` 时 config 逐字节不变（v0.9.14 当时；v0.9.19 起默认已安全，见顶部新节）；非法/缺值/`--from-assets` 冲突/`session adopt --profile` → `usage.bad-value`（exit 2，不建目录）；只影响默认 Node 执行器（pytest 栈的 tracing 仍由 pytest.ini 决定）。
 - v0.9.14 为候选版本号（后并入 v0.9.15 发布）；无新命令/错误码/事件/动作/断言/依赖（flags 81 → 83，测试 845 → 871）。
 
 ## 测试资源新鲜度（v0.9.15 / #168）
@@ -110,6 +110,13 @@ Mission ATO-2026-018。三处已确认缺口：成功用例最后一张截图固
 - **C · `plan draft` 默认空态防护**：`draft_asserts` 从「至少 N 条数据行」抽到 `minRows` 且 `expected` 原文没提「暂无数据」→ 紧跟 `minRows` 补 `notContains "暂无数据"`（仍 `draft:true`，可改/删）；原文提到「暂无数据」不补/不重复/不自相矛盾；`至少 0 条` 不抽不补。**只做 draft**：`plan lint` 不加规则/warnings，`plan fill` 不改（仍按旧 `expected_to_assert` 重写 `assert`——要保留 draft 断言数组就别用 fill 覆盖）；`plan_hash`/lock 语义不变。
 - **D · 文档/计数/资产**：docs/01、02、03、06、09、13 + README + CHANGELOG + 内嵌 SKILL_MD 写清 99/100/101 截图时机、`minRows` 数据行口径与边界、draft 自动补与 `plan fill` 边界；版本 0.9.16（已并入 v0.9.17 发布）；docs/assets 由 `render_arch.py` 重生成。
 - **不做 / residual**：不判定 CASE-03 / CASE-13 当时最终态（0.9.13 run 无断言后截图，不追溯、不重跑真实环境）；旧 run / 旧生成物不迁移、不补 101；`report --check` 不要求 101；`minRows` 不是空态检测器；`plan fill` 不改；0.9.16 当时为候选，已并入 v0.9.17 发布；`rowCount` 不改。
+
+## v0.9.19 / #189 · 0.9.17 OCR 切换实测反馈收口（候选·未发布）
+
+Mission ATO-2026-021（issue #189；**v0.9.19 候选·未发布**，无 tag/Release/离线包/PR；Owner 收口）。**R1 四项 + R2 两项纯文档**：新工程默认安全档（`init`/`session new` 模板写 `runner.options: {"tracing":"off","workers":1}`；`DEFAULTS`/`config_ts` 缺省不变，旧 config 逐字节兼容）＋ `run` 命中 `SAFE_DELETE_BULK_CONFIRM_REQUIRED` / `Tearing down … exceeded` 时 results 顶层与 `--json` data additive `hints`、render `提示：`、`triage.teardown-timeout.why` 补修法（`doctor` 不探测）；`steps[].nth` / `asserts[].nth`（1-based；6 个带锚点动作 + visible/hidden/text/value；count/rowCount 不接受；两栈 `.nth(n-1)`）；新断言 `inputValueContains`（无锚点、整页 `input, textarea, select` 的 DOM `.value` 任一 includes（含可见性不过滤）、固定 5s；Node `expect.poll` / pytest `wait_for_function`；**断言 11 → 12**）；`cases[].timeoutMs`（1–3600000 整数毫秒；Node 在 `try` 前 `test.setTimeout(ms)`；pytest 只校验+stderr warning，Node-only）；R2 仅 docs：custom（Node）可用能力（`require('fs')` / `page.request` / `test.setTimeout` / `force:true` / `shot(page,id,102,…)`）与深链 warm-up 提示。**不做** P1-6/P1-7、P1-5 代码（preSteps/storage）、plan selector、recon matchCount、0.9.18 已交付项、#180/#141/#186/#187、P2。**无新命令/flag/动作/事件/错误码/依赖**；命令 22 / flags 87 / 断言 **12** / 动作 9 / 事件 6；测试 **1085 → 1126**（**28** 个测试文件不变）；docs 15 篇不变；旧 plan/config/生成物/results 默认逐字节兼容（新字段 additive）；新增 lint 规则 `step.nth` / `assert.nth` / `case.timeoutMs` / `assert.inputValueContains`。
+
+- **交付/验证**：`python3 tools/check.py` → Ran 1126 tests / OK；`tools/check_docs.py` 0 问题（15 篇；断言 12）；`tools/check_drift.py` OK（命令 22 · 参数 87 · 断言 12 · 动作 9 · 事件 6 · SKILL 同步）；`tools/check_labels.py` 按原文（gh 未登录跳过）；docs/assets 由 `tools/render_arch.py` 重生成（0.9.19 / 22 / 1126 / 28，两次 sha 相同）。详见 `missions/ATO-2026-021/evidence/EVIDENCE-001.md`。
+- **residual / follow-up**：默认安全只对新工程生效（老 config 不自愈，靠 run hint/docs 修；真实 Windows safe-delete 机器未验证）；`nth` 不做 selector、不补 matchCount；`inputValueContains` 只整页/无 scope、固定 5s、隐藏 input 也算；`cases[].timeoutMs` 仅 Node；P1-5 代码（preSteps/storage）、P1-6 force/waitStable、P1-7 「关 闭」空白归一 走 FOLLOWUP-189-A/B/C/D。
 
 ## v0.9.18 / #184 · VEHCLAIM-8591 实测反馈（2026-12-23 已发布）
 
@@ -213,7 +220,7 @@ agent-auto-test/
 │   │                         anchors/clidriver/browser_session/setup_refs/triage…
 │   ├── ingest/               xlsx/docx 零依赖解析（zip + XML）
 │   └── templates/            evidence.py / evidence.ts（拷进项目的证据层模板）；aria/core.js + aria/presets/gwt.js
-├── tests-py/                 28 个测试文件、1085 项 unittest（离线可跑，不需要浏览器）
+├── tests-py/                 28 个测试文件、1126 项 unittest（离线可跑，不需要浏览器）
 ├── docs/                     00–12 文档（本文末有地图）
 ├── scaffold/                 可跑的测试工程样例（demo 站点）
 ├── tools/                    check.py · check_docs.py · check_drift.py · check_labels.py · build_doc.py …
@@ -273,4 +280,4 @@ agent-auto-test/
 | [`CHANGELOG.md`](CHANGELOG.md) | 版本变更（历史与新栈相关的记录都在这里） |
 | [`DELIVERY-PROFILE.md`](DELIVERY-PROFILE.md) | 交付/CI 事实与规则 |
 
-> 最后核对：v0.9.18 · 2026-12-23 · 对应 aatpy 22 命令 / 1085 测试
+> 最后核对：v0.9.19 · 2026-12-23 · 对应 aatpy 22 命令 / 1126 测试

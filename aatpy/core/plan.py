@@ -45,6 +45,11 @@ STEP_TIMEOUT_ACTIONS = frozenset({
 })
 MAX_STEP_TIMEOUT_MS = 600000
 
+# v0.9.19 / #189：steps[].nth / asserts[].nth（1-based）与 cases[].timeoutMs 的契约
+NTH_ACTIONS = frozenset({"fill", "click", "select", "check", "upload", "hover"})
+NTH_ASSERTS = frozenset({"visible", "hidden", "text", "value"})
+MAX_CASE_TIMEOUT_MS = 3600000
+
 
 class PlanError(Exception):
     """plan.json 读不出来。"""
@@ -381,6 +386,30 @@ def lint(plan, facts=None, config=None, lock=None) -> list[dict]:
                 if lang not in (None, "") and lang not in CUSTOM_LANGUAGES:
                     push("assert.language", cid, f"{label}custom 断言的 language 不认识：{lang!r}",
                          "language 只能是 python 或 js；省略=python")
+            if kind == "inputValueContains":
+                if one.get("anchorId"):
+                    push("assert.inputValueContains", cid,
+                         f"{label}inputValueContains 只支持整页，不接受 anchorId",
+                         "删掉 anchorId；要限定范围请拆页面或用 custom")
+                exp = one.get("expected")
+                if exp is None or exp == "":
+                    push("assert.expected", cid,
+                         f"{label}inputValueContains 断言必须有 expected",
+                         "写页面某个输入框里应该包含的文本（非空字符串）")
+                elif not isinstance(exp, str):
+                    push("assert.expected", cid,
+                         f"{label}inputValueContains 断言的 expected 必须是字符串（页面输入框的 value 文本）",
+                         '写一个非空字符串，如 "京AA5599"')
+            if "nth" in one:
+                nth = one.get("nth")
+                if isinstance(nth, bool) or not isinstance(nth, int) or nth < 1:
+                    push("assert.nth", cid,
+                         f"{label}{kind} 的 nth 必须是 ≥1 的整数（1-based）：{nth!r}",
+                         '写整数，如 "nth": 2；1 表示第一个匹配')
+                elif kind not in NTH_ASSERTS:
+                    push("assert.nth", cid,
+                         f"{label}{kind} 不支持 nth（只有 visible/hidden/text/value 支持）",
+                         "count/rowCount 是整组计数，不接受 nth；删掉 nth，或用 text/value 断言第 N 个")
 
         for anchor_id in _anchor_ids(c):
             if known and anchor_id not in known:
@@ -392,6 +421,13 @@ def lint(plan, facts=None, config=None, lock=None) -> list[dict]:
 
         if any(one.get("type") == "custom" for one in assertions) and c.get("needsHumanReview") is not True:
             push("assert.custom", cid, "custom 断言必须标 needsHumanReview: true", "标上，并在评审时由人看代码片段")
+
+        if "timeoutMs" in c:
+            t = c.get("timeoutMs")
+            if isinstance(t, bool) or not isinstance(t, int) or t < 1 or t > MAX_CASE_TIMEOUT_MS:
+                push("case.timeoutMs", cid,
+                     f"用例 {cid} 的 timeoutMs 必须是 1–{MAX_CASE_TIMEOUT_MS} 的整数毫秒：{t!r}",
+                     f'写整数毫秒，如 "timeoutMs": 240000（1–{MAX_CASE_TIMEOUT_MS}）')
 
         for i, s in enumerate(c.get("steps") or []):
             if isinstance(s, dict) and s.get("action") not in ACTIONS:
@@ -421,6 +457,17 @@ def lint(plan, facts=None, config=None, lock=None) -> list[dict]:
                          f"第 {i + 1} 步的 action={action!r} 不支持 timeout（只有 "
                          f"{'/'.join(sorted(STEP_TIMEOUT_ACTIONS))} 支持）",
                          "去掉这一步的 timeout；press 等动作没有 Playwright timeout 语义")
+            if "nth" in s:
+                nth = s.get("nth")
+                if isinstance(nth, bool) or not isinstance(nth, int) or nth < 1:
+                    push("step.nth", cid,
+                         f"第 {i + 1} 步的 nth 必须是 ≥1 的整数（1-based）：{nth!r}",
+                         '写整数，如 "nth": 2；1 表示第一个匹配')
+                elif action not in NTH_ACTIONS or not s.get("anchorId"):
+                    push("step.nth", cid,
+                         f"第 {i + 1} 步的 action={action} 不支持 nth"
+                         f"（只有 fill/click/select/check/upload/hover 且带 anchorId 的步骤可用）",
+                         "给这一步加 anchorId，或删掉 nth")
 
     custom_langs = set()
     for c in cases:

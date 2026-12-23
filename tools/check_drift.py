@@ -33,7 +33,7 @@ SECTION_TOKENS = {
     "do": ["attach", "close", "dialog", "dialog-dismiss", "dialog-accept", "browserSessionId",
            "--selector", "--nth", "--all", "handled"],
     "run": ["--timeout", "runner.options.timeout", "steps[].waitUntil", "steps[].timeout",
-            "auth-state-expired"],
+            "auth-state-expired", "cases[].timeoutMs"],
     "login": ["--password-env", "--password-stdin", "--save-only", "question.json"],
     "recon": ["--session", "browserSessionId"],
     "log": ["--session", "browserSessionId"],
@@ -50,10 +50,11 @@ SKILL_TOKENS = [
     "human.intervention", "PYTHONUTF8", "GBK", "runner.kind", "browser.cliSession",
     "browser.driver", "language", "needsHumanReview", "unmappedValues", "question.json",
     "contains", "notContains", "--selector", "--nth", "--timeout",
+    "inputValueContains", "timeoutMs", "steps[].nth", "cases[].timeoutMs",
 ]
 
 # docs/03 与 SKILL 都要有的断言契约词
-VOCAB_TOKENS = ("language", "js", "python", "contains", "notContains")
+VOCAB_TOKENS = ("language", "js", "python", "contains", "notContains", "inputValueContains")
 DOC03_EXTRA_TOKENS = ("unmappedValues", "setup", "browserSessionId")
 DOC04_TOKENS = ("browserSessionId", "browserSession", "browser.session", "browser.action",
                 "human.intervention")

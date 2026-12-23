@@ -11,7 +11,7 @@ meta = {"name": "verify", "summary": "检查生成物与规范", "usage": "aatpy
 FORBIDDEN = [("wait_for_timeout", "禁止硬等：用 expect 自动等待"),
              ("networkidle", "禁止 networkidle：用具体断言"),
              (".catch(", "禁止吞异常")]
-EXPECT_RE = re.compile(r"\bexpect\(")
+EXPECT_RE = re.compile(r"\bexpect\(|\bexpect\.poll\(|\bwait_for_function\(")
 
 
 def run(ctx):

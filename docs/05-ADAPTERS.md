@@ -36,7 +36,7 @@
 | `aatpy/core/gen.py` | `render_case()` / `step_code()` / `assert_code()` / 头部 import 与 `plan_files()` 的产物清单（现在生成的是 pytest 函数 + `expect` 断言） |
 | `aatpy/cli/commands/init.py` | `PYTEST_INI`、`CONFTEST`、`EXAMPLE_TEST` 三段内联模板（`pytest.ini` 的 `--tracing`、`smoke` marker、`page` fixture 都在这里） |
 | `aatpy/templates/evidence.py` | 证据层：`shot()`、`_Collector`、`install(pytest_module)`（`install` 直接依赖 pytest fixture 机制） |
-| `aatpy/cli/commands/verify.py` | `FORBIDDEN` 里是本栈的禁用写法（`wait_for_timeout` / `networkidle` / `.catch(`），`EXPECT_RE` 匹配 `expect(`，`guards.forbidPatterns` 是项目自定义禁用词 |
+| `aatpy/cli/commands/verify.py` | `FORBIDDEN` 里是本栈的禁用写法（`wait_for_timeout` / `networkidle` / `.catch(`），`EXPECT_RE` 匹配 `expect(` / `expect.poll(` / `wait_for_function(`（v0.9.19 起后两者也算断言），`guards.forbidPatterns` 是项目自定义禁用词 |
 | `aatpy/cli/commands/replay.py` | 现在是 `python -m playwright show-trace <trace.zip>` |
 | `tests-py/test_runner.py` `test_gen.py` `test_evidence.py` | 断言里写死了 pytest 的 nodeid、报告结构、截图命名 |
 
@@ -81,7 +81,7 @@
 没有 adapter 契约测试。改完按这个顺序验：
 
 ```bash
-python3 tools/check.py          # 1085 项 unittest（改到哪个模块就同步改它的测试）
+python3 tools/check.py          # 1126 项 unittest（改到哪个模块就同步改它的测试）
 python3 tools/check_docs.py     # 文档 + 漂移检查（命令/参数/词表/事件/SKILL/版本）
 python3 -m aatpy version        # 22 个命令仍然齐全
 cd <一个临时工程>
@@ -101,4 +101,4 @@ python3 -m aatpy report --check # 闸门仍然拦得住
 
 静默降级是审计的天敌：日志与产物里看不出差别，结论就没法信。
 
-> 最后核对：v0.9.18 · 2026-12-23 · 对应 aatpy 22 命令 / 1085 测试
+> 最后核对：v0.9.19 · 2026-12-23 · 对应 aatpy 22 命令 / 1126 测试

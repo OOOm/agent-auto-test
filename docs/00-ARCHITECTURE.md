@@ -24,7 +24,7 @@ AI 做自动化测试翻车，几乎不是"不会写 Playwright 代码"，而是
 
 图：[`assets/arch-layers.svg`](assets/arch-layers.svg)（分层）、[`assets/arch-flow.svg`](assets/arch-flow.svg)（一条命令的数据流）、[`assets/arch-stages.svg`](assets/arch-stages.svg)（流水线）。
 三张图由 `python3 tools/render_arch.py` 生成，与 [`docs/08-IMPLEMENTATION.md`](08-IMPLEMENTATION.md) 同源。
-> 2026-12-23 已更新至当前架构（v0.9.18 / 22 命令 / 1085 测试 / 28 个测试文件）；由 `tools/render_arch.py` 生成，与 `docs/08-IMPLEMENTATION.md` 同源（G5 关闭，见 [`docs/06-ROADMAP.md`](06-ROADMAP.md) 与 [`CHANGELOG.md`](../CHANGELOG.md)）；阶段顺序与 [`docs/01-WORKFLOW.md`](01-WORKFLOW.md) 一致（阶段 0 建目录 → 八阶段 + 可选 login 2.5 位于 ingest 与 recon 之间）。
+> 2026-12-23 已更新至当前架构（v0.9.19 / 22 命令 / 1126 测试 / 28 个测试文件）；由 `tools/render_arch.py` 生成，与 `docs/08-IMPLEMENTATION.md` 同源（G5 关闭，见 [`docs/06-ROADMAP.md`](06-ROADMAP.md) 与 [`CHANGELOG.md`](../CHANGELOG.md)）；阶段顺序与 [`docs/01-WORKFLOW.md`](01-WORKFLOW.md) 一致（阶段 0 建目录 → 八阶段 + 可选 login 2.5 位于 ingest 与 recon 之间）。
 
 ```
 ┌──────────────────────────────────────────────────────────────┐
@@ -47,7 +47,7 @@ AI 做自动化测试翻车，几乎不是"不会写 Playwright 代码"，而是
 │             + 仓库根 scaffold/（可跑的 demo 工程，验收用）        │
 ├──────────────────────────────────────────────────────────────┤
 │ 5. tests-py  tests-py/test_*.py                               │
-│             1085 项 unittest，离线可跑，不需要浏览器/Node          │
+│             1126 项 unittest，离线可跑，不需要浏览器/Node          │
 └──────────────────────────────────────────────────────────────┘
 ```
 
@@ -145,4 +145,4 @@ AI 做自动化测试翻车，几乎不是"不会写 Playwright 代码"，而是
 
 **为什么规则只做候选。** 规则会变（今天要求断言金额，明天要求断言审批流），写在 `aatpy/core/triage.py` 的 `RULES` 里改一次就生效；但最终定性仍由 `decide` 记录人的判断——命令提供证据，人给结论，日志留痕。
 
-> 最后核对：v0.9.18 · 2026-12-23 · 对应 aatpy 22 命令 / 1085 测试
+> 最后核对：v0.9.19 · 2026-12-23 · 对应 aatpy 22 命令 / 1126 测试

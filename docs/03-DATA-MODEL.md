@@ -279,7 +279,7 @@
 }
 ```
 
-必填：`schemaVersion` / `feature` / `cases`；每条 case 必填 `id` / `title` / `priority` / `steps` / `assert`。
+必填：`schemaVersion` / `feature` / `cases`；每条 case 必填 `id` / `title` / `priority` / `steps` / `assert`。 可选（v0.9.19 / #189）：`cases[].timeoutMs`（1–3600000 整数毫秒，Node-only）与 `steps[].nth` / `asserts[].nth`（见下）。
 
 `assert` 可以是**单个对象**，也可以是**非空对象数组**（按数组顺序渲染；`shot(..., 99, "断言前：type+type")` 只发一次；**全部断言通过后**再发一次 `shot(..., 101, "断言后：全部断言通过")`，v0.9.16 / #176），详见下文「证据（`.aat/runs/<run-id>/`）」。旧 plan（单对象、`custom` 不带 `language`）继续有效且 `plan_hash` 逐字节不变；`schemaVersion` 仍为 1。数组为空 / 元素不是对象 / 元素缺 `type` 分别报 `schema` 违规。
 
@@ -298,6 +298,7 @@
 | `contains` | 否 | `expected`（非空字符串） | `expect(page.locator("body")).to_contain_text("…")` / `toContainText("…")` |
 | `notContains` | 否 | `expected`（非空字符串） | `not_to_contain_text("…")` / `not.toContainText("…")` |
 | `custom` | 否 | `snippet`（非空）+ `language` + case 级 `needsHumanReview: true` | Python 片段（4 空格缩进）/ JS 片段（2 空格缩进） |
+| `inputValueContains` | 否 | `expected`（非空字符串） | 整页 `input, textarea, select` 的 DOM `.value` 任一 includes `expected`（含隐藏/disabled，5s 自动等待）：Node `expect.poll(... , { timeout: 5000 })` / pytest `page.wait_for_function(..., arg=expected, timeout=5000)`（v0.9.19 / #189） |
 
 - `language` 只允许 `python`（默认，省略等价）或 `js`；未知值 → `assert.language`。Python 渲染器只渲染 `python`（遇 `js` 报 `content.assert-unsupported`，fix 指向 Node/改语言）；Node 渲染器只渲染 `js`（遇 `python`/缺省报错，fix 指向 `language: "js"` 或改 runner）。**同一个 plan 的 `custom` 只能用一种语言**，混用报 `assert.custom-language`（`caseId=null`）
 - `needsHumanReview: true` 保持 **case 级**：case 里任一断言是 `custom`，就必须在 case 上标（否则 `assert.custom`）；数组里多条断言也一样
@@ -341,6 +342,10 @@ table tbody tr:not(.ant-table-placeholder):not(.ant-table-measure-row):not(.el-t
 | `assert.language` | `custom` 的 `language` 不是 `python` / `js`（省略或空 = `python`） |
 | `assert.custom-language` | 同一 plan 内 `custom` 混用 `python` 与 `js`（每个 plan 一条，`caseId=null`） |
 | `assert.custom` | case 里有 `custom` 但 `needsHumanReview` 不是 `true` |
+| `assert.inputValueContains` | `inputValueContains` 给了 `anchorId`（只整页，不做 scope） |
+| `assert.nth` | `asserts[].nth` 非 ≥1 整数，或断言类型不在 `visible/hidden/text/value` |
+| `step.nth` | `steps[].nth` 非 ≥1 整数，或 action 不在 `fill/click/select/check/upload/hover` / 没有 `anchorId` |
+| `case.timeoutMs` | `cases[].timeoutMs` 不是 1–3600000 的整数毫秒（bool/float/str/0/负/超界拒） |
 
 `steps[].action` 词表（`ACTIONS`）→ 生成代码：
 
@@ -359,6 +364,10 @@ table tbody tr:not(.ant-table-placeholder):not(.ant-table-measure-row):not(.el-t
 `anchorId` 会先被渲染成表达式：有 `role` 用 `page.get_by_role(role, name=…)`，否则把 `locator` 文本转换成 `page.get_by_*` / `page.locator`（`js_locator_to_py`，转不了直接报错）。
 
 `tags` 含 `@smoke` → 生成物打 `@pytest.mark.smoke`；`run --smoke` 传 `-m smoke`。
+
+**`steps[].nth` / `asserts[].nth`（additive，v0.9.19 / #189；`schemaVersion` 仍 1）**：1-based 整数。`steps[].nth` 仅 `anchorId` 且 action ∈ `fill/click/select/check/upload/hover`；`asserts[].nth` 仅 `visible/hidden/text/value`（`count`/`rowCount` 是整组计数，不接受 nth）。渲染为该 anchor expression 的 `.nth(nth-1)`（Node `.nth(1).click({ timeout: 15000 })` / pytest `.nth(1).click(timeout=15000)`；在动作 options 之前）。不改 `anchor.id`/`anchorDigest`/lock 语义（facts 不重编号/不补 matchCount）；`nth` 进 `plan_hash`，改后要 `plan lock`。无 `nth` 的 plan 两栈生成物逐字节不变。
+
+**`cases[].timeoutMs`（additive，v0.9.19 / #189；Node-only）**：1–3600000 整数毫秒；Node 在该 test 的 `try {` 之前生成 `test.setTimeout(ms);`；优先级 `cases[].timeoutMs` > `run --timeout` > `runner.options.timeout` > Playwright 30s 默认（`steps[].timeout` 是动作级）。pytest 只校验不消费（gen stderr warning：只在 Node 执行器生效）；非法值绕过 lint → `content.assert-unsupported` 且不写生成物。
 
 **`steps[].waitUntil` / `steps[].timeout`（additive，v0.9.18 / #184；`schemaVersion` 仍 1）**：`waitUntil` 仅 `action:"goto"`，值 `domcontentloaded|load|networkidle`（缺省 = 旧 `page.goto(value)`；渲染为 Node `{ waitUntil: "…" }` / pytest `wait_until="…"`）；`timeout` 是整数毫秒 1–600000（bool/float/字符串拒），仅 `goto/fill/click/select/check/upload/hover/waitForResponse` 可用（`press` 不支持）。lint rule 为 `step.waitUntil` / `step.timeout`（只在这两个键出现时新增，旧 plan lint 输出不变）；绕过 lint 到 gen → `content.assert-unsupported` 且不写生成物。`plan_hash` 仍对整份 plan JSON 取 hash（字段自然进 hash）。`verify` 对 `waitUntil:"networkidle"` / `wait_until="networkidle"` 两种 goto 写法豁免 `spec.forbidden`，其它位置仍禁。
 
@@ -448,6 +457,7 @@ table tbody tr:not(.ant-table-placeholder):not(.ant-table-measure-row):not(.el-t
 - `fingerprint.python` 是 **Python 版本**（键名 `node` → `python` 是键名修正、值语义不变）；旧结果可能只有 `fingerprint.node`，`report` / `report_html` 按 `python → 旧 node → -` 回退读取；`report` 文案写 `Python {python}`；新结果不写 `node`；Node 执行器结果无 Python 字段，显示 `Python -`；外部消费者应优先 `python`、缺省回退 `node`
 - `cases[].error` 与 `collectError.stderr` 在 `run` 写盘前经 `scrub_text`（old-main：绝对 URL userinfo/凭据 query/fragment 与 baseUrl 凭据片段 → `***`；相对/嵌套 URL 为 N8 ①/③ residual）；`report` 复制 events 时再脱敏一次（old-main 规则）。**N7 边界（N7-A 已修 + N7-B 保留；B2/O3 收口）**：新 run `cases[].shotIndex[].label` 写盘前经 `redact_label` 清洗（pytest/Node；URL/已知凭据清洗遵循 old-main；相对/嵌套 URL 片段按 N8 ①/③ residual）；`report` summary/HTML 渲染时清洗 labels（旧 dirty results 也覆盖）；归档 `evidence/shots/index.jsonl` 再洗（旧 run；**语法坏行/非对象行/`label` 非字符串或缺失行跳过（B2）**；合法行保留其余字段）；**N7-B 保留**：`raw/report.json`、`raw/playwright-report.json`、`test-results/`、`trace.zip`、PNG、源 `shots/index.jsonl`、旧 `results.json`/旧 `.aat`、Node 原始 events、生成 `tests/` 标签；不迁移旧 `.aat`。
 - `setup`（可选，additive）：准备步骤（`setup`）是“最近准备步骤引用”：`setup.login` 取项目最近一次成功 `login`（含 `login --save-only`）写入的 `.aat/login/state.json`，不校验本轮 `browser.authState` 或登录态是否仍有效；`setup.recon` 只收录被 plan 引用到锚点且有 `runId` 的事实卡。它不代表本轮实际使用了这些登录态/事实卡。两类都没有时**不写该键**（旧形状不变）；`report` 据此渲染「准备步骤」并在有 setup 时附说明，`triage` / `replay` 不读它；加字段不升 `schemaVersion`（仍为 1）
+- **`hints`（additive，v0.9.19 / #189；仅命中）**：本轮 `status=="failed"` 的 case 的 error 文本命中 `SAFE_DELETE_BULK_CONFIRM_REQUIRED` 或 `Tearing down .*exceeded` 时，`results.json` 顶层加 `hints:[{code:"safe-delete-fix",cases:[命中的 case id],message:"疑似 safe-delete 清理假红（命中 CASE-05、CASE-09）。修法：… runner.options … tracing … off … workers … 1 … aatpy gen … aatpy run …"}]`（message 是固定模板 + 实际命中 case id（与 cases 同一列表），无页面值/secrets；只收集真正命中的 case）；`run --json` data 同 key、render 在「下一步」后追加 `提示：<message>`。无命中不加该键（旧 results/旧 data/render 逐字节不变，不迁移旧 results）；不改 exitCode/错误码、`_scrub_run_doc` 不改。
 - `flaky` 恒为 0（没有重试机制）；`retries` 恒为 0
 - 失败用例额外带 `error: { message, stackFirstLine, signature }`；`signature` 是数字归一化后的错误指纹，用于"同一处反复挂"的聚类。**additive（v0.9.18 / #184）**：去 ANSI 后的文本里有 `Call log:` 行时，再写 `detail`（完整 error 文本 `\r\n→\n`、strip、≤2000 字）与 `callLog`（从 `Call log:` 下一行起到空行/下一个 `# ` 小节；每行 rstrip 保留缩进；≤30 行且 `\n`.join ≤1500 字，超了从尾部截断）；**没有 `Call log:` 不加这两个键（旧 3 键形状逐字节不变）**；`run` 写盘前 `detail` 与 `callLog` 逐项 `scrub_text`；`triage` 有 `detail` 时用 detail 分类、否则仍 `message + " " + stackFirstLine`，`errorSignature` 仍是 `signature`。**pytest 与 Node 执行器同形**：`message`/`stackFirstLine` 取首行，Node 的 `error.message` 先去掉 ANSI 颜色码再落盘；`triage` 也兼容旧 Node 结果把 `cases[].error` 写成裸字符串（按首行归一）
 - pytest 没跑成（退出码不是 0/1，或收集到 0 条用例）时额外带：
@@ -618,7 +628,7 @@ test-report/
 - **键名修正（`fingerprint.node` → `fingerprint.python`）**：值语义不变（都是 Python 版本），读取端兼容旧 `node`；**不升 `schemaVersion`**（`results.json` / `plan` 仍为 1）、不双写、不迁移旧 run；外部消费者优先 `python`、缺省回退旧 `node`（仅当未来改值语义/结构时才评估升版）
 - **没有 `migrate` 命令**，也没有证据格式迁移逻辑：升级工具后重跑 `aatpy gen` 刷新 `support/evidence.py` 即可
 
-> 最后核对：v0.9.18 · 2026-12-23 · 对应 aatpy 22 命令 / 1085 测试
+> 最后核对：v0.9.19 · 2026-12-23 · 对应 aatpy 22 命令 / 1126 测试
 
 ## 覆盖类别（`category`）与 `notCovered`
 
@@ -628,4 +638,4 @@ test-report/
 `notCovered[].what` **写中文也认**（`搜索` / `查询` 匹配 `search`，`分页` 匹配 `paging`，以此类推），
 不要求先查英文词表；`plan lint` 的错误提示会列出可选类别。
 
-> 最后核对：v0.9.18 · 2026-12-23 · 对应 aatpy 22 命令 / 1085 测试
+> 最后核对：v0.9.19 · 2026-12-23 · 对应 aatpy 22 命令 / 1126 测试

@@ -39,6 +39,8 @@ ASSERTS: dict[str, dict] = {
     # custom：人工写好的断言片段；language 决定它是 Python 还是 JS（默认 python）
     "custom": {"anchor": False, "expected": False, "pattern": False, "node": True,
                "languages": ["python", "js"]},
+    # 无锚点：整页 input/textarea/select 的 DOM .value 任一包含 expected（5s 自动等待）
+    "inputValueContains": {"anchor": False, "expected": True, "pattern": False},
 }
 CUSTOM_LANGUAGES = ("python", "js")
 DEFAULT_CUSTOM_LANGUAGE = "python"
