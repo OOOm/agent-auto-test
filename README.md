@@ -7,7 +7,7 @@
 命令负责：登录与会话 · 探查 · 渲染用例 · 执行 · 归因初判 · 出报告 · 记日志
 ```
 
-- 当前版本 **v0.9.18**（`python3 -m aatpy version`；**候选·未发布**，含 v0.9.17 全部内容），变更见 [`CHANGELOG.md`](CHANGELOG.md)
+- 当前版本 **v0.9.18**（`python3 -m aatpy version`；**已发布**，含 v0.9.17 全部内容），变更见 [`CHANGELOG.md`](CHANGELOG.md)
 - 唯一实现是 **`aatpy/`**（Python 3.10+）；22 个命令全部已实现，1085 项 unittest 全绿，28 个测试文件
 - 第一次用看 [`docs/09-USAGE.md`](docs/09-USAGE.md)；要改工具看 [`docs/08-IMPLEMENTATION.md`](docs/08-IMPLEMENTATION.md)
 
@@ -111,9 +111,9 @@ Mission ATO-2026-018。三处已确认缺口：成功用例最后一张截图固
 - **D · 文档/计数/资产**：docs/01、02、03、06、09、13 + README + CHANGELOG + 内嵌 SKILL_MD 写清 99/100/101 截图时机、`minRows` 数据行口径与边界、draft 自动补与 `plan fill` 边界；版本 0.9.16（已并入 v0.9.17 发布）；docs/assets 由 `render_arch.py` 重生成。
 - **不做 / residual**：不判定 CASE-03 / CASE-13 当时最终态（0.9.13 run 无断言后截图，不追溯、不重跑真实环境）；旧 run / 旧生成物不迁移、不补 101；`report --check` 不要求 101；`minRows` 不是空态检测器；`plan fill` 不改；0.9.16 当时为候选，已并入 v0.9.17 发布；`rowCount` 不改。
 
-## v0.9.18 / #184 · VEHCLAIM-8591 实测反馈（候选·未发布）
+## v0.9.18 / #184 · VEHCLAIM-8591 实测反馈（2026-12-23 已发布）
 
-Mission ATO-2026-020（issue #184；**0.9.18 是候选，未发布**，无 tag/Release/离线包/PR）。老反馈里的三个痛点——证据可信度、超时/诊断失明、`do` 定位不好用——本轮做 **R1 五项 P0 + R2 四项 + R3-a/b**；**R3-c/d、P2、#180 R2–R5、#141 不做**。命令 22 / flags 83→**87** / 断言 11 / 动作 9 / 事件 6 不变，无新依赖/错误码；测试 990 → **1085**（**28** 个测试文件）。
+Mission ATO-2026-020（issue #184；**2026-12-23 已发布**；PR #185 → `034cf73`；tag `v0.9.18` + GitHub Release + 离线包 `agent-auto-test-v0.9.18-python-3.12-win_amd64.zip`（53,829,502 bytes / 51.3 MB / sha256 `f0e81bba81d8bb35bdbc1385e53894072decafea0e88d4e8122f059521874d74`；`check_dist` OK / `check_install` OK；Windows 真机/Device Guard 未验证，T14））。老反馈里的三个痛点——证据可信度、超时/诊断失明、`do` 定位不好用——本轮做 **R1 五项 P0 + R2 四项 + R3-a/b**；**R3-c/d、P2、#180 R2–R5、#141 不做**。命令 22 / flags 83→**87** / 断言 11 / 动作 9 / 事件 6 不变，无新依赖/错误码；测试 990 → **1085**（**28** 个测试文件）。
 
 - **R1-1 AUTH_TS 接回 evidence**：`support/auth.ts` 顶部改 `import { test as base, expect, shot } from './evidence'`（删 `@playwright/test` 的 test 导入与单独 shot 导入）→ Node 的 evidence auto fixture 在祖先链上生效；`aria.ts` 的 `./auth` 链自动继承；无 authState 生成物逐字节不变。
 - **R1-2 超时/等待可配**：`steps[].waitUntil`（仅 goto：`domcontentloaded|load|networkidle`）与 `steps[].timeout`（毫秒，1–600000，8 个动作）两栈同语义渲染；`runner.options.{timeout,actionTimeout,navigationTimeout}`（**秒**、Node-only、转毫秒写 `playwright.config.ts`；缺省不写、非法 `content.config-bad`）；`run --timeout <秒>`（**Node-only**，只覆盖 test 级，`playwright test --timeout=<ms>`；pytest 栈 `usage.bad-value`）；`--help` 自动追加 `参数：<allowed_flags>` 行。
@@ -125,7 +125,7 @@ Mission ATO-2026-020（issue #184；**0.9.18 是候选，未发布**，无 tag/R
 - **R2-3 SKILL / `--help` 对齐**：SKILL_MD 改 `decide --kind scope --file .aat/scope.json --json`（平铺字段 + rationale≥20 字 + `scope.example.json`）、新 flag/超时/过期/空白说明；`check_drift` 新 token（flags 87）。
 - **R2-4 triage traceHint**：`tracing=="off"` 且超时类规则命中 → additive 顶层 `traceHint{code:"trace-off",cases,message}`；render 打印 `提示：…`；其它情况无该键。
 - **R3-a/b `do`**：`do click/fill --selector/--nth`（1-based；selector 与文字/标签互斥；其它动作拒）；`do snapshot` 每节点 7 个新字段（href 脱敏）；`do fill` 回读 `actual`/`valueMatched`（只 stdout data，不落 audit/explore）。
-- **不做 / residual / follow-up**：R3-c（plan 变量/custom step/凭据 warning）与 R3-d（遮挡快速诊断）留 follow-up（FOLLOWUP-184-A/B）；P2 全不做。test 级超时仅 Node（pytest 用 step 级）；`--timeout` 与子进程 `env.node-timeout` 是两个旋钮；`blank` 判定保守；JWT 仅覆盖三类存储里的标准 JWT；`detail`/`callLog` 已 scrub；dialog 文案只在被挡错误里可得；`fill actual` 只进 stdout（调用方存整个 stdout 需知）；`networkidle` 只对 goto 两种写法豁免。0.9.18 仅候选，发布另批。
+- **不做 / residual / follow-up**：R3-c（plan 变量/custom step/凭据 warning）与 R3-d（遮挡快速诊断）留 follow-up（FOLLOWUP-184-A/B）；P2 全不做。test 级超时仅 Node（pytest 用 step 级）；`--timeout` 与子进程 `env.node-timeout` 是两个旋钮；`blank` 判定保守；JWT 仅覆盖三类存储里的标准 JWT；`detail`/`callLog` 已 scrub；dialog 文案只在被挡错误里可得；`fill actual` 只进 stdout（调用方存整个 stdout 需知）；`networkidle` 只对 goto 两种写法豁免。v0.9.18 已发布（2026-12-23）。
 
 ## 语义适配层（v0.9.17 / #180 R1）
 
