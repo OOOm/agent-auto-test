@@ -13,6 +13,7 @@ if str(TOOLS) not in sys.path:
 
 import check_docs  # noqa: E402
 import check_drift  # noqa: E402
+import gen_status  # noqa: E402
 from aatpy.cli.commands.install import SKILL_MD  # noqa: E402
 
 
@@ -484,3 +485,103 @@ class FeedbackFlagsDriftTest(unittest.TestCase):
         from aatpy.cli.commands.install import SKILL_MD
         for token in ("--selector", "--nth", "--timeout", "scope.example.json", "rationale"):
             self.assertIn(token, SKILL_MD)
+
+
+class GeneratedStatusTest(unittest.TestCase):
+    """阶段 0：README status 块由代码生成；旧文档里的历史计数不再全局对账。"""
+
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.dst = Path(self.tmp.name)
+        shutil.copy2(ROOT / "README.md", self.dst / "README.md")
+        shutil.copy2(ROOT / "CHANGELOG.md", self.dst / "CHANGELOG.md")
+        shutil.copytree(ROOT / "docs", self.dst / "docs")
+        (self.dst / "tests-py").mkdir()
+        for p in (ROOT / "tests-py").glob("test_*.py"):
+            (self.dst / "tests-py" / p.name).write_text("", encoding="utf-8")
+
+    def tearDown(self):
+        self.tmp.cleanup()
+
+    @staticmethod
+    def _test_count() -> int:
+        return gen_status.discover_test_count(ROOT)
+
+    def test_repo_status_block_matches_code(self):
+        import aatpy
+        data, errors = gen_status.check(ROOT, tests=self._test_count())
+        self.assertEqual(errors, [], messages(errors))
+        self.assertEqual(data["version"], aatpy.__version__)
+        self.assertEqual(data["commands"], 22)
+        self.assertEqual(data["asserts"], 12)
+        self.assertEqual(data["actions"], 9)
+        self.assertEqual(data["events"], 6)
+        self.assertEqual(data["test_files"], 28)
+        self.assertEqual(data["docs"], 15)
+        # 生成的 README 块必须带「别手改」提示。
+        self.assertIn("由 tools/gen_status.py 生成，别手改", (ROOT / "README.md").read_text(encoding="utf-8"))
+
+    def test_gen_status_check_positive_negative_and_write(self):
+        import io
+        from contextlib import redirect_stdout
+        from unittest import mock
+        n = self._test_count()
+        readme = self.dst / "README.md"
+        with mock.patch.object(check_docs, "count_tests", lambda root, enabled=True: n):
+            self.assertEqual(gen_status.main(["--check", "--root", str(self.dst)]), 0)
+            good = readme.read_text(encoding="utf-8")
+            bad = good.replace(f"| 测试 | {n} |", f"| 测试 | {n + 1} |", 1)
+            self.assertNotEqual(bad, good)
+            readme.write_text(bad, encoding="utf-8")
+            buf = io.StringIO()
+            with redirect_stdout(buf):
+                rc = gen_status.main(["--check", "--root", str(self.dst)])
+            out = buf.getvalue()
+            self.assertEqual(rc, 1)
+            self.assertIn("actual=", out)
+            self.assertIn("expected=", out)
+            self.assertIn(f"actual={n + 1}", out)
+            self.assertIn(f"expected={n}", out)
+            # 无参数写回后通过；再写一次幂等。
+            self.assertEqual(gen_status.main(["--root", str(self.dst)]), 0)
+            self.assertEqual(readme.read_text(encoding="utf-8"), good)
+            self.assertEqual(gen_status.main(["--root", str(self.dst)]), 0)
+            self.assertEqual(readme.read_text(encoding="utf-8"), good)
+            self.assertEqual(gen_status.main(["--check", "--root", str(self.dst)]), 0)
+
+    def test_simulated_version_bump_only_regenerates_generated_block(self):
+        """模拟 version bump：只改生成的 status 块，status 校验就通过（不手改历史数字）。"""
+        import aatpy
+        from unittest import mock
+        n = self._test_count()
+        before = (ROOT / "README.md").read_text(encoding="utf-8")
+        with mock.patch.object(aatpy, "__version__", "0.9.20"):
+            data = gen_status.collect(ROOT, tests=n)
+            self.assertEqual(data["version"], "0.9.20")
+            bumped = gen_status.apply_to_text(before, data)
+            self.assertNotEqual(bumped, before)
+            strip_block = lambda text: gen_status._BLOCK_RE.sub("", text)
+            self.assertEqual(strip_block(bumped), strip_block(before))
+            self.assertEqual(gen_status.block_errors(bumped, data), [])
+        old = gen_status.collect(ROOT, tests=n)
+        errs = gen_status.block_errors(bumped, old)
+        self.assertTrue(errs)
+        self.assertIn("actual=v0.9.20 expected=v0.9.19", messages(errs))
+
+    def test_check_docs_ignores_historical_test_counts(self):
+        p = self.dst / "docs" / "06-ROADMAP.md"
+        p.write_text(p.read_text(encoding="utf-8") +
+                     "\n历史：990 项测试、27 个测试文件（当时的值，保留作历史）。\n",
+                     encoding="utf-8")
+        errors, checked, drift = check_docs.run_checks(self.dst, run_tests=False)
+        self.assertEqual(errors, [], messages(errors))
+
+    def test_check_docs_validates_generated_status_block(self):
+        p = self.dst / "README.md"
+        p.write_text(p.read_text(encoding="utf-8").replace("| 命令 | 22 |", "| 命令 | 21 |", 1),
+                     encoding="utf-8")
+        errors, checked, drift = check_docs.run_checks(self.dst, run_tests=False)
+        text = messages(errors)
+        self.assertIn("status 块", text)
+        self.assertIn("actual=21", text)
+        self.assertIn("expected=22", text)

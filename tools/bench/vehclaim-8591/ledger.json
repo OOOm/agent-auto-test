@@ -1,0 +1,436 @@
+{
+  "schemaVersion": 1,
+  "description": "两轮 VEHCLAIM-8591 反馈的 P0/P1 类别账本：每类 id、来源轮次、是否复发、对应 case-id",
+  "sourceNote": "第一轮 = VEHCLAIM-8591-优化点分析.md（v0.9.15 实测 / #184 前）；第二轮 = VEHCLAIM-8591-0.9.17反馈-优化点分析.md（v0.9.17 / #189 前）。复发判定采用独立架构师报告 §4 的 5/8 映射，不按原始反馈口径。",
+  "recurrenceSummary": {
+    "round2Items": 8,
+    "fromEarlierRound": 5,
+    "newInRound2": 3,
+    "recurrentIds": [
+      "R2-P0-1",
+      "R2-P0-2",
+      "R2-P1-4",
+      "R2-P1-7",
+      "R2-P1-8"
+    ],
+    "rate": 0.625,
+    "note": "5/8 = 62.5%；目标：0.10.0 exit ≤1/8，90 天 0"
+  },
+  "categories": [
+    {
+      "id": "R1-P0-1",
+      "round": 1,
+      "severity": "P0",
+      "sourceId": "P0-1",
+      "dimension": "evidence",
+      "title": "有 authState 时 evidence fixture 被绕过（10/10 次 run events/ 全空）",
+      "recurred": false,
+      "recurredAs": [],
+      "caseIds": [
+        "CASE-01",
+        "CASE-02",
+        "CASE-03",
+        "CASE-04",
+        "CASE-05",
+        "CASE-06",
+        "CASE-07",
+        "CASE-08",
+        "CASE-09",
+        "CASE-10",
+        "CASE-11",
+        "CASE-12",
+        "CASE-13"
+      ],
+      "disposition": "0.9.18（ATO-020）修：auth.ts 从 ./evidence 取 test；本轮未再作为 P0/P1 提出（不等于真机复验）",
+      "source": "第一轮分析 P0-1",
+      "evidence": "10/10 次 run 的 events/ 全空"
+    },
+    {
+      "id": "R1-P0-2",
+      "round": 1,
+      "severity": "P0",
+      "sourceId": "P0-2",
+      "dimension": "timeout",
+      "title": "测试级超时 / goto 等待不可配（30s 写死、goto 默认等 load）",
+      "recurred": true,
+      "recurredAs": [
+        "R2-P1-4"
+      ],
+      "caseIds": [
+        "CASE-01",
+        "CASE-02",
+        "CASE-03",
+        "CASE-04",
+        "CASE-05",
+        "CASE-06",
+        "CASE-07",
+        "CASE-08",
+        "CASE-09",
+        "CASE-10",
+        "CASE-11",
+        "CASE-12",
+        "CASE-13"
+      ],
+      "disposition": "0.9.18 加 steps[].timeout / runner.options.* / run --timeout；0.9.19 加 cases[].timeoutMs；第二轮仍需要 per-case（R2-P1-4）",
+      "source": "第一轮分析 P0-2",
+      "evidence": "7 次失败里 5 次 Test timeout of 30000ms exceeded"
+    },
+    {
+      "id": "R1-P0-3",
+      "round": 1,
+      "severity": "P0",
+      "sourceId": "P0-3",
+      "dimension": "evidence",
+      "title": "error 只留第一行 + triage 失明（Call log 被截掉）",
+      "recurred": false,
+      "recurredAs": [],
+      "caseIds": [
+        "CASE-01",
+        "CASE-07",
+        "CASE-08",
+        "CASE-10"
+      ],
+      "disposition": "0.9.18 加 error.detail/callLog 与 timeout 类 triage 规则",
+      "source": "第一轮分析 P0-3",
+      "evidence": "Playwright Call log 被截；triage 对 timeout 0 命中"
+    },
+    {
+      "id": "R1-P0-4",
+      "round": 1,
+      "severity": "P0",
+      "sourceId": "P0-4",
+      "dimension": "context",
+      "title": "auth-state 不校验过期（第二天 JWT 过期页面只剩空壳）",
+      "recurred": false,
+      "recurredAs": [],
+      "caseIds": [
+        "CASE-01",
+        "CASE-06",
+        "CASE-07",
+        "CASE-08"
+      ],
+      "disposition": "0.9.18 加 JWT exp 解析 + 启动前预警",
+      "source": "第一轮分析 P0-4",
+      "evidence": ".aat/login/state.json 无 exp"
+    },
+    {
+      "id": "R1-P0-5",
+      "round": 1,
+      "severity": "P0",
+      "sourceId": "P0-5",
+      "dimension": "context",
+      "title": "recon --from-pages 不认 UTF-8 BOM（PowerShell 写的文件误报 JSON 非法）",
+      "recurred": false,
+      "recurredAs": [],
+      "caseIds": [
+        "CASE-01"
+      ],
+      "disposition": "0.9.18 已用 utf-8-sig",
+      "source": "第一轮分析 P0-5",
+      "evidence": "--from-pages 报「不是合法 JSON」"
+    },
+    {
+      "id": "R1-P1-1",
+      "round": 1,
+      "severity": "P1",
+      "sourceId": "P1-1",
+      "dimension": "locate",
+      "title": "do click/fill 不能给确切目标（同名【请输入】5 个、点错、遮挡空等 30s）",
+      "recurred": true,
+      "recurredAs": [
+        "R2-P0-2",
+        "R2-P1-6",
+        "R2-P1-7"
+      ],
+      "caseIds": [
+        "CASE-02",
+        "CASE-03",
+        "CASE-04",
+        "CASE-07",
+        "CASE-08"
+      ],
+      "disposition": "0.9.18 只给 do 加 --selector/--nth；第二轮 plan 侧仍缺（R2-P0-2/P1-7）",
+      "source": "第一轮分析 P1-1",
+      "evidence": "fill 只认 placeholder；5 次被遮挡空等 30s"
+    },
+    {
+      "id": "R1-P1-2",
+      "round": 1,
+      "severity": "P1",
+      "sourceId": "P1-2",
+      "dimension": "lifecycle",
+      "title": "弹窗处理不幂等、不排空、不留文案（21 次 dialog、17 次「没有弹窗」）",
+      "recurred": false,
+      "recurredAs": [],
+      "caseIds": [
+        "CASE-06",
+        "CASE-07",
+        "CASE-08"
+      ],
+      "disposition": "0.9.18 加 dialog no-op + --all；本轮未再作为 P0/P1 提出",
+      "source": "第一轮分析 P1-2",
+      "evidence": "17 次 do dialog 报没有弹窗"
+    },
+    {
+      "id": "R1-P1-3",
+      "round": 1,
+      "severity": "P1",
+      "sourceId": "P1-3",
+      "dimension": "evidence",
+      "title": "explore 可观测性弱（snapshot 无 value/id/name/href；fill 不回读）",
+      "recurred": false,
+      "recurredAs": [],
+      "caseIds": [
+        "CASE-01"
+      ],
+      "disposition": "0.9.18 加 snapshot 字段 + fill 回读 actual/valueMatched",
+      "source": "第一轮分析 P1-3",
+      "evidence": "do snapshot 只有 tag+text；fill 不回读"
+    },
+    {
+      "id": "R1-P1-4",
+      "round": 1,
+      "severity": "P1",
+      "sourceId": "P1-4",
+      "dimension": "evidence",
+      "title": "截图「成功」但可能是空图（14 张相同纯白图），shot index 无 url/title",
+      "recurred": false,
+      "recurredAs": [],
+      "caseIds": [
+        "CASE-01"
+      ],
+      "disposition": "0.9.18 加 EVIDENCE_VERSION=2（url/title/blank 等）",
+      "source": "第一轮分析 P1-4",
+      "evidence": "22 张截图仅 6 种；4254 字节纯白图 14 次"
+    },
+    {
+      "id": "R1-P1-5",
+      "round": 1,
+      "severity": "P1",
+      "sourceId": "P1-5",
+      "dimension": "docs",
+      "title": "SKILL / --help 与实际参数不一致（decide --payload 报错）",
+      "recurred": true,
+      "recurredAs": [
+        "R2-P1-8"
+      ],
+      "caseIds": [
+        "CASE-01"
+      ],
+      "disposition": "0.9.18 修 decide 示例与 --help 参数行；第二轮 custom 能力文档仍缺（R2-P1-8）",
+      "source": "第一轮分析 P1-5",
+      "evidence": "SKILL 写 decide --kind scope 但示例带 --payload"
+    },
+    {
+      "id": "R1-P1-6",
+      "round": 1,
+      "severity": "P1",
+      "sourceId": "P1-6",
+      "dimension": "evidence",
+      "title": "失败没有 trace（batch-smoke tracing=off，--trace 又没在 help 里）",
+      "recurred": true,
+      "recurredAs": [
+        "R2-P0-1"
+      ],
+      "caseIds": [
+        "CASE-05",
+        "CASE-07",
+        "CASE-10",
+        "CASE-13"
+      ],
+      "disposition": "0.9.18 --help 已列 --trace；默认值仍会踩 safe-delete（R2-P0-1）",
+      "source": "第一轮分析 P1-6",
+      "evidence": "7 次失败无 trace"
+    },
+    {
+      "id": "R1-P1-7",
+      "round": 1,
+      "severity": "P1",
+      "sourceId": "P1-7",
+      "dimension": "evidence",
+      "title": "custom 片段不可移植、且进了明文 token（绝对路径/token 进 plan/spec）",
+      "recurred": false,
+      "recurredAs": [],
+      "caseIds": [
+        "CASE-11",
+        "CASE-12",
+        "CASE-13"
+      ],
+      "disposition": "0.9.19 docs 补 custom 能力与常用写法；未重跑基准",
+      "source": "第一轮分析 P1-7",
+      "evidence": "仅一条 goto about:blank + 15 行 custom 进 plan/spec"
+    },
+    {
+      "id": "R2-P0-1",
+      "round": 2,
+      "severity": "P0",
+      "sourceId": "P0-1",
+      "dimension": "stability",
+      "title": "默认并行 + trace 在 safe-delete 钩子下炸掉：两次 run 0/13，768s + 1599s ≈ 39 分钟",
+      "recurred": true,
+      "recurrenceOf": [
+        "R1-P1-6"
+      ],
+      "caseIds": [
+        "CASE-02",
+        "CASE-03",
+        "CASE-04",
+        "CASE-05",
+        "CASE-09",
+        "CASE-11",
+        "CASE-13"
+      ],
+      "disposition": "0.9.19 默认新工程安全档（tracing off/workers 1）+ hints；基线尚未在 Windows 重跑",
+      "source": "第二轮分析 P0-1",
+      "evidence": "4× SAFE_DELETE_BULK_CONFIRM_REQUIRED + 3× Tearing down 120s"
+    },
+    {
+      "id": "R2-P0-2",
+      "round": 2,
+      "severity": "P0",
+      "sourceId": "P0-2",
+      "dimension": "locate",
+      "title": "同名锚点被去重成 1 个，plan 无法按序号/选择器定位（5 个【带入】、3 个【一键带入】）",
+      "recurred": true,
+      "recurrenceOf": [
+        "R1-P1-1"
+      ],
+      "caseIds": [
+        "CASE-02",
+        "CASE-03",
+        "CASE-04",
+        "CASE-05",
+        "CASE-07",
+        "CASE-08",
+        "CASE-10"
+      ],
+      "disposition": "0.9.19 加 plan steps[].nth 修饰；0.10 收敛到 Target.nth",
+      "source": "第二轮分析 P0-2",
+      "evidence": "facts 129 anchors 只剩各 1 条带入/一键带入；plan 用 custom nth"
+    },
+    {
+      "id": "R2-P0-3",
+      "round": 2,
+      "severity": "P0",
+      "sourceId": "P0-3",
+      "dimension": "input-value",
+      "title": "OCR 识别值在 <input> 的 value 里，contains（body 文本）看不到 → 10 条 toContainText 失败",
+      "recurred": false,
+      "recurrenceOf": [],
+      "caseIds": [
+        "CASE-01",
+        "CASE-02",
+        "CASE-03",
+        "CASE-04",
+        "CASE-05",
+        "CASE-06",
+        "CASE-07",
+        "CASE-08",
+        "CASE-09",
+        "CASE-10"
+      ],
+      "disposition": "0.9.19 加 inputValueContains；13/13 custom 尚未退回内置断言",
+      "source": "第二轮分析 P0-3",
+      "evidence": "run1 10 条 contains 失败；13/13 断言 custom 8389 字"
+    },
+    {
+      "id": "R2-P1-4",
+      "round": 2,
+      "severity": "P1",
+      "sourceId": "P1-4",
+      "dimension": "timeout",
+      "title": "没有 per-case 超时：CASE-13 串行 10 次接口，30s 默认超时打挂 teardown",
+      "recurred": true,
+      "recurrenceOf": [
+        "R1-P0-2"
+      ],
+      "caseIds": [
+        "CASE-01",
+        "CASE-06",
+        "CASE-07",
+        "CASE-08",
+        "CASE-10",
+        "CASE-13"
+      ],
+      "disposition": "0.9.19 加 cases[].timeoutMs（Node-only 消费）；13 条 custom 里都有 test.setTimeout",
+      "source": "第二轮分析 P1-4",
+      "evidence": "run1 CASE-13 Tearing down exceeded test timeout of 30000ms；setTimeout 13 次"
+    },
+    {
+      "id": "R2-P1-5",
+      "round": 2,
+      "severity": "P1",
+      "sourceId": "P1-5",
+      "dimension": "context",
+      "title": "直接 goto 深链弹窗为空：页面依赖上一个路由写入的 localStorage（getTransferData）",
+      "recurred": false,
+      "recurrenceOf": [],
+      "caseIds": [
+        "CASE-06",
+        "CASE-07",
+        "CASE-08"
+      ],
+      "disposition": "0.9.19 只补 docs 深链 warm-up 提示；成本轮不改语法（归 Target/Wait/Lifecycle backlog #191）",
+      "source": "第二轮分析 P1-5",
+      "evidence": "run3 CASE-06 空弹窗；加 goto→goto 两步才过"
+    },
+    {
+      "id": "R2-P1-6",
+      "round": 2,
+      "severity": "P1",
+      "sourceId": "P1-6",
+      "dimension": "stability",
+      "title": "Element UI 弹窗动画 element is not stable，点【关 闭】重试 29 次、15s 超时",
+      "recurred": false,
+      "recurrenceOf": [],
+      "caseIds": [
+        "CASE-07",
+        "CASE-08",
+        "CASE-10"
+      ],
+      "disposition": "未做（P1-6 明确不做）；0.10 归 Wait/稳定策略",
+      "source": "第二轮分析 P1-6",
+      "evidence": "run4 CASE-07/08/10 locator.click Timeout 15000ms"
+    },
+    {
+      "id": "R2-P1-7",
+      "round": 2,
+      "severity": "P1",
+      "sourceId": "P1-7",
+      "dimension": "locate",
+      "title": "视觉文本「关闭」但 DOM 是「关 闭」（含空格），do click 关闭 找不到",
+      "recurred": true,
+      "recurrenceOf": [
+        "R1-P1-1"
+      ],
+      "caseIds": [
+        "CASE-07",
+        "CASE-08",
+        "CASE-10"
+      ],
+      "disposition": "未做（P1-7 不做）；0.10 归 Target matchPolicy（空白归一）",
+      "source": "第二轮分析 P1-7",
+      "evidence": "审计：没找到可点的元素 {\"text\":\"关闭\",\"candidates\":[]}"
+    },
+    {
+      "id": "R2-P1-8",
+      "round": 2,
+      "severity": "P1",
+      "sourceId": "P1-8",
+      "dimension": "docs",
+      "title": "custom 断言内部可用能力没文档（require('fs') / page.request / test.setTimeout / force / shot）",
+      "recurred": true,
+      "recurrenceOf": [
+        "R1-P1-5"
+      ],
+      "caseIds": [
+        "CASE-11",
+        "CASE-12",
+        "CASE-13"
+      ],
+      "disposition": "0.9.19 docs 补 custom 能力与示例；未重跑真机",
+      "source": "第二轮分析 P1-8",
+      "evidence": "docs/09 无 page.request/setTimeout 字样；plan 3 个 page.request、13 个 test.setTimeout"
+    }
+  ]
+}
