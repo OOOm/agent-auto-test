@@ -727,3 +727,35 @@ class NodeCaseTimeoutTest(unittest.TestCase):
         self.assertNotIn("setTimeout", self._spec())
         with self.assertRaises(gen_node.GenError):
             self._spec(0)
+
+
+class NodeModulesBootstrapTest(unittest.TestCase):
+    """0.10.1：Windows 不用 mklink /J（WinError 448），直接复制随包 node_modules。"""
+
+    def test_windows_copy_bootstrap(self):
+        import tempfile, os
+        from unittest import mock
+        from aatpy.core import node_runner
+        with tempfile.TemporaryDirectory() as d:
+            src = Path(d) / "node"
+            (src / "@playwright" / "test").mkdir(parents=True)
+            (src / "@playwright" / "test" / "cli.js").write_text("// cli", encoding="utf-8")
+            root = Path(d) / "proj"
+            root.mkdir()
+            with mock.patch.dict(os.environ, {"AATPY_NODE": str(src)}):
+                node_runner._ensure_node_modules(root, _windows=True)
+            dst = root / "node_modules"
+            self.assertTrue((dst / "@playwright" / "test" / "cli.js").is_file())
+            self.assertFalse(dst.is_symlink(), "Windows 不能建 junction/symlink")
+            # 静态兜底：实现里不再出现 mklink
+            src_text = (Path(__file__).resolve().parents[1] / "aatpy" / "core" / "node_runner.py").read_text(encoding="utf-8")
+            self.assertNotIn("mklink", src_text)
+
+    def test_launcher_templates_are_ascii(self):
+        import re
+        from aatpy.cli.commands.install import LAUNCHER_CMD
+        src = (Path(__file__).resolve().parents[1] / "tools" / "build-offline-bundle.py").read_text(encoding="utf-8")
+        m = re.search(r'AATPY_CMD = r"""(.*?)"""', src, re.S)
+        self.assertIsNotNone(m)
+        self.assertTrue(LAUNCHER_CMD.isascii())
+        self.assertTrue(m.group(1).isascii())

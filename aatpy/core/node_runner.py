@@ -115,35 +115,49 @@ def _shot_index(shots_dir: Path) -> dict[str, list[dict]]:
     return by_case
 
 
-def _ensure_node_modules(root: Path) -> None:
-    """项目里没有 @playwright/test 时，接上随包 node/（真离线可用）。
+def _clear_node_modules(dst: Path) -> None:
+    """删掉项目 node_modules；Windows 的目录联接要 rmdir（不能递归删到随包源）。"""
+    try:
+        is_junction = os.name == "nt" and bool(getattr(os.path, "isjunction", lambda _: False)(dst))
+        if dst.is_symlink() or is_junction:
+            os.rmdir(dst)
+        else:
+            shutil.rmtree(dst)
+    except FileNotFoundError:
+        pass
 
-    优先建目录联接/软链（零拷贝）；没有权限就复制。都没有才提示 npm 安装。
+
+def _ensure_node_modules(root: Path, *, _windows: bool | None = None) -> None:
+    """项目里没有可用的 @playwright/test 时，接上随包 node/（真离线可用）。
+
+    0.10.1：Windows 不再建目录联接。目录联接后 `cli.js.is_file()` 会穿透过
+    junction 触发 WinError 448「不受信任的装入点」，导致 run 首个 internal.unexpected；
+    Windows 直接 copytree（一次性，之后复用）。POSIX 继续软链。
     """
-    if (root / "node_modules" / "@playwright" / "test").exists():
-        return
+    dst = root / "node_modules"
+    windows = (os.name == "nt") if _windows is None else _windows
+    probe = dst / "@playwright" / "test" / "cli.js"
+    try:
+        if probe.is_file():
+            return
+    except OSError:
+        # 旧版本留下的坏 junction：不能让它把 run 打崩，下面会清掉重做。
+        pass
     vendored = os.environ.get("AATPY_NODE") or ""
     src = Path(vendored) if vendored else None
     if src and (src / "@playwright" / "test").is_dir():
-        dst = root / "node_modules"
         dst.parent.mkdir(parents=True, exist_ok=True)
         try:
-            if dst.exists():
-                shutil.rmtree(dst)
-            if os.name == "nt":
-                subprocess.run(["cmd", "/c", "mklink", "/J", str(dst), str(src)],
-                               capture_output=True, text=True, encoding="utf-8", errors="replace", check=True)
+            if dst.exists() or dst.is_symlink():
+                _clear_node_modules(dst)
+            if windows:
+                shutil.copytree(src, dst)
             else:
                 dst.symlink_to(src, target_is_directory=True)
-            return
-        except Exception:
-            try:
-                if dst.exists():
-                    shutil.rmtree(dst)
-                shutil.copytree(src, dst)
+            if probe.is_file():
                 return
-            except Exception:
-                pass
+        except Exception:
+            pass
     print("提示：项目里没有 @playwright/test，先装一次：npm i -D @playwright/test", file=sys.stderr)
 
 
@@ -169,7 +183,11 @@ def run_node(root: Path, run_dir: Path, config: dict, timeout: int = 1800,
     }
     _ensure_node_modules(root)
     test_cli = root / "node_modules" / "@playwright" / "test" / "cli.js"
-    base = (["node", str(test_cli), "test"] if test_cli.is_file()
+    try:
+        cli_ok = test_cli.is_file()
+    except OSError:
+        cli_ok = False
+    base = (["node", str(test_cli), "test"] if cli_ok
             else ["npx", "playwright", "test"])
     if headed:
         base.append("--headed")

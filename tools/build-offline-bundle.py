@@ -219,11 +219,11 @@ chcp 65001 >nul
 set "PYTHONIOENCODING=utf-8"
 set "PYTHONUTF8=1"
 set "PYTHONPATH=%~dp0;%PYTHONPATH%"
-rem 安装时写入的 aatpy-mode.cmd 决定用哪个解释器（venv 被杀软拦时是 .deps 模式）
+rem aatpy-mode.cmd written by install picks interpreter (.deps when .venv is blocked)
 if exist "%~dp0aatpy-mode.cmd" call "%~dp0aatpy-mode.cmd"
-rem 顺序：模式文件决定的解释器优先，.venv 最后（用户目录下的 .venv 可能被应用控制拦）
-rem 注意：不要在 if (...) 块里写 `exit /b %errorlevel%` —— 块里的 %errorlevel% 在解析时
-rem 就展开（恒为 0），会把 aatpy 的退出码吞掉。这里用 goto 跳出块，块外用 %errorlevel%。
+rem Order: mode-file interpreter first, .venv last (its exe can be blocked by app control)
+rem Do NOT write `exit /b %errorlevel%` inside an if (...) block: %errorlevel% is expanded
+rem at parse time (always 0) and swallows the exit code; use goto + top-level exit instead.
 if defined AATPY_DEPS (
   set "PYTHONPATH=%~dp0;%AATPY_DEPS%;%PYTHONPATH%"
   python -c "import sys" >nul 2>nul

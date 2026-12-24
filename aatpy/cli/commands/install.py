@@ -377,12 +377,12 @@ chcp 65001 >nul
 set "PYTHONIOENCODING=utf-8"
 set "PYTHONUTF8=1"
 set "PYTHONPATH=%~dp0;%PYTHONPATH%"
-rem 安装时写入的模式文件：决定解释器与随包 Node 依赖
+rem Mode file written by install: picks interpreter and bundled Node deps
 if exist "%~dp0aatpy-mode.cmd" call "%~dp0aatpy-mode.cmd"
 
-rem 每个候选解释器都先"试跑"一次：被应用控制拦的 exe 会直接失败（4551），跳过它
-rem 注意：不要在 if (...) 块里写 `exit /b %errorlevel%` —— 块里的 %errorlevel% 在解析时
-rem 就展开（恒为 0），会把 aatpy 的退出码吞掉。这里用 goto 跳出块，块外用 %errorlevel%。
+rem Probe each interpreter first: app control can block its exe (4551), so skip it
+rem Do NOT write `exit /b %errorlevel%` inside an if (...) block: %errorlevel% is expanded
+rem at parse time (always 0) and swallows the exit code; use goto + top-level exit instead.
 if defined AATPY_DEPS (
   set "PYTHONPATH=%~dp0;%AATPY_DEPS%;%PYTHONPATH%"
   python -c "import sys" >nul 2>nul
