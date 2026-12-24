@@ -18,10 +18,14 @@
 | inputValueContains | inputValue | contains | 整页 input/textarea/select 的 DOM `.value`（固定 5s） |
 | custom | — | — | 逃生口，原样保留（由生成器各自处理语言/snippet） |
 
-无锚点的 5 个（contains / notContains / inputValueContains / url / minRows）的
-Python/Node 代码片段由本模块的 `render_check_python` / `render_check_node` 统一
-渲染；其它类型的 locator 仍由生成器从 `Target` 渲染，但语义同样来自本映射。
-旧生成物要求逐字节不变，因此这里保留历史字符串/缩进/错误文案。
+除 custom 逃生口外，11 种断言的 Python/Node 代码片段都由本模块的
+`render_check_python` / `render_check_node` 统一渲染。带锚点的 6 种
+（visible/hidden/text/value/count/rowCount）由调用方把 Target + nth 渲染成
+`loc` 后传入（`loc` 是 locator 表达式，本模块不重复应用 nth）；无锚点的 5 种
+（contains / notContains / inputValueContains / url / minRows）不需要 `loc`。
+旧生成物要求逐字节不变，因此这里保留历史字符串/缩进/错误文案——
+例如 Node 的 rowCount 历史上固定用 `page.getByRole('row')`，Python 的
+rowCount 历史上用 locator，两者都原样保留。
 
 `verify.EXPECT_RE` 的「是否含断言」标记也来自本模块的 `EXPECT_MARKERS`：断言
 渲染产物只应包含这里登记的几个标记，不再散落多份硬编码正则。
@@ -185,14 +189,62 @@ def _render_input_value_node(check: Check, case_id: str) -> str:
             "  }")
 
 
-def render_check_python(check: Check, case_id: str = "") -> str | None:
-    """渲染无锚点/整页断言的 Python 片段；非本模块管理的类型返回 None。
+# 带锚点的 6 种断言：渲染需要调用方把 Target（含 nth）渲染成 locator 表达式。
+_LOCATOR_KINDS = ("visible", "hidden", "text", "value", "count", "rowCount")
 
-    覆盖 has/no-anchor 的 5 种（contains/notContains/inputValueContains/url/minRows）。
+
+def _locator_for(check: Check, loc: str | None, case_id: str) -> str:
+    """取调用方传入的 locator 表达式；缺了直接报错（不能静默生成 expect(None)）。"""
+    if loc is None:
+        raise UnsupportedAssert(f"{case_id} 的 {check.kind} 断言缺少 locator 表达式")
+    return loc
+
+
+def _render_locator_python(check: Check, case_id: str, loc: str | None) -> str:
+    """visible/hidden/text/value/count/rowCount 的旧 Python 字符串（逐字节保留）。"""
+    q = check.query
+    loc = _locator_for(check, loc, case_id)
+    if check.kind == "visible":
+        return f"    expect({loc}).to_be_visible()"
+    if check.kind == "hidden":
+        return f"    expect({loc}).to_be_hidden()"
+    if check.kind == "text":
+        return f"    expect({loc}).to_have_text({_py_str(q.expected)})"
+    if check.kind == "value":
+        return f"    expect({loc}).to_have_value({_py_str(q.expected)})"
+    # count / rowCount：整体计数（Python 历史上两者都用锚点 locator）。
+    return f"    expect({loc}).to_have_count({int(q.expected or 0)})"
+
+
+def _render_locator_node(check: Check, case_id: str, loc: str | None) -> str:
+    """visible/hidden/text/value/count/rowCount 的旧 Node 字符串（逐字节保留）。"""
+    q = check.query
+    if check.kind == "rowCount":
+        # 旧 Node 生成器的 rowCount 固定数角色 row，忽略锚点（历史语义，别改）。
+        return f"  await expect(page.getByRole('row')).toHaveCount({int(q.expected or 0)});"
+    loc = _locator_for(check, loc, case_id)
+    if check.kind == "visible":
+        return f"  await expect({loc}).toBeVisible();"
+    if check.kind == "hidden":
+        return f"  await expect({loc}).toBeHidden();"
+    if check.kind == "text":
+        return f"  await expect({loc}).toHaveText({_js_str(q.expected)});"
+    if check.kind == "value":
+        return f"  await expect({loc}).toHaveValue({_js_str(q.expected)});"
+    return f"  await expect({loc}).toHaveCount({int(q.expected or 0)});"
+
+
+def render_check_python(check: Check, case_id: str = "", loc: str | None = None) -> str | None:
+    """渲染断言的 Python 片段；custom 逃生口返回 None。
+
+    覆盖除了 custom 外的 11 种：带锚点 6 种用调用方传入的 loc（Target 已含 nth）；
+    无锚点 5 种（contains/notContains/inputValueContains/url/minRows）忽略 loc。
     """
     q = check.query
     if q is None:
         return None
+    if check.kind in _LOCATOR_KINDS:
+        return _render_locator_python(check, case_id, loc)
     if check.kind in ("contains", "notContains"):
         neg = "" if q.op == "contains" else "not_"
         return f'    expect(page.locator("body")).{neg}to_contain_text({_py_str(q.expected)})'
@@ -205,11 +257,17 @@ def render_check_python(check: Check, case_id: str = "") -> str | None:
     return None
 
 
-def render_check_node(check: Check, case_id: str = "") -> str | None:
-    """渲染无锚点/整页断言的 Node 片段；非本模块管理的类型返回 None。"""
+def render_check_node(check: Check, case_id: str = "", loc: str | None = None) -> str | None:
+    """渲染断言的 Node 片段；custom 逃生口返回 None。
+
+    覆盖除了 custom 外的 11 种：带锚点 6 种用调用方传入的 loc（Target 已含 nth）；
+    无锚点 5 种忽略 loc。rowCount 的 Node 旧语义固定用 page.getByRole('row')。
+    """
     q = check.query
     if q is None:
         return None
+    if check.kind in _LOCATOR_KINDS:
+        return _render_locator_node(check, case_id, loc)
     if check.kind in ("contains", "notContains"):
         neg = "" if q.op == "contains" else "not."
         return f"  await expect(page.locator('body')).{neg}toContainText({_js_str(q.expected)});"

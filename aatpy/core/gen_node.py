@@ -50,28 +50,9 @@ def assert_code(assertion: dict, anchors: dict, case_id: str) -> str:
         if nth is not None:
             target = with_nth(target, nth)
         loc = render_node(target)
-    if kind == "visible":
-        return f"  await expect({loc}).toBeVisible();"
-    if kind == "hidden":
-        return f"  await expect({loc}).toBeHidden();"
-    if kind == "text":
-        return f"  await expect({loc}).toHaveText({js_str(assertion.get('expected'))});"
-    if kind == "count":
-        return f"  await expect({loc}).toHaveCount({int(assertion.get('expected') or 0)});"
-    if kind == "rowCount":
-        return f"  await expect(page.getByRole('row')).toHaveCount({int(assertion.get('expected') or 0)});"
-    if kind == "minRows":
-        return render_check_node(check, case_id)
-    if kind == "value":
-        return f"  await expect({loc}).toHaveValue({js_str(assertion.get('expected'))});"
-    if kind == "url":
-        return render_check_node(check, case_id)
-    if kind == "contains":
-        return render_check_node(check, case_id)
-    if kind == "notContains":
-        return render_check_node(check, case_id)
-    if kind == "inputValueContains":
-        return render_check_node(check, case_id)
+    rendered = render_check_node(check, case_id, loc=loc)
+    if rendered is not None:
+        return rendered
     if kind == "custom":
         lang = custom_language(assertion)
         if lang != "js":

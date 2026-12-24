@@ -109,7 +109,17 @@ def assert_code(assertion: dict, anchors: dict, case_id: str) -> str:
             f"{kind} 断言没有 anchorId，gen 不生成 expect(None)：{case_id}",
             fix="先跑 aatpy recon 拿到锚点，再在 plan 的 assert.anchorId 里引用它")
     nth = assert_nth(assertion, case_id)
-    if kind == "custom":
+    if kind == "attribute":
+        # 历史分支，不在 vocab.ASSERTS 里（lint 会拒掉）；旧输出保持原样。
+        loc = None
+        if assertion.get("anchorId"):
+            target = target_from_anchor(anchors[assertion["anchorId"]])
+            if nth is not None:
+                target = with_nth(target, nth)
+            loc = render_python(target)
+        return f"    expect({loc}).to_have_attribute({py_str(assertion.get('name', 'value'))}, {py_str(assertion.get('expected'))})"
+    check = check_from_assert(assertion)
+    if check.kind == "custom":
         if custom_language(assertion) == "js":
             raise UnsupportedAssert(
                 f"用例 {case_id} 的 custom 断言是 JS 代码，Python 执行器不支持",
@@ -128,31 +138,7 @@ def assert_code(assertion: dict, anchors: dict, case_id: str) -> str:
         if nth is not None:
             target = with_nth(target, nth)
         loc = render_python(target)
-    if kind == "attribute":
-        return f"    expect({loc}).to_have_attribute({py_str(assertion.get('name', 'value'))}, {py_str(assertion.get('expected'))})"
-    check = check_from_assert(assertion)
-    if kind == "contains":
-        return render_check_python(check, case_id)
-    if kind == "notContains":
-        return render_check_python(check, case_id)
-    if kind == "inputValueContains":
-        return render_check_python(check, case_id)
-
-    if kind == "visible":
-        return f"    expect({loc}).to_be_visible()"
-    if kind == "hidden":
-        return f"    expect({loc}).to_be_hidden()"
-    if kind == "text":
-        return f"    expect({loc}).to_have_text({py_str(assertion.get('expected'))})"
-    if kind in ("count", "rowCount"):
-        return f"    expect({loc}).to_have_count({int(assertion.get('expected') or 0)})"
-    if kind == "value":
-        return f"    expect({loc}).to_have_value({py_str(assertion.get('expected'))})"
-    if kind == "url":
-        return render_check_python(check, case_id)
-    if kind == "minRows":
-        return render_check_python(check, case_id)
-    raise ValueError(f"未知断言类型：{kind}")
+    return render_check_python(check, case_id, loc=loc)
 
 
 def step_code(step: dict, anchors: dict, case_id: str) -> tuple[str, str]:
