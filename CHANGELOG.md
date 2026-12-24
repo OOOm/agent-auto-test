@@ -2,6 +2,20 @@
 
 本项目按 [SemVer](https://semver.org/lang/zh-CN/) 打 tag：`0.x` 阶段 **次版本号**用于新能力，**修订号**用于修 bug。
 
+## v0.10.0（候选·未发布）· 0.10.0 架构收敛：Target / Query·Op / Wait 统一模型
+
+> Mission 来源：独立架构师评审（2026-12-23）；issue #196（阶段 0）、#199 / #205 / #207 / #209（阶段 1）。**候选·未发布**（无 tag/Release/离线包；发布属 A3 另批）；冻结令仍生效（不加新 surface）。
+> 命令 22 / flags 87 / 断言 12 / 动作 9 / 事件 6 **不变**；测试 1201 → **1204**（31 个测试文件）；docs 16 → **7 篇受控** + 9 篇 archive 历史；版本 0.10.0 候选。
+
+- **S1 ADR**：新增 `docs/15-ADR-010-CORE-MODEL.md`（已归档 docs/archive/15-ADR-010-CORE-MODEL.md）：Target / Query·Op / WaitPolicy 统一模型、兼容映射、切片与不变量；`docs/06` 冻结令。
+- **S2 Target 单解析器**：新增 `aatpy/core/targets.py`（Target / target_from_locator / target_from_anchor / with_nth / render_node / render_python / render_do / render_do_selector）。`gen.py` / `gen_node.py` 的 anchor / nth 渲染不再正则反解、不再各自拼 nth；`do` 六个 click/fill JS 生成函数从同一 renderer 取 locator；旧 16 anchor 表达式与两栈全文件 golden 逐字节不变。
+- **S3 Query/Check + WaitPolicy**：新增 `aatpy/core/queries.py`（Query(field,op,expected) / Check / check_from_assert 覆盖 12 种 legacy 断言 / 无锚点 5 种 + 带锚点 6 种的 `render_check_python/node` 共享渲染；EXPECT_RE 由单源 EXPECT_MARKERS 生成）。新增 `aatpy/core/wait.py`（case / step / runner.options / run --timeout 解析与 `resolve_test_timeout_ms` 优先级、`validate_pytest_case_timeouts`）；`pytest` 下 `cases[].timeoutMs` 改为 gen 直接报错（不再 warning 后忽略）；`UnsupportedAssert` 移 errors.py。**12/12 断言经 check_from_assert，11/11 非 custom 经 render_check**。
+- **E1 栈政策**：README / docs 01·02·09·13·06 / SKILL_MD 写「执行器支持矩阵（0.10.0 起）」：**Node 唯一主栈**（playwright-node + CLI 驱动）；**pytest 栈冻结**（旧项目可跑；只修崩溃/安全，不新增字段/不追 parity；0.11 再评估移除）。
+- **E2 文档治理**：docs 16 → 7 篇受控（00,01,02,03,06,09,13）+ archive 9 篇历史（04,05,07,08,10,11,12,14,15）；链接/README/CHANGELOG/DELIVERY-PROFILE/tools/tests/aatpy docstring 全部改 archive；`check_docs` 编号允许缺号 + 链接/正文引用扫描 archive；`check_drift` 的 docs/04 事件表 + docs/05 driver 契约仍覆盖（读 archive）；tests 1201→1204。
+- **阶段 0（2026-12-23）**：#196 → PR #197 / #198（冻结令、`gen_status` 生成式 README status 块 / 删全局计数正则、benchmark 账本 + 离线 replay 4/4 custom=0）。
+- **兼容性**：无新命令/flag/动作/断言/事件/错误码/依赖；旧 plan / config / 生成物 / results 逐字节不变（new 字段仍 additive）；`plan_hash` / lock / `anchorDigest` 算法不变；`do --selector/--nth` CLI 契约不变。
+- **不做**：新 surface（冻结）；0.10.0 发布（A3 另批）；真机 13 条 benchmark 复跑/Windows safe-delete 实测；0.11 是否移除 pytest 待评估；#186/#187/#191–#194 backlog 不动。
+
 ## v0.9.19（2026-12-23，已发布）· #189 0.9.17 OCR 实测反馈
 
 > Mission `ATO-2026-021`（issue #189）。**已于 2026-12-23 发布**（Human Owner「发布」授权（A3）；PR #190 → `1d641a2`；tag `v0.9.19` + GitHub Release + 离线包 `agent-auto-test-v0.9.19-python-3.12-win_amd64.zip`（**53,839,386 bytes / 51.3 MB / sha256 `23085d3de707ef830a7e193f8409af6586b1b1c9e4635fc9a837260651ff0ec9`**；`check_dist` OK（22 命令与 aatpy version 一致）+ `check_install` OK；Windows 真机/Device Guard 未验证，T14））。**R1 四项 + R2 两项纯文档**；无新命令/flag/动作/事件/错误码/依赖；命令 22 / flags 87 / **断言 11 → 12** / 动作 9 / 事件 6；测试 **1085 → 1126**（**28** 个测试文件不变）；docs 15 篇不变；版本 0.9.19 候选（4 文件 5 处）；旧 plan/config/生成物/results 默认逐字节兼容（新字段 additive）。

@@ -2,9 +2,13 @@
 
 Repository: OOOm/agent-auto-test
 Recorded by: ORCH-01
-Last verified: 2026-12-23
+Last verified: 2026-12-24
 Next review: 2026-12-16 v0.9.13 发布后：008 已合并 3+1（PR 85/77/65 s + main `49799048326` 74 s → `6c19671`）；009 已合并 3+1（PR `49807692843` 76 s、`49808180818` 74 s、`49811535429` 83 s + main `49813780533` → `0aefd9b`）；v0.9.13 已发布（tag + GitHub Release + 离线包）；**v0.9.15 已发布**（2026-12-17，Human Owner「发布 0.9.15」授权（A3）；含 v0.9.14 全部内容：ATO-2026-016 #163 三坑修复 + ATO-2026-017 #168 测试资源新鲜度；tag `v0.9.15` + GitHub Release + 离线包 `agent-auto-test-v0.9.15-python-3.12-win_amd64.zip`）；**v0.9.17 已发布**（2026-12-22，Human Owner「发布 0.9.17」授权（A3）；含 v0.9.16 全部内容 + Mission ATO-2026-019 / #180 R1；PR #182 → `82ebdfe`；tag `v0.9.17` + GitHub Release + 离线包 `agent-auto-test-v0.9.17-python-3.12-win_amd64.zip`；测试 990 / 27 个测试文件，见 `missions/ATO-2026-019/evidence/EVIDENCE-001.md`）；when triggers, branch protection, release steps, path filters, or release status / batching change；**v0.9.18 已发布**（2026-12-23，Human Owner「发布」授权（A3）；PR #185 → `034cf73`；tag `v0.9.18` + GitHub Release + 离线包 `agent-auto-test-v0.9.18-python-3.12-win_amd64.zip`；测试 1085 / 28 个测试文件，见 `missions/ATO-2026-020/evidence/EVIDENCE-001.md`）；**v0.9.19 已发布**（2026-12-23，Human Owner「发布」授权（A3）；PR #190 → `1d641a2`；tag `v0.9.19` + GitHub Release + 离线包 `agent-auto-test-v0.9.19-python-3.12-win_amd64.zip`；测试 1126 / 28 个测试文件，见 `missions/ATO-2026-021/evidence/EVIDENCE-001.md`）
 
+
+## Candidate（未发布）
+
+- **v0.10.0 候选（未发布）**：架构收敛（Target / Query·Op / Wait + docs 7 受控 + Node 主栈 / pytest 冻结 + 阶段 0 benchmark）。测试 **1204**（31 文件），docs 7 受控 + 9 archive；命令 22 / flags 87 / 断言 12 / 动作 9 / 事件 6；`check.py` 1204 OK；证据 `missions/ATO-2026-021/...`、`.analysis/architecture-review-20261223/`；latest 已发布仍 v0.9.19。
 
 ## Facts
 
