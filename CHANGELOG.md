@@ -2,11 +2,12 @@
 
 本项目按 [SemVer](https://semver.org/lang/zh-CN/) 打 tag：`0.x` 阶段 **次版本号**用于新能力，**修订号**用于修 bug。
 
-## v0.10.0（候选·未发布）· 0.10.0 架构收敛：Target / Query·Op / Wait 统一模型
+## v0.10.0（2026-12-24，已发布）· 架构收敛：Target / Query·Op / Wait 统一模型
 
-> Mission 来源：独立架构师评审（2026-12-23）；issue #196（阶段 0）、#199 / #205 / #207 / #209（阶段 1）。**候选·未发布**（无 tag/Release/离线包；发布属 A3 另批）；冻结令仍生效（不加新 surface）。
-> 命令 22 / flags 87 / 断言 12 / 动作 9 / 事件 6 **不变**；测试 1201 → **1204**（31 个测试文件）；docs 16 → **7 篇受控** + 9 篇 archive 历史；版本 0.10.0 候选。
+> Mission 来源：独立架构师评审（2026-12-23）；issue #196（阶段 0）、#199 / #205 / #207 / #209（阶段 1）。**已于 2026-12-24 发布**（Human Owner「发布」授权（A3）；PR #211 → `3989f57`；tag `v0.10.0` + GitHub Release + 离线包 `agent-auto-test-v0.10.0-python-3.12-win_amd64.zip`（**53,849,796 bytes / 51.4 MB / sha256 `ae602e9ca50bc40c329d2af8faef2c89e6eff5df843e5bcb49dc13cd49889cb8`**；`check_dist` OK（22 命令与 aatpy version 一致）+ `check_install` OK；Windows 真机/Device Guard 未验证，T14））；冻结令仍生效（不加新 surface）。
+> 命令 22 / flags 87 / 断言 12 / 动作 9 / 事件 6 **不变**；测试 1201 → **1204**（31 个测试文件）；docs 16 → **7 篇受控** + 9 篇 archive 历史；v0.10.0 已发布（2026-12-24）。
 
+- **发布资产（v0.10.0）**：tag `v0.10.0` + GitHub Release + 离线包 `agent-auto-test-v0.10.0-python-3.12-win_amd64.zip`（**53,849,796 bytes / 51.4 MB / sha256 `ae602e9ca50bc40c329d2af8faef2c89e6eff5df843e5bcb49dc13cd49889cb8`**；完整含 Node 构建成功；`check_dist` OK + `check_install` OK；默认 install.cmd 仍只装 Node 栈；Windows 真机/Device Guard 未验证，T14）。
 - **S1 ADR**：新增 `docs/15-ADR-010-CORE-MODEL.md`（已归档 docs/archive/15-ADR-010-CORE-MODEL.md）：Target / Query·Op / WaitPolicy 统一模型、兼容映射、切片与不变量；`docs/06` 冻结令。
 - **S2 Target 单解析器**：新增 `aatpy/core/targets.py`（Target / target_from_locator / target_from_anchor / with_nth / render_node / render_python / render_do / render_do_selector）。`gen.py` / `gen_node.py` 的 anchor / nth 渲染不再正则反解、不再各自拼 nth；`do` 六个 click/fill JS 生成函数从同一 renderer 取 locator；旧 16 anchor 表达式与两栈全文件 golden 逐字节不变。
 - **S3 Query/Check + WaitPolicy**：新增 `aatpy/core/queries.py`（Query(field,op,expected) / Check / check_from_assert 覆盖 12 种 legacy 断言 / 无锚点 5 种 + 带锚点 6 种的 `render_check_python/node` 共享渲染；EXPECT_RE 由单源 EXPECT_MARKERS 生成）。新增 `aatpy/core/wait.py`（case / step / runner.options / run --timeout 解析与 `resolve_test_timeout_ms` 优先级、`validate_pytest_case_timeouts`）；`pytest` 下 `cases[].timeoutMs` 改为 gen 直接报错（不再 warning 后忽略）；`UnsupportedAssert` 移 errors.py。**12/12 断言经 check_from_assert，11/11 非 custom 经 render_check**。
