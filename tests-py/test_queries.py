@@ -1,9 +1,12 @@
 """S3 / D2：Query / Check 模型、12 种 legacy 断言映射与两栈共享渲染。"""
 import dataclasses
 import unittest
+from unittest import mock
 
 from aatpy.core import gen, gen_node, queries
 from aatpy.core.errors import UnsupportedAssert
+from aatpy.core.targets import (render_node, render_python, target_from_anchor,
+                                with_nth)
 from aatpy.core.vocab import ASSERTS
 
 ANCHORS = {
@@ -44,6 +47,67 @@ def sample_assert(kind):
     if kind in ("visible", "hidden", "text", "value", "count", "rowCount"):
         assertion["anchorId"] = "a1"
     return assertion
+
+
+# 带锚点的 6 种断言：旧生成器产物的逐字节 golden（无 nth / nth=2）。
+# 这 6 种现在全部经 check_from_assert → queries.render_check_* 渲染；
+# golden 来自 S3-E 之前的 gen.assert_code / gen_node.assert_code，别跟着实现改。
+ANCHOR_KINDS = ("visible", "hidden", "text", "value", "count", "rowCount")
+NTH_KINDS = ("visible", "hidden", "text", "value")
+
+PY_ANCHOR_GOLDEN = {
+    "visible": '    expect(page.get_by_role("button", name="查询")).to_be_visible()',
+    "hidden": '    expect(page.get_by_role("button", name="查询")).to_be_hidden()',
+    "text": '    expect(page.get_by_role("button", name="查询")).to_have_text("查询")',
+    "value": '    expect(page.get_by_role("button", name="查询")).to_have_value("v")',
+    "count": '    expect(page.get_by_role("button", name="查询")).to_have_count(1)',
+    "rowCount": '    expect(page.get_by_role("button", name="查询")).to_have_count(1)',
+}
+
+NODE_ANCHOR_GOLDEN = {
+    "visible": "  await expect(page.getByRole('button', { name: '查询' })).toBeVisible();",
+    "hidden": "  await expect(page.getByRole('button', { name: '查询' })).toBeHidden();",
+    "text": "  await expect(page.getByRole('button', { name: '查询' })).toHaveText(\"查询\");",
+    "value": "  await expect(page.getByRole('button', { name: '查询' })).toHaveValue(\"v\");",
+    "count": "  await expect(page.getByRole('button', { name: '查询' })).toHaveCount(1);",
+    "rowCount": "  await expect(page.getByRole('row')).toHaveCount(1);",
+}
+
+PY_ANCHOR_NTH_GOLDEN = {
+    "visible": '    expect(page.get_by_role("button", name="查询").nth(1)).to_be_visible()',
+    "hidden": '    expect(page.get_by_role("button", name="查询").nth(1)).to_be_hidden()',
+    "text": '    expect(page.get_by_role("button", name="查询").nth(1)).to_have_text("查询")',
+    "value": '    expect(page.get_by_role("button", name="查询").nth(1)).to_have_value("v")',
+}
+
+NODE_ANCHOR_NTH_GOLDEN = {
+    "visible": "  await expect(page.getByRole('button', { name: '查询' }).nth(1)).toBeVisible();",
+    "hidden": "  await expect(page.getByRole('button', { name: '查询' }).nth(1)).toBeHidden();",
+    "text": "  await expect(page.getByRole('button', { name: '查询' }).nth(1)).toHaveText(\"查询\");",
+    "value": "  await expect(page.getByRole('button', { name: '查询' }).nth(1)).toHaveValue(\"v\");",
+}
+
+
+def assertion_with_nth(kind):
+    """sample_assert 的副本加 nth=2（1-based）。"""
+    assertion = dict(sample_assert(kind))
+    assertion["nth"] = 2
+    return assertion
+
+
+def locator_for(nth, render):
+    """Target（含 nth 的 with_nth）→ locator 表达式；与 gen/gen_node 的调用方式一致。"""
+    target = target_from_anchor(ANCHORS["a1"])
+    if nth is not None:
+        target = with_nth(target, nth)
+    return render(target)
+
+
+def custom_assertion(language):
+    snippet = ("expect(page.locator('#x')).toBeVisible();" if language == "js"
+               else "expect(page.locator('#x')).to_be_visible()")
+    return {"type": "custom", "language": language,
+            "snippet": snippet}
 
 
 class QueryModelTest(unittest.TestCase):
@@ -204,6 +268,123 @@ class SharedRenderTest(unittest.TestCase):
                          ("expect(", "expect.poll(", "wait_for_function("))
         self.assertEqual(verify.EXPECT_RE.pattern,
                          r"\bexpect\(|\bexpect\.poll\(|\bwait_for_function\(")
+
+
+class AnchoredSharedRenderTest(unittest.TestCase):
+    """带锚点 6 种：统一 renderer 与旧生成的 golden 逐字节一致（无 nth 与 nth=2）。"""
+
+    def test_python_and_node_goldens_without_nth(self):
+        for kind in ANCHOR_KINDS:
+            with self.subTest(kind=kind):
+                assertion = sample_assert(kind)
+                check = queries.check_from_assert(assertion)
+                self.assertEqual(gen.assert_code(assertion, ANCHORS, "CASE-01"),
+                                 PY_ANCHOR_GOLDEN[kind])
+                self.assertEqual(gen_node.assert_code(assertion, ANCHORS, "CASE-01"),
+                                 NODE_ANCHOR_GOLDEN[kind])
+                self.assertEqual(
+                    queries.render_check_python(check, "CASE-01",
+                                                locator_for(None, render_python)),
+                    PY_ANCHOR_GOLDEN[kind])
+                self.assertEqual(
+                    queries.render_check_node(check, "CASE-01",
+                                              locator_for(None, render_node)),
+                    NODE_ANCHOR_GOLDEN[kind])
+
+    def test_python_and_node_goldens_with_nth_2(self):
+        for kind in NTH_KINDS:
+            with self.subTest(kind=kind):
+                assertion = assertion_with_nth(kind)
+                check = queries.check_from_assert(assertion)
+                self.assertEqual(gen.assert_code(assertion, ANCHORS, "CASE-01"),
+                                 PY_ANCHOR_NTH_GOLDEN[kind])
+                self.assertEqual(gen_node.assert_code(assertion, ANCHORS, "CASE-01"),
+                                 NODE_ANCHOR_NTH_GOLDEN[kind])
+                py = queries.render_check_python(
+                    check, "CASE-01", locator_for(2, render_python))
+                node = queries.render_check_node(
+                    check, "CASE-01", locator_for(2, render_node))
+                self.assertEqual(py, PY_ANCHOR_NTH_GOLDEN[kind])
+                self.assertEqual(node, NODE_ANCHOR_NTH_GOLDEN[kind])
+                # nth 1-based 只由 Target 应用一次：nth=2 → .nth(1)，不再乘/再加。
+                for text in (py, node):
+                    self.assertEqual(text.count(".nth(1)"), 1)
+                    self.assertNotIn(".nth(0)", text)
+                    self.assertNotIn(".nth(2)", text)
+
+    def test_count_and_row_count_never_take_nth(self):
+        for kind in ("count", "rowCount"):
+            assertion = assertion_with_nth(kind)
+            with self.subTest(kind=kind):
+                with self.assertRaises(UnsupportedAssert):
+                    gen.assert_code(assertion, ANCHORS, "CASE-01")
+                with self.assertRaises(gen_node.GenError):
+                    gen_node.assert_code(assertion, ANCHORS, "CASE-01")
+
+    def test_anchor_locator_is_passed_through_not_rebuilt(self):
+        # renderer 不解析 Target：把 locator 原样嵌入 => 同一 check 换 loc 输出跟着换。
+        check = queries.check_from_assert(sample_assert("visible"))
+        self.assertEqual(queries.render_check_python(check, "C", loc="LOC"),
+                         "    expect(LOC).to_be_visible()")
+        self.assertEqual(queries.render_check_node(check, "C", loc="LOC"),
+                         "  await expect(LOC).toBeVisible();")
+
+    def test_missing_locator_is_rejected_not_rendered_as_none(self):
+        for kind in ("visible", "hidden", "text", "value", "count", "rowCount"):
+            check = queries.check_from_assert(sample_assert(kind))
+            with self.subTest(kind=kind):
+                with self.assertRaises(UnsupportedAssert):
+                    queries.render_check_python(check, "CASE-01")
+        for kind in ("visible", "hidden", "text", "value", "count"):
+            check = queries.check_from_assert(sample_assert(kind))
+            with self.subTest(kind=kind, stack="node"):
+                with self.assertRaises(UnsupportedAssert):
+                    queries.render_check_node(check, "CASE-01")
+        # Node rowCount 旧语义固定 page.getByRole('row')，不需要 loc。
+        row_count = queries.check_from_assert(sample_assert("rowCount"))
+        self.assertEqual(queries.render_check_node(row_count, "CASE-01"),
+                         NODE_ANCHOR_GOLDEN["rowCount"])
+
+
+class AllAssertsThroughCheckTest(unittest.TestCase):
+    """12 种 legacy 断言（含 custom 逃生口）都先经 check_from_assert。"""
+
+    def test_every_legacy_assert_calls_check_from_assert_in_both_generators(self):
+        for kind in MAPPING:
+            py_assertion = sample_assert(kind) if kind != "custom" else custom_assertion("python")
+            node_assertion = (sample_assert(kind) if kind != "custom"
+                              else custom_assertion("js"))
+            with self.subTest(kind=kind):
+                with mock.patch.object(gen, "check_from_assert",
+                                       wraps=queries.check_from_assert) as spy:
+                    gen.assert_code(py_assertion, ANCHORS, "CASE-01")
+                self.assertEqual(spy.call_count, 1)
+                with mock.patch.object(gen_node, "check_from_assert",
+                                       wraps=queries.check_from_assert) as spy:
+                    gen_node.assert_code(node_assertion, ANCHORS, "CASE-01")
+                self.assertEqual(spy.call_count, 1)
+
+    def test_custom_escape_hatch_is_still_verbatim(self):
+        self.assertEqual(
+            gen.assert_code(custom_assertion("python"), ANCHORS, "CASE-01"),
+            "    # custom 断言（needsHumanReview）：原样来自 plan.assert.snippet\n"
+            "    expect(page.locator('#x')).to_be_visible()")
+        self.assertEqual(
+            gen_node.assert_code(custom_assertion("js"), ANCHORS, "CASE-01"),
+            "  // custom 断言（needsHumanReview）：原样来自 plan.assert.snippet\n"
+            "  expect(page.locator('#x')).toBeVisible();")
+
+    def test_verify_expect_re_recognizes_both_stacks_for_all_12(self):
+        from aatpy.cli.commands import verify
+        for kind in MAPPING:
+            py_assertion = sample_assert(kind) if kind != "custom" else custom_assertion("python")
+            node_assertion = (sample_assert(kind) if kind != "custom"
+                              else custom_assertion("js"))
+            with self.subTest(kind=kind):
+                self.assertRegex(gen.assert_code(py_assertion, ANCHORS, "CASE-01"),
+                                 verify.EXPECT_RE)
+                self.assertRegex(gen_node.assert_code(node_assertion, ANCHORS, "CASE-01"),
+                                 verify.EXPECT_RE)
 
 
 class OldGoldenOutputsTest(unittest.TestCase):
