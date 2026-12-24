@@ -106,14 +106,22 @@ def run_checks(root: Path = ROOT, *, run_tests: bool = True):
             errors.append({"file": f"docs/{name}", "msg": f"标题编号 {hm.group(1)} 与文件名 {m.group(1)} 不一致"})
         checked["files"] += 1
 
+    # 受控文档编号只需从 00 开始、严格递增、不重复；允许缺号
+    # （历史档案已移入 docs/archive/，受控集合会留下空号）。
     numbers.sort()
-    for i, n in enumerate(numbers):
-        if n != i:
-            errors.append({"file": "docs/", "msg": f"编号不连续：期望 {i:02d}，实际 {n:02d}"})
+    if numbers and numbers[0] != 0:
+        errors.append({"file": "docs/", "msg": f"编号必须从 00 开始：实际 {numbers[0]:02d}"})
+    for prev, n in zip(numbers, numbers[1:]):
+        if n == prev:
+            errors.append({"file": "docs/", "msg": f"编号重复：{n:02d}"})
 
     names = md_basenames(root)
-    for name in files:
-        text = (docs / name).read_text(encoding="utf-8")
+    md_docs = [(docs / name, f"docs/{name}") for name in files]
+    archive_dir = docs / "archive"
+    if archive_dir.is_dir():
+        md_docs += [(p, f"docs/archive/{p.name}") for p in sorted(archive_dir.glob("*.md"))]
+    for path, label in md_docs:
+        text = path.read_text(encoding="utf-8")
         for m in re.finditer(r"\]\(([^)\s]+)\)", text):
             target = m.group(1)
             if re.match(r"^(https?:|mailto:|#)", target):
@@ -122,13 +130,13 @@ def run_checks(root: Path = ROOT, *, run_tests: bool = True):
             if not path_part:
                 continue
             checked["links"] += 1
-            if not (docs / path_part).exists():
-                errors.append({"file": f"docs/{name}", "msg": f"链接指向不存在的文件：{target}"})
+            if not (path.parent / path_part).exists():
+                errors.append({"file": label, "msg": f"链接指向不存在的文件：{target}"})
         for m in re.finditer(r"`([A-Za-z0-9._-]+\.md)`", text):
             ref = m.group(1)
             checked["refs"] += 1
             if ref not in names and ref not in RUNTIME_ARTIFACTS:
-                errors.append({"file": f"docs/{name}", "msg": f"正文引用了不存在的文档：{ref}"})
+                errors.append({"file": label, "msg": f"正文引用了不存在的文档：{ref}"})
 
     scan = [docs / n for n in files]
     scan += walk([root / "aatpy", root / "tests-py", root / ".github"], {".md", ".html", ".py"})

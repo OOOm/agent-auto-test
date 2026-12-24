@@ -1,6 +1,6 @@
 """审计日志：只追加的 JSONL，一次命令一个 run-id。
 
-与 Node 版 `agent-auto-test/src/core/audit.mjs` 同形状（见 docs/04-AUDIT-LOG.md）：
+与 Node 版 `agent-auto-test/src/core/audit.mjs` 同形状（见 docs/archive/04-AUDIT-LOG.md）：
 
   1. 每条事件带 runId + seq（从 1 连续），缺号即"有事件没落盘"，视为损坏
   2. 凭据始终脱敏（URL userinfo、password/token 等字段），不依赖 redact 开关；

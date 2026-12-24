@@ -25,7 +25,7 @@ python3 -m aatpy ingest --source <工作副本下的用例/手册目录> --probe
 
 理由：
 
-- `svn` 命令行不支持非交互式密码，写 `--password` 会让明文凭据进命令行历史——凭据不该出现在 argv 里（见 [`docs/04-AUDIT-LOG.md`](04-AUDIT-LOG.md)）
+- `svn` 命令行不支持非交互式密码，写 `--password` 会让明文凭据进命令行历史——凭据不该出现在 argv 里（见 [`docs/archive/04-AUDIT-LOG.md`](04-AUDIT-LOG.md)）
 - 公司机器上 svn 可能只在 TortoiseSVN 里，没有 CLI
 - 更新是人的动作，解析是命令的动作，边界清楚
 
@@ -94,7 +94,7 @@ python3 -m aatpy ingest --source <工作副本下的用例/手册目录> --probe
 └── index.json     输入清单（path/bytes/sha256/mtime）+ 全部 warnings + skipped
 ```
 
-结构与字段级说明见 [`docs/03-DATA-MODEL.md`](03-DATA-MODEL.md) 的 sources 一节。三份产物都带 `schemaVersion` 与 `generatedAt`（UTC，毫秒 + `Z`）。
+结构与字段级说明见 [`docs/03-DATA-MODEL.md`](../03-DATA-MODEL.md) 的 sources 一节。三份产物都带 `schemaVersion` 与 `generatedAt`（UTC，毫秒 + `Z`）。
 
 `key = "<sheet>#<row>"` 与 `rowId` 是**回溯用的锚**：报告里说"CASE-07 来自订单列表第 8 行"，人能在 Excel 里一眼找到。
 
@@ -201,7 +201,7 @@ Word 手册 ────┘
 |---|---|---|---|
 | CASE-01 | 派工人员查询 | 1) 点一级菜单「派工管理」；2) 点二级菜单「派工人员查询」；3) 点「查询」按钮 | 页面出现「派工人员」标题与「查询」按钮；不出现「系统异常」「操作失败」「服务异常」「页面不存在」 |
 
-写完之后：`aatpy plan draft` 会把 Excel 的「步骤 / 预期」填进 plan；空态、豁免、不做项写进 `notCovered` / `rationale`。 `plan draft` 仍是 `draft:true`（要人确认）；从 expected 抽出的 `url`/`contains`/`notContains`/`minRows` 属**无锚点断言**，若整案全部步骤/断言都无锚点，可 0 次 `recon` 直接 `plan lint→lock→gen→run`；含 `visible`/`text`/`click`/`fill` 等锚点动作/断言仍需先 `recon`（见 [`docs/09-USAGE.md`](09-USAGE.md) 探索加速）。
-资产复用与运行对比见 [`docs/09-USAGE.md`](09-USAGE.md)（`assets export/import/verify`、`session new --from-assets`、`report --compare`）；`sources/index.json inputs[].sha256` 会在资产导出时绑定到 `_meta.sources`（源 Excel/Word 二进制不入包）；v0.9.15 / #168 起有**非阻断**的 sha 过期提示：`ingest` 对比旧 `index` 与当前磁盘源文件（`Excel 已变更，请重新 ingest` + JSON `staleInputs`，本次 ingest 会刷新），`gen` 对比当前 `index` 与 `.aat/assets-meta.json` 的 `sources`（`sources-stale` 警告，提示重新导出资产）；`assets verify` 只做自洽校验、不读取源 Excel、不判过期（`freshness:"not-checked"`）。`inputs[].path` 允许相对 `..`（如工作区根源的 `../../x.xlsx`；拒绝对路径/UNC），导出/verify/import 同一规则（v0.9.14）。
+写完之后：`aatpy plan draft` 会把 Excel 的「步骤 / 预期」填进 plan；空态、豁免、不做项写进 `notCovered` / `rationale`。 `plan draft` 仍是 `draft:true`（要人确认）；从 expected 抽出的 `url`/`contains`/`notContains`/`minRows` 属**无锚点断言**，若整案全部步骤/断言都无锚点，可 0 次 `recon` 直接 `plan lint→lock→gen→run`；含 `visible`/`text`/`click`/`fill` 等锚点动作/断言仍需先 `recon`（见 [`docs/09-USAGE.md`](../09-USAGE.md) 探索加速）。
+资产复用与运行对比见 [`docs/09-USAGE.md`](../09-USAGE.md)（`assets export/import/verify`、`session new --from-assets`、`report --compare`）；`sources/index.json inputs[].sha256` 会在资产导出时绑定到 `_meta.sources`（源 Excel/Word 二进制不入包）；v0.9.15 / #168 起有**非阻断**的 sha 过期提示：`ingest` 对比旧 `index` 与当前磁盘源文件（`Excel 已变更，请重新 ingest` + JSON `staleInputs`，本次 ingest 会刷新），`gen` 对比当前 `index` 与 `.aat/assets-meta.json` 的 `sources`（`sources-stale` 警告，提示重新导出资产）；`assets verify` 只做自洽校验、不读取源 Excel、不判过期（`freshness:"not-checked"`）。`inputs[].path` 允许相对 `..`（如工作区根源的 `../../x.xlsx`；拒绝对路径/UNC），导出/verify/import 同一规则（v0.9.14）。
 
 `plan lint` 要求 7 个覆盖类别（`render` `search` `paging` `boundary` `validation` `permission` `flow`）要么有用例、要么写进 `notCovered`——写中文也认（`搜索`→`search`、`分页`→`paging`）。

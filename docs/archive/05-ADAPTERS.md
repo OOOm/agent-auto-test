@@ -14,7 +14,7 @@
 | 输入解析 | 零依赖 zip + XML 解 `.xlsx` / `.docx` | 无（`zipfile` + `xml.etree`） |
 
 所以本文不是"adapter 接口文档"，而是**当前两套栈的落点与换栈时要动哪些文件、动完怎么验收**。
-新建工程默认 `browser.driver=cli` + `runner.kind=playwright-node`（公司机被应用控制拦 `greenlet` 时也能用）。**默认 Node 栈前提**：Node.js ≥ 18 + `@playwright/test`（有网在项目里 `npm i -D @playwright/test`；离线包随包 `node/node_modules`，含 `@playwright/test` 与 `@playwright/cli`）+ 系统 Chrome/Edge。Python 栈把 `browser.driver=pytest` 与 `runner.kind=pytest` 都改成 `pytest`，并安装 `requirements-pytest.txt`（联网环境 `pip install -r requirements-pytest.txt`）；离线包随带 13 个 win_amd64 wheels 与可选 `install-python.cmd`（推荐先 `install.cmd` 再 `install-python.cmd`，反向也支持；`install-python.cmd`/`wheels/` 不进 skill；默认 Node 栈不变）。Windows 真机两序、Chrome/greenlet/Device Guard/IT 白名单/包体积为 T14 手工项（未在本机验证）。`run --driver node|pytest` 可显式覆盖本次执行器选择。`doctor` 按 `runner.kind` × `browser.driver` 校验依赖（见 [`docs/02-CLI-CONTRACT.md`](02-CLI-CONTRACT.md) 的 doctor 矩阵）。
+新建工程默认 `browser.driver=cli` + `runner.kind=playwright-node`（公司机被应用控制拦 `greenlet` 时也能用）。**默认 Node 栈前提**：Node.js ≥ 18 + `@playwright/test`（有网在项目里 `npm i -D @playwright/test`；离线包随包 `node/node_modules`，含 `@playwright/test` 与 `@playwright/cli`）+ 系统 Chrome/Edge。Python 栈把 `browser.driver=pytest` 与 `runner.kind=pytest` 都改成 `pytest`，并安装 `requirements-pytest.txt`（联网环境 `pip install -r requirements-pytest.txt`）；离线包随带 13 个 win_amd64 wheels 与可选 `install-python.cmd`（推荐先 `install.cmd` 再 `install-python.cmd`，反向也支持；`install-python.cmd`/`wheels/` 不进 skill；默认 Node 栈不变）。Windows 真机两序、Chrome/greenlet/Device Guard/IT 白名单/包体积为 T14 手工项（未在本机验证）。`run --driver node|pytest` 可显式覆盖本次执行器选择。`doctor` 按 `runner.kind` × `browser.driver` 校验依赖（见 [`docs/02-CLI-CONTRACT.md`](../02-CLI-CONTRACT.md) 的 doctor 矩阵）。
 
 ## 哪些模块与栈无关（换栈时不要碰）
 
@@ -72,7 +72,7 @@
 
 替换输入解析时必须守住三件事：
 
-1. **产物结构不变**（[`docs/03-DATA-MODEL.md`](03-DATA-MODEL.md) 的 sources 一节）
+1. **产物结构不变**（[`docs/03-DATA-MODEL.md`](../03-DATA-MODEL.md) 的 sources 一节）
 2. **sha256 与 mtime 照旧写进 `index.json`**——这是"解析的是哪一版"的唯一凭据
 3. **未识别的东西必须进 `warnings`，不许静默丢弃**
 

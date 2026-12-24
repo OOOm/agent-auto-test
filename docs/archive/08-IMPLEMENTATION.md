@@ -1,6 +1,6 @@
 # 08 · 实现架构
 
-> 本文是 [`docs/00-ARCHITECTURE.md`](00-ARCHITECTURE.md) 的**落地版**：00 讲"为什么这么分"，本文讲"文件放哪、谁能 import 谁、出错从哪出去"。
+> 本文是 [`docs/00-ARCHITECTURE.md`](../00-ARCHITECTURE.md) 的**落地版**：00 讲"为什么这么分"，本文讲"文件放哪、谁能 import 谁、出错从哪出去"。
 > 事实来源是仓库本身；目录树用 `ls aatpy/` 生成，改了代码要同步本文。
 
 ## 一句话
@@ -72,7 +72,7 @@ agent-auto-test/
 
 `docs/`、`scaffold/`、`tests-py/` 属于本仓库，不进安装产物；`install` 复制 `aatpy/`、技能说明（内嵌 `SKILL_MD`）与 `requirements.txt` / `requirements-pytest.txt` / 使用说明（USAGE）——这三项是**必需资产**（缺失即 `content.source-missing`）；数据模型（DATA-MODEL）/ 命令行契约（CLI-CONTRACT）存在时复制。**`install-python.cmd` 与 `wheels/` 只留在离线包根，不进 install/skill**（N6 映射 install 7 / skill 7 / zip=dist=bundle 10；skill 通过 `--with-venv` 或自动复制 `.deps` 获得 Python 环境）。
 
-> 2026-12-23 已重生成：三张图与 `architecture.html` 由 `tools/render_arch.py` 生成（v0.9.19 / 22 命令 / 1126 测试 / 28 个测试文件），与 [`docs/00-ARCHITECTURE.md`](00-ARCHITECTURE.md) 同源（G5 关闭，见 [`docs/06-ROADMAP.md`](06-ROADMAP.md) 与 [`CHANGELOG.md`](../CHANGELOG.md)）；阶段顺序与 [`docs/01-WORKFLOW.md`](01-WORKFLOW.md) 一致（阶段 0 建目录 → 八阶段 + 可选 login 2.5 位于 ingest 与 recon 之间）。
+> 2026-12-23 已重生成：三张图与 `architecture.html` 由 `tools/render_arch.py` 生成（v0.9.19 / 22 命令 / 1126 测试 / 28 个测试文件），与 [`docs/00-ARCHITECTURE.md`](../00-ARCHITECTURE.md) 同源（G5 关闭，见 [`docs/06-ROADMAP.md`](../06-ROADMAP.md) 与 [`CHANGELOG.md`](../../CHANGELOG.md)）；阶段顺序与 [`docs/01-WORKFLOW.md`](../01-WORKFLOW.md) 一致（阶段 0 建目录 → 八阶段 + 可选 login 2.5 位于 ingest 与 recon 之间）。
 
 ## 依赖规则
 
@@ -85,7 +85,7 @@ agent-auto-test/
 
 两条硬规则（**当前有一条没做到，如实标注**）：
 
-1. **`core` 里不应该出现 playwright / 网络 / 子进程** —— 现状：`core/annotate.py:58` 直接 `from playwright.sync_api import …` 并 `chromium.launch`；`core/net.py:6-8` 用 `socket` + `urllib`；`core/runner.py:8` 有未使用的 `import subprocess`。这些是已知欠账（修法见 [`docs/05-ADAPTERS.md`](05-ADAPTERS.md)），文档不假装它们不存在
+1. **`core` 里不应该出现 playwright / 网络 / 子进程** —— 现状：`core/annotate.py:58` 直接 `from playwright.sync_api import …` 并 `chromium.launch`；`core/net.py:6-8` 用 `socket` + `urllib`；`core/runner.py:8` 有未使用的 `import subprocess`。这些是已知欠账（修法见 [`docs/archive/05-ADAPTERS.md`](05-ADAPTERS.md)），文档不假装它们不存在
 2. **退出码只能从 `main.py` 出** —— 现状：✅。命令通过返回 `{"data","exitCode"}` 或抛 `AatError` 表达结果，没有命令自己 `sys.exit`
 
 ## 错误模型
@@ -232,7 +232,7 @@ def render(data) -> str:       # 可选；没有就退回 indent=2 的 JSON
 
 **泄漏回归矩阵（DECISION-002）**：006 的安全/证据矩阵由 Delivery 在 Code Review 前产出、并在 CODE-REVIEW-001/002/003 后按 final fallback 重出（`/tmp/ato-evidence/ato-2026-006/leak-matrix.md` 与 PR/EVIDENCE）；**ATO-2026-008（#140）**：`/tmp/ato-evidence/ato-2026-008/leak-matrix.md`（O1/O2/O5；无 redact 核心改动，006/007 矩阵 N/A；覆盖批量 URL/错误/audit、only-text argv 打码、页面 targets 脱敏/不进日志、pytest open target 脱敏）；(a)–(e) + N7-A/N7-B/N8 ①–⑥ 行、应洗面 vs accepted raw/residual 例外、成功/失败/`--no-log`、`.aat/**`/`--json`/stderr/report/explore/facts 扫描、canary、baseline R1–R10/N9；`docs/08:225` 语义按 final fallback 更新：N7-A 已修（含 B2 坏行/O1 多行标签，URL 清洗 old-main）/N7-B 保留；**N8 ①/③ accepted residual（old-main 行为，不宣称已修）**；②④⑤ residual；R1–R10 old-main 恢复；N9 不重开。**ATO-2026-007 R3b**：002 泄漏矩阵 N/A（无浏览器/凭据/URL/日志/证据行为变更）；真实 `--no-node` 构建 + `check_dist` 证据在 `/tmp/ato-evidence/ato-2026-007/`；full 构建/`check_install` 真 full zip/Windows 真机/doctor/pytest/Chrome/greenlet/Device Guard/IT/包体积为 T14 手工项（见 docs/06 R3b；不写 Windows 已验证）。003 的 auth-state 泄漏回归（32 类 × cli/pytest，内容含 secret/JS/URL 片段）与 006 新增回归：`recon` auth-state 的坏文件矩阵（32 类 × cli/pytest，内
 
-**离线可跑是硬约束**：`python3 tools/check.py` 不许依赖网络、浏览器、Node 或第三方依赖；R3b 新增的 build/check/install-python 测试用桩（不联网、不 npm、不 Windows 真机）；真实 `--no-node` 构建 + `check_dist` 证据在 `/tmp/ato-evidence/ato-2026-007/`（full 构建/`check_install`/Windows 真机等为 T14 手工项，不在 CI）；浏览器命令用 `tests-py/fake_cli.py`（独立进程、状态落 JSON）模拟 `@playwright/cli`，doctor 探针全部可注入。真实 `@playwright/cli` + Chrome、真实 `run`/`smoke` 与 Windows 真机没有自动化覆盖——见 [`docs/06-ROADMAP.md`](06-ROADMAP.md) 的欠账表与 [`docs/11-FIELD-FEEDBACK.md`](11-FIELD-FEEDBACK.md)。
+**离线可跑是硬约束**：`python3 tools/check.py` 不许依赖网络、浏览器、Node 或第三方依赖；R3b 新增的 build/check/install-python 测试用桩（不联网、不 npm、不 Windows 真机）；真实 `--no-node` 构建 + `check_dist` 证据在 `/tmp/ato-evidence/ato-2026-007/`（full 构建/`check_install`/Windows 真机等为 T14 手工项，不在 CI）；浏览器命令用 `tests-py/fake_cli.py`（独立进程、状态落 JSON）模拟 `@playwright/cli`，doctor 探针全部可注入。真实 `@playwright/cli` + Chrome、真实 `run`/`smoke` 与 Windows 真机没有自动化覆盖——见 [`docs/06-ROADMAP.md`](../06-ROADMAP.md) 的欠账表与 [`docs/archive/11-FIELD-FEEDBACK.md`](11-FIELD-FEEDBACK.md)。
 
 ## 加一个命令要改哪
 
@@ -241,7 +241,7 @@ def render(data) -> str:       # 可选；没有就退回 indent=2 的 JSON
 3. `aatpy/cli/main.py`：`SUMMARY` 加一行（帮助文案）
 4. `aatpy/cli/args.py`：`COMMAND_FLAGS` 加一行白名单（否则任何 `--x` 都会被当成未知参数）
 5. `tests-py/test_commands.py`（或新文件）：至少一条命令级行为测试
-6. [`docs/02-CLI-CONTRACT.md`](02-CLI-CONTRACT.md) 与 [`README.md`](../README.md) 的命令表
+6. [`docs/02-CLI-CONTRACT.md`](../02-CLI-CONTRACT.md) 与 [`README.md`](../../README.md) 的命令表
 7. `README.md` 与本文里的"22 个命令 / 1126 测试 / 28 个测试文件"数字（`tools/check_docs.py` 会报错对账）
 8. 跑 `python3 tools/check_docs.py` 与 `python3 tools/check_drift.py`：命令表/参数白名单/词表/事件/关键章节词/版本页脚必须与代码一致
 9. 加断言/动作/事件/参数时，同步 `docs/02`（参数白名单与章节）、`docs/03`（断言/动作表）、`docs/04`（事件表）与内嵌 `SKILL_MD`

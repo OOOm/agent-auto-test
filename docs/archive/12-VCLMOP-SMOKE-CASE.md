@@ -47,7 +47,7 @@
 
 - **每个失败用例约 36–42 s**：其中 teardown 约 27 s（`Tearing down "context" exceeded the test timeout of 30000ms`），两轮合计浪费约 13 min。本地用同 config + `support/auth.ts` 的 context override + trace retain-on-failure 跑 1 条失败只 8.5 s，不重现 → 偏站点/环境层，`aatpy` 侧没有可直接改的代码点；建议另立需求：`run` 开跑前做登录态预检（落到登录页就 fail fast）。
 - **`report --check` 在 `triage --apply` 崩后拒绝出报告**：设计内（没有归因不给过），修好 #1/#2 后无需手工补 `.aat/triage.json`。
-- **`decide` 的输入格式误解**：文档已补“输入就是 payload 本体；也接受 decision 记录形状的包装”两说（见 [`docs/02-CLI-CONTRACT.md`](02-CLI-CONTRACT.md)）。
+- **`decide` 的输入格式误解**：文档已补“输入就是 payload 本体；也接受 decision 记录形状的包装”两说（见 [`docs/02-CLI-CONTRACT.md`](../02-CLI-CONTRACT.md)）。
 
 ## 四、待办（另一用户 v0.8.0 反馈，本轮只记录、不修）
 
@@ -148,7 +148,7 @@
 | 项 | 结论（v0.9.9） |
 |---|---|
 | T2 失败路径兜底截图 | **已做**：生成的 Python / Node 用例把主体包进 try/except（Node try/catch）；动作/断言抛错时先 `shot(page, caseId, 100, "失败")` 再 re-raise。`step=100` = 「失败」。之前 `goto` 一抛错，后面的 shot 还没执行 → 失败没截图 |
-| T3 Excel 冒烟话术 | **已写**：`docs/07-INPUTS.md`「冒烟用例怎么写（Excel 话术）」（步骤 / 预期 / 空态 / 路径 / 边界 + 照抄示例） |
+| T3 Excel 冒烟话术 | **已写**：`docs/archive/07-INPUTS.md`「冒烟用例怎么写（Excel 话术）」（步骤 / 预期 / 空态 / 路径 / 边界 + 照抄示例） |
 | T4 同名锚点 strict 残留 | **不改**（结论）：0.9.8 的 exact 只解「name 是别的锚点 name 子串」（v0.9.10 起默认 exact，见 §十一）；name 完全相同的两个元素，`dedupe` 只留第一个、`exact` 救不了。自动 `.first()`/`.nth()` 是替用户猜元素（技能硬规则：同名/近似不许自己挑一个）→ 手工换锚点 / 加限定。测试钉住行为 |
 | T5 `recon --auth-state` 注入未定位 | **维持未定位**：R4 安全口径把 CLI 原文隐去（可能回显含 auth-state 的 JS）、本机连不上测试环境 → 无证据，不编造修复 |
 

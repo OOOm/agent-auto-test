@@ -200,7 +200,7 @@ DRIVER_CONTRACT = {
               "--driver pytest", "--driver node", "只覆盖本次执行器选择", "不重新生成用例"]),
             ("docs/01-WORKFLOW.md", r"^##\s+阶段 6\b",
              ["--driver", "显式覆盖", "runner.kind", "pytest", "node", "只选执行器、不重新生成用例"]),
-            ("docs/05-ADAPTERS.md", None,
+            ("docs/archive/05-ADAPTERS.md", None,
              ["run --driver node|pytest", "显式覆盖本次执行器选择"]),
             ("README.md", None,
              ["run --driver node|pytest", "显式覆盖", "不重新生成用例", "runner.kind"]),
@@ -215,7 +215,7 @@ DRIVER_CONTRACT = {
             ("docs/02-CLI-CONTRACT.md", r"^##\s+recon\s*$",
              ["browser.driver=cli", "browser.driver=pytest"]),
             ("docs/01-WORKFLOW.md", r"^##\s+阶段 3\b", ["--driver <cli|pytest>"]),
-            ("docs/05-ADAPTERS.md", None, ["browser.driver=cli", "browser.driver=pytest"]),
+            ("docs/archive/05-ADAPTERS.md", None, ["browser.driver=cli", "browser.driver=pytest"]),
         ],
     },
 }
@@ -348,7 +348,7 @@ def _check_driver_contract(root: Path, skill: str, driver_contract, add) -> None
             vals = raw.get("values", raw) if isinstance(raw, dict) else raw
             code[name]["values"] = set(vals)
     texts: dict[str, str] = {}
-    for rel in ("docs/02-CLI-CONTRACT.md", "docs/01-WORKFLOW.md", "docs/05-ADAPTERS.md", "README.md"):
+    for rel in ("docs/02-CLI-CONTRACT.md", "docs/01-WORKFLOW.md", "docs/archive/05-ADAPTERS.md", "README.md"):
         p = root / rel
         if p.is_file():
             texts[rel] = p.read_text(encoding="utf-8")
@@ -631,10 +631,10 @@ def check(root: Path = ROOT, skill_md: str | None = None, *,
         if not _has_token(skill, tok):
             add("SKILL_MD", f"缺少断言契约说明：{tok}")
 
-    # ---------------- docs/04：事件表 + 审计契约词
-    d04 = read("docs/04-AUDIT-LOG.md")
+    # ---------------- docs/archive/04：事件表 + 审计契约词
+    d04 = read("docs/archive/04-AUDIT-LOG.md")
     if d04 is not None:
-        label = "docs/04-AUDIT-LOG.md"
+        label = "docs/archive/04-AUDIT-LOG.md"
         tables = _tables(d04)
         event_tbl = next((t for t in tables if t["header"] and t["header"][0].strip().lower() == "event"), None)
         if event_tbl is None:

@@ -98,5 +98,5 @@
 <text x="60" y="400" font-size="12.5" fill="#57606a" text-anchor="start" font-weight="400">补充：plan 是唯一必须人确认的关（另算，不属 4 类硬停）；triage 未定性 → 停下问人，最终由 report --check 兜底拦截。</text>
 <text x="60" y="424" font-size="12.5" fill="#57606a" text-anchor="start" font-weight="400">report 不写「这一轮没测什么」不出报告；闭环反馈：triage 结论回写 plan（用例错 → 改用例；产品坏 → 保留红），下一轮不重复踩。</text>
 <text x="60" y="448" font-size="12" fill="#57606a" text-anchor="start" font-weight="400">阶段 0（建目录）：session new --name &lt;任务&gt; / init --dir &lt;目录&gt;，在阶段 1 doctor 之前；本图主链画阶段 1–8 + 可选 login 2.5。</text>
-<text x="60" y="474" font-size="12" fill="#57606a" text-anchor="start" font-weight="400">v0.9.19 · 22 命令 · 1126 测试 · 28 个测试文件 · 图源 tools/render_arch.py</text>
+<text x="60" y="474" font-size="12" fill="#57606a" text-anchor="start" font-weight="400">v0.9.19 · 22 命令 · 1204 测试 · 31 个测试文件 · 图源 tools/render_arch.py</text>
 </svg>

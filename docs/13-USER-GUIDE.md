@@ -6,7 +6,7 @@
 > 执行器说明（0.10.0 起）：默认的 Node 执行方式是唯一主推方案；旧的 Python 执行方式（pytest）冻结保留——老项目还能跑，但不再加新功能。新项目按默认安装走即可。
 > 读完你会：装好离线包 → 用一份 Excel 跑出一份可交付的测试报告 → 看懂报告、做判断 → 知道产出的测试资源什么时候会过期。
 >
-> 想看 AI 怎么操作、字段与报错含义：见 [09-USAGE.md](09-USAGE.md)、[02-CLI-CONTRACT.md](02-CLI-CONTRACT.md)；输入表怎么写见 [07-INPUTS.md](07-INPUTS.md)。
+> 想看 AI 怎么操作、字段与报错含义：见 [09-USAGE.md](09-USAGE.md)、[02-CLI-CONTRACT.md](02-CLI-CONTRACT.md)；输入表怎么写见 [docs/archive/07-INPUTS.md](archive/07-INPUTS.md)。
 
 ## 0. 它能帮你做什么
 

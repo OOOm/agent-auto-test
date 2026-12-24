@@ -121,7 +121,7 @@ aatpy session new --name 订单冒烟
 | R2 | 会话目录内所有命令天然隔离（`.aat/`、`tests/`、报告各自独立） | 两会话并发 `pipeline` 互不干扰 |
 | R3 | 非会话目录：命令照常，但 `doctor`/`pipeline` 给一行提示 | 提示文案含 `session new` |
 | R4 | 并发两会话各自 `run`：run-id 不同、报告不串轮 | 两份报告互不含对方用例 |
-| R5 | 文档：[`docs/09-USAGE.md`](09-USAGE.md) 有"多会话并行"一节；技能说明里提示先建会话目录 | 能照着做 |
+| R5 | 文档：[`docs/09-USAGE.md`](../09-USAGE.md) 有"多会话并行"一节；技能说明里提示先建会话目录 | 能照着做 |
 
 ## 6. 非功能
 
@@ -174,8 +174,8 @@ aatpy session new --name 订单冒烟
 | 命令 | `aatpy/cli/commands/session.py`（126 行：`sanitize` / `is_session_dir` / `session_hint` / `run`） |
 | 模板复用 | `session new` 直接调 `init.py` 的 `write_scaffold()`，与 `init` 同一份模板，避免两处漂移 |
 | 接线 | `doctor` 的 `session.hint`、`pipeline` 的 `sessionHint`（各一行提示，不改变退出码） |
-| 文档 | 本篇 + [`docs/09-USAGE.md`](09-USAGE.md) 的「多会话并行」一节 |
+| 文档 | 本篇 + [`docs/09-USAGE.md`](../09-USAGE.md) 的「多会话并行」一节 |
 | 测试 | `tests-py/test_session.py`（建目录、命名归一、已存在、`--dir` 非目录、提示、schema、adopt） |
-| 浏览器会话 | 见 [`docs/02-CLI-CONTRACT.md`](02-CLI-CONTRACT.md) 的 `do` / `login` / `recon`；`browserSessionId = bs- + sha256(会话名)[:12]` 写入 `.aat/logs/<runId>.jsonl` |
+| 浏览器会话 | 见 [`docs/02-CLI-CONTRACT.md`](../02-CLI-CONTRACT.md) 的 `do` / `login` / `recon`；`browserSessionId = bs- + sha256(会话名)[:12]` 写入 `.aat/logs/<runId>.jsonl` |
 
 > 最后核对：v0.9.19 · 2026-12-23 · 对应 aatpy 22 命令 / 1126 测试

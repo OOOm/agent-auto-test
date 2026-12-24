@@ -200,7 +200,7 @@ class AriaSourceTest(unittest.TestCase):
             self.assertIn("runtime-aria-patch 2.0.0", text)
             self.assertIn("LICENSE", text)
             self.assertIn("未复制", text)
-        docs14 = (ROOT / "docs" / "14-ARIA-PATCH-BENCHMARK.md").read_text(encoding="utf-8")
+        docs14 = (ROOT / "docs" / "archive" / "14-ARIA-PATCH-BENCHMARK.md").read_text(encoding="utf-8")
         self.assertIn("clean-room", docs14)
         self.assertIn("aatpy MIT", docs14)
         self.assertIn("没有 LICENSE", docs14)
