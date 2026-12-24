@@ -3,6 +3,8 @@
 八个阶段（外加阶段 0 建目录）。每阶段固定五件事：**模型决策什么、跑哪条命令、产出什么文件、日志记什么、失败从哪退回**。
 模型不执行副作用动作，只产出决策再调命令；命令不判断对错，只判断"格式与完整性"。
 
+> **执行器支持矩阵（0.10.0 起）**：**Node 执行器（`runner.kind=playwright-node` + `browser.driver=cli`）是唯一主栈**；新的动作/断言/字段/等待能力只在 Node 落地。**pytest 栈（`runner.kind=pytest` + `browser.driver=pytest`）冻结**：现有路径仍可跑（保留生成器、evidence.py 与全部旧测试），只修崩溃/安全问题，不新增字段/选项、不追 parity；已有 Node-only 项（`runner.options.*`、`run --timeout`、`cases[].timeoutMs`）在 pytest 下不是忽略就是直接报错。0.11 再评估是否移除。
+
 ```
 阶段 0     1        2(可选)   2.5(需要时)  3       4              5          6      7       8
 session → doctor → ingest → login → recon → plan           → gen+verify → run → triage → report

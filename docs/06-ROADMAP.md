@@ -12,6 +12,7 @@ Owner 已批准按独立架构师评审（issue #196）执行阶段 0「止血�
 - 90 天内**不新增**命令 / flag / 动作 / 断言类型 / 事件 / 错误码；只允许现有维度的组合、删减、别名、bugfix 与安全修复。新增 surface 的改在评审环节拒绝。
 - #186、#187、#191–#194 不进实现队列，统一归入 **`Target / Wait / Lifecycle` 主题 backlog**，等 0.10.0 出口后按主题评审；**不单独实现**（#191–#194 不拆成四个 Mission）。
 - 0.10.0 后续方向：**Target / Query / Wait IR**、**单解析器**（`do` 与 plan 共用一套 Target）、**Node 唯一主栈 / pytest 冻结**、**docs 15 → 7**、**timeout 入口 6 → 3**。
+- **执行器支持矩阵（0.10.0 起）**：**Node 执行器是唯一主栈**（`runner.kind=playwright-node` + `browser.driver=cli`）；**pytest 栈冻结**（旧项目仍可跑，只修崩溃/安全，不新增字段/不追 parity；0.11 再评估是否移除）。已有 Node-only 项（`runner.options.*` / `run --timeout` / `cases[].timeoutMs`）按既有约定处理。
 - 阶段 1 的模型 ADR 见 [`docs/15-ADR-010-CORE-MODEL.md`](15-ADR-010-CORE-MODEL.md)（Target / Query·Op / Wait + 单解析器契约；Accepted）。
 - 阶段 0 只做量尺与止血：`tools/gen_status.py` 从代码单一来源生成 README 的 status 块并做 `--check` 门禁（历史文档里的计数不再全局对账）；常设 benchmark 见 `tools/bench/vehclaim-8591/`；轻量流程为「行为 CODE-REVIEW 保留 1 轮；DOC-SYNC-REVIEW 仅在公共契约文档实质变化时启用」。
 - 评审依据：独立架构师报告（本地分析副本 `.analysis/architecture-review-20261223/ARCHITECT-REPORT.md`，**不入库**）与 issue #196。
