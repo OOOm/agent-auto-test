@@ -618,7 +618,7 @@ test-report/
 
 ## log（`.aat/logs/<run-id>.jsonl`）
 
-一行一个事件，结构与事件词表见 [`docs/04-AUDIT-LOG.md`](04-AUDIT-LOG.md)。
+一行一个事件，结构与事件词表见 [`docs/archive/04-AUDIT-LOG.md`](archive/04-AUDIT-LOG.md)。
 
 ## 版本与迁移（实际行为）
 

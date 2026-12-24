@@ -1,6 +1,6 @@
 """浏览器会话命名与标识：跨命令续用同一个 `@playwright/cli` 命名会话。
 
-它和工作目录会话（`session new/adopt`，见 docs/10-PARALLEL.md）不是一回事：
+它和工作目录会话（`session new/adopt`，见 docs/archive/10-PARALLEL.md）不是一回事：
 
 - 工作目录会话：给「一次任务」一个独立目录（`.aat/session.json`）；
 - 浏览器会话：给 `do` / `login` / `recon` 的 CLI 驱动一个命名浏览器

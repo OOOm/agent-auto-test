@@ -10,9 +10,9 @@
 | 断言 | 12 |
 | 动作 | 9 |
 | 事件 | 6 |
-| 测试 | 1201 |
+| 测试 | 1204 |
 | 测试文件 | 31 |
-| docs | 16 |
+| docs | 7 |
 <!-- AAT:STATUS:END -->
 
 **模型只做决策，执行全部走命令，过程可审计。** 给 AI agent（以及用它的人）一套幂等的 E2E 测试命令：探查页面取锚点 → 写清单并冻结 → 生成用例 → 执行 → 失败归因 → 出报告与交付闸门；登录（含验证码续跑）、弹窗、跨命令浏览器会话也全部由命令承接。
@@ -24,7 +24,7 @@
 
 - 当前版本 **v0.9.19**（`python3 -m aatpy version`；**已发布**，含 v0.9.18 已发布全部内容），变更见 [`CHANGELOG.md`](CHANGELOG.md)
 - 唯一实现是 **`aatpy/`**（Python 3.10+）；22 个命令全部已实现，1126 项 unittest 全绿，28 个测试文件
-- 第一次用看 [`docs/09-USAGE.md`](docs/09-USAGE.md)；要改工具看 [`docs/08-IMPLEMENTATION.md`](docs/08-IMPLEMENTATION.md)
+- 第一次用看 [`docs/09-USAGE.md`](docs/09-USAGE.md)；要改工具看 [`docs/archive/08-IMPLEMENTATION.md`](docs/archive/08-IMPLEMENTATION.md)
 
 ## 是什么
 
@@ -159,7 +159,7 @@ Mission ATO-2026-019（issue #180 **只做 R1**；R2–R5 / #141 不做）。老
 - **补丁（自写最小 core + gwt preset）**：`aatpy/templates/aria/core.js` 只给原本没有 role 的可见控件加 `role`（button/listbox/option）与 `data-aat-aria-patched="1"`——**不写 aria-label**、不改文字/class/style/事件/结构，名字一律取现有可访问名（空名不转正）；带共享守卫（已有 role/原生元素/含子交互/aria-hidden/不可见/表格 cursor-only 等跳过）与 MutationObserver childList 重扫；**核心零站点类名**。`presets/gwt.js` 仅 3 条 selector：`.gwt-FilterPopupPanel`→`listbox`、`.gwt-FilterPopupPanel .gwt-Label`→`option`、`.gwt-StackPanelItem`→`button`（参考实现无上游 LICENSE：只借鉴思想、clean-room 自写，来源/许可边界见 docs/14）。
 - **recon / gen 同注入**：`aria_init_script(config)` 把 preset(s) 在前、core 在后拼成**一个字符串**（不依赖多次 addInitScript 的未定义顺序），`recon` **一次** `addInitScript` 全帧注入——CLI 在既有 open/auth 成功后注册并再 `goto` 一次（已有 page 也重载；会话持续生效，`do close` 清）；pytest 无 auth 在 `new_page` 后、有 auth 在 context init 后 `goto` 前注入。`gen` 的 Node 生成 `support/aria.ts`（auto fixture，spec 改 import `../support/aria`；与 authState 组合继承 `./auth`）、pytest 生成 `support/aria.py`（autouse fixture + 测试 import `aat_aria_patch`），两栈内嵌**同一字符串**；默认关不新生成文件/不改 import。
 - **`semanticSource`**：`COLLECT_JS` 节点多内存布尔 `ariaPatched`（选择器不扩）；仅 recon 本次启用时 anchor 在 `stability` 后写 `semanticSource: "native" | "patched"`（按元素 marker 判定；关闭时 facts 无此键）；`anchor.id`/`anchorDigest` 仍只取 `{id: locator}`，语义来源不进摘要；补丁后 locator 变 → `anchor.stale`/`content.anchor-stale` 照常。
-- **边界 / residual**：启发式 opt-in 可能误伤/漏检；无 name 不转正、不补 label（规则 A/C）、不监属性变化/不刷新文案；全帧注入但 `COLLECT_JS` 仍只主文档（无 frame anchor/frameLocator，R4 不做）；CLI 启用多一次导航；页面自带 marker 可能误判 patched；真实 GWT 站点未验收（离线 GWT-style fixture + 合成 DOM 真 Chromium 矩阵；缺环境 skip）；已发布 v0.9.17（tag + GitHub Release + 离线包）。详见 [docs/09](docs/09-USAGE.md) 与 [docs/14](docs/14-ARIA-PATCH-BENCHMARK.md)。
+- **边界 / residual**：启发式 opt-in 可能误伤/漏检；无 name 不转正、不补 label（规则 A/C）、不监属性变化/不刷新文案；全帧注入但 `COLLECT_JS` 仍只主文档（无 frame anchor/frameLocator，R4 不做）；CLI 启用多一次导航；页面自带 marker 可能误判 patched；真实 GWT 站点未验收（离线 GWT-style fixture + 合成 DOM 真 Chromium 矩阵；缺环境 skip）；已发布 v0.9.17（tag + GitHub Release + 离线包）。详见 [docs/09](docs/09-USAGE.md) 与 [docs/14](docs/archive/14-ARIA-PATCH-BENCHMARK.md)。
 
 ## 资产目录与运行对比（v0.9.13 / #146）
 
@@ -277,23 +277,36 @@ agent-auto-test/
 
 ## 文档地图
 
+**受控文档（7 篇，参与每版页脚/计数对账）**
+
 | 文档 | 讲什么 |
 |---|---|
 | [`docs/00-ARCHITECTURE.md`](docs/00-ARCHITECTURE.md) | 五层实际结构、真实边界（哪里会碰浏览器/网络/子进程）、失败模型 |
 | [`docs/01-WORKFLOW.md`](docs/01-WORKFLOW.md) | 从 `session new` 到 `report` 的流水线，每阶段谁决策/产物/退回 |
 | [`docs/02-CLI-CONTRACT.md`](docs/02-CLI-CONTRACT.md) | 22 个命令的参数、`--json`、退出码、错误码全表（以 `aatpy/cli/` 为准） |
 | [`docs/03-DATA-MODEL.md`](docs/03-DATA-MODEL.md) | `.aat/` 各产物的真实结构、断言词表、证据格式、`setup` / `unmappedValues` |
-| [`docs/04-AUDIT-LOG.md`](docs/04-AUDIT-LOG.md) | 审计事件词表（6 类）、`browser.action` 粒度、脱敏规则、`log` 怎么查 |
-| [`docs/05-ADAPTERS.md`](docs/05-ADAPTERS.md) | 执行器与驱动（Node 执行器 / CLI 驱动 / Python 栈）现状与换栈点 |
 | [`docs/06-ROADMAP.md`](docs/06-ROADMAP.md) | M0–M4 的真实状态：已做 / 在做 / 不做 |
-| [`docs/07-INPUTS.md`](docs/07-INPUTS.md) | SVN 接入、Excel/Word 解析规则、未识别列值保留与单文件 |
-| [`docs/08-IMPLEMENTATION.md`](docs/08-IMPLEMENTATION.md) | 真实目录树、模块职责、一次命令的数据流、测试策略、加命令步骤 |
 | [`docs/09-USAGE.md`](docs/09-USAGE.md) | 使用说明：登录/验证码、会话、弹窗、怎么说、会拿到什么 |
-| [`docs/10-PARALLEL.md`](docs/10-PARALLEL.md) | 工作目录会话 vs 浏览器会话；多会话并行 |
-| [`docs/11-FIELD-FEEDBACK.md`](docs/11-FIELD-FEEDBACK.md) | 公司机实测反馈与处置状态（v0.9.2 更新） |
-| [`docs/12-VCLMOP-SMOKE-CASE.md`](docs/12-VCLMOP-SMOKE-CASE.md) | 用户案例复盘：vclmop 查询类冒烟 8 条全红（2026-12-16，v0.9.3） |
 | [`docs/13-USER-GUIDE.md`](docs/13-USER-GUIDE.md) | **用户安装与使用指南**：装包、Excel 怎么写、跟 AI 怎么说、报告怎么看、**测试资源（plan/facts/assets）与过期处置** |
-| [`docs/14-ARIA-PATCH-BENCHMARK.md`](docs/14-ARIA-PATCH-BENCHMARK.md) | **对标分析**：另一团队 runtime-aria-patch（aria）的组件/流程/精华，与 aatpy 的融合路线（语义适配层 → recon 之前；证据前移；preset） |
+
+**历史档案（9 篇，`docs/archive/`，保留原名与原标题；不再参与每版页脚/计数对账）**
+
+| 文档 | 讲什么 |
+|---|---|
+| [`docs/archive/04-AUDIT-LOG.md`](docs/archive/04-AUDIT-LOG.md) | 审计事件词表（6 类）、`browser.action` 粒度、脱敏规则、`log` 怎么查 |
+| [`docs/archive/05-ADAPTERS.md`](docs/archive/05-ADAPTERS.md) | 执行器与驱动（Node 执行器 / CLI 驱动 / Python 栈）现状与换栈点 |
+| [`docs/archive/07-INPUTS.md`](docs/archive/07-INPUTS.md) | SVN 接入、Excel/Word 解析规则、未识别列值保留与单文件 |
+| [`docs/archive/08-IMPLEMENTATION.md`](docs/archive/08-IMPLEMENTATION.md) | 真实目录树、模块职责、一次命令的数据流、测试策略、加命令步骤 |
+| [`docs/archive/10-PARALLEL.md`](docs/archive/10-PARALLEL.md) | 工作目录会话 vs 浏览器会话；多会话并行 |
+| [`docs/archive/11-FIELD-FEEDBACK.md`](docs/archive/11-FIELD-FEEDBACK.md) | 公司机实测反馈与处置状态（v0.9.2 更新） |
+| [`docs/archive/12-VCLMOP-SMOKE-CASE.md`](docs/archive/12-VCLMOP-SMOKE-CASE.md) | 用户案例复盘：vclmop 查询类冒烟 8 条全红（2026-12-16，v0.9.3） |
+| [`docs/archive/14-ARIA-PATCH-BENCHMARK.md`](docs/archive/14-ARIA-PATCH-BENCHMARK.md) | **对标分析**：另一团队 runtime-aria-patch（aria）的组件/流程/精华，与 aatpy 的融合路线（语义适配层 → recon 之前；证据前移；preset） |
+| [`docs/archive/15-ADR-010-CORE-MODEL.md`](docs/archive/15-ADR-010-CORE-MODEL.md) | ADR-010：Target / Query·Op / Wait + 单解析器契约（Accepted） |
+
+**其它**
+
+| 文档 | 讲什么 |
+|---|---|
 | [`CHANGELOG.md`](CHANGELOG.md) | 版本变更（历史与新栈相关的记录都在这里） |
 | [`DELIVERY-PROFILE.md`](DELIVERY-PROFILE.md) | 交付/CI 事实与规则 |
 

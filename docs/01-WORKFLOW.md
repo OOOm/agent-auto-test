@@ -27,7 +27,7 @@ session → doctor → ingest → login → recon → plan           → gen+ver
 | 日志 | 一条 `command.start` + 一条 `command.end`（不记写入文件清单） |
 | 失败退回 | 目录已存在 → `content.session-exists`；目标已有 `pytest.ini` → `content.already-initialized`（加 `--force` 覆盖） |
 
-会话目录名是 `<YYYYMMDD-HHMMSS>-<任务名>`，详见 [`docs/10-PARALLEL.md`](10-PARALLEL.md)。
+会话目录名是 `<YYYYMMDD-HHMMSS>-<任务名>`，详见 [`docs/archive/10-PARALLEL.md`](archive/10-PARALLEL.md)。
 
 ## 阶段 1 · 环境体检
 
@@ -69,7 +69,7 @@ session → doctor → ingest → login → recon → plan           → gen+ver
 | 日志 | 每个落盘文件一条 `file.write`（path/bytes/sha256）——这是目前唯一会写 `file.write` 的命令 |
 | 失败退回 | 一条用例都没解析出来 → `content.no-cases`（exit 1，带三步 `fix`；此时三份 JSON 已写出，`cases.json` 里 0 条）；输入源读不出来 → `content.source-bad`；`.xls`/`.doc` 记入 `skipped` 但不报错；旧 `index` 记录的 sha 与当前源文件不一致 → stderr `warning: Excel 已变更，请重新 ingest` + JSON `staleInputs`（**非阻断**，本次 ingest 会刷新 index；`--probe` 不检测） |
 
-解析规则与限制见 [`docs/07-INPUTS.md`](07-INPUTS.md)。
+解析规则与限制见 [`docs/archive/07-INPUTS.md`](archive/07-INPUTS.md)。
 
 ## 阶段 3 · 探查页面，产出事实卡
 
@@ -123,7 +123,7 @@ CLI 驱动默认**保持会话打开**（成功与失败都不 close）：已开
 - **`steps[].waitUntil` / `steps[].timeout`（v0.9.18 / #184；additive、schemaVersion 1）**：`waitUntil` 只允许 goto 的 `domcontentloaded|load|networkidle`；`timeout` 是 1–600000 的整数毫秒，仅 goto/fill/click/select/check/upload/hover/waitForResponse（press 不支持）。lint 规则 `step.waitUntil` / `step.timeout`；旧 plan（无这两个键）lint 输出不变、plan_hash 不变。
 - **v0.9.19 / #189（additive、schemaVersion 1）**：`steps[].nth` / `asserts[].nth` 为 1-based 整数——steps 只限带 `anchorId` 的 fill/click/select/check/upload/hover，asserts 只限 visible/hidden/text/value（count/rowCount 不接受）；lint 规则 `step.nth` / `assert.nth`。`cases[].timeoutMs` 是 1–3600000 整数毫秒（Node-only；`case.timeoutMs`）。`inputValueContains` 无锚点、expected 非空字符串、整页 `input/textarea/select` 的 DOM `.value` 任一 includes（`assert.expected` / 给了 anchorId → `assert.inputValueContains`；nth 不接受）。旧 plan（无新字段）lint 输出与 `plan_hash` 不变；加了 nth/timeoutMs 后 `plan_hash` 自然变化 → 需 `plan lock`（`anchor.id`/`anchorDigest` 不变）。
 
-断言/动作/事件/参数的**事实源**是代码与 [`docs/02-CLI-CONTRACT.md`](02-CLI-CONTRACT.md)、[`docs/03-DATA-MODEL.md`](03-DATA-MODEL.md)、[`docs/04-AUDIT-LOG.md`](04-AUDIT-LOG.md)；`python3 tools/check_docs.py`（向内调用 `tools/check_drift.py`）会核对文档与词表/表头/计数/版本是否漂移。
+断言/动作/事件/参数的**事实源**是代码与 [`docs/02-CLI-CONTRACT.md`](02-CLI-CONTRACT.md)、[`docs/03-DATA-MODEL.md`](03-DATA-MODEL.md)、[`docs/archive/04-AUDIT-LOG.md`](archive/04-AUDIT-LOG.md)；`python3 tools/check_docs.py`（向内调用 `tools/check_drift.py`）会核对文档与词表/表头/计数/版本是否漂移。
 
 `plan lock` 之前必须已落一条 `scope` 决策——记的就是开工 6 问（见 [`docs/09-USAGE.md`](09-USAGE.md)）。
 

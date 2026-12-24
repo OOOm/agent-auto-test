@@ -151,7 +151,7 @@ Mission `ATO-2026-012`（issue #133）。把今天五轮反馈（#127–#131）�
 - **T2 失败路径兜底截图**：生成的 Python / Node 用例主体包 `try/except`（Node `try/catch`）——动作/断言抛错时先
   `shot(page, caseId, 100, "失败")` 再 re-raise。之前 `goto` 一抛错后面的 `shot` 还没执行 → 失败没截图
   （safe-delete 环境 trace 也被关时就是裸 error）。`step=100` = 「失败」（`99` 仍是「断言前」）。
-- **T3 Excel 冒烟话术**：`docs/07-INPUTS.md` 新增「冒烟用例怎么写（Excel 话术）」——步骤 / 预期 / 空态豁免 / 路径 / 边界 + 照抄示例。
+- **T3 Excel 冒烟话术**：`docs/archive/07-INPUTS.md` 新增「冒烟用例怎么写（Excel 话术）」——步骤 / 预期 / 空态豁免 / 路径 / 边界 + 照抄示例。
 - **T4 同名锚点 strict 残留**：结论 = **不改**（自动 `.first()` 是替用户猜元素；docs/12 记录 + 测试钉住行为）。
 - **T5 `recon --auth-state` 注入未定位**：维持未定位（R4 安全口径隐去原文 + 无真机环境；不编造修复）。
 - docs/12 §十：本轮收口 + **下一轮真机复测验收清单**（0.9.4–0.9.9 逐项勾）；docs/03 `step=100`；docs/09 一句；SKILL 两句。
@@ -244,7 +244,7 @@ Mission `ATO-2026-012`（issue #133）。把今天五轮反馈（#127–#131）�
 
 ## v0.9.3（2026-12-16）· vclmop 查询冒烟案例的工具缺陷修复
 
-来源：用户导出的 `20261216-110037-vclmop查询冒烟` 会话（复盘见 [`docs/12-VCLMOP-SMOKE-CASE.md`](docs/12-VCLMOP-SMOKE-CASE.md)）。
+来源：用户导出的 `20261216-110037-vclmop查询冒烟` 会话（复盘见 [`docs/archive/12-VCLMOP-SMOKE-CASE.md`](docs/archive/12-VCLMOP-SMOKE-CASE.md)）。
 8 条查询类冒烟两轮全红（0/8），主因是登录态交接与归因/报告链路的工具缺陷，不是页面功能失败。
 
 - **Node 执行器 `cases[].error` 回归契约**：`_cases_from_report` 之前写裸字符串（带 ANSI），
@@ -273,7 +273,7 @@ Mission `ATO-2026-012`（issue #133）。把今天五轮反馈（#127–#131）�
   （案例里 39 条命令 exitCode 全 0、audit 却有 1/2/3/4）。`install.py` 的 `LAUNCHER_CMD` 与
   `build-offline-bundle.py` 的 `AATPY_CMD` 都改成块内 `goto` + 块外 `exit /b %errorlevel%`；
   加模板防回退测试（真机复核待做）。
-- **docs**：新增 `docs/12-VCLMOP-SMOKE-CASE.md`（问题清单/根因/证据/待办）；docs/01 闸门口径、
+- **docs**：新增 `docs/archive/12-VCLMOP-SMOKE-CASE.md`（问题清单/根因/证据/待办）；docs/01 闸门口径、
   docs/02 decide 输入契约、docs/03 `cases[].error` 形状与 Node trace、README 文档地图、
   版本页脚、设计文档 HTML 同步（0.9.3 / 2026-12-16）。
 

@@ -93,7 +93,7 @@ class DriftCleanTest(unittest.TestCase):
     def test_check_docs_integration_includes_drift(self):
         errors, checked, drift = check_docs.run_checks(ROOT, run_tests=False)
         self.assertEqual(errors, [], messages(errors))
-        self.assertGreater(checked["files"], 10)
+        self.assertEqual(checked["files"], 7)
         self.assertIn("drift", checked)
         self.assertEqual(drift["commands"], 22)
         self.assertEqual(checked["drift"], drift)
@@ -168,9 +168,9 @@ class DriftMutationTest(unittest.TestCase):
         self.assert_caught(errors, "docs/03-DATA-MODEL.md", "断言表缺少：contains")
 
     def test_5_delete_browser_action_event_row(self):
-        errors = self.mutate("docs/04-AUDIT-LOG.md",
+        errors = self.mutate("docs/archive/04-AUDIT-LOG.md",
                              lambda t: drop_line_starting(t, "| `browser.action`"))
-        self.assert_caught(errors, "docs/04-AUDIT-LOG.md", "事件表缺少：browser.action")
+        self.assert_caught(errors, "docs/archive/04-AUDIT-LOG.md", "事件表缺少：browser.action")
 
     def test_6_skill_commands_and_tokens(self):
         # 6a：删 COMMANDS 块里的 login
@@ -226,6 +226,33 @@ class DriftMutationTest(unittest.TestCase):
         text = messages(errors)
         self.assertIn("布尔 flag 集合", text)
         self.assertIn("save-only", text)
+
+
+class DocNumberingTest(unittest.TestCase):
+    """受控 docs 编号：从 00 起严格递增、不重复；archive 搬走中间号后允许缺号。"""
+
+    def _numbering_errors(self, names: list[str]) -> list[str]:
+        with tempfile.TemporaryDirectory() as d:
+            docs = Path(d) / "docs"
+            docs.mkdir()
+            for name in names:
+                (docs / name).write_text(f"# {name[:2]} · 测试\n", encoding="utf-8")
+            errors, _, _ = check_docs.run_checks(Path(d), run_tests=False)
+        return [e["msg"] for e in errors if "编号" in e["msg"]]
+
+    def test_controlled_docs_allow_gaps(self):
+        self.assertEqual(self._numbering_errors(
+            ["00-ARCHITECTURE.md", "02-CLI-CONTRACT.md", "07-LONG-GAP.md"]), [])
+        errors, _, _ = check_docs.run_checks(ROOT, run_tests=False)
+        self.assertEqual([e for e in errors if "编号" in e["msg"]], [])
+
+    def test_numbering_must_start_at_zero(self):
+        msgs = self._numbering_errors(["01-WORKFLOW.md"])
+        self.assertTrue(any("编号必须从 00 开始" in m for m in msgs), msgs)
+
+    def test_numbering_duplicate_caught(self):
+        msgs = self._numbering_errors(["00-ARCHITECTURE.md", "00-WORKFLOW.md"])
+        self.assertTrue(any("编号重复：00" in m for m in msgs), msgs)
 
 
 class InstallAssetContractTest(unittest.TestCase):
@@ -368,7 +395,7 @@ class DriverContractTest(unittest.TestCase):
         cases = [
             ("docs/02-CLI-CONTRACT.md", "不重新生成用例", "", "docs/02-CLI-CONTRACT.md", "--driver"),
             ("docs/01-WORKFLOW.md", "只选执行器、不重新生成用例", "不重新生成用例", "docs/01-WORKFLOW.md", "--driver"),
-            ("docs/05-ADAPTERS.md", "run --driver node|pytest", "run --driver node", "docs/05-ADAPTERS.md", "run --driver node|pytest"),
+            ("docs/archive/05-ADAPTERS.md", "run --driver node|pytest", "run --driver node", "docs/archive/05-ADAPTERS.md", "run --driver node|pytest"),
             ("README.md", "不重新生成用例", "", "README.md", "不重新生成用例"),
             ("SKILL_MD", None, None, "SKILL_MD", "--driver node"),
         ]
@@ -404,8 +431,8 @@ class DriverContractTest(unittest.TestCase):
         self.assertIn("docs/02-CLI-CONTRACT.md", messages(errors))
         self.assertIn("browser.driver=pytest", messages(errors))
         self.dst = self._fresh()
-        errors = self._mutated("docs/05-ADAPTERS.md", "`browser.driver=pytest`", "`browser.driver=other`", all_=True)
-        self.assertIn("docs/05-ADAPTERS.md", messages(errors))
+        errors = self._mutated("docs/archive/05-ADAPTERS.md", "`browser.driver=pytest`", "`browser.driver=other`", all_=True)
+        self.assertIn("docs/archive/05-ADAPTERS.md", messages(errors))
         self.assertIn("browser.driver=pytest", messages(errors))
 
     def test_readme_recon_row_mutation(self):

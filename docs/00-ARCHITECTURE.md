@@ -23,8 +23,8 @@ AI 做自动化测试翻车，几乎不是"不会写 Playwright 代码"，而是
 ## 五层实际结构
 
 图：[`assets/arch-layers.svg`](assets/arch-layers.svg)（分层）、[`assets/arch-flow.svg`](assets/arch-flow.svg)（一条命令的数据流）、[`assets/arch-stages.svg`](assets/arch-stages.svg)（流水线）。
-三张图由 `python3 tools/render_arch.py` 生成，与 [`docs/08-IMPLEMENTATION.md`](08-IMPLEMENTATION.md) 同源。
-> 2026-12-23 已更新至当前架构（v0.9.19 / 22 命令 / 1126 测试 / 28 个测试文件）；由 `tools/render_arch.py` 生成，与 `docs/08-IMPLEMENTATION.md` 同源（G5 关闭，见 [`docs/06-ROADMAP.md`](06-ROADMAP.md) 与 [`CHANGELOG.md`](../CHANGELOG.md)）；阶段顺序与 [`docs/01-WORKFLOW.md`](01-WORKFLOW.md) 一致（阶段 0 建目录 → 八阶段 + 可选 login 2.5 位于 ingest 与 recon 之间）。
+三张图由 `python3 tools/render_arch.py` 生成，与 [`docs/archive/08-IMPLEMENTATION.md`](archive/08-IMPLEMENTATION.md) 同源。
+> 2026-12-23 已更新至当前架构（v0.9.19 / 22 命令 / 1126 测试 / 28 个测试文件）；由 `tools/render_arch.py` 生成，与 `docs/archive/08-IMPLEMENTATION.md` 同源（G5 关闭，见 [`docs/06-ROADMAP.md`](06-ROADMAP.md) 与 [`CHANGELOG.md`](../CHANGELOG.md)）；阶段顺序与 [`docs/01-WORKFLOW.md`](01-WORKFLOW.md) 一致（阶段 0 建目录 → 八阶段 + 可选 login 2.5 位于 ingest 与 recon 之间）。
 
 ```
 ┌──────────────────────────────────────────────────────────────┐
@@ -71,7 +71,7 @@ AI 做自动化测试翻车，几乎不是"不会写 Playwright 代码"，而是
 | 未用 import | `aatpy/core/runner.py:8` | `import subprocess` 但没调用（死代码） |
 | 生成文本 | `aatpy/core/gen.py` / `gen_node.py` | 分别生成 pytest（`from playwright.sync_api import expect`）与 `@playwright/test` TS 代码——`core` 知道两种目标栈的**文本形态** |
 
-结论：**当前有两条已实现的执行路径（pytest / Node）与两种浏览器驱动（CLI / pytest）**，但仍是按配置分支的实现，不是可插拔的 `adapters/`；仓库里没有 `adapters/`、没有 `schemas/`、没有 JSON Schema 文件。换栈要改的文件清单见 [`docs/05-ADAPTERS.md`](05-ADAPTERS.md)。
+结论：**当前有两条已实现的执行路径（pytest / Node）与两种浏览器驱动（CLI / pytest）**，但仍是按配置分支的实现，不是可插拔的 `adapters/`；仓库里没有 `adapters/`、没有 `schemas/`、没有 JSON Schema 文件。换栈要改的文件清单见 [`docs/archive/05-ADAPTERS.md`](archive/05-ADAPTERS.md)。
 
 ## 核心原则
 
@@ -119,7 +119,7 @@ AI 做自动化测试翻车，几乎不是"不会写 Playwright 代码"，而是
 | 浏览器驱动 | `aatpy/core/clidriver.py`（`@playwright/cli`）与 `aatpy/cli/commands/recon.py` 的 pytest 分支 | 会话/弹窗/登录态注入（两驱动共享 auth-state 校验；pytest 恢复 cookies/localStorage/sessionStorage） |
 | 证据 | `aatpy/templates/evidence.py` / `evidence.ts` + `aatpy/cli/commands/run.py` 的 `_evidence` | 采集与归一 |
 
-详细清单（含真实文件路径与函数名）见 [`docs/05-ADAPTERS.md`](05-ADAPTERS.md)。
+详细清单（含真实文件路径与函数名）见 [`docs/archive/05-ADAPTERS.md`](archive/05-ADAPTERS.md)。
 
 ## 与 agent 的关系
 

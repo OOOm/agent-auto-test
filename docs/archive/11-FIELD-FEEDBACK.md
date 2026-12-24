@@ -75,7 +75,7 @@ Node 的 test-results 堆积被 safe-delete 拦 → ✅ v0.8.0 每轮 `--output=
 
 ## 七、v0.9.2 处置对照（2026-12-14）
 
-> PR #94 首轮代码审查（REVISE）后的修补：R1 登录错误文本清洗（密码/验证码答案/账号）、R2 `do fill` 值 argv 打码与失败文本清洗、R3 `requirements-pytest.txt` 随 install/离线包发布与文案准确化、G2 `run --driver` 真正覆盖 `runner.kind`；G5（旧架构图）登记为延后项。详见 [`CHANGELOG.md`](../CHANGELOG.md) v0.9.2 的「PR #94 审查修补」与 PR #94。
+> PR #94 首轮代码审查（REVISE）后的修补：R1 登录错误文本清洗（密码/验证码答案/账号）、R2 `do fill` 值 argv 打码与失败文本清洗、R3 `requirements-pytest.txt` 随 install/离线包发布与文案准确化、G2 `run --driver` 真正覆盖 `runner.kind`；G5（旧架构图）登记为延后项。详见 [`CHANGELOG.md`](../../CHANGELOG.md) v0.9.2 的「PR #94 审查修补」与 PR #94。
 
 > PR #94 第二轮复审（REVISE）后的修补：R4 `recon --auth-state` 的 `state-apply` 错误/超时不再泄露 cookie/localStorage/sessionStorage 值与 JS（超时只报子命令名；`addCookies`/`addInitScript` 失败只给步骤摘要）；R5 `login` 会话探测用原始 CLI 文本分类 `is not open`；G8 全部浏览器命令失败文本与 `--json`/stderr/explore/facts URL 凭据统一脱敏（`main` 输出兜底 + 源码清洗）；G9 文档小项对齐。G5 仍按 Owner 接受延后，详见 CHANGELOG 的「PR #94 复审修补」。
 

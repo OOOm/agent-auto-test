@@ -7,7 +7,7 @@
 3. **它凭什么这么判断**（决策记录 + 证据引用）
 4. **能不能重放**（同样的输入重跑，结论是否一致）
 
-第 3 问的载体是 `.aat/decisions/*.json`（见 [`docs/03-DATA-MODEL.md`](03-DATA-MODEL.md)），本文只管第 1、2、4 问的**事件流**。
+第 3 问的载体是 `.aat/decisions/*.json`（见 [`docs/03-DATA-MODEL.md`](../03-DATA-MODEL.md)），本文只管第 1、2、4 问的**事件流**。
 
 ## 存放
 
@@ -81,7 +81,7 @@
 | `snapshot` | `do snapshot` | 页面 URL | `count`、`evidence`（不记节点文本） |
 | `dialog-dismiss` | `do dialog dismiss` | — | `mode:"dismiss"`、`handled`（v0.9.18：`--all` 一条 aggregate，无弹窗 `ok:true, handled:0`） |
 | `dialog-accept` | `do dialog accept` | — | `mode:"accept"`、`handled`（v0.9.18：`--all` 一条 aggregate，无弹窗 `ok:true, handled:0`） |
-| `state-apply` | `recon --auth-state` / `browser.authState`（cli / pytest） | auth-state 原样路径 | **不记内容**。CLI 失败只记安全摘要：`addCookies`/`addInitScript` 步骤为步骤名 + CLI 原文已隐去；`open`/`goto` 步骤为清洗后的 URL/错误；超时只报子命令名。pytest：成功覆盖 launch/context/storage/init/goto（随后 `collect`→`shot`→`close`，不写 `open`）；`storage_state`/`sessionStorage` 步骤失败给固定安全摘要（`原文已隐去`），`launch`/`new_page`/`goto` 失败记清洗后文本；`new_context` 拒绝 → `env.auth-state-bad`。均不含已知 cookie/localStorage/sessionStorage 值；注入步骤只给固定安全摘要（不含 state/JS）；非注入步骤失败 error 为清洗后文本，可能保留静态 JS 关键字/URL 形态值裸路径片段（无已知值/完整 URL 凭据；见 [`docs/06-ROADMAP.md`](06-ROADMAP.md) N9） |
+| `state-apply` | `recon --auth-state` / `browser.authState`（cli / pytest） | auth-state 原样路径 | **不记内容**。CLI 失败只记安全摘要：`addCookies`/`addInitScript` 步骤为步骤名 + CLI 原文已隐去；`open`/`goto` 步骤为清洗后的 URL/错误；超时只报子命令名。pytest：成功覆盖 launch/context/storage/init/goto（随后 `collect`→`shot`→`close`，不写 `open`）；`storage_state`/`sessionStorage` 步骤失败给固定安全摘要（`原文已隐去`），`launch`/`new_page`/`goto` 失败记清洗后文本；`new_context` 拒绝 → `env.auth-state-bad`。均不含已知 cookie/localStorage/sessionStorage 值；注入步骤只给固定安全摘要（不含 state/JS）；非注入步骤失败 error 为清洗后文本，可能保留静态 JS 关键字/URL 形态值裸路径片段（无已知值/完整 URL 凭据；见 [`docs/06-ROADMAP.md`](../06-ROADMAP.md) N9） |
 | `state-save` | `login` 成功、`login --save-only` | 相对保存路径 | 不记内容 |
 | `captcha-shot` | `login` 截验证码 | 验证码选择器 | `evidence` |
 | `login-fill` | `login` 填表 | 选择器 | `field ∈ {user,password,captcha}`；**不含值**（错误文本回显 JS 时清洗） |
@@ -120,7 +120,7 @@
 
 ## 运行期证据边界（`run` / `smoke`）
 
-`run` / `smoke` 的用例执行由 Playwright 直接驱动（pytest 或 Node），**不逐动作写 `browser.action`**：执行期证据在 `.aat/runs/<runId>/`（`raw/`、`shots/`、`events/`、`test-results/`、`results.json`），由 `report` 归档进 `test-report/evidence/`。`results.json` 的 `collectError.stderr`/`cases[].error` 与 `cases[].shotIndex[].label` 在 `run` 写盘前清洗；`report` 清洗 summary/HTML labels 与归档 `evidence/shots/index.jsonl`（旧 run 再洗；语法坏行/非对象/label 非字符串或缺失行跳过）。**N7 边界（N7-A 已修 + N7-B 保留；B2/O3 收口；final fallback：N8 ①/③ 为 residual）**：N7-A 已洗新 run labels、report labels、归档 shots index（旧 run 再洗；语法坏行/非对象/label 非字符串或缺失行跳过（B2）；合法 object+字符串 label 行保留其余字段）；当前 run 无源 index 时旧归档 index 不自动清理（O3）；N7-A 的 URL 清洗遵循 old-main（相对/嵌套 URL 片段按 N8 ①/③ residual）。N7-B 保留原文：`.aat/runs/<id>/raw/`、`test-results/`、`trace.zip`、截图、源 `shots/index.jsonl`、旧 `results.json`/旧 `.aat`、Node 写入的 `.aat/runs/<id>/events/*.jsonl`、用户 plan/smoke pages 输入、非 URL `--name`/`--save` 与生成 `tests/` 标签；不迁移旧 `.aat`；`.aat/` 与 `test-report/` 外发前自审。准备步骤（`login` / `recon`）通过 `results.json.setup` + 报告「准备步骤」一节引用它的 `runId` / `browserSessionId`，把「这轮用例关联的登录态/事实卡是哪次命令产出的」串起来（最近准备步骤引用；边界见下；见 [`docs/03-DATA-MODEL.md`](03-DATA-MODEL.md)）。
+`run` / `smoke` 的用例执行由 Playwright 直接驱动（pytest 或 Node），**不逐动作写 `browser.action`**：执行期证据在 `.aat/runs/<runId>/`（`raw/`、`shots/`、`events/`、`test-results/`、`results.json`），由 `report` 归档进 `test-report/evidence/`。`results.json` 的 `collectError.stderr`/`cases[].error` 与 `cases[].shotIndex[].label` 在 `run` 写盘前清洗；`report` 清洗 summary/HTML labels 与归档 `evidence/shots/index.jsonl`（旧 run 再洗；语法坏行/非对象/label 非字符串或缺失行跳过）。**N7 边界（N7-A 已修 + N7-B 保留；B2/O3 收口；final fallback：N8 ①/③ 为 residual）**：N7-A 已洗新 run labels、report labels、归档 shots index（旧 run 再洗；语法坏行/非对象/label 非字符串或缺失行跳过（B2）；合法 object+字符串 label 行保留其余字段）；当前 run 无源 index 时旧归档 index 不自动清理（O3）；N7-A 的 URL 清洗遵循 old-main（相对/嵌套 URL 片段按 N8 ①/③ residual）。N7-B 保留原文：`.aat/runs/<id>/raw/`、`test-results/`、`trace.zip`、截图、源 `shots/index.jsonl`、旧 `results.json`/旧 `.aat`、Node 写入的 `.aat/runs/<id>/events/*.jsonl`、用户 plan/smoke pages 输入、非 URL `--name`/`--save` 与生成 `tests/` 标签；不迁移旧 `.aat`；`.aat/` 与 `test-report/` 外发前自审。准备步骤（`login` / `recon`）通过 `results.json.setup` + 报告「准备步骤」一节引用它的 `runId` / `browserSessionId`，把「这轮用例关联的登录态/事实卡是哪次命令产出的」串起来（最近准备步骤引用；边界见下；见 [`docs/03-DATA-MODEL.md`](../03-DATA-MODEL.md)）。
 
 > 口径说明（setup 的边界）：准备步骤（`setup`）是“最近准备步骤引用”：`setup.login` 取项目最近一次成功 `login`（含 `login --save-only`）写入的 `.aat/login/state.json`，不校验本轮 `browser.authState` 或登录态是否仍有效；`setup.recon` 只收录被 plan 引用到锚点且有 `runId` 的事实卡。它不代表本轮实际使用了这些登录态/事实卡。
 

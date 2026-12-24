@@ -11,9 +11,10 @@ Owner 已批准按独立架构师评审（issue #196）执行阶段 0「止血�
 
 - 90 天内**不新增**命令 / flag / 动作 / 断言类型 / 事件 / 错误码；只允许现有维度的组合、删减、别名、bugfix 与安全修复。新增 surface 的改在评审环节拒绝。
 - #186、#187、#191–#194 不进实现队列，统一归入 **`Target / Wait / Lifecycle` 主题 backlog**，等 0.10.0 出口后按主题评审；**不单独实现**（#191–#194 不拆成四个 Mission）。
-- 0.10.0 后续方向：**Target / Query / Wait IR**、**单解析器**（`do` 与 plan 共用一套 Target）、**Node 唯一主栈 / pytest 冻结**、**docs 15 → 7**、**timeout 入口 6 → 3**。
+- 0.10.0 后续方向：**Target / Query / Wait IR**、**单解析器**（`do` 与 plan 共用一套 Target）、**Node 唯一主栈 / pytest 冻结**、**docs 15 → 7**（已收敛：7 篇受控 + 9 篇历史档案）、**timeout 入口 6 → 3**。
 - **执行器支持矩阵（0.10.0 起）**：**Node 执行器是唯一主栈**（`runner.kind=playwright-node` + `browser.driver=cli`）；**pytest 栈冻结**（旧项目仍可跑，只修崩溃/安全，不新增字段/不追 parity；0.11 再评估是否移除）。已有 Node-only 项（`runner.options.*` / `run --timeout` / `cases[].timeoutMs`）按既有约定处理。
-- 阶段 1 的模型 ADR 见 [`docs/15-ADR-010-CORE-MODEL.md`](15-ADR-010-CORE-MODEL.md)（Target / Query·Op / Wait + 单解析器契约；Accepted）。
+- 阶段 1 的模型 ADR 见 [`docs/archive/15-ADR-010-CORE-MODEL.md`](archive/15-ADR-010-CORE-MODEL.md)（Target / Query·Op / Wait + 单解析器契约；Accepted）。
+- 文档收敛：docs 现 7 篇受控（00/01/02/03/06/09/13）+ `docs/archive/` 9 篇历史归档（04/05/07/08/10/11/12/14/15，保留原名与原标题），不再参与每版页脚/计数对账；受控编号从 00 起严格递增、不重复，允许缺号。
 - 阶段 0 只做量尺与止血：`tools/gen_status.py` 从代码单一来源生成 README 的 status 块并做 `--check` 门禁（历史文档里的计数不再全局对账）；常设 benchmark 见 `tools/bench/vehclaim-8591/`；轻量流程为「行为 CODE-REVIEW 保留 1 轮；DOC-SYNC-REVIEW 仅在公共契约文档实质变化时启用」。
 - 评审依据：独立架构师报告（本地分析副本 `.analysis/architecture-review-20261223/ARCHITECT-REPORT.md`，**不入库**）与 issue #196。
 
@@ -49,7 +50,7 @@ python3 -m aatpy nope                # exit 2 + usage.unknown-command（不许�
 ## M0.5 · 输入源（已转正）
 
 零依赖解析器：`aatpy/ingest/{zip,xml,xlsx,docx,columns,index}.py`，约 800 行，含 `.xls`/`.doc` 的明确拒绝。
-产物结构见 [`docs/03-DATA-MODEL.md`](03-DATA-MODEL.md)，规则与限制见 [`docs/07-INPUTS.md`](07-INPUTS.md)。
+产物结构见 [`docs/03-DATA-MODEL.md`](03-DATA-MODEL.md)，规则与限制见 [`docs/archive/07-INPUTS.md`](archive/07-INPUTS.md)。
 
 验收：
 
@@ -128,7 +129,7 @@ python3 -m aatpy report --html --check --json   # problems 为空才 exit 0
 
 ## M4 · 运维
 
-- `aatpy/cli/commands/session.py`：`session new`（一个会话一个目录，见 [`docs/10-PARALLEL.md`](10-PARALLEL.md)）
+- `aatpy/cli/commands/session.py`：`session new`（一个会话一个目录，见 [`docs/archive/10-PARALLEL.md`](archive/10-PARALLEL.md)）
 - `aatpy/cli/commands/pipeline.py`：gen → verify → run → [triage] → report 一条命令
 - `aatpy/cli/commands/replay.py`：`python -m playwright show-trace`
 - `aatpy/cli/commands/install.py`：装到 `~/.dsh/skills` / `~/.codebuddy/skills` / `--to <目录>`，复制 requirements / requirements-pytest / USAGE / DATA-MODEL / CLI-CONTRACT 与内嵌技能说明（**不复制 `install-python.cmd`/`wheels/`**；skill 通过 `--with-venv` 或 `.deps` 获得 Python 环境）
@@ -151,7 +152,7 @@ python3 -m aatpy pipeline --check         # 有失败或闸门问题 → exit 1
 | # | 欠账 | 现在什么样 | 建议 |
 |---|---|---|---|
 | 1 | 多会话并发验证 | 两会话并发 `pipeline` 只有 mock 测试，没有真实并发验证 | 补一条真实并发集成测试 |
-| 2 | 真实 CLI / Chrome 端到端 | `@playwright/cli` 的 `dialog-accept`、命名会话跨进程保持、`open`/`goto` 复用、真实 `run`/`smoke` 只在 fake CLI/单测验证 | 在具备环境的机器上补手工/集成验证（见 [`docs/11-FIELD-FEEDBACK.md`](11-FIELD-FEEDBACK.md)） |
+| 2 | 真实 CLI / Chrome 端到端 | `@playwright/cli` 的 `dialog-accept`、命名会话跨进程保持、`open`/`goto` 复用、真实 `run`/`smoke` 只在 fake CLI/单测验证 | 在具备环境的机器上补手工/集成验证（见 [`docs/archive/11-FIELD-FEEDBACK.md`](archive/11-FIELD-FEEDBACK.md)） |
 | 3 | Windows 实测 | 离线包按 Windows 打包，未做完整真机回归（GBK 控制台、`aatpy.cmd` 真机） | 在目标机跑一遍 `doctor` → `login` → `pipeline` |
 | 4 | 参数表三处维护 | `args.py` 的 `COMMAND_FLAGS`、命令文件的 `meta`、`main.py` 的 `SUMMARY` 各有一份 | 加命令时容易漂移；`tools/check_drift.py` 已把命令/参数与文档对账，但 `meta` 仍未消费 |
 | 5 | 会话进程清理 | 默认会话 keep-open，不自动清理残留浏览器进程 | 用 `do close` 显式收尾；如需自动清理需单独设计 |
@@ -197,7 +198,7 @@ python3 -m aatpy pipeline --check         # 有失败或闸门问题 → exit 1
 
 - `log prune` / `log recurring` / `log reindex`：日志按 run-id 分文件，清理交给使用者
 - JSON Schema 目录与 `migrate` 命令：结构变化靠 `schemaVersion` + 重跑 `gen`
-- 多 adapter 与"换栈只改配置"：当前单栈实现，换栈按 [`docs/05-ADAPTERS.md`](05-ADAPTERS.md) 改文件
+- 多 adapter 与"换栈只改配置"：当前单栈实现，换栈按 [`docs/archive/05-ADAPTERS.md`](archive/05-ADAPTERS.md) 改文件
 - 用例管理系统（不建库、不做 Web 界面、不做权限）
 - 跨浏览器矩阵（公司场景只要本机 Chrome / Edge）
 

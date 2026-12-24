@@ -1,7 +1,7 @@
 """生成架构图（三张 SVG + 一页 HTML）：docs/assets/。
 
 图源事实：docs/00（五层实际结构与当前真实边界）、docs/01（八阶段 / 4 类硬停）、
-docs/02（命令 / 退出码）、docs/08（目录树 / 命令数据流）、docs/05（两条执行器 / 两种浏览器驱动）。
+docs/02（命令 / 退出码）、docs/archive/08（目录树 / 命令数据流）、docs/archive/05（两条执行器 / 两种浏览器驱动）。
 版本、命令数、测试数与测试文件数从仓库派生；只用标准库，不写时间戳/随机数，重复运行零 diff。
 """
 import ast
@@ -172,7 +172,7 @@ def layers_svg():
 
     parts.append(note(60, 730, "两条执行路径：runner.kind=playwright-node（默认）/ pytest；两种浏览器驱动：browser.driver=cli（默认）/ pytest。", size=12.5))
     parts.append(note(60, 754, "当前实现：单栈按配置分支；core/cli 仍直接使用 playwright / net / subprocess（core：annotate · clidriver · net · node_runner；cli：recon · run · doctor）；无独立适配器层；无外部结构文件。", size=12.5))
-    parts.append(note(60, 778, "事实源：docs/00-ARCHITECTURE.md（五层 / 真实边界）· docs/08-IMPLEMENTATION.md（目录 / 模块 / 数据流）· docs/05-ADAPTERS.md（换栈清单）", size=12))
+    parts.append(note(60, 778, "事实源：docs/00-ARCHITECTURE.md（五层 / 真实边界）· docs/archive/08-IMPLEMENTATION.md（目录 / 模块 / 数据流）· docs/archive/05-ADAPTERS.md（换栈清单）", size=12))
     parts.append(footer(806))
     return wrap(w, 826, parts)
 
@@ -204,7 +204,7 @@ def flow_svg():
     parts.append(note(60, 216, "失败统一走 AatError（未预期 → internal.unexpected）：usage 2 / content 1 / env 3 / human 4（login）/ internal 1；command.end 总会收口；诊断进 stderr。", size=12.5))
     parts.append(note(60, 240, "--json 时 stdout 只写一行 JSON（成功 data；失败 {error:{code,message,fix}}）；--no-log 不建 .aat/logs/。", size=12.5))
     parts.append(note(60, 264, "成功路径先输出 data / 渲染文本，再写 command.end；失败路径先写 browser.action / command.end，再输出错误并返回退出码。", size=12.5))
-    parts.append(note(60, 288, "当前实现单栈按配置分支：执行器 pytest / Node × 浏览器驱动 CLI / pytest；无独立适配器层；结构校验在 lint / verify 代码内完成；换栈清单见 docs/05-ADAPTERS.md。", size=12.5))
+    parts.append(note(60, 288, "当前实现单栈按配置分支：执行器 pytest / Node × 浏览器驱动 CLI / pytest；无独立适配器层；结构校验在 lint / verify 代码内完成；换栈清单见 docs/archive/05-ADAPTERS.md。", size=12.5))
     parts.append(footer(322))
     return wrap(w, 342, parts)
 
@@ -277,7 +277,7 @@ PAGE = """<!doctype html>
 <body>
 <header>
   <h1>agent-auto-test 架构图</h1>
-  <p class="meta">v__VERSION__ · __COMMANDS__ 命令 / __TESTS__ 测试 / __TEST_FILES__ 个测试文件 · 由 <code>tools/render_arch.py</code> 生成，与 <code>docs/00-ARCHITECTURE.md</code>、<code>docs/08-IMPLEMENTATION.md</code> 同源</p>
+  <p class="meta">v__VERSION__ · __COMMANDS__ 命令 / __TESTS__ 测试 / __TEST_FILES__ 个测试文件 · 由 <code>tools/render_arch.py</code> 生成，与 <code>docs/00-ARCHITECTURE.md</code>、<code>docs/archive/08-IMPLEMENTATION.md</code> 同源</p>
 </header>
 <main>
   <figure>
