@@ -209,4 +209,4 @@ python3 -m aatpy pipeline --check         # 有失败或闸门问题 → exit 1
 
 `python3 -m aatpy version` 输出的 `implemented` 列表是"当前真正可用的命令"的唯一来源——文档里写了、这里没有，就是文档错了。
 
-> 最后核对：v0.10.0· 2026-12-24 · 对应 aatpy 22 命令 / 1204 测试
+> 最后核对：v0.10.0 · 2026-12-24 · 对应 aatpy 22 命令 / 1204 测试
