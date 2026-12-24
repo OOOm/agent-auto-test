@@ -66,10 +66,6 @@ def run(ctx):
     from aatpy.core.aria import aria_init_script
     aria_script = aria_init_script(config)
     runner_kind = (config.get("runner") or {}).get("kind", "playwright-node")
-    if runner_kind != "playwright-node" and any(
-            isinstance(c, dict) and "timeoutMs" in c for c in (plan.get("cases") or [])):
-        print("warning: cases[].timeoutMs 只在 Node 执行器生效"
-              "（pytest 栈忽略；慢步骤可用 steps[].timeout）", file=sys.stderr)
     try:
         if runner_kind == "playwright-node":
             from aatpy.core.gen_node import config_ts, evidence_ts, plan_files as plan_files_node
@@ -87,6 +83,8 @@ def run(ctx):
                                                navigation_timeout=timeouts.get("navigationTimeout")),
                           "generated": True})
         else:
+            from aatpy.core.wait import validate_pytest_case_timeouts
+            validate_pytest_case_timeouts(plan)   # pytest 不支持 cases[].timeoutMs → 直接报错
             files = plan_files(plan, facts, aria_script=aria_script)
     except UnsupportedAssert as e:
         raise content(str(e), code="content.assert-unsupported",

@@ -18,6 +18,17 @@ class AatError(Exception):
                 "human": EXIT["HUMAN"], "internal": EXIT["CONTENT"]}.get(prefix, EXIT["CONTENT"])
 
 
+class UnsupportedAssert(ValueError):
+    """plan 已通过 lint、但当前执行器/生成器不支持的断言或取值。
+
+    带上 fix，命令层把它映射成 content.assert-unsupported（而不是 internal.unexpected）。
+    """
+
+    def __init__(self, message: str, fix: str = ""):
+        super().__init__(message)
+        self.fix = fix
+
+
 def content(message, code="content.generic", fix="", detail=None):
     return AatError(code, message, fix, detail)
 

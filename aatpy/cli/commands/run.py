@@ -1,6 +1,5 @@
 """run —— 调 pytest 执行，产出 .aat/runs/<run-id>/results.json。"""
 import json
-import math
 import os
 import random
 import string
@@ -19,6 +18,7 @@ from aatpy.core.plan import PlanError, load_plan
 from aatpy.core.redact import redact_label, scrub_text, url_secrets
 from aatpy.core.setup_refs import collect_setup
 from aatpy.core.triage import safe_delete_hint
+from aatpy.core.wait import RunTimeoutUsageError, parse_run_timeout_flag
 
 meta = {"name": "run", "summary": "执行用例并归一结果", "usage": "aatpy run [--smoke] [--json]"}
 
@@ -213,20 +213,10 @@ def run(ctx):
         trace = str(trace_flag)
     # v0.9.18 / #184：run --timeout <秒>（Node-only，覆盖 test 级 timeout）
     timeout_flag = flags.get("timeout")
-    test_timeout = None
-    if timeout_flag is not None:
-        if isinstance(timeout_flag, bool) or not isinstance(timeout_flag, str):
-            raise usage("--timeout 需要一个秒数", code="usage.bad-value",
-                        fix="aatpy run --timeout 120（秒）")
-        try:
-            timeout_sec = float(timeout_flag.strip())
-        except ValueError:
-            raise usage(f"--timeout 不是数字：{timeout_flag}", code="usage.bad-value",
-                        fix="aatpy run --timeout 120（秒）") from None
-        if not math.isfinite(timeout_sec) or timeout_sec <= 0 or timeout_sec > 86400:
-            raise usage(f"--timeout 必须是 0 < 秒数 ≤ 86400：{timeout_flag}", code="usage.bad-value",
-                        fix="aatpy run --timeout 120（秒）")
-        test_timeout = int(round(timeout_sec * 1000))
+    try:
+        test_timeout = parse_run_timeout_flag(timeout_flag)
+    except RunTimeoutUsageError as e:
+        raise usage(str(e), code="usage.bad-value", fix=e.fix) from None
     # 资产来源（additive provenance）：先算并校验；meta 坏/缺/不一致 → content 1，不跑/不写结果
     provenance = compute_provenance(root)
     early_node = (driver_flag == "node" or (
