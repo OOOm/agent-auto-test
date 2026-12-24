@@ -11,45 +11,21 @@ import json
 import re
 from pathlib import Path
 
-from aatpy.core.plan import (ANCHOR_REQUIRED, MAX_CASE_TIMEOUT_MS, MAX_STEP_TIMEOUT_MS,
-                             NTH_ACTIONS, NTH_ASSERTS, STEP_TIMEOUT_ACTIONS, WAIT_UNTIL_VALUES,
+from aatpy.core.errors import UnsupportedAssert
+from aatpy.core.plan import (ANCHOR_REQUIRED, NTH_ACTIONS, NTH_ASSERTS,
                              case_asserts, custom_language, plan_hash)
+from aatpy.core.queries import (INPUT_VALUE_JS, INPUT_VALUE_TIMEOUT_MS, MIN_ROWS_SELECTOR,
+                                check_from_assert, glob_to_regex, render_check_python)
 from aatpy.core.targets import (render_python, target_from_anchor, target_from_locator,
                                 with_nth)
 from aatpy.core.vocab import SHOT_STEP_AFTER, SHOT_STEP_BEFORE, SHOT_STEP_FAILURE
+from aatpy.core.wait import case_timeout_ms, step_options
 
 FORBIDDEN_HINT = "不要手改"
 SLUG_STRIP = re.compile(r"[^\w\u4e00-\u9fff]+")
 
 # 断言后截图 label（两渲染器同一文案；报告 caption 用「断言后」+ 这个 label）
 SHOT_AFTER_LABEL = "断言后：全部断言通过"
-
-# minRows 的「数据行」选择器（v0.9.16；Python / Node 两渲染器共用同一字符串，见 docs/03）
-MIN_ROWS_SELECTOR = (
-    "table tbody tr"
-    ":not(.ant-table-placeholder)"
-    ":not(.ant-table-measure-row)"
-    ":not(.el-table__empty-row)"
-    ":not(.v-data-table__empty-wrapper)"
-    ":not(:has(td[colspan]:only-child))"
-)
-
-
-class UnsupportedAssert(ValueError):
-    """lint 已拒绝、gen 也不该渲染的断言（api/poll/缺锚点/缺 snippet）。
-
-    带上 fix，命令层把它映射成 content.assert-unsupported（而不是 internal.unexpected）。
-    """
-
-    def __init__(self, message: str, fix: str = ""):
-        super().__init__(message)
-        self.fix = fix
-
-
-INPUT_VALUE_TIMEOUT_MS = 5000
-INPUT_VALUE_JS = ("(exp) => Array.from(document.querySelectorAll('input, textarea, select'))"
-                  ".some((el) => ((el.value || '').includes(exp)))")
-
 
 def step_nth(step: dict, case_id: str, index: int | None = None) -> int | None:
     """校验并取 steps[].nth（1-based）；没有该键返回 None。"""
@@ -84,52 +60,6 @@ def assert_nth(assertion: dict, case_id: str) -> int | None:
             f"用例 {case_id} 的 {kind} 断言不支持 nth（只有 visible/hidden/text/value 支持）",
             fix="count/rowCount 是整组计数，不接受 nth；删掉 nth，或用 text/value 断言第 N 个")
     return nth
-
-
-def case_timeout_ms(case: dict, case_id: str) -> int | None:
-    """校验并取 cases[].timeoutMs（1..3600000）；没有该键返回 None。"""
-    if "timeoutMs" not in case:
-        return None
-    t = case.get("timeoutMs")
-    if isinstance(t, bool) or not isinstance(t, int) or t < 1 or t > MAX_CASE_TIMEOUT_MS:
-        raise UnsupportedAssert(
-            f"用例 {case_id} 的 timeoutMs 必须是 1–{MAX_CASE_TIMEOUT_MS} 的整数毫秒：{t!r}",
-            fix=f'写整数毫秒，如 "timeoutMs": 240000（1–{MAX_CASE_TIMEOUT_MS}）')
-    return t
-
-
-def step_options(step: dict, case_id: str, index: int | None = None) -> dict:
-    """校验并取 steps[].waitUntil / steps[].timeout（lint 已拒的值绕过 lint 到 gen 时抛）。
-
-    只返回给出的键（缺省 {}）；不改变旧 plan 的渲染。
-    """
-    action = step.get("action")
-    where = f"用例 {case_id}" + (f" 第 {index + 1} 步" if index is not None else "")
-    out: dict = {}
-    if "waitUntil" in step:
-        wu = step.get("waitUntil")
-        if action != "goto":
-            raise UnsupportedAssert(
-                f"{where} 的 waitUntil 只有 goto 支持（当前 action={action!r}）",
-                fix='waitUntil 只用于 goto：{"action":"goto","value":"/x","waitUntil":"domcontentloaded"}')
-        if not isinstance(wu, str) or wu not in WAIT_UNTIL_VALUES:
-            raise UnsupportedAssert(
-                f"{where} 的 waitUntil 必须是 {'|'.join(WAIT_UNTIL_VALUES)} 之一：{wu!r}",
-                fix=f'waitUntil 只能是 {"|".join(WAIT_UNTIL_VALUES)}（字符串）')
-        out["waitUntil"] = wu
-    if "timeout" in step:
-        t = step.get("timeout")
-        if isinstance(t, bool) or not isinstance(t, int) or t < 1 or t > MAX_STEP_TIMEOUT_MS:
-            raise UnsupportedAssert(
-                f"{where} 的 timeout 必须是 1–{MAX_STEP_TIMEOUT_MS} 的整数毫秒：{t!r}",
-                fix=f'写整数毫秒，如 "timeout": 15000（1–{MAX_STEP_TIMEOUT_MS}）')
-        if action not in STEP_TIMEOUT_ACTIONS:
-            raise UnsupportedAssert(
-                f"{where} 的 action={action!r} 不支持 timeout（只有 "
-                f"{'/'.join(sorted(STEP_TIMEOUT_ACTIONS))} 支持）",
-                fix="去掉这一步的 timeout")
-        out["timeout"] = t
-    return out
 
 
 def slug(text: str) -> str:
@@ -198,23 +128,15 @@ def assert_code(assertion: dict, anchors: dict, case_id: str) -> str:
         if nth is not None:
             target = with_nth(target, nth)
         loc = render_python(target)
+    if kind == "attribute":
+        return f"    expect({loc}).to_have_attribute({py_str(assertion.get('name', 'value'))}, {py_str(assertion.get('expected'))})"
+    check = check_from_assert(assertion)
     if kind == "contains":
-        return f'    expect(page.locator("body")).to_contain_text({py_str(assertion.get("expected"))})'
+        return render_check_python(check, case_id)
     if kind == "notContains":
-        return f'    expect(page.locator("body")).not_to_contain_text({py_str(assertion.get("expected"))})'
+        return render_check_python(check, case_id)
     if kind == "inputValueContains":
-        exp = assertion.get("expected")
-        if not isinstance(exp, str) or exp == "":
-            raise UnsupportedAssert(
-                f"{case_id} 的 inputValueContains 断言 expected 必须是非空字符串",
-                fix='写一个非空字符串，如 "京AA5599"')
-        message = (f"inputValueContains 失败：5s 内页面没有任何 input/textarea/select "
-                   f"的 value 包含 \"{exp}\"")
-        return ("    try:\n"
-                f"        page.wait_for_function({py_str(INPUT_VALUE_JS)},\n"
-                f"                              arg={py_str(exp)}, timeout={INPUT_VALUE_TIMEOUT_MS})\n"
-                "    except Exception:\n"
-                f"        raise AssertionError({py_str(message)})")
+        return render_check_python(check, case_id)
 
     if kind == "visible":
         return f"    expect({loc}).to_be_visible()"
@@ -226,29 +148,11 @@ def assert_code(assertion: dict, anchors: dict, case_id: str) -> str:
         return f"    expect({loc}).to_have_count({int(assertion.get('expected') or 0)})"
     if kind == "value":
         return f"    expect({loc}).to_have_value({py_str(assertion.get('expected'))})"
-    if kind == "attribute":
-        return f"    expect({loc}).to_have_attribute({py_str(assertion.get('name', 'value'))}, {py_str(assertion.get('expected'))})"
     if kind == "url":
-        pattern = assertion.get("pattern") or assertion.get("expected") or ""
-        return f"    expect(page).to_have_url(re.compile({py_str(glob_to_regex(pattern))}))"
+        return render_check_python(check, case_id)
     if kind == "minRows":
-        n = assertion.get("expected")
-        if isinstance(n, bool) or not isinstance(n, int) or n < 1:
-            raise UnsupportedAssert(f"minRows 断言的 expected 必须是 ≥1 的整数：{case_id}",
-                                    fix='写数字，如 {"type":"minRows","expected":1}')
-        return f'    expect(page.locator({py_str(MIN_ROWS_SELECTOR)}).nth({n - 1})).to_be_visible()'
+        return render_check_python(check, case_id)
     raise ValueError(f"未知断言类型：{kind}")
-
-
-def glob_to_regex(pattern: str) -> str:
-    """与 Node 版同语义：glob → 正则；相对路径放宽 origin。"""
-    p = str(pattern or "")
-    if p.startswith("re:"):
-        return p[3:]
-    esc = re.sub(r"([.+?^${}()|\[\]\\])", r"\\\1", p).replace("**", "\u0000").replace("*", "[^/]*").replace("\u0000", ".*")
-    if p.startswith("http://") or p.startswith("https://"):
-        return f"^{esc}$"
-    return f"^[a-z][a-z0-9+.-]*://[^/]+{esc}$"
 
 
 def step_code(step: dict, anchors: dict, case_id: str) -> tuple[str, str]:

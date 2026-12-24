@@ -11,6 +11,7 @@ from aatpy.core.gen import (INPUT_VALUE_TIMEOUT_MS, MIN_ROWS_SELECTOR, SHOT_AFTE
                             UnsupportedAssert, assert_nth, case_timeout_ms, is_smoke, slug,
                             step_nth, step_options)
 from aatpy.core.plan import case_asserts, custom_language
+from aatpy.core.queries import check_from_assert, render_check_node
 from aatpy.core.targets import render_node, target_from_anchor, with_nth
 from aatpy.core.vocab import SHOT_STEP_AFTER, SHOT_STEP_BEFORE, SHOT_STEP_FAILURE
 
@@ -39,6 +40,10 @@ def assert_code(assertion: dict, anchors: dict, case_id: str) -> str:
     if needs.get("anchor") and not anchor:
         raise GenError(f"用例 {case_id} 的断言锚点不存在：{assertion.get('anchorId')}")
     nth = assert_nth(assertion, case_id)
+    try:
+        check = check_from_assert(assertion)
+    except ValueError:
+        raise GenError(f"用例 {case_id} 的断言类型 {kind} 在 Node 执行器里还不支持") from None
     loc = None
     if anchor:
         target = target_from_anchor(anchor)
@@ -56,37 +61,17 @@ def assert_code(assertion: dict, anchors: dict, case_id: str) -> str:
     if kind == "rowCount":
         return f"  await expect(page.getByRole('row')).toHaveCount({int(assertion.get('expected') or 0)});"
     if kind == "minRows":
-        n = assertion.get("expected")
-        if isinstance(n, bool) or not isinstance(n, int) or n < 1:
-            raise GenError(f"minRows 断言的 expected 必须是 ≥1 的整数：{case_id}",
-                           fix='写数字，如 {"type":"minRows","expected":1}')
-        return f"  await expect(page.locator('{MIN_ROWS_SELECTOR}').nth({n - 1})).toBeVisible();"
+        return render_check_node(check, case_id)
     if kind == "value":
         return f"  await expect({loc}).toHaveValue({js_str(assertion.get('expected'))});"
     if kind == "url":
-        pattern = assertion.get("pattern") or assertion.get("expected")
-        if not pattern:
-            raise GenError(f"用例 {case_id} 的 url 断言缺 pattern")
-        return f"  await expect(page).toHaveURL(new RegExp({js_str(_glob_to_regex(str(pattern)))}));"
+        return render_check_node(check, case_id)
     if kind == "contains":
-        return f"  await expect(page.locator('body')).toContainText({js_str(assertion.get('expected'))});"
+        return render_check_node(check, case_id)
     if kind == "notContains":
-        return f"  await expect(page.locator('body')).not.toContainText({js_str(assertion.get('expected'))});"
+        return render_check_node(check, case_id)
     if kind == "inputValueContains":
-        exp = assertion.get("expected")
-        if not isinstance(exp, str) or exp == "":
-            raise GenError(f"用例 {case_id} 的 inputValueContains 断言 expected 必须是非空字符串",
-                           fix='写一个非空字符串，如 "京AA5599"')
-        message = (f"inputValueContains 失败：5s 内页面没有任何 input/textarea/select "
-                   f"的 value 包含 \"{exp}\"")
-        return ("  try {\n"
-                "    await expect.poll(async () => page.evaluate((exp: string) => "
-                "Array.from(document.querySelectorAll('input, textarea, select'))"
-                ".some((el) => ((el as HTMLInputElement).value || '').includes(exp)), "
-                f"{js_str(exp)}), {{ timeout: {INPUT_VALUE_TIMEOUT_MS} }}).toBe(true);\n"
-                "  } catch (e) {\n"
-                f"    throw new Error({js_str(message)});\n"
-                "  }")
+        return render_check_node(check, case_id)
     if kind == "custom":
         lang = custom_language(assertion)
         if lang != "js":
@@ -102,16 +87,6 @@ def assert_code(assertion: dict, anchors: dict, case_id: str) -> str:
         body = "\n".join("  " + line if line.strip() else "" for line in snippet.splitlines())
         return ("  // custom 断言（needsHumanReview）：原样来自 plan.assert.snippet\n" + body)
     raise GenError(f"用例 {case_id} 的断言类型 {kind} 在 Node 执行器里还不支持")
-
-
-def _glob_to_regex(pattern: str) -> str:
-    import re
-    if pattern.startswith("re:"):
-        return pattern[3:]
-    if re.search(r"[*?]", pattern) and not pattern.startswith("^"):
-        escaped = re.escape(pattern).replace(r"\*\*", ".*").replace(r"\*", "[^/]*").replace(r"\?", ".")
-        return f"^{escaped}$"
-    return re.escape(pattern)
 
 
 def step_lines(step: dict, anchors: dict, case_id: str, index: int) -> list[str]:

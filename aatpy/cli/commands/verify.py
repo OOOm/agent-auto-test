@@ -5,13 +5,14 @@ from pathlib import Path
 
 from aatpy.core.config import load_config
 from aatpy.core.errors import EXIT, content
+from aatpy.core.queries import EXPECT_MARKERS
 
 meta = {"name": "verify", "summary": "检查生成物与规范", "usage": "aatpy verify [--json]"}
 
 FORBIDDEN = [("wait_for_timeout", "禁止硬等：用 expect 自动等待"),
              ("networkidle", "禁止 networkidle：用具体断言"),
              (".catch(", "禁止吞异常")]
-EXPECT_RE = re.compile(r"\bexpect\(|\bexpect\.poll\(|\bwait_for_function\(")
+EXPECT_RE = re.compile("|".join(r"\b" + re.escape(m) for m in EXPECT_MARKERS))
 
 
 def run(ctx):

@@ -38,17 +38,13 @@ CASE_ID = re.compile(r"^CASE-\d+$")
 PLAN_REQUIRED = ["schemaVersion", "feature", "cases"]
 CASE_REQUIRED = ["id", "title", "priority", "steps", "assert"]
 
-# v0.9.18 / #184：steps[].waitUntil / steps[].timeout 的契约（与 Node 版 lint 同词表）
-WAIT_UNTIL_VALUES = ("domcontentloaded", "load", "networkidle")
-STEP_TIMEOUT_ACTIONS = frozenset({
-    "goto", "fill", "click", "select", "check", "upload", "hover", "waitForResponse",
-})
-MAX_STEP_TIMEOUT_MS = 600000
+# v0.9.18 / #184 与 v0.9.19 / #189 的超时常量与校验/解析同源（aatpy.core.wait）。
+from aatpy.core.wait import (MAX_CASE_TIMEOUT_MS, MAX_STEP_TIMEOUT_MS,
+                             STEP_TIMEOUT_ACTIONS, WAIT_UNTIL_VALUES)
 
-# v0.9.19 / #189：steps[].nth / asserts[].nth（1-based）与 cases[].timeoutMs 的契约
+# v0.9.19 / #189：steps[].nth / asserts[].nth（1-based）的契约
 NTH_ACTIONS = frozenset({"fill", "click", "select", "check", "upload", "hover"})
 NTH_ASSERTS = frozenset({"visible", "hidden", "text", "value"})
-MAX_CASE_TIMEOUT_MS = 3600000
 
 
 class PlanError(Exception):

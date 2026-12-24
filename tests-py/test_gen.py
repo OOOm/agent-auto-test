@@ -964,22 +964,27 @@ class PythonNthTest(unittest.TestCase):
 
 
 class CaseTimeoutTest(unittest.TestCase):
-    """P1-4：pytest 只校验不消费 timeoutMs；非法 → content.assert-unsupported；stderr warning。"""
+    """P1-4 / S3：pytest 不支持 cases[].timeoutMs；gen 直接报错（不再 warning 后忽略）。"""
 
     def _with_timeout(self, timeout_ms):
         plan = copy.deepcopy(PLAN)
         plan["cases"][0]["timeoutMs"] = timeout_ms
         return plan
 
-    def test_python_ignores_valid_timeout(self):
+    def test_pytest_rejects_valid_timeout(self):
         with tempfile.TemporaryDirectory() as d:
             root = Path(d)
             force_pytest(root)
             make_project(root, self._with_timeout(240000))
-            gen_cmd.run(gen_ctx(root))
-            spec = (root / "tests/test_登录与任务列表.py").read_text(encoding="utf-8")
-        self.assertNotIn("setTimeout", spec)
-        self.assertIn('page.get_by_role("button", name="登录").click()', spec)
+            with self.assertRaises(AatError) as caught:
+                gen_cmd.run(gen_ctx(root))
+            self.assertEqual(caught.exception.code, "content.assert-unsupported")
+            self.assertEqual(caught.exception.exit_code, 1)
+            self.assertIn("只在 Node 执行器生效", caught.exception.message)
+            self.assertIn("pytest 栈不支持", caught.exception.message)
+            self.assertIn("steps[].timeout", caught.exception.fix)
+            self.assertFalse((root / "tests").exists(), "拒绝时不能留下半成品")
+            self.assertFalse((root / ".aat" / "gen.json").exists())
 
     def test_invalid_timeout_gen_error(self):
         for bad in (0, -1, True, "240000", 1.5, 3600001):
@@ -993,14 +998,13 @@ class CaseTimeoutTest(unittest.TestCase):
                     self.assertEqual(caught.exception.code, "content.assert-unsupported")
                     self.assertFalse((root / "tests").exists(), "拒绝时不能留下半成品")
 
-    def test_pytest_warns_node_only(self):
+    def test_pytest_rejects_without_stderr_warning(self):
         with tempfile.TemporaryDirectory() as d:
             root = Path(d)
             force_pytest(root)
             make_project(root, self._with_timeout(240000))
             err = io.StringIO()
-            with redirect_stderr(err):
-                r = gen_cmd.run(gen_ctx(root))
-            self.assertEqual(r["exitCode"], 0)
-            self.assertIn("warning:", err.getvalue())
-            self.assertIn("只在 Node 执行器生效", err.getvalue())
+            with redirect_stderr(err), self.assertRaises(AatError) as caught:
+                gen_cmd.run(gen_ctx(root))
+            self.assertEqual(caught.exception.code, "content.assert-unsupported")
+            self.assertNotIn("warning:", err.getvalue())
