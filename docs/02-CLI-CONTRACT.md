@@ -4,6 +4,8 @@
 
 本文件的事实来源是 `aatpy/cli/`（`args.py` / `main.py` / `registry.py` / `commands/*.py`）；文档与代码不一致时**以代码为准，并回来改这里**。`tools/check_docs.py`（经 `tools/check_drift.py`）会核对命令清单、参数白名单、布尔集、断言/动作/事件词表、关键章节词与版本页脚。
 
+> **执行器支持矩阵（0.10.0 起）**：**Node 是唯一主栈**（默认 playwright-node 生成 + CLI 驱动）。**pytest 栈冻结**：`runner.kind=pytest` 或浏览器驱动为 pytest 的旧路径仍可使用，只修崩溃/安全，不新增字段/选项、不追 parity；Node-only 契约（`runner.options.{timeout,actionTimeout,navigationTimeout}`、`run --timeout`、`cases[].timeoutMs`）在 pytest 下按既有约定报错或（仅校验）不生效已改为 gen 直接报错。0.11 再评估是否移除。
+
 ## 调用方式
 
 ```bash

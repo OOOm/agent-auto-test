@@ -24,6 +24,8 @@ description: 给 Web 页面或业务流程写、跑、修端到端自动化测�
 
 # AI 辅助 Web 端到端测试（Python 版）
 
+> **执行器支持矩阵（0.10.0 起）**：**Node 栈（`runner.kind=playwright-node` + `browser.driver=cli`）是唯一主栈**，新动作/断言/字段/等待能力只在 Node 落地。**pytest 栈（`runner.kind=pytest` + `browser.driver=pytest`）冻结**：老项目仍可跑，只修崩溃/安全，不新增字段/选项、不追 parity；已有 Node-only 限制（`runner.options.*` / `run --timeout` / `cases[].timeoutMs`）在 pytest 下按既有约定报错/不生效。**新会话默认 Node，不要为 pytest 补新功能。**
+
 ## 硬规则（任何时候都不许违反）
 
 0. **不许修改工具自身**（`aatpy/` 下的任何文件、`aatpy.cmd`、`aatpy-mode.cmd`）。

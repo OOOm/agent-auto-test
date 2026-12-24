@@ -58,6 +58,8 @@
 - **系统 Chrome**（或 Edge：把 `.aat/config.json` 的 `browser.channel` 改成 `msedge`）
 - **Python ≥ 3.10**：核心零依赖（`requirements.txt` 为空说明，不需要 pip 装第三方包）
 
+**执行器支持矩阵（0.10.0 起）**：**Node 执行器（`runner.kind=playwright-node`，`browser.driver=cli`）是唯一主栈**——新能力只在这里；**pytest 栈（`runner.kind=pytest` + `browser.driver=pytest`）自 0.10.0 起冻结**：旧项目仍可跑，只修崩溃/安全问题，不新增字段、不追 parity（已有 Node-only 限制：`runner.options.{timeout,actionTimeout,navigationTimeout}`、`run --timeout`、`cases[].timeoutMs` 等）；0.11 再评估是否移除。
+
 可选 Python 执行器（`runner.kind=pytest` + `browser.driver=pytest`）：联网环境 `pip install -r requirements-pytest.txt`；离线包随带 **13 个 win_amd64 wheels**（`wheels/`）与可选 `install-python.cmd`（默认 Node 栈不变；推荐先 `install.cmd` 再 `install-python.cmd`，反向也支持；`install-python.cmd`/`wheels/` 永不进 skill 目录）。
 
 ## 30 秒上手
