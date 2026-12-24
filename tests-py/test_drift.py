@@ -582,9 +582,11 @@ class GeneratedStatusTest(unittest.TestCase):
         from unittest import mock
         n = self._test_count()
         before = (ROOT / "README.md").read_text(encoding="utf-8")
-        with mock.patch.object(aatpy, "__version__", "0.9.20"):
+        current = aatpy.__version__
+        fake = "9.9.9"
+        with mock.patch.object(aatpy, "__version__", fake):
             data = gen_status.collect(ROOT, tests=n)
-            self.assertEqual(data["version"], "0.9.20")
+            self.assertEqual(data["version"], fake)
             bumped = gen_status.apply_to_text(before, data)
             self.assertNotEqual(bumped, before)
             strip_block = lambda text: gen_status._BLOCK_RE.sub("", text)
@@ -593,7 +595,7 @@ class GeneratedStatusTest(unittest.TestCase):
         old = gen_status.collect(ROOT, tests=n)
         errs = gen_status.block_errors(bumped, old)
         self.assertTrue(errs)
-        self.assertIn("actual=v0.9.20 expected=v0.9.19", messages(errs))
+        self.assertIn(f"actual=v{fake} expected=v{current}", messages(errs))
 
     def test_check_docs_ignores_historical_test_counts(self):
         p = self.dst / "docs" / "06-ROADMAP.md"
