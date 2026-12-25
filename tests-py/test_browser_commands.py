@@ -1133,6 +1133,111 @@ class LoginAutoDetectTest(FakeCliBase):
         self.assertEqual(json.loads(out)["error"]["code"], "usage.missing-arg")
         self.assertIn("--user-selector", err)
 
+    def test_rejected_logo_reports_captcha_selector_guidance(self):
+        """#215 P1：验证码图被置信门槛拒绝 → 不把 logo 当 captcha.png；报 usage.missing-arg
+        并明确告知 --captcha-selector / do shot loginpage（退出码合同不变，仍是 2）。"""
+        probe = json.loads(json.dumps(LOGIN_FORM))
+        probe["images"] = [{
+            "tag": "img", "alt": "logo", "src": "/logo.png", "sel": "#logo",
+            "visible": True, "rect": {"x": 1000, "y": 402, "w": 16, "h": 16}}]
+        self.patch_state(login_form=probe)
+        rc, out, err = self.invoke(
+            "login", "--url", LOGIN_URL, "--session", "login",
+            "--user", "010400", "--password-env", "AAT_FAKE_PW",
+            "--save", "auth-state.json", "--json", env={"AAT_FAKE_PW": SECRET})
+        self.assertEqual(rc, 2, err)
+        self.assertEqual(json.loads(out)["error"]["code"], "usage.missing-arg")
+        self.assertIn("--captcha-selector", err)
+        self.assertIn("do shot loginpage", err)
+
+
+class CaptchaGeometryConfidenceTest(unittest.TestCase):
+    """#215 P1：无关键词 hint 时验证码图必须过几何置信门槛；hint 仍优先；旧缺 rect 兜底。"""
+
+    @staticmethod
+    def _captcha_input(rect=None):
+        return {"tag": "input", "type": "text", "placeholder": "请输入验证码",
+                "sel": "#code", "visible": True,
+                "rect": rect or {"x": 900, "y": 390, "w": 180, "h": 40}}
+
+    @staticmethod
+    def _image(sel, rect, **over):
+        doc = {"tag": "img", "alt": "", "src": "/img.png", "sel": sel, "visible": True}
+        if rect is not None:
+            doc["rect"] = rect
+        doc.update(over)
+        return doc
+
+    def test_small_logo_adjacent_to_captcha_input_is_rejected(self):
+        from aatpy.cli.commands.login import classify_login_form
+        probe = {"inputs": [self._captcha_input()],
+                 "images": [self._image("#logo", {"x": 1000, "y": 402, "w": 16, "h": 16},
+                                        alt="logo", src="/logo.png")]}
+        sel = classify_login_form(probe)
+        self.assertIsNone(sel["captcha"])
+        self.assertEqual(sel["captchaInput"], "#code", "captchaInput 识别逻辑不变")
+
+    def test_top_navigation_image_is_rejected_even_when_close_and_well_sized(self):
+        from aatpy.cli.commands.login import classify_login_form
+        probe = {"inputs": [self._captcha_input({"x": 900, "y": 100, "w": 180, "h": 40})],
+                 "images": [self._image("#nav-logo", {"x": 900, "y": 10, "w": 100, "h": 40},
+                                        alt="logo")]}
+        self.assertIsNone(classify_login_form(probe)["captcha"])
+
+    def test_wide_banner_is_rejected(self):
+        from aatpy.cli.commands.login import classify_login_form
+        probe = {"inputs": [self._captcha_input()],
+                 "images": [self._image("#banner", {"x": 700, "y": 396, "w": 600, "h": 28})]}
+        self.assertIsNone(classify_login_form(probe)["captcha"])
+
+    def test_real_captcha_without_hint_is_selected(self):
+        from aatpy.cli.commands.login import classify_login_form
+        probe = {"inputs": [self._captcha_input()],
+                 "images": [self._image("div:nth-of-type(2) > img",
+                                        {"x": 1030, "y": 392, "w": 100, "h": 40})]}
+        sel = classify_login_form(probe)
+        self.assertEqual(sel["captcha"], "div:nth-of-type(2) > img")
+        self.assertEqual(sel["captchaInput"], "#code")
+
+    def test_closest_qualified_candidate_wins_and_tiny_logo_ignored(self):
+        from aatpy.cli.commands.login import classify_login_form
+        probe = {"inputs": [self._captcha_input()], "images": [
+            self._image("#logo", {"x": 1000, "y": 402, "w": 16, "h": 16}, alt="logo"),
+            self._image("#far", {"x": 1120, "y": 392, "w": 100, "h": 40}),
+            self._image("#near", {"x": 1030, "y": 392, "w": 100, "h": 40}),
+        ]}
+        self.assertEqual(classify_login_form(probe)["captcha"], "#near")
+
+    def test_hint_still_beats_geometry(self):
+        from aatpy.cli.commands.login import classify_login_form
+        probe = {"inputs": [self._captcha_input()], "images": [
+            self._image("#hint", {"x": 10, "y": 10, "w": 16, "h": 16}, alt="验证码"),
+            self._image("#near", {"x": 1030, "y": 392, "w": 100, "h": 40}),
+        ]}
+        self.assertEqual(classify_login_form(probe)["captcha"], "#hint")
+
+    def test_missing_rect_keeps_legacy_nearest_fallback(self):
+        """旧探测数据没有 rect：不做几何门槛，保留旧的最近邻（600）兜底行为。"""
+        from aatpy.cli.commands.login import classify_login_form
+        probe = {"inputs": [self._captcha_input({"x": 10, "y": 10, "w": 100, "h": 40})],
+                 "images": [self._image("#legacy", None)]}
+        self.assertEqual(classify_login_form(probe)["captcha"], "#legacy")
+
+    def test_captcha_input_fallback_still_picks_nearest_non_password_input(self):
+        from aatpy.cli.commands.login import classify_login_form
+        probe = {"inputs": [
+            {"tag": "input", "type": "text", "placeholder": "请输入用户名",
+             "sel": "#user", "visible": True, "rect": {"x": 900, "y": 250, "w": 180, "h": 40}},
+            {"tag": "input", "type": "password", "placeholder": "请输入密码",
+             "sel": "#pwd", "visible": True, "rect": {"x": 900, "y": 320, "w": 180, "h": 40}},
+            {"tag": "input", "type": "text", "placeholder": "输入字符",
+             "sel": "#sign", "visible": True, "rect": {"x": 1030, "y": 392, "w": 100, "h": 40}},
+        ], "images": [self._image("#hint", {"x": 1150, "y": 392, "w": 100, "h": 40},
+                                  alt="验证码")]}
+        sel = classify_login_form(probe)
+        self.assertEqual(sel["captcha"], "#hint")
+        self.assertEqual(sel["captchaInput"], "#sign")
+
 
 class LoginCommandTest(FakeCliBase):
     def setUp(self):

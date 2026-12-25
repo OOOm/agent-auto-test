@@ -116,6 +116,7 @@ CLI 驱动默认**保持会话打开**（成功与失败都不 close）：已开
 - `api`/`poll` **显式拒绝**（`assert.unsupported`）：词表外，lint 放行只会让 gen 生成必红的占位代码
 - Python 渲染器只渲染 `python` custom、Node 渲染器只渲染 `js` custom；不匹配时 `gen` 报 `content.assert-unsupported` 并给可执行 fix
 - 覆盖类别（`render|search|paging|boundary|validation|permission|flow`）每类要么有用例，要么写进 `notCovered`
+  - **探查型 / 单条 plan 也一样**（0.10.1 / #215 P1）：门禁不放松；单条 `render` 用例时也要把剩下 6 类（`search` `paging` `boundary` `validation` `permission` `flow`）逐条写进 `notCovered`（`what` 用类别词或中文同义词，`reason` 写「探查」）；最小示例见 [`docs/03-DATA-MODEL.md`](03-DATA-MODEL.md)
 - `P0` 数量 ≤ `guards.maxP0`（默认 8；批量冒烟全 P0 时在 `.aat/config.json` 把它调到 ≥ 条数，`smoke.too-many` 的 fix 会提示）
 - 带 `draft: true` 的用例一律拦（草稿不能冻结）
 - **`anchor.stale`（v0.9.15 / #168，plan 级、`caseId=null`）**：lock 之后 facts 被重采且被引用锚点的 `{id: locator}` 摘要变了 → plan lint 报 `anchor.stale`（消息带锁定/当前摘要短前缀与数量，不回显 locator）；`anchor.unknown` 优先、`lock.hash != plan_hash(plan)` 不判、旧/畸形 lock 跳过、旧 facts 照常现算、未引用锚点变化不报

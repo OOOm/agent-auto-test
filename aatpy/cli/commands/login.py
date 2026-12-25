@@ -100,6 +100,15 @@ _USER_HINT = re.compile(r"用户名|帐号|账号|工号|用户|手机号|手机
 _IMAGE_HINT = re.compile(r"captcha|验证码|vcode|verify|checkcode|kaptcha|authcode", re.I)
 _SUBMIT_HINT = re.compile(r"登\s*录|立即登录|login|sign\s*in|提交|确定|下一步", re.I)
 _FORM_KEYS = ("placeholder", "name", "id", "ariaLabel", "autocomplete", "text", "alt", "src", "cls")
+# #215 P1：没有关键词提示时，验证码图靠几何置信门槛兜底选。
+# 华泰登录页曾把 16×16 的 logo / 顶部导航图当 captcha.png；没有把握宁可不选，
+# 让 login 报 usage.missing-arg 并提示用 --captcha-selector 显式指定。
+_CAPTCHA_MAX_DISTANCE = 300.0
+_CAPTCHA_MIN_W = 40.0
+_CAPTCHA_MIN_H = 20.0
+_CAPTCHA_MIN_AREA = 800.0
+_CAPTCHA_TOP_MARGIN = 80.0
+_CAPTCHA_MAX_ASPECT = 6.0
 
 
 def _visible(el: dict) -> bool:
@@ -137,6 +146,74 @@ def _nearest(target: dict, candidates: list[dict], limit: float = 600.0):
     if best is not None and best_d is not None and best_d <= limit:
         return best
     return None
+
+
+def _valid_rect(el: dict):
+    """返回 (x,y,w,h)；缺 rect 或值坏了返回 None（旧数据兼容：不做几何门槛）。"""
+    rect = el.get("rect")
+    if not isinstance(rect, dict) or any(k not in rect for k in ("x", "y", "w", "h")):
+        return None
+    try:
+        x, y, w, h = (float(rect.get(k)) for k in ("x", "y", "w", "h"))
+    except (TypeError, ValueError):
+        return None
+    if w <= 0 or h <= 0:
+        return None
+    return x, y, w, h
+
+
+def _captcha_image_geometry(el: dict):
+    """几何置信判断：True=合格，False=明显不像验证码，None=没有 rect（旧行为兜底）。"""
+    rect = _valid_rect(el)
+    if rect is None:
+        return None
+    _x, y, w, h = rect
+    if w < _CAPTCHA_MIN_W or h < _CAPTCHA_MIN_H or w * h < _CAPTCHA_MIN_AREA:
+        return False
+    if y < _CAPTCHA_TOP_MARGIN:
+        return False
+    if max(w / h, h / w) > _CAPTCHA_MAX_ASPECT:
+        return False
+    return True
+
+
+def _captcha_image_candidate(captcha_el: dict | None, images: list[dict]):
+    """选验证码图：关键词命中优先；否则只接受几何置信合格的最近图。
+
+    - 有 `_IMAGE_HINT` 命中的图仍照旧直接采用（多个 hint 时取离输入框最近的）；
+    - 无 hint 时必须同时满足：离验证码输入框 Manhattan ≤300、rect ≥40×20 且面积
+      ≥800、不在顶部 y<80、长宽比 ≤6。多个合格候选按 (距离, 面积) 取最优；
+    - 旧数据缺 rect 时保留旧的最近邻 600 兜底，不因新门槛把旧夹具一刀切死；
+    - 没有把握返回 None（调用方会提示 --captcha-selector），不拿 logo 凑数。
+    """
+    hinted = [e for e in images if _IMAGE_HINT.search(_el_hint(e))]
+    if hinted:
+        if captcha_el is not None:
+            near = _nearest(captcha_el, hinted)
+            if near is not None:
+                return near
+        return hinted[0]
+    if captcha_el is None:
+        return None
+    confident, legacy = [], []
+    for el in images:
+        verdict = _captcha_image_geometry(el)
+        if verdict is True:
+            confident.append(el)
+        elif verdict is None:
+            legacy.append(el)
+    if confident:
+        best, best_key = None, None
+        for el in confident:
+            d = _dist(captcha_el, el)
+            if d is None or d > _CAPTCHA_MAX_DISTANCE:
+                continue
+            _x, _y, w, h = _valid_rect(el)
+            key = (d, -(w * h))
+            if best_key is None or key < best_key:
+                best, best_key = el, key
+        return best
+    return _nearest(captcha_el, legacy, limit=600.0)
 
 
 def classify_login_form(probe: dict) -> dict:
@@ -177,10 +254,8 @@ def classify_login_form(probe: dict) -> dict:
                 out["user"] = e.get("sel") or None
                 break
 
-    # 验证码图片：先按 src/alt/id/class 的验证码关键词找；找不到就选离验证码输入框最近的图
-    cap_img = next((e for e in images if _IMAGE_HINT.search(_el_hint(e))), None)
-    if cap_img is None and captcha_el is not None:
-        cap_img = _nearest(captcha_el, images)
+    # 验证码图片：先按 src/alt/id/class 的验证码关键词找；否则只选几何置信合格的最近图
+    cap_img = _captcha_image_candidate(captcha_el, images)
     if cap_img is not None:
         out["captcha"] = cap_img.get("sel") or None
         if captcha_el is None:
@@ -607,8 +682,12 @@ def run(ctx):
             if missing:
                 want = " ".join(f"--{name} <css>" for name in missing)
                 raise usage("验证码流程需要 --captcha-selector / --captcha-input / --submit 齐全，"
-                            f"自动识别后仍缺：{want}", code="usage.missing-arg",
-                            fix=f"补上 {want}；先跑一次带全参数的 login 让 question.json 记住它们，"
+                            f"自动识别后仍缺：{want}（自动识别对验证码图没把握时不会采用，"
+                            "避免把 logo 当验证码）", code="usage.missing-arg",
+                            fix=f"补上 {want}；若验证码不是 <img> 或自动识别判定不确定"
+                                "（可能是 logo/顶部导航/过小/过宽），用 --captcha-selector 指定真实验证码图。"
+                                f"可先 aatpy do shot loginpage --session {session_name} 读整页图；"
+                                "先跑一次带全参数的 login 让 question.json 记住它们，"
                                 "续跑时只需 --captcha <答案>")
         return sel, want_captcha
 
@@ -686,6 +765,10 @@ def run(ctx):
             ask = "读出图片里的验证码，用 --captcha <答案> 续跑（同一个 --session）"
             if password_source in ("env", "stdin"):
                 ask += "；如页面清空了账号/密码，续跑时再加 --user/--password-env 或 --password-stdin"
+            if not captcha_sel_flag:
+                ask += ("；若 captcha.png 不是验证码（例如是 logo），先 aatpy do shot loginpage "
+                        f"--session {session_name} 读整页图，再用 --captcha-selector <css> "
+                        "指定真实验证码图后重跑")
             question_doc = {
                 "kind": "captcha",
                 "image": captcha_rel,

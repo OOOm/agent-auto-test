@@ -35,14 +35,16 @@ description: 给 Web 页面或业务流程写、跑、修端到端自动化测�
    （名字必须是 `<时间戳>-<任务名>`，放在 `sessions/` 下；已经建了用 `aatpy session adopt`；新工程默认已是安全档：`runner.options.tracing="off"` + `workers=1`，避开 safe-delete 假红；`--profile batch-smoke` 兼容保留，与默认等价）。
 2. **不许写一次性脚本**（`*.js` / `*.py` / `*.mjs`）去替代命令，也**不许手工调 `@playwright/cli` 完成受支持流程**：
    浏览器会话用 `aatpy do` / `aatpy login` / `aatpy recon`；要批量页面用 `aatpy smoke --pages`；要回归用 `plan → gen → run`。
+   生成/改写 `plan.json` 同样**不许用脚本/heredoc**（`python .tmp/...`、`jq`、`sed` 都不行）——「只是编辑数据文件」不是借口，用 Write/Edit 直接改。
 3. `plan` 是唯一必须人确认的关；不许自己改 `plan.json` 里的期望值。
 4. 失败必须给证据（截图 / 事件流 / trace），`report --check` 会拒没有证据的失败。
-5. exit 3（环境）与 exit 4（需人工）**停下来问人**，不许自己想办法绕过。（PowerShell 下进程退出码可能被外壳吞成 0：以 stderr 的 `code:` 或 `--json` 的 `error.code` / `exitCode` 为准）
+5. exit 3（环境）与 exit 4（需人工）**停下来问人**，不许自己想办法绕过。（PowerShell 下进程退出码可能被外壳吞成 0：以 stderr 的 `code:` 或 `--json` 的 `error.code` / `exitCode` 为准）**边界**：exit 4 目前只由 `login` 的人工节点产生（`human.captcha-required` 读图后续跑、`human.login-timeout` 等人登录超时）；`recon` 被 alert 挡住重试仍失败是 `env.cli-failed`（exit 3）不是 4；auth-state 疑似登录页也是 `env.cli-failed`（3）。验证码必须读图/问人，不能猜。
 6. 不许手改 `tests/` 下的生成物（`verify` 会抓到）。
 7. 站点连不上（`env.site-unreachable`）先确认地址/VPN/服务，别改测试去"适配"打不开的页面。
 8. 拿不准的锚点要**带截图问人**，不许自己猜。
 
 > 想确认现在走到哪一步、下一条该跑什么：`aatpy status`。
+> **别用管道吞退出码**：`aatpy ... | tail` / `| head` 会吞掉真实退出码，后面的链式命令可能继续跑。要解析就 `--json` 先落文件（重定向）再读 `exitCode` / `error.code`；bash 可 `set -o pipefail`，PowerShell 逐条看 `$LASTEXITCODE`。
 
 ## 职责边界
 
@@ -79,6 +81,8 @@ PYTHONPATH=<本 skill 目录> <本 skill 目录>/.venv/bin/python -m aatpy <comm
 # 没有 .venv 时，用你自己的 Python（核心零依赖，直接能跑）
 PYTHONPATH=<本 skill 目录> python3 -m aatpy <command>
 ```
+
+在**非会话目录**里直接 `python -m aatpy doctor` 报 `No module named aatpy`，不是工具坏了：要先设 `PYTHONPATH=<本 skill 目录>`；随包 Node 依赖还需要 `AATPY_NODE=<本 skill 目录>/node/node_modules`（只设 PYTHONPATH 不够）。在会话目录里用启动器 `<本 skill 目录>/aatpy.cmd` 最稳。
 
 **命令全集（22 个，与 `aatpy version` 一致；`aatpy <命令> --help` 只看用法、不执行）：**
 
@@ -126,12 +130,14 @@ PYTHONPATH=<本 skill 目录> python3 -m aatpy <command>
 4. 密码来源三选一：`--password-env <VAR>`（推荐）、`--password-stdin`（推荐，管道一行）、`--password <值>`（保留但**弃用**并告警；明文会进 shell 历史与子进程参数）
 5. 密码与验证码答案**不落盘、不进日志**；`--json` 也不回显。`--password-env` 未设置 → `usage.password-env-missing`；空 stdin → `usage.password-stdin-empty`
 6. 验证码流程（有 `--captcha*` 相关 flag，或页面上识别到验证码）需要 `--captcha-selector` + `--captcha-input` + `--submit` 齐全——flag / `question.json` / 自动识别三者凑齐即可，凑不齐 → `usage.missing-arg`
+7. **`captcha.png` 是 logo / 没 captcha / 自动识别没把握**：别猜，也别手写脚本。先 `aatpy do shot loginpage --session login` 读整页截图找真实验证码，再 `aatpy login --session login --captcha-selector '<真实验证码图的 CSS>' --captcha <答案> --save auth-state.json`。没有验证码关键词 hint 的图要过置信门槛（离输入框 ≤300px、rect ≥40×20 且面积 ≥800、不在顶部 y<80、长宽比 ≤6）；不满足 → `captcha=None`，`usage.missing-arg`（exit 2，提示 `--captcha-selector`，不会拿 logo 当验证码）。`--captcha-selector` 显式指定永远优先；canvas/背景图不是 `<img>` 时也用它指定元素。
 
 ### 探索与快照（`do`）
 
 - 9 个动作：`goto` `attach` `click` `fill` `press` `shot` `snapshot` `dialog` `close`
 - `aatpy do goto <url>` / `do click <文字>` / `do fill <标签> <值>` / `do press [键]` / `do shot [名]` / `do snapshot`
 - 定位与回读（v0.9.18）：`do click --selector ".x"` / `do click "查询" --nth 2` / `do fill --selector "#acc" "905…"`；`--selector` 与文字/标签互斥，`--nth` 1-based；`do dialog dismiss --all`（无弹窗 no-op）；`do snapshot` 每节点增 `value/placeholder/id/name/href/role/disabled`；`do fill` 回读 `actual`/`valueMatched`（只 `--json` data，不落 audit/explore）
+- **placeholder 文案不能当点击文字**：`do click "请选择"` 匹配不到仅写在 placeholder 里的文案（placeholder 不是可访问名称）。先 `do snapshot` 看元素，再用 `do click --selector "<css>"`（`--selector` 与文字/标签互斥）；`do fill <placeholder> <值>` 是支持的
 - 证据落 `.aat/explore/<ts>/`（截图/快照 + `actions.jsonl`，含 `runId` / `browserSessionId` / `browserSession`；`fill` 的值记 `***`；`click.text`/`fill.label`/`press.key` 等字段里的 URL 凭据同样打码；`do shot` 名若写成 URL 只取路由末段）
 - 未开会话时 `click`/`fill`/`press`/`shot`/`snapshot` 会先隐式 `open about:blank` 再重试（隐式 open 也进审计）
 
@@ -148,6 +154,7 @@ PYTHONPATH=<本 skill 目录> python3 -m aatpy <command>
 - **边界（N7 已收窄 + N8 ①/③ accepted residual；Owner-Agent 已接受，不豁免 R10）**：N7-A 已洗新 run `results.json` 的 `shotIndex[].label`（多行 `完成：` 标签同样结构遮罩；URL 清洗遵循 old-main）、`report` 的 summary/HTML 标签、`test-report/evidence/shots/index.jsonl`（旧 run 再洗；**JSON 语法坏行、非对象行、`label` 非字符串/缺失行跳过（B2）**；合法行其余字段保留；当前 run 无源 index 时旧归档 index 不自动清理（O3），外发前自审）；N7-B 保留原文：源 `.aat/runs/<id>/shots/index.jsonl`、旧 `results.json`/旧 `.aat`、`raw/`、`test-results/`、`trace.zip`、PNG、Node 原始 events、页面正文/path/`--name`/`--save`/plan·smoke 输入/生成 `tests/` 标签；`report` 只再洗复制 events（old-main URL 规则）、summary/HTML、labels/evidence index；`.aat/` 与 `test-report/` 外发前自审。N8 ①/③ 残差（old-main）：相对 URL 自由文本、嵌套 `next=`/`redirect=`、嵌套 scheme-less/裸 userinfo、混合编码内层 path、顶层 percent-encoded userinfo、`goto alice:secret@host/...` username 部分；② `<3` 短值不全局替换（完整 URL 敏感参数仍结构遮罩）、④ 旧日志/旧 run 不迁移、⑤ `baseUrl` 运行期透传；不宣称“①/③ 已修/任意 URL 形态/应洗面 0”；详见 `docs/06` N8
 - `run` / `smoke` 执行期证据在 `.aat/runs/<runId>/`；`results.json` 的 `collectError.stderr`/`cases[].error` 写盘前清洗；准备步骤通过 `results.json.setup` 与报告「准备步骤」引用 setup runId
 - **超时与等待（v0.9.18 / #184）**：`steps[].waitUntil`（仅 goto：domcontentloaded/load/networkidle）与 `steps[].timeout`（毫秒；goto/fill/click/select/check/upload/hover/waitForResponse）两栈同语义；`runner.options.{timeout,actionTimeout,navigationTimeout}`（秒，Node-only；`runner.options.timeout` 写 `playwright.config.ts` 顶层）与 `run --timeout <秒>`（仅 Node，覆盖 test 级；CLI > config > 默认）不改 config/生成物。auth-state 的 JWT exp 过期或 24h 内临期会在 run/recon/do 启动前 stderr 打 `auth-state-expired` / `auth-state-expiring` warning（无 JWT/无 exp 静默）。新截图 index 增 `url/title/textLength/visibleElements/blank`，仅空页面 `blank:true` + `warnings:["shot-blank"]`（report md 标「疑似空白」，不阻断 `report --check`）。
+- **`runner.options.actionTimeout`（0.10.1 / #215 P1）**：单位是**秒**不是毫秒——`15` → `use.actionTimeout: 15000`（15s），禁用按钮约 15s 报 `element is not enabled`；写 `15000` 会被当 **15000 秒（约 4.2h）**，别写。**默认不改**：未配置仍不写 `use.actionTimeout`（Playwright 0 继承 test timeout；旧工程输出/行为不变，禁用按钮等到 Test timeout）。建议新工程配 `.aat/config.json`：`{"runner":{"options":{"actionTimeout":15}}}` → `aatpy gen`；无新 flag；`steps[].timeout` 仍是一个动作的毫秒级覆盖。
 
 ## 第一次：装与自检（你可以自己做）
 
@@ -195,7 +202,7 @@ PYTHONPATH=<本 skill 目录> python3 -m aatpy doctor   # 核心零依赖，默�
 
 - 1 / 3 / 4 / 5 拿不到就先问，**不许自己猜**，猜出来的期望值会把测试变成摆设
 - 2 / 6 拿不到按最保守处理：只读、只跑冒烟，并在报告里写明"因为没确认环境，本轮只做了只读验证"
-- 第 7 问的答案直接决定 `run` 带不带 `--headed`（Node 与 pytest 两执行器都生效：pytest 命令末尾追加 `--headed`；`--no-ask` 优先于 `runner.options.headed`）；用户没说就默认后台（headless），别自己开窗口；`smoke --headed` 同样透传
+- 第 7 问的答案写进 scope 决策的 `headed`（bool）；`run` 读 `.aat/decisions/` 最新 scope 的 `payload.headed`：优先级 `--headed` > scope `headed` > `--no-ask` > `runner.options.headed` > TTY 询问（非 TTY / `--json` 不问）。scope 是用户答案，压过 `--no-ask`/config；`--no-ask` 仍压过 config，只是不问。**agent 非交互固定 `aatpy run --no-ask`**（scope `headed:true` 仍会开窗）；用户没说就默认后台（headless），别自己开窗口；Node 与 pytest 两执行器都生效（pytest 命令末尾追加 `--headed`）；`smoke --headed` 同样透传
 - 问完用一条 scope 决策把它们记下来：把范围写成 JSON（照项目根 `scope.example.json`：url/env/account/scope/notInScope/acceptance/canWriteData/headed 平铺 + rationale ≥20 字），再执行 `aatpy decide --kind scope --file .aat/scope.json --json`；decide 只认 `--file`，没有 `--payload`
 - 中途换环境、换范围、换账号，**重新问一遍**并补一条 scope 决策
 
@@ -250,6 +257,7 @@ aatpy session adopt --name 查询冒烟    # 把当前目录改名并挪进 sess
    再 `recon --url <url>` 取锚点、删掉 `draft` 标记
    （草稿不补完 `plan lint` 会报 `case.draft`，冻结不了清单——故意的）
    - `assert` 可以是单对象或**非空数组**（按顺序渲染）；`contains` / `notContains` 无锚点断言正文；`custom` 需 `language`（`python` 默认 / `js` 仅 Node，同一 plan 不能混用）+ case 级 `needsHumanReview: true`
+   - **探查型 / 单条 plan 也要写齐 `notCovered`（0.10.1 / #215 P1）**：`coverage.category` 不放松；类别词表 7 类（`render` `search` `paging` `boundary` `validation` `permission` `flow`），单条 `render` 用例时也要把剩下 6 类逐条写进去（`what` 用类别词或中文同义词，`reason` 写「探查」/「本轮不做」），如 `"notCovered":[{"what":"search","reason":"探查"},{"what":"paging","reason":"探查"},{"what":"boundary","reason":"探查"},{"what":"validation","reason":"探查"},{"what":"permission","reason":"探查"},{"what":"flow","reason":"探查"}]`；没有 `render` 用例就连 `render` 一起写
 5. `plan lint` → `plan lock`（冻结前必须已记录开工 6 问的 scope 决策；lint 报 `anchor.stale` 时确认新 facts 还对得上 plan，再重新 `plan lock` 刷新锚点摘要即可，不会卡死）
 6. `pipeline` —— 一条命令跑完 `gen → verify → run → [triage] → report --html`（`--smoke` 只跑 P0）
    - 跑之前会探活 `baseUrl`：站点连不上直接 exit 3，**不会白跑一轮**
@@ -273,6 +281,7 @@ aatpy session adopt --name 查询冒烟    # 把当前目录改名并挪进 sess
 - `minRows`：`{"type":"minRows","expected":1}` = 表格至少 1 行**数据**（v0.9.16 起只数数据行：`table tbody tr` 排除 `.ant-table-placeholder` / `.ant-table-measure-row` / `.el-table__empty-row` / `.v-data-table__empty-wrapper` 与单格 `td[colspan]` 行；`rowCount` 不变；单格 colspan 合法数据行 / 未知组件多格空态用 `custom`）；第 N 个过滤后数据行可见、自动等待——别再写 custom 轮询；**等待型断言（minRows / 轮询 custom）放 assert 数组最前**，`notContains「暂无数据」` 放后面（数组按顺序执行，v0.9.11）
 - `contains` / `notContains`：`expected` 必须是非空字符串（页面正文文本）
 - `custom`：`snippet` 非空；`language: "python"`（默认，Python 执行器）或 `"js"`（Node 执行器）；同一个 plan 里只能用一种语言（混用报 `assert.custom-language`）；case 必须标 `needsHumanReview: true`；`custom` 不再强制 `anchorId`
+- **别过度依赖 `custom`（0.10.1 / #215 P1）**：优先用 `recon` 锚点 + 内置断言（`visible`/`text`/`url`/`contains`/`minRows`/`inputValueContains` 等）；`custom` 只用于接口对比、复杂流程等内置能力覆盖不了的校验。**不许为过测试弱化断言**。
 - **custom（Node 栈）可用能力（v0.9.19 docs）**：`language:"js"` 片段在 test 函数体内执行，可用 `require('fs')` 等 Node 内置模块（不是任意 npm 包，不加依赖）、`page.request.get(...)` 做接口层断言、`test.setTimeout(ms)` 调该用例超时（优先用 `cases[].timeoutMs`）、`page.locator(...).click({ force: true })`（`force:true` 跳过可操作性等待；可能点到被遮挡元素，慎用）、generated spec 已 `import { test, expect, shot }`，可 `await shot(page, 'CASE-01', 102, '说明')` 中间截图（99/100/101 是自动截图保留号，102+ 可用）。限制：仅 Node 栈（`language:"js"`）；Python 栈 `language:"python"` 不能照搬 Node API；不保证任意 page API/自定义 fixture；片段错误会让用例失败；不绕过 verify 禁词。
 - 旧 plan（单对象、`custom` 不写 `language`）继续有效且 `plan_hash` 不变
 
@@ -306,6 +315,7 @@ aatpy session adopt --name 查询冒烟    # 把当前目录改名并挪进 sess
 | 探不到登录后页面 | CLI 驱动：`aatpy recon --url <url> --session <名>`（复用已登录会话）或 `--auth-state auth-state.json`；pytest 驱动：`aatpy recon --url <url> --auth-state auth-state.json`（或 config `browser.authState`；`--session` 仅 CLI；坏/缺文件分别报 `env.auth-state-bad` / `env.auth-state-missing`） |
 | 报 `strict mode violation: locator resolved to N elements` | recon 对 `role + name` 的锚点**默认 `exact: true`**（v0.9.10；隐藏菜单项「诉讼查询」这类不在锚点里的同名也挡得住）——重新 recon 生成事实卡即可；**name 完全相同的重复元素** dedupe 后仍会命中多个（exact 救不了）→ 换更具体的锚点，或用 `exact: true` 的 custom 步骤（写进 plan，别手改生成物） |
 | 8 条全红、error 是 `Tearing down "context" exceeded…` / `[safe-delete] …` | 先看断言前截图（断言其实过了）：本机 safe-delete 钩子在 context 关闭时清 trace 临时文件被拦。新工程默认已是安全档（`tracing="off"` + `workers=1`）；老工程按 `run` 的 `提示：` 做：把 `.aat/config.json` 的 `runner.options` 设为 `"tracing": "off"` + `"workers": 1` → `aatpy gen` → `aatpy run`（也可本轮直接 `aatpy run --trace off --workers 1` 重跑，不改 config）；**别手改 `playwright.config.ts`**（下次 gen 覆盖）；`doctor` 不探测 safe-delete |
+| Windows 新会话 run 崩 WinError 448 / node_modules 异常 | 0.10.1 已修：Windows 不再建 junction，改 copytree（坏 junction 会清掉重做；probe `is_file` 的 OSError 也兜底）。先 `aatpy version` 确认 ≥0.10.1；旧版别手改工具（硬规则 0），升级/重装；新建会话最稳：`session new` → `login` → `recon` → `gen` → `run` |
 | 只想点一下看看 | `aatpy do click "查询" --session <名>` / `do snapshot` / `do shot`，证据落 `.aat/explore/`（v0.9.10：click 精确+可见优先、找不到给候选；fill 多命中给候选、readonly 有提示；`--timeout <秒>` 可缩等待） |
 | 就是要跑一批页面 | `aatpy smoke --pages pages.json`（`[{"title":"派工人员","url":"/#/personManage"}]`）；要批量取锚点用 `aatpy recon --from-pages pages.json --session login`（推荐带已登录会话；可加 `--only-text "查询,新增"`；auto dismiss 是兜底） |
 | 没有 plan 但要结果 | 用 `smoke`；它自己生成清单、冻结、跑、出报告 |

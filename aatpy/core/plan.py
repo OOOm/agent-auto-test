@@ -490,7 +490,8 @@ def lint(plan, facts=None, config=None, lock=None) -> list[dict]:
             continue
         push("coverage.category", None,
              f"覆盖类别 {cat} 既没有用例也没写进 notCovered",
-             f"补一条 category={cat} 的用例，或在 notCovered 里写「{names[1]}」这类说明；可选类别：{tokens}")
+             f"补一条 category={cat} 的用例，或在 notCovered 里写「{names[1]}」这类说明"
+             f"（探查型/单条 plan 也要把没测的类别写齐）；可选类别：{tokens}")
 
     p0 = sum(1 for c in cases if isinstance(c, dict) and c.get("priority") == "P0")
     if p0 > max_p0:

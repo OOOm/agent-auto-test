@@ -183,6 +183,8 @@ aatpy.cmd recon --url <url> --headed
 
 > `--headed` 在有桌面会话的机器上才有效；远程会话/无桌面环境会起不来。
 
+**headed 的优先顺序（0.10.1 / #215 P1）**：`--headed` > `.aat/decisions/` 最新 scope 决策的 `payload.headed`（bool）> `--no-ask` > `runner.options.headed` > TTY 询问（仅 stdin TTY 且非 `--json`）。scope 的 `headed` 就是开工第 7 问的答案（问一次记一整个任务），所以它压过 `--no-ask` 与 config；`--no-ask` 仍压过 `runner.options.headed`，只是不再打印询问。agent/CI 固定用 `aatpy run --no-ask`：scope 写了 `headed:true` 仍会开窗，`headed:false` / 没写则无头。坏 JSON / 非 scope 决策 / `headed` 非 bool 都忽略并回退旧行为。
+
 ## 目录命名：一律会话目录
 
 每个任务一个目录，名字 `<YYYYMMDD-HHMMSS>-<任务名>`，放在 `sessions/` 下：
@@ -276,6 +278,7 @@ cd sessions\20261214-101530-订单冒烟
 - **截图空白提示**：新生成物/新结果的截图 index 行 additive `url/title/textLength/visibleElements/blank`（`EVIDENCE_VERSION` 1→2；`url` 已脱敏）；只有 `textLength==0 && visibleElements==0` 才 `blank:true` 并加 `warnings:["shot-blank"]`；`report` 的 Markdown 证据行尾加 `· 疑似空白（可能未渲染/登录态过期）`，**不阻断 `report --check`**。判定保守：骨架屏/图片页/只有背景色不会标；evaluate 失败不标；旧 index/旧 results 无新键照常读、不迁移。看到「疑似空白」先看登录态/是否真的白屏，不要只看文件大小。
 - **do 定位 / 弹窗 / 回读**：`do click --selector ".x"`、`do click "查询" --nth 2`、`do fill --selector "#acc" "905…"`（`--selector` 与文字/标签互斥；`--nth` 1-based；仅 click/fill，其它动作 `usage.bad-value`；无 selector/nth 时旧路径不变）。`do dialog dismiss --all` 循环排空（单次上限 20，`truncated:true` 提示再执行一次）；没有弹窗是 `ok:true, handled:0` 的 no-op（exit 0），不是失败。`do snapshot` 每节点增 `value/placeholder/id/name/href/role/disabled`（href 写盘前脱敏）；`do fill` 的 `--json` data 增 `actual`/`valueMatched`（不一致 `warnings:["fill-mismatch"]` + stderr warning），**actual 只进 stdout，不进 audit/explore**（仍 `value:"***"`）；默认文本不显示 actual。
 - **边界**：`--selector` 不做可见优先（需要可加 `:visible`）；`--nth` 对文字只走 exact 族（不回退 substring），越界报错会列精确匹配总数并建议 `--selector`/`do snapshot`；被遮挡快速诊断（elementFromPoint 预检）与 plan 变量/custom step/凭据 warning 是 follow-up（R3-c/d），本轮不做，默认 30s 动作等待不变（`--timeout` 可缩）。
+- **`runner.options.actionTimeout`（0.10.1 / #215 P1）**：单位是**秒**，不是毫秒——`"actionTimeout": 15` 生成 `use.actionTimeout: 15000`（15s），禁用按钮约 15s 报 `element is not enabled`；写 `15000` 会被当 **15000 秒（约 4.2 小时）**，不要写。**默认不改**：未配置仍不写 `use.actionTimeout`（Playwright 0 继承 test timeout；旧工程输出/行为不变，禁用按钮会等到 Test timeout）。建议新工程在 `.aat/config.json` 配 `{"runner":{"options":{"actionTimeout":15}}}` 后重跑 `aatpy gen`；无新 flag。`steps[].timeout` 仍是一个动作的毫秒级覆盖。
 
 ## 同名锚点、输入框值、用例超时、默认安全（v0.9.19 / #189）
 
@@ -311,6 +314,15 @@ aatpy.cmd login --url <登录页> --session login \
    `aatpy.cmd login --session login --captcha 1870 --save auth-state.json`
 3. 续跑默认参数从 `question.json` 取；若页面清空了账号/密码，再加 `--user <账号> --password-env <VAR>`（或 `--password-stdin`）补填
 4. 成功后写 `.aat/login/state.json` 并删除 `question.json`；**日志、状态、`question.json` 里都没有密码与验证码答案**；同时把 `browser.authState`（这次 `--save` 的路径）和空/默认时的 `baseUrl` 写回 `.aat/config.json` —— 之后 `gen` 会生成 `support/auth.ts`、`run`/`recon` 直接带登录态，不用手改配置
+
+**`captcha.png` 是 logo / 页面没有验证码 / 自动识别没把握（0.10.1 / #215 P1）**：不要拿 logo 猜答案，也不要手写脚本。先 `aatpy.cmd do shot loginpage --session login` 读整页截图，找到真实验证码区域后再续跑：
+
+```bash
+aatpy.cmd do shot loginpage --session login
+aatpy.cmd login --session login --captcha-selector "<真实验证码图的 CSS>" --captcha <答案> --save auth-state.json
+```
+
+没有 `_IMAGE_HINT` 关键词时，`login` 只会采用有几何把握的图（离验证码输入框 ≤300px、rect ≥40×20 且面积 ≥800、不在顶部 y<80、长宽比 ≤6，多个候选按距离/面积取最优）；不满足就 `captcha=None`，以 `usage.missing-arg`（exit 2）明确提示 `--captcha-selector`。`--captcha-selector` 显式指定永远优先于自动识别；验证码不是 `<img>`（canvas/背景图等）时也用它指定元素。
 
 **密码来源**（三选一，校验在打开浏览器之前完成）：
 
