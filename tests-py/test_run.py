@@ -6,8 +6,10 @@ import unittest
 from pathlib import Path
 from unittest.mock import patch
 
+from aatpy.cli.commands import gen as gen_cmd
 from aatpy.cli.commands import run as run_cmd
 from aatpy.core.errors import AatError
+from aatpy.core.plan import plan_hash
 
 
 class _Proc:
@@ -840,3 +842,190 @@ class SafeDeleteHintTest(unittest.TestCase):
                              "下一步：aatpy triage（或先看 results.json 的 error）")
             self.assertEqual((old_dir / "results.json").read_text(encoding="utf-8"), old_text,
                              "旧 results 不迁移")
+
+
+FRESH_PLAN = {
+    "schemaVersion": 1, "feature": "新鲜度",
+    "notCovered": [{"what": "x", "reason": "y"}],
+    "cases": [{
+        "id": "CASE-01", "title": "首页可用", "priority": "P0", "category": "render",
+        "steps": [{"action": "goto", "value": "/"}],
+        "assert": {"type": "url", "pattern": "**/"},
+    }],
+}
+
+
+class RunFreshnessTest(unittest.TestCase):
+    """#215 2b：run 开跑前校验 lock 与 .aat/gen.json；失败不建 run 目录、不启动执行器。"""
+
+    def _write_project(self, root, runner="pytest"):
+        root = Path(root)
+        (root / "tests").mkdir(exist_ok=True)
+        aat = root / ".aat"
+        aat.mkdir(parents=True, exist_ok=True)
+        (aat / "config.json").write_text(json.dumps({
+            "runner": {"kind": runner},
+            "browser": {"driver": "pytest" if runner == "pytest" else "cli"},
+        }), encoding="utf-8")
+        (root / "plan.json").write_text(json.dumps(FRESH_PLAN, ensure_ascii=False), encoding="utf-8")
+        self._write_lock(root, FRESH_PLAN)
+        return root
+
+    def _write_lock(self, root, plan):
+        (Path(root) / ".aat" / "plan.lock.json").write_text(
+            json.dumps({"schemaVersion": 1, "hash": plan_hash(plan)}, ensure_ascii=False),
+            encoding="utf-8")
+
+    def _gen(self, root):
+        return gen_cmd.run({"root": Path(root), "flags": {}, "sub": None})
+
+    def test_lock_hash_mismatch_blocks_pytest_node_and_smoke(self):
+        with tempfile.TemporaryDirectory() as d:
+            root = self._write_project(d)
+            self._gen(root)
+            old_spec = next((root / "tests").glob("test_*.py"))
+            self.assertTrue(old_spec.is_file())
+            changed = json.loads(json.dumps(FRESH_PLAN))
+            changed["cases"][0]["title"] = "plan 改了没重新 lock"
+            (root / "plan.json").write_text(json.dumps(changed, ensure_ascii=False), encoding="utf-8")
+            for flags in ({"smoke": True}, {"smoke": True, "driver": "node"}):
+                with patch.object(run_cmd.subprocess, "run", side_effect=AssertionError("不该执行")), \
+                        patch("aatpy.core.node_runner.run_node", side_effect=AssertionError("不该执行")):
+                    with self.assertRaises(AatError) as caught:
+                        run_cmd.run(_ctx(root, **flags))
+                self.assertEqual(caught.exception.code, "content.plan-changed")
+                self.assertEqual(caught.exception.exit_code, 1)
+                self.assertIn("重新 aatpy plan lock", caught.exception.fix)
+                self.assertIn("aatpy gen", caught.exception.fix)
+                self.assertTrue(old_spec.is_file())
+                self.assertFalse((root / ".aat" / "runs").exists(),
+                                 "lock 失配不得建 run 目录 / 写 results")
+
+    def test_manifest_hand_edit_or_missing_blocks_then_gen_restores_run(self):
+        with tempfile.TemporaryDirectory() as d:
+            root = self._write_project(d)
+            self._gen(root)
+            manifest = json.loads((root / ".aat" / "gen.json").read_text(encoding="utf-8"))
+            spec_rel = next(f["path"] for f in manifest["files"] if f["path"].startswith("tests/"))
+            spec = root / spec_rel
+            original = spec.read_text(encoding="utf-8")
+            spec.write_text(original + "\n# 手改\n", encoding="utf-8")
+            with patch.object(run_cmd.subprocess, "run", side_effect=AssertionError("不该执行")):
+                with self.assertRaises(AatError) as caught:
+                    run_cmd.run(_ctx(root, smoke=True))
+            self.assertEqual(caught.exception.code, "content.not-generated")
+            self.assertEqual(caught.exception.fix, "重跑 aatpy gen")
+            self.assertIn(spec_rel, caught.exception.message)
+            self.assertFalse((root / ".aat" / "runs").exists())
+
+            spec.unlink()
+            with patch.object(run_cmd.subprocess, "run", side_effect=AssertionError("不该执行")):
+                with self.assertRaises(AatError) as caught2:
+                    run_cmd.run(_ctx(root))
+            self.assertEqual(caught2.exception.code, "content.not-generated")
+            self.assertEqual(caught2.exception.fix, "重跑 aatpy gen")
+            self.assertIn("缺失", caught2.exception.message)
+            self.assertFalse((root / ".aat" / "runs").exists())
+
+            self._gen(root)
+            tests = [{"nodeid": "tests/test_新鲜度.py::test_case_01_首页可用",
+                      "outcome": "passed", "duration": 0.1}]
+            with patch.object(run_cmd.subprocess, "run", side_effect=_fake_pytest(tests, 0)):
+                r = run_cmd.run(_ctx(root))
+            self.assertEqual(r["exitCode"], 0)
+            self.assertEqual(_results(root)["summary"]["passed"], 1)
+
+    def test_plan_relocked_without_regen_is_not_generated(self):
+        with tempfile.TemporaryDirectory() as d:
+            root = self._write_project(d)
+            self._gen(root)
+            changed = json.loads(json.dumps(FRESH_PLAN))
+            changed["cases"][0]["title"] = "改了 plan 只重新 lock"
+            (root / "plan.json").write_text(json.dumps(changed, ensure_ascii=False), encoding="utf-8")
+            self._write_lock(root, changed)
+            with patch.object(run_cmd.subprocess, "run", side_effect=AssertionError("不该执行")):
+                with self.assertRaises(AatError) as caught:
+                    run_cmd.run(_ctx(root, smoke=True))
+            self.assertEqual(caught.exception.code, "content.not-generated")
+            self.assertEqual(caught.exception.fix, "重跑 aatpy gen")
+            self.assertIn("gen.planHash", caught.exception.message)
+            self.assertFalse((root / ".aat" / "runs").exists())
+
+    def test_old_manifest_without_plan_hash_still_runs(self):
+        with tempfile.TemporaryDirectory() as d:
+            root = self._write_project(d)
+            self._gen(root)
+            manifest_path = root / ".aat" / "gen.json"
+            manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
+            manifest.pop("planHash", None)
+            manifest_path.write_text(json.dumps(manifest, ensure_ascii=False), encoding="utf-8")
+            changed = json.loads(json.dumps(FRESH_PLAN))
+            changed["cases"][0]["title"] = "旧清单没有 planHash，不因 plan 变拒跑"
+            (root / "plan.json").write_text(json.dumps(changed, ensure_ascii=False), encoding="utf-8")
+            self._write_lock(root, changed)
+            tests = [{"nodeid": "tests/test_新鲜度.py::test_case_01_首页可用",
+                      "outcome": "passed", "duration": 0.1}]
+            with patch.object(run_cmd.subprocess, "run", side_effect=_fake_pytest(tests, 0)):
+                r = run_cmd.run(_ctx(root))
+            self.assertEqual(r["exitCode"], 0)
+
+    def test_missing_lock_keeps_legacy_behavior(self):
+        with tempfile.TemporaryDirectory() as d:
+            root = self._write_project(d)
+            self._gen(root)
+            (root / ".aat" / "plan.lock.json").unlink()
+            tests = [{"nodeid": "tests/test_新鲜度.py::test_case_01_首页可用",
+                      "outcome": "passed", "duration": 0.1}]
+            with patch.object(run_cmd.subprocess, "run", side_effect=_fake_pytest(tests, 0)):
+                r = run_cmd.run(_ctx(root))
+            self.assertEqual(r["exitCode"], 0, "lock 缺失保持旧行为（gen.json 仍校验）")
+
+    def test_no_lock_or_manifest_still_runs_legacy_fixture(self):
+        with tempfile.TemporaryDirectory() as d:
+            (Path(d) / "tests").mkdir()
+            tests = [{"nodeid": "tests/test_x.py::test_case_01_ok",
+                      "outcome": "passed", "duration": 0.1}]
+            with patch.object(run_cmd.subprocess, "run", side_effect=_fake_pytest(tests, 0)):
+                r = run_cmd.run(_ctx(d))
+            self.assertEqual(r["exitCode"], 0)
+
+    def test_stale_hand_edited_old_file_blocks_run(self):
+        with tempfile.TemporaryDirectory() as d:
+            root = self._write_project(d)
+            self._gen(root)
+            old_spec = next((root / "tests").glob("test_*.py"))
+            old_spec.write_text(old_spec.read_text(encoding="utf-8") + "\n# 手改旧 spec\n",
+                                encoding="utf-8")
+            plan_b = json.loads(json.dumps(FRESH_PLAN))
+            plan_b["feature"] = "另一版"
+            (root / "plan.json").write_text(json.dumps(plan_b, ensure_ascii=False), encoding="utf-8")
+            self._write_lock(root, plan_b)
+            self._gen(root)
+            self.assertTrue(old_spec.is_file())
+            with patch.object(run_cmd.subprocess, "run", side_effect=AssertionError("不该执行")):
+                with self.assertRaises(AatError) as caught:
+                    run_cmd.run(_ctx(root, smoke=True))
+            self.assertEqual(caught.exception.code, "content.not-generated")
+            self.assertIn("旧生成物", caught.exception.message)
+            self.assertIn("aatpy gen", caught.exception.fix)
+            self.assertFalse((root / ".aat" / "runs").exists())
+
+    def test_plan_json_unreadable_fails_closed_when_lock_or_manifest_exists(self):
+        with tempfile.TemporaryDirectory() as d:
+            root = self._write_project(d)
+            self._gen(root)
+            (root / "plan.json").write_text("{bad", encoding="utf-8")
+            with patch.object(run_cmd.subprocess, "run", side_effect=AssertionError("不该执行")):
+                with self.assertRaises(AatError) as caught:
+                    run_cmd.run(_ctx(root))
+            self.assertEqual(caught.exception.code, "content.plan-changed")
+            self.assertIn("plan.json", caught.exception.message)
+            self.assertFalse((root / ".aat" / "runs").exists())
+
+            (root / ".aat" / "plan.lock.json").unlink()
+            with patch.object(run_cmd.subprocess, "run", side_effect=AssertionError("不该执行")):
+                with self.assertRaises(AatError) as caught2:
+                    run_cmd.run(_ctx(root, smoke=True))
+            self.assertEqual(caught2.exception.code, "content.not-generated")
+            self.assertIn("planHash", caught2.exception.message)
+            self.assertFalse((root / ".aat" / "runs").exists())

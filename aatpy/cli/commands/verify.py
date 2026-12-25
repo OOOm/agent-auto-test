@@ -27,6 +27,7 @@ def run(ctx):
     try:
         manifest_doc = json.loads(manifest_path.read_text(encoding="utf-8"))
         manifest = {f["path"]: f["sha256"] for f in (manifest_doc.get("files") or [])}
+        stale = {f["path"]: f["sha256"] for f in (manifest_doc.get("stale") or [])}
     except (json.JSONDecodeError, OSError) as err:
         raise content(f"生成物清单读不出来：{manifest_path}（{err}）", code="content.not-generated",
                       fix="清单损坏：重新跑 aatpy gen 覆盖 .aat/gen.json")
@@ -69,6 +70,14 @@ def run(ctx):
                                               "改成显式等待/具体断言，确需保留就先删掉这条配置并写明理由"})
         if path.startswith("tests/") and not EXPECT_RE.search(body):
             violations.append({"rule": "spec.no-assert", "file": path, "message": "用例里没有 expect 断言", "fixHint": "没有断言的用例不算用例"})
+
+    # gen 切换 feature 后：旧清单里被手改过、gen 没删的 tests/support 旧文件。
+    # 它们已不在 files 清单里，但仍留在磁盘上（还可能被测试收集器跑到）→ 必须让 verify 看见。
+    for path in sorted(stale):
+        if (root / path).exists():
+            violations.append({"rule": "gen.hand-edited", "file": path,
+                               "message": "旧生成物已不在本次清单里，但文件仍在（可能被手改过；gen 未删除）",
+                               "fixHint": "确认无用后手动删除，或把它改回旧生成内容后重跑 aat gen"})
 
     violations += _custom_snippet_violations(root)
     return {"data": {"violations": violations, "checked": len(manifest)}, "exitCode": EXIT["CONTENT"] if violations else EXIT["OK"]}

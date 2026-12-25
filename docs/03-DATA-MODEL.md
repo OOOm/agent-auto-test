@@ -398,14 +398,22 @@ table tbody tr:not(.ant-table-placeholder):not(.ant-table-measure-row):not(.el-t
 ```json
 {
   "schemaVersion": 1,
+  "planHash": "sha256:…",
   "files": [
     { "path": "tests/test_采购订单.py", "sha256": "sha256:…" },
     { "path": "support/evidence.py", "sha256": "sha256:…" }
+  ],
+  "stale": [
+    { "path": "tests/test_旧功能.py", "sha256": "sha256:…" }
   ]
 }
 ```
 
 `verify` 用它对账：文件不在 → `gen.missing`；sha256 不一致 → `gen.hand-edited`。
+
+**0.10.1 / #215 2a（清理旧生成物 + planHash）**：`planHash` additive（`plan_hash(plan)`；旧清单没有它时 run 不比、不拒跑）。`stale` additive 只在有「上版清单里已不在本次 `files`、仍留在磁盘且被手改过（sha 不符）的 `tests/`/`support/` 文件」时出现（`{path, sha256(上版记录)}`）；`gen` 不会删这些手改文件，`verify` 对仍在磁盘上的 `stale` 报 `gen.hand-edited`，后续 `gen` 继续携带它们直到用户删除文件或改回旧生成内容。上版清单里不在本次 `files` 且未被手改的 `tests/`/`support/` 文件会被 `gen` 删除并列入 `data.removed`（`--dry-run` 不删，`data.wouldRemove` 预测）；`tests/`/`support/` 之外的路径永不删。`run` 开跑前也校验 `files[].path` 存在与 sha256 一致、`stale` 旧文件不在磁盘、`planHash` 与当前 plan 一致，失配 → `content.not-generated`（gen.json 缺失不报，保持旧行为）。
+
+**run 前置新鲜度（0.10.1 / #215 2b）**：`.aat/plan.lock.json` 存在且 `lock.hash != plan_hash(plan)` → `content.plan-changed`（fix 重新 `aatpy plan lock` → `aatpy gen`）；`.aat/gen.json` 存在时按上一段校验，失配 → `content.not-generated`（fix `重跑 aatpy gen`）；两文件缺失时保持旧行为；存在 lock 或带 `planHash` 的 gen.json 但 `plan.json` 缺失/读不出来时也失败（分别 `content.plan-changed` / `content.not-generated`）。校验发生在写 `.aat/runs/<run-id>/` 与启动执行器之前，失败不写 results、不执行用例。
 
 **ARIA 生成物（v0.9.17 / #180 R1，仅 `browser.aria` 启用时）**：Node 栈多 `support/aria.ts`（`generated:true`；`ARIA_SCRIPT = <aria_init_script(config) 原文>` + auto fixture `ariaPatch` 调 `page.addInitScript({ content: ARIA_SCRIPT })`，spec 改从 `../support/aria` 导入且不直接 import `../support/auth`/`../support/evidence`；aria.ts 以 `./auth`（有 `browser.authState`）或 `./evidence` 为 base 继承 test，`support/auth.ts` 仍生成且内容不变）；pytest 栈多 `support/aria.py`（`generated:true`；同一 `ARIA_SCRIPT` + autouse fixture `aat_aria_patch(page)` 调 `page.add_init_script(script=ARIA_SCRIPT)`），测试模块多 `from support.aria import aat_aria_patch  # noqa: F401`（保留 `from support.evidence import shot`）。`support/pages/<slug>.py`、`support/evidence.py`、`playwright.config.ts` 不变；`.aat/gen.json` 自然包含新文件（沿用既有机制）；默认关时不生成这些文件、不改 import、旧输出逐字节不变。两栈内嵌同一字符串。
 

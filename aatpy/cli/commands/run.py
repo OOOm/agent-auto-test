@@ -14,6 +14,7 @@ from aatpy.core.config import load_config, shot_env
 from aatpy.core.errors import EXIT, content, env, usage
 from aatpy.core.assets import compute_provenance
 from aatpy.core.facts import load_facts
+from aatpy.core.gen import check_run_freshness
 from aatpy.core.plan import PlanError, load_plan
 from aatpy.core.redact import redact_label, scrub_text, url_secrets
 from aatpy.core.setup_refs import collect_setup
@@ -229,6 +230,10 @@ def run(ctx):
                     code="usage.bad-value",
                     fix="去掉 --timeout 改用 plan 的 steps[].timeout；或改用 Node 执行器"
                         "（runner.kind=playwright-node / --driver node）")
+
+    # 0.10.1 / #215：开跑前校验 lock 与生成物新鲜度（--smoke 同样拦；失败不建 run 目录、不启动执行器）。
+    # lock / gen.json 都不存在时 no-op，保持旧 fixture 直接 run 的兼容行为。
+    check_run_freshness(root, plan)
 
     # runId 与本次命令的审计 runId 对齐（docs/04：一次命令调用一个 runId）：
     # 否则 results.json 里的 runId 在 .aat/logs/ 下没有同名日志，`log show <runId>` 报
