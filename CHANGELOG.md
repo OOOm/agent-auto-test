@@ -5,6 +5,7 @@
 ## v0.10.1（2026-12-25，已发布）· #215 0.10.0 UAT 全量回归热修
 
 > 依据 2026-12-24 的 UAT 全量回归（Windows / CodeBuddy / 0.10.0 / Node v24.21.0）。终轮 11/11、report --check ok，但过程中暴露 P0 阻断与 P1 摩擦；本版全修。**未新增**命令/flag/断言/动作/事件/错误码；测试 1204→**1249**（31 文件）；docs 7 受控（+9 archive）。
+- **发布资产**：tag `v0.10.1` + GitHub Release + 离线包 `agent-auto-test-v0.10.1-python-3.12-win_amd64.zip`（**53,864,887 bytes / 51.4 MB / sha256 `3843b9a08fb342341db526b1f9b3e06bb3cfdeb6798d651bb105d2e416ee7d26`**；`check_dist` OK + `check_install` OK；Windows 真机 / Device Guard 未验证，T14）。
 - **P0 · Windows 全新会话（1a/1b）**：`_ensure_node_modules` 在 Windows 不再 mklink /J（WinError 448）→ 直接 `copytree`；probe/is_file 的 OSError 兜底、旧坏 junction 清理重做。`aatpy.cmd` / `AATPY_CMD` 模板中文 `rem` 全改英文 → 纯 ASCII（去掉 `'写' is not recognized` 噪音），保留 chcp/PYTHONUTF8/退出码结构。
 - **P0 · 旧 spec / 新鲜度（2a/2b）**：gen 清理旧 manifest 里不在新清单的 `tests/`、`support/` 生成物（sha 匹配才删，手改保留→stale + verify `gen.hand-edited`；`data.removed`）。run 前置校验 lock hash（`content.plan-changed`）与 gen 文件 sha/`planHash`/stale（`content.not-generated`），失败不建 run 目录/不执行旧 spec；旧无 lock/gen 的 fixture 不误报；`gen.json` additive `planHash`/`stale`。
 - **P0 · recon（3a/3b）**：`_retry_after_dialog` 最多 3 次（每次 dismiss + 0.3s），只对 dialog_blocked 重试。`apply_storage_state` 在 goto 后显式 `page.reload()` 确保 addInitScript 执行；新增 `looks_like_login_page`：带 auth-state 疑似登录页 → 不写 facts、按 `env.cli-failed` 失败（无 auth 只 warnings）；批量为该页 failed 其余继续。
