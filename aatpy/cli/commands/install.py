@@ -186,6 +186,11 @@ PYTHONPATH=<本 skill 目录> python3 -m aatpy doctor   # 核心零依赖，默�
 
 ## 开工前：先问这 6 个问题（不许跳）
 
+**可选：源码辅助探索（先问这一句）** —— 在开始 recon 前问用户：
+「这次要不要启用源码辅助探索？」
+- 答「不要」→ 跳过，继续下面 6 问。
+- 答「要」→ 再问「前端源码在哪个本地路径？对应哪个分支/commit？」；然后读本技能目录的 `source-explore/SKILL.md`，只读扫描（Vue/AngularJS）生成 `.aat/source-hints.md`，用它缩小 `recon` 的 pages / `--only-text` 候选。**源码只是候选，必须以 recon 为准；不要拿源码直接写断言。**
+
 每接一个测试任务，先问完再动手。答案是这次任务的边界，也是事后审计的依据。
 
 | # | 问什么 | 为什么必须问 |
@@ -472,6 +477,14 @@ def run(ctx):
     (dest / "aatpy" / "manifest.json").write_text(
         json.dumps(manifest, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
     (dest / "SKILL.md").write_text(SKILL_MD, encoding="utf-8")
+    # 可选辅助技能：源码辅助探索（主 SKILL 在用户同意后才引用）
+    aux_src = src / "templates" / "source-explore" / "SKILL.md"
+    if aux_src.is_file():
+        aux_dest = dest / "source-explore" / "SKILL.md"
+        aux_dest.parent.mkdir(parents=True, exist_ok=True)
+        if not _same(aux_src, aux_dest):
+            shutil.copy2(aux_src, aux_dest)
+        assets.append("source-explore/SKILL.md")
     assets += write_launchers(dest)
 
     # 随包 Node 依赖：有就整目录带过去，技能目录才真自包含（run 需要 @playwright/test）

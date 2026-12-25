@@ -171,7 +171,8 @@ class InitInstallTest(unittest.TestCase):
             self.assertEqual(got.read_text(encoding="utf-8"), source.read_text(encoding="utf-8"))
         self.assertEqual(sorted(r["data"]["assets"]),
                          ["CLI-CONTRACT.md", "DATA-MODEL.md", "USAGE.md", "aatpy-mode.cmd",
-                          "aatpy.cmd", "aatpy.sh", "requirements-pytest.txt", "requirements.txt"])
+                          "aatpy.cmd", "aatpy.sh", "requirements-pytest.txt", "requirements.txt",
+                          "source-explore/SKILL.md"])
         # 启动器要能直接跑，不用用户记 python 路径（v0.3.1 在公司机上就卡在这）
         self.assertIn("PYTHONPATH", (dest / "aatpy.sh").read_text(encoding="utf-8"))
         self.assertIn(".venv", (dest / "aatpy.cmd").read_text(encoding="utf-8"))
@@ -209,6 +210,18 @@ class InitInstallTest(unittest.TestCase):
         names = [dst for _, dst in install_cmd._asset_sources(src)]
         self.assertIn("requirements-pytest.txt", names)
 
+    def test_install_copies_source_explore_skill(self):
+        """源码辅助 skill：用户同意源码探索后才读的辅助 SKILL 随包复制。"""
+        skills = self.root / "skills"
+        r = install_cmd.run(ctx(self.root, flags={"to": str(skills)}))
+        dest = skills / "aatpy"
+        aux = dest / "source-explore" / "SKILL.md"
+        self.assertTrue(aux.is_file())
+        self.assertIn("source-explore/SKILL.md", r["data"]["assets"])
+        self.assertIn("要不要启用源码辅助探索", install_cmd.SKILL_MD)
+        self.assertIn("source-explore/SKILL.md", install_cmd.SKILL_MD)
+        self.assertIn("AngularJS", aux.read_text(encoding="utf-8"))
+
     def test_install_does_not_copy_install_python_or_wheels(self):
         """install-python.cmd / wheels 只留在离线包根，永不进 skill 目录（N6 7/7/10/10/10）。"""
         skills = self.root / "skills"
@@ -218,7 +231,8 @@ class InitInstallTest(unittest.TestCase):
         self.assertFalse((dest / "wheels").exists())
         self.assertEqual(sorted(r["data"]["assets"]),
                          ["CLI-CONTRACT.md", "DATA-MODEL.md", "USAGE.md", "aatpy-mode.cmd",
-                          "aatpy.cmd", "aatpy.sh", "requirements-pytest.txt", "requirements.txt"])
+                          "aatpy.cmd", "aatpy.sh", "requirements-pytest.txt", "requirements.txt",
+                          "source-explore/SKILL.md"])
         self.assertNotIn("install-python.cmd", r["data"]["assets"])
 
     def test_install_python_script_static_flow(self):
