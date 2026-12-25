@@ -646,4 +646,23 @@ test-report/
 `notCovered[].what` **写中文也认**（`搜索` / `查询` 匹配 `search`，`分页` 匹配 `paging`，以此类推），
 不要求先查英文词表；`plan lint` 的错误提示会列出可选类别。
 
+**探查型 / 单条 plan 也要写齐占位（0.10.1 / #215 P1）**：`coverage.category` 没有“探查型豁免”，
+也不放松门禁。词表实际是 7 类（`render` `search` `paging` `boundary` `validation` `permission` `flow`）；
+单条 `render` 用例时剩下 6 类也要逐条写进 `notCovered`，`what` 用英文类别或中文同义词都认，
+`reason` 写「探查」/「本轮不做」：
+
+```json
+"notCovered": [
+  { "what": "search", "reason": "探查" },
+  { "what": "paging", "reason": "探查" },
+  { "what": "boundary", "reason": "探查" },
+  { "what": "validation", "reason": "探查" },
+  { "what": "permission", "reason": "探查" },
+  { "what": "flow", "reason": "探查" }
+]
+```
+
+没有 `render` 用例就连 `render` 一起写。这只是文档建议，不改 lint 规则；
+`plan lint` 的 `coverage.category` fix 也会提示“探查型/单条 plan 也要写齐”。
+
 > 最后核对：v0.10.0 · 2026-12-24 · 对应 aatpy 22 命令 / 1204 测试

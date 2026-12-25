@@ -1577,3 +1577,15 @@ class SkillCustomCapabilityTest(unittest.TestCase):
                 self.assertIn(token, SKILL_MD)
         self.assertIn("新工程默认已是安全档", SKILL_MD)
         self.assertIn("--profile batch-smoke` 兼容保留", SKILL_MD)
+
+
+class SkillP1HotfixGuidanceTest(unittest.TestCase):
+    """0.10.1 / #215 P1：SKILL 写明 captcha 兜底、scope headed、actionTimeout 与 notCovered 占位。"""
+
+    def test_skill_documents_p1_guidance(self):
+        from aatpy.cli.commands.install import SKILL_MD
+        for token in ("do shot loginpage", "captcha-selector", "actionTimeout", "15000 秒",
+                      "notCovered", "探查", "payload.headed", "--no-ask", "WinError 448",
+                      "placeholder", "PYTHONPATH", "custom"):
+            with self.subTest(token=token):
+                self.assertIn(token, SKILL_MD)

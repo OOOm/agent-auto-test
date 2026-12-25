@@ -1174,6 +1174,13 @@ if __name__ == "__main__":
 class AskHeadedTest(unittest.TestCase):
     """开跑前问"要不要看过程"：只在交互终端里问，AI/CI 不能被挂住。"""
 
+    @staticmethod
+    def _scope(root: Path, name: str, headed, created: str = "2026-12-25T10:00:00+08:00"):
+        write_json(root / ".aat" / "decisions" / name,
+                  {"schemaVersion": 1, "decisionId": name[:-5], "kind": "scope",
+                   "createdAt": created, "payload": {"headed": headed},
+                   "rationale": "x" * 20})
+
     def test_no_tty_does_not_ask(self):
         from aatpy.cli.commands.run import _ask_headed
         with patch("sys.stdin.isatty", return_value=False):
@@ -1200,6 +1207,70 @@ class AskHeadedTest(unittest.TestCase):
         from aatpy.cli.commands.run import _ask_headed
         with patch("sys.stdin.isatty", return_value=True), patch("builtins.input", side_effect=EOFError):
             self.assertFalse(_ask_headed({}, {}))
+
+    def test_scope_headed_false_skips_prompt_even_on_tty(self):
+        from aatpy.cli.commands.run import _ask_headed
+        with tempfile.TemporaryDirectory() as d:
+            self._scope(Path(d), "scope-x-a.json", False)
+            with patch("sys.stdin.isatty", return_value=True), \
+                    patch("builtins.input", side_effect=AssertionError("scope 已有决定，不该问")):
+                self.assertFalse(_ask_headed({}, {}, Path(d)))
+
+    def test_scope_headed_true_is_adopted_without_prompt(self):
+        from aatpy.cli.commands.run import _ask_headed
+        with tempfile.TemporaryDirectory() as d:
+            self._scope(Path(d), "scope-x-b.json", True)
+            with patch("sys.stdin.isatty", return_value=True), \
+                    patch("builtins.input", side_effect=AssertionError("scope 已有决定，不该问")):
+                self.assertTrue(_ask_headed({}, {}, Path(d)))
+
+    def test_latest_scope_is_by_created_at_not_hash_filename(self):
+        from aatpy.cli.commands.run import _ask_headed
+        with tempfile.TemporaryDirectory() as d:
+            root = Path(d)
+            self._scope(root, "scope-z-old.json", True, "2026-12-24T10:00:00+08:00")
+            self._scope(root, "scope-a-new.json", False, "2026-12-25T10:00:00+08:00")
+            with patch("builtins.input", side_effect=AssertionError("不该问")):
+                self.assertFalse(_ask_headed({}, {}, root))
+
+    def test_headed_flag_overrides_scope_false(self):
+        from aatpy.cli.commands.run import _ask_headed
+        with tempfile.TemporaryDirectory() as d:
+            self._scope(Path(d), "scope-x-c.json", False)
+            with patch("builtins.input", side_effect=AssertionError("不该问")):
+                self.assertTrue(_ask_headed({"headed": True}, {}, Path(d)))
+
+    def test_no_ask_still_no_prompt_and_scope_wins_over_config_and_no_ask(self):
+        from aatpy.cli.commands.run import _ask_headed
+        config = {"runner": {"options": {"headed": True}}}
+        with tempfile.TemporaryDirectory() as d:
+            root = Path(d)
+            with patch("builtins.input", side_effect=AssertionError("--no-ask 不该问")):
+                self.assertFalse(_ask_headed({"no-ask": True}, config, root))
+            self._scope(root, "scope-x-d.json", True)
+            with patch("builtins.input", side_effect=AssertionError("--no-ask 不该问")):
+                self.assertTrue(_ask_headed({"no-ask": True}, config, root),
+                                "scope 的第 7 问答案优先于 --no-ask/config")
+
+    def test_json_never_prompts_and_missing_or_bad_scope_falls_back(self):
+        from aatpy.cli.commands.run import _ask_headed
+        with tempfile.TemporaryDirectory() as d:
+            root = Path(d)
+            bad = root / ".aat" / "decisions" / "scope-bad.json"
+            bad.parent.mkdir(parents=True, exist_ok=True)
+            bad.write_text("{not json", encoding="utf-8")
+            write_json(root / ".aat" / "decisions" / "case-x.json",
+                       {"kind": "case", "payload": {"headed": True}})
+            self._scope(root, "scope-str.json", "yes")
+            with patch("sys.stdin.isatty", return_value=False):
+                self.assertFalse(_ask_headed({}, {}, root),
+                                 "坏 JSON / 非 scope / 非 bool headed 都要忽略并回退旧行为")
+            with patch("sys.stdin.isatty", return_value=True), \
+                    patch("builtins.input", side_effect=AssertionError("--json 不该问")):
+                self.assertFalse(_ask_headed({"json": True}, {}, root))
+            with patch("sys.stdin.isatty", return_value=True), \
+                    patch("builtins.input", return_value="y"):
+                self.assertTrue(_ask_headed({}, {}, root), "没有有效 scope 时回退旧 TTY 询问")
 
 
 class SmokeCliTest(unittest.TestCase):

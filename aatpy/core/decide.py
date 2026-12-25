@@ -100,3 +100,40 @@ def load_decisions(root: Path) -> list[dict]:
         except json.JSONDecodeError:
             continue
     return out
+
+
+def latest_scope_decision(root: Path) -> dict | None:
+    """最新一条 kind=scope 决策（读 .aat/decisions/*.json；坏 JSON/非 scope 跳过）。
+
+    按 createdAt 取最新（同一秒按 mtime/文件名兜底），不是按 decisionId 的 hash 后缀猜顺序。
+    createdAt 缺失/不可解析时退回文件 mtime；文件读不出来就继续下一条，不抛错。
+    """
+    d = Path(root) / ".aat" / "decisions"
+    if not d.is_dir():
+        return None
+    best, best_key = None, None
+    for f in sorted(d.glob("*.json")):
+        try:
+            obj = json.loads(f.read_text(encoding="utf-8"))
+        except (OSError, UnicodeDecodeError, json.JSONDecodeError):
+            continue
+        if not isinstance(obj, dict) or obj.get("kind") != "scope":
+            continue
+        created = obj.get("createdAt")
+        ts = None
+        if isinstance(created, str):
+            try:
+                ts = datetime.fromisoformat(created.replace("Z", "+00:00")).timestamp()
+            except (ValueError, OverflowError):
+                ts = None
+        try:
+            mtime = f.stat().st_mtime
+        except OSError:
+            continue
+        if ts is None:
+            ts = mtime
+        # createdAt 只有秒级精度：同秒内用 mtime 再排，最后用文件名兜底。
+        key = (ts, mtime, f.name)
+        if best_key is None or key > best_key:
+            best, best_key = obj, key
+    return best

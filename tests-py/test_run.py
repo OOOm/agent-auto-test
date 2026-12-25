@@ -696,6 +696,27 @@ class HeadedPytestCommandTest(unittest.TestCase):
         no_ask = self._capture({"no-ask": True})
         self.assertNotIn("--headed", no_ask, "--no-ask 优先于 options.headed")
 
+    def _scope(self, name, headed, created):
+        d = self.root / ".aat" / "decisions"
+        d.mkdir(parents=True, exist_ok=True)
+        (d / name).write_text(json.dumps({
+            "schemaVersion": 1, "decisionId": name[:-5], "kind": "scope",
+            "createdAt": created, "payload": {"headed": headed}}), encoding="utf-8")
+
+    def test_scope_decision_headed_reaches_run_and_beats_config_and_no_ask(self):
+        """#215 P1：run 传 root 读最新 scope；headed 压过 config/--no-ask；--headed 最高。"""
+        cfg_path = self.root / ".aat" / "config.json"
+        cfg = json.loads(cfg_path.read_text(encoding="utf-8"))
+        cfg["runner"].setdefault("options", {})["headed"] = False
+        cfg_path.write_text(json.dumps(cfg), encoding="utf-8")
+        self._scope("scope-a.json", True, "2026-12-25T10:00:00+08:00")
+        self.assertEqual(self._capture({"no-ask": True})[-1], "--headed",
+                         "scope headed:true 被 run 采用（--no-ask 只跳过询问）")
+        self._scope("scope-b.json", False, "2026-12-25T10:01:00+08:00")
+        self.assertNotIn("--headed", self._capture({"no-ask": True}))
+        self.assertEqual(self._capture({"headed": True})[-1], "--headed",
+                         "--headed 显式 flag 覆盖 scope headed:false")
+
     def test_smoke_headed_and_plain(self):
         plain = self._capture({"smoke": True, "no-ask": True,
                                "headed": False})

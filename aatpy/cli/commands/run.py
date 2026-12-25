@@ -11,6 +11,7 @@ from pathlib import Path
 
 from aatpy.core import runner
 from aatpy.core.config import load_config, shot_env
+from aatpy.core.decide import latest_scope_decision
 from aatpy.core.errors import EXIT, content, env, usage
 from aatpy.core.assets import compute_provenance
 from aatpy.core.facts import load_facts
@@ -149,20 +150,31 @@ def _evidence(run_dir: Path) -> dict:
     return {"enabled": bool(by_case), "byCase": by_case}
 
 
-def _ask_headed(flags: dict, config: dict) -> bool:
+def _ask_headed(flags: dict, config: dict, root: Path | None = None) -> bool:
     """开跑前问一次"要不要看过程"。
 
-    只在**交互终端**里问：AI 客户端/CI 没有 TTY，问会挂住流程。
-    已被 --headed / --no-ask 或配置决定过，就不再问。
+    优先级（0.10.1 / #215 P1）：--headed > 最新 scope 决策的 payload.headed（bool）
+    > --no-ask > runner.options.headed > 交互询问 > False。
+
+    - scope 决策就是开工第 7 问的答案（问一次记一整个任务），所以它压过
+      `--no-ask` 与 config；`--no-ask` 仍压过 runner.options.headed（旧合同不变），
+      只是不再打印询问；
+    - 只在**交互终端**里问：AI 客户端/CI 没有 TTY，问会挂住流程；`--json` 也不问；
+    - 非 TTY / --json 下若 scope 或 config 已有决定，仍直接采用该决定，不询问。
     """
     if flags.get("headed"):
         return True
+    if root is not None:
+        scope = latest_scope_decision(root)
+        payload = scope.get("payload") if isinstance(scope, dict) else None
+        if isinstance(payload, dict) and isinstance(payload.get("headed"), bool):
+            return payload["headed"]
     if flags.get("no-ask"):
         return False
     options = (config.get("runner") or {}).get("options") or {}
     if "headed" in options:
         return bool(options["headed"])
-    if not sys.stdin.isatty():
+    if flags.get("json") or not sys.stdin.isatty():
         return False
     try:
         answer = input("要不要显示浏览器窗口（看得见它在操作）？[y/N] ").strip().lower()
@@ -272,7 +284,7 @@ def run(ctx):
     if not (root / tests_dir).exists():
         raise env(f"没有测试目录 {tests_dir}", code="env.tests-missing", fix="先跑 aat gen")
 
-    headed = _ask_headed(flags, config)
+    headed = _ask_headed(flags, config, root)
     # 执行器选择：--driver 显式覆盖 runner.kind（docs/02 的承诺）；省略时按 runner.kind。
     # Node 执行器不依赖 greenlet（公司机被应用控制拦时用）。
     runner_kind = (config.get("runner") or {}).get("kind", "playwright-node")
