@@ -2,6 +2,18 @@
 
 本项目按 [SemVer](https://semver.org/lang/zh-CN/) 打 tag：`0.x` 阶段 **次版本号**用于新能力，**修订号**用于修 bug。
 
+## v0.10.1（2026-12-25，已发布）· #215 0.10.0 UAT 全量回归热修
+
+> 依据 2026-12-24 的 UAT 全量回归（Windows / CodeBuddy / 0.10.0 / Node v24.21.0）。终轮 11/11、report --check ok，但过程中暴露 P0 阻断与 P1 摩擦；本版全修。**未新增**命令/flag/断言/动作/事件/错误码；测试 1204→**1249**（31 文件）；docs 7 受控（+9 archive）。
+- **P0 · Windows 全新会话（1a/1b）**：`_ensure_node_modules` 在 Windows 不再 mklink /J（WinError 448）→ 直接 `copytree`；probe/is_file 的 OSError 兜底、旧坏 junction 清理重做。`aatpy.cmd` / `AATPY_CMD` 模板中文 `rem` 全改英文 → 纯 ASCII（去掉 `'写' is not recognized` 噪音），保留 chcp/PYTHONUTF8/退出码结构。
+- **P0 · 旧 spec / 新鲜度（2a/2b）**：gen 清理旧 manifest 里不在新清单的 `tests/`、`support/` 生成物（sha 匹配才删，手改保留→stale + verify `gen.hand-edited`；`data.removed`）。run 前置校验 lock hash（`content.plan-changed`）与 gen 文件 sha/`planHash`/stale（`content.not-generated`），失败不建 run 目录/不执行旧 spec；旧无 lock/gen 的 fixture 不误报；`gen.json` additive `planHash`/`stale`。
+- **P0 · recon（3a/3b）**：`_retry_after_dialog` 最多 3 次（每次 dismiss + 0.3s），只对 dialog_blocked 重试。`apply_storage_state` 在 goto 后显式 `page.reload()` 确保 addInitScript 执行；新增 `looks_like_login_page`：带 auth-state 疑似登录页 → 不写 facts、按 `env.cli-failed` 失败（无 auth 只 warnings）；批量为该页 failed 其余继续。
+- **P1 · captcha**：`_captcha_image_candidate` 置信门槛：hint 优先；无 hint 须 ≤300px、≥40×20 且面积≥800、y≥80、宽高比≤6；不满足 → captcha=None，按 `usage.missing-arg` 明确提示 `--captcha-selector` + `do shot loginpage`；缺 rect 旧数据保留 nearest 600 兜底。
+- **P1 · headed**：`latest_scope_decision`；优先级 `--headed` > 最新 scope payload.headed(bool) > `--no-ask` > runner.options.headed > TTY 询问（仅 TTY 且非 --json）。`scope.example.json` 补 `headed:false`。
+- **P1 · actionTimeout / coverage / SKILL**：actionTimeout 文档澄清**单位是秒**（`actionTimeout: 15`→15000ms；写 15000 会被当 15000 秒），未配维持 0，不建议改旧生成物；探査型/单条 plan 也要写齐 `notCovered` 的 7 类（不改 coverage 门禁，只补 fix 文案/文档）；SKILL 补禁脚本或 heredoc 生成 plan、`| tail` 吞退出码、WinError 448 排障、placeholder 需 `--selector`、doctor PYTHONPATH/AATPY_NODE、exit 3/4 边界、custom 不要过度依赖。
+- **验证**：`python3 tools/check.py` → Ran **1249** tests OK；check_docs 0；check_drift OK；replay 4/4 custom=0。PR CI 全绿（#216/#217/#218/#219）；main CI 各次 success；新增/改测试 +45（1204→1249）。
+- **未做 / 边界**：真实 UAT 站点未复测（Windows / 10.0.0 上需要再跑 11 条确认；apply_storage_state 多一次 reload 的性能/行为需真站点量测）；pytest 仍冻结；不新增 surface。
+
 ## v0.10.0（2026-12-24，已发布）· 架构收敛：Target / Query·Op / Wait 统一模型
 
 > Mission 来源：独立架构师评审（2026-12-23）；issue #196（阶段 0）、#199 / #205 / #207 / #209（阶段 1）。**已于 2026-12-24 发布**（Human Owner「发布」授权（A3）；PR #211 → `3989f57`；tag `v0.10.0` + GitHub Release + 离线包 `agent-auto-test-v0.10.0-python-3.12-win_amd64.zip`（**53,849,775 bytes / 51.4 MB / sha256 `f050e94608e82ebf1ee261fd65c16c35ff125539d5485e73b7a0548701e6f230`**；`check_dist` OK（22 命令与 aatpy version 一致）+ `check_install` OK；Windows 真机/Device Guard 未验证，T14））；冻结令仍生效（不加新 surface）。
