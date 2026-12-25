@@ -8,6 +8,7 @@ import json
 import hashlib
 import re
 from pathlib import Path
+from urllib.parse import urlsplit
 
 SCHEMA_VERSION = 1
 from aatpy.core.anchors import anchor_digest
@@ -49,7 +50,39 @@ NTH_ASSERTS = frozenset({"visible", "hidden", "text", "value"})
 # #191：深链上下文（Node-only，additive plan 字段）
 STORAGE_KINDS = ("localStorage", "sessionStorage")
 ENV_VAR_RE = re.compile(r"^[A-Za-z_][A-Za-z0-9_]*$")
-STORAGE_ORIGIN_RE = re.compile(r"^https?://[^/\s?#]+$")
+
+
+def normalize_origin(value, *, allow_path: bool = False, strip_userinfo: bool = False) -> str | None:
+    """校验并归一 origin：校验端口、去默认端口、保 IPv6 方括号；userinfo 默认硬拒。
+
+    `storage.origin` 用 `allow_path=False`（纯 origin，拒 userinfo）；
+    `_origin_from_base_url` 用 `allow_path=True, strip_userinfo=True`（去 baseUrl 凭据）。
+    与浏览器 `location.origin` 的规范化一致，避免 `addInitScript` 静默跳过。
+    """
+    if not isinstance(value, str) or not value.strip():
+        return None
+    text = value.strip()
+    if any(ch.isspace() for ch in text):
+        return None
+    try:
+        u = urlsplit(text)
+        if u.scheme not in ("http", "https") or not u.hostname:
+            return None
+        if "@" in u.netloc or u.username is not None or u.password is not None:
+            if not strip_userinfo:
+                return None
+            hostport = u.netloc.rsplit("@", 1)[1]
+            tail = u.path + (f"?{u.query}" if u.query else "") + (f"#{u.fragment}" if u.fragment else "")
+            u = urlsplit(f"{u.scheme}://{hostport}{tail}")
+        port = u.port                       # 非法/越界端口抛 ValueError
+        if not allow_path and (u.path not in ("", "/") or u.query or u.fragment):
+            return None
+        host = f"[{u.hostname}]" if ":" in u.hostname else u.hostname
+        default = 443 if u.scheme == "https" else 80
+        port_part = f":{port}" if port is not None and port != default else ""
+        return f"{u.scheme}://{host}{port_part}"
+    except ValueError:
+        return None
 
 
 class PlanError(Exception):
@@ -308,10 +341,10 @@ def storage_violations(case: dict) -> list[str]:
     for key in st:
         if key not in (*STORAGE_KINDS, "origin"):
             out.append(f"storage 不支持 {key!r}（只支持 {'/'.join(STORAGE_KINDS)} 与 origin）")
-    if "origin" in st:
-        origin = st["origin"]
-        if not isinstance(origin, str) or not STORAGE_ORIGIN_RE.match(origin):
-            out.append("storage.origin 必须是 http(s)://host[:port] 形式的 origin")
+    if "origin" in st and normalize_origin(st["origin"], allow_path=False) is None:
+        out.append("storage.origin 必须是不含凭据/路径/查询、端口合法的 http(s)://host[:port] origin")
+    if not any(kind in st for kind in STORAGE_KINDS):
+        out.append("storage 至少要有 localStorage 或 sessionStorage 之一（不能只有 origin）")
     for kind in STORAGE_KINDS:
         if kind not in st:
             continue
@@ -327,6 +360,16 @@ def storage_violations(case: dict) -> list[str]:
                 out.append(f"storage.{kind}[{name!r}] 必须是 {{\"env\":\"VAR\"}}"
                            "（环境变量名，禁止字面值以免 secret 写入 plan/生成物/日志）")
     return out
+
+
+def plan_has_storage(plan) -> bool:
+    """plan 是否声明了 cases[].storage（M4：此类计划强制关闭 trace，防止 env 值落 trace.zip）。"""
+    if not isinstance(plan, dict):
+        return False
+    for case in plan.get("cases") or []:
+        if isinstance(case, dict) and isinstance(case.get("storage"), dict) and case["storage"]:
+            return True
+    return False
 
 
 def _step_items(case: dict):

@@ -916,3 +916,15 @@ class DeepLinkContextLintTest(unittest.TestCase):
 
     def test_storage_origin_optional(self):
         self.assertEqual(self._rules({"storage": {"localStorage": {"k": {"env": "AAT_K"}}}}), [])
+
+    def test_storage_origin_strict_and_at_least_one_store(self):
+        from aatpy.core.plan import normalize_origin
+        for bad in ("https://user:secret@host:8443", "http://host:bad", "http://host:65536",
+                    "https://host/path", "http://host/?q=1", "ftp://host", "http://[::1"):
+            with self.subTest(bad=bad):
+                self.assertIsNone(normalize_origin(bad, allow_path=False))
+                self.assertIn("case.storage", self._rules({"storage": {
+                    "origin": bad, "localStorage": {"k": {"env": "AAT_K"}}}}))
+        self.assertIn("case.storage", self._rules({"storage": {"origin": "http://host"}}))
+        self.assertEqual(normalize_origin("https://host:443", allow_path=False), "https://host")
+        self.assertEqual(normalize_origin("http://[::1]:4173", allow_path=False), "http://[::1]:4173")

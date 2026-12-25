@@ -8,7 +8,8 @@ from aatpy.core.facts import load_facts
 from aatpy.core.gen import (UnsupportedAssert, assert_lock_matches, cleanup_old_outputs, plan_files,
                             preview_files, read_manifest, sha256, write_files)
 from aatpy.core.plan import (PlanBadJson, PlanMissing, PlanSchemaTooNew, _short_digest,
-                             anchor_stale, case_asserts, load_plan, plan_hash)
+                             anchor_stale, load_plan, plan_hash, plan_has_storage,
+                             referenced_anchor_ids)
 
 meta = {"name": "gen", "summary": "由 plan + facts 生成 pytest 用例", "usage": "aatpy gen [--force] [--json]"}
 
@@ -30,19 +31,8 @@ def run(ctx):
     from aatpy.core.assets import check_gen_asset_meta
     check_gen_asset_meta(root, facts)
 
-    def needs_anchors(p) -> bool:
-        for c in p.get("cases") or []:
-            if not isinstance(c, dict):
-                continue
-            for s in c.get("steps") or []:
-                if isinstance(s, dict) and s.get("anchorId"):
-                    return True
-            for one in case_asserts(c):
-                if one.get("anchorId"):
-                    return True
-        return False
-
-    if not facts and needs_anchors(plan):
+    # 唯一锚点引用收集：steps + preSteps + asserts（与 lint / setup_refs 同源）
+    if not facts and referenced_anchor_ids(plan):
         raise env("没有事实卡，无法渲染 locator", code="content.facts-missing", fix="先跑 aat recon --url <url>")
 
     try:
@@ -74,10 +64,16 @@ def run(ctx):
                                     auth_state=bool((config.get("browser") or {}).get("authState")),
                                     aria_script=aria_script, base_url=config.get("baseUrl"))
             node_opts = (config.get("runner") or {}).get("options") or {}
+            tracing = node_opts.get("tracing") or node_opts.get("trace")
+            # M4：storage 的 env 值会经 addInitScript 参数进入 Playwright trace → 强制 trace off
+            if plan_has_storage(plan) and tracing != "off":
+                print("warning: plan 含 cases[].storage，playwright.config.ts 的 trace 已强制设为 off"
+                      "（避免环境变量值写入 trace.zip）", file=sys.stderr)
+                tracing = "off"
             files.append({"path": "playwright.config.ts",
                           "content": config_ts(config.get("baseUrl") or "http://127.0.0.1:4173",
                                                auth_state=(config.get("browser") or {}).get("authState"),
-                                               tracing=node_opts.get("tracing") or node_opts.get("trace"),
+                                               tracing=tracing,
                                                workers=node_opts.get("workers"),
                                                timeout=timeouts.get("timeout"),
                                                action_timeout=timeouts.get("actionTimeout"),

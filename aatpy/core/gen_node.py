@@ -6,12 +6,12 @@ TS 版走 @playwright/test（Node），没有原生扩展依赖，是受限环�
 """
 import json
 from pathlib import Path
-from urllib.parse import urlsplit
 
 from aatpy.core.gen import (INPUT_VALUE_TIMEOUT_MS, MIN_ROWS_SELECTOR, SHOT_AFTER_LABEL,
                             UnsupportedAssert, assert_nth, case_timeout_ms, is_smoke, slug,
                             step_nth, step_options)
-from aatpy.core.plan import STORAGE_KINDS, case_asserts, custom_language, storage_violations
+from aatpy.core.plan import (STORAGE_KINDS, case_asserts, custom_language, normalize_origin,
+                             storage_violations)
 from aatpy.core.queries import check_from_assert, render_check_node
 from aatpy.core.targets import render_node, target_from_anchor, with_nth
 from aatpy.core.vocab import ACTIONS, SHOT_STEP_AFTER, SHOT_STEP_BEFORE, SHOT_STEP_FAILURE
@@ -80,8 +80,8 @@ def step_lines(step: dict, anchors: dict, case_id: str, index: int, stage: str =
     if needs.get("anchor") and not anchor:
         raise GenError(f"用例 {case_id} {where}的锚点不存在：{step.get('anchorId')}")
     value = step.get("value", "")
-    opts = step_options(step, case_id, index)
-    nth = step_nth(step, case_id, index)
+    opts = step_options(step, case_id, index, stage=stage)
+    nth = step_nth(step, case_id, index, stage=stage)
     loc = None
     if anchor:
         target = target_from_anchor(anchor)
@@ -121,17 +121,8 @@ def step_lines(step: dict, anchors: dict, case_id: str, index: int, stage: str =
 
 
 def _origin_from_base_url(base_url: str | None) -> str | None:
-    """只取 scheme://host[:port]（去掉凭据/路径/查询，避免 baseUrl 里的 secret 写进生成物）。"""
-    if not base_url:
-        return None
-    try:
-        u = urlsplit(str(base_url))
-        if u.scheme not in ("http", "https") or not u.hostname:
-            return None
-        port = f":{u.port}" if u.port else ""
-        return f"{u.scheme}://{u.hostname}{port}"
-    except ValueError:
-        return None
+    """从 baseUrl 取归一 origin（去凭据/默认端口、保 IPv6 方括号），与 storage.origin 共用校验。"""
+    return normalize_origin(base_url, allow_path=True, strip_userinfo=True)
 
 
 def _env_js(env_name: str) -> str:
@@ -154,10 +145,12 @@ def storage_lines(case: dict, case_id: str, base_url: str | None) -> list[str]:
     if errors:
         raise GenError(f"用例 {case_id} 的 storage 非法：" + "；".join(errors),
                        fix='用 {"localStorage":{"<键>":{"env":"AAT_VAR"}}}，值只从环境变量读')
-    origin = st.get("origin") or _origin_from_base_url(base_url)
+    origin = (normalize_origin(st["origin"], allow_path=False) if "origin" in st
+              else _origin_from_base_url(base_url))
     if not origin:
-        raise GenError(f"用例 {case_id} 的 storage 无法确定 origin",
-                       fix="在 plan 的 storage.origin 写 http(s)://host[:port]，或在 .aat/config.json 配 baseUrl")
+        raise GenError(f"用例 {case_id} 的 storage 无法确定合法 origin",
+                       fix="在 plan 的 storage.origin 写不含凭据/默认端口的 http(s)://host[:port]，"
+                           "或在 .aat/config.json 配 baseUrl")
     parts = []
     for kind in STORAGE_KINDS:
         items = ", ".join(f"[{js_str(name)}, {_env_js(ref['env'])}]"

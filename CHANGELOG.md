@@ -9,6 +9,7 @@
 - **additive plan 字段**：`cases[].preSteps`（step 对象数组，复用 `ACTIONS` 与 `step.waitUntil`/`timeout`/`nth` 规则；不插 shot；`anchorId` 纳入 `anchorDigest`/lock 引用）与 `cases[].storage`（`{"localStorage"|"sessionStorage": {"<键>":{"env":"VAR"}}}` + 可选 `origin`，值禁字面量以免 secret 落盘）。`schemaVersion` 仍 1；`plan_hash`/lock/`anchorDigest` 算法不变；旧 plan 字节不变。
 - **Node 生成**：`gen_node` 在 `try` 内、正常 steps 前生成 `page.addInitScript`（origin 限定，Node 侧 `process.env[VAR]` 缺失显式抛错，不吞失败）→ `preSteps` → 正常 `steps`。pytest 栈按 `cases[].timeoutMs` 先例在 gen 报 `content.assert-unsupported`。
 - **校验/文档/验证**：`plan.lint` 新增 `case.preSteps`/`case.storage` 规则（复用 `step.*` 规则）；SKILL_MD、docs/02·03·06·09·13、离线 replay 深链 fixture 同步；新增单测覆盖 lint、Node 生成、pytest 拒绝、旧 plan 固定 hash 与 secret 不泄漏。无新命令/flag/动作/断言/事件/错误码/依赖。
+- **验收返修（PR #224 REQUEST CHANGES → 修复）**：M1 `assets` 凭据扫描对 `cases[].storage` 子树做上下文 allowlist（仅放行合法 `origin` + `{"env":"VAR"}`，不全局删后缀）；M2 `gen.needs_anchors` 与 `setup_refs._plan_anchor_ids` 统一用 `referenced_anchor_ids`（steps+preSteps+asserts），`step_options`/`step_nth` 补 `preSteps` 前缀；M3 `normalize_origin`（`urlsplit` 拒 userinfo/校验端口/去默认端口/保 IPv6 方括号）供 `storage.origin` 与 `_origin_from_base_url` 共用，要求至少一 store 键；M4 含 `storage` 的 plan 在 gen 强制 `trace: "off"`、`run` 强制 `--trace=off`，避免 env 值经 `addInitScript` 参数写入 `trace.zip`；M5 补强 secret 非泄漏与 M1–M3 回归测试。
 
 ## v0.10.1（2026-12-25，已发布）· #215 0.10.0 UAT 全量回归热修
 

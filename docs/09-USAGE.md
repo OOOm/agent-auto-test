@@ -300,7 +300,7 @@ cd sessions\20261214-101530-订单冒烟
 }
 ```
 
-`storage` 值只从环境变量读（`{"env":"VAR"}`，禁止把 secret/token 字面量写进 plan），运行时由 Node 侧从 `process.env` 取、缺失即显式失败；`origin` 可省（默认取 `baseUrl` 的 origin，不含凭据），按 origin 限定注入（与 `support/auth.ts` 同口径）。生成物先 `page.addInitScript` 再 `preSteps` 再正常 `steps`，不插额外 shot；`schemaVersion` 仍 1，字段进 `plan_hash` 需重新 `plan lock`。pytest 栈不支持（gen 报 `content.assert-unsupported`）；不要依赖旧 `init` 字段名，注入语义即 `storage`。
+`storage` 值只从环境变量读（`{"env":"VAR"}`，禁止把 secret/token 字面量写进 plan），运行时由 Node 侧从 `process.env` 取、缺失即显式失败；至少含一个 store 键；`origin` 可省（默认取 `baseUrl` 的 origin），用 `urlsplit` 校验/归一（拒 userinfo、校验端口、去默认端口、保 IPv6 方括号），按归一 origin 限定注入（与 `support/auth.ts` 同口径）。**trace 边界（M4）**：为防止解析后的 env 值随 `addInitScript` 参数写入 `trace.zip`，含 `storage` 的 plan 在 gen 强制 `trace: "off"`、`run` 强制 `--trace=off`（含显式 `--trace on`，stderr 有 warning）；无 `storage` 的旧 plan 不变。生成物先 `page.addInitScript` 再 `preSteps` 再正常 `steps`，不插额外 shot；`schemaVersion` 仍 1，字段进 `plan_hash` 需重新 `plan lock`。pytest 栈不支持（gen 报 `content.assert-unsupported`）；不要依赖旧 `init` 字段名，注入语义即 `storage`。
 
 ## 验证码：截下来交给模型自己读
 

@@ -776,11 +776,20 @@ class NodeDeepLinkContextTest(unittest.TestCase):
                 "assert": {"type": "visible", "anchorId": "a1"}, **extra}
 
     def test_storage_init_uses_env_and_never_embeds_secret(self):
+        import os
         secret = "SUPER_SECRET_TOKEN_DO_NOT_LEAK"
-        spec = self._spec(self._case(storage={
-            "localStorage": {"transferData": {"env": "AAT_TRANSFER_DATA"}},
-            "sessionStorage": {"claimScope": {"env": "AAT_CLAIM_SCOPE"}},
-        }))
+        old = os.environ.get("AAT_TRANSFER_DATA")
+        os.environ["AAT_TRANSFER_DATA"] = secret
+        try:
+            spec = self._spec(self._case(storage={
+                "localStorage": {"transferData": {"env": "AAT_TRANSFER_DATA"}},
+                "sessionStorage": {"claimScope": {"env": "AAT_CLAIM_SCOPE"}},
+            }))
+        finally:
+            if old is None:
+                os.environ.pop("AAT_TRANSFER_DATA", None)
+            else:
+                os.environ["AAT_TRANSFER_DATA"] = old
         self.assertIn("await page.addInitScript((spec) => {", spec)
         self.assertIn('process.env["AAT_TRANSFER_DATA"]', spec)
         self.assertIn('process.env["AAT_CLAIM_SCOPE"]', spec)
@@ -788,11 +797,38 @@ class NodeDeepLinkContextTest(unittest.TestCase):
         self.assertNotIn(secret, spec)
         self.assertLess(spec.index("await page.addInitScript"), spec.index('await page.goto("/deep-link.html")'))
 
-    def test_origin_from_base_url_strips_credentials(self):
+    def test_origin_normalization_and_rejects_userinfo(self):
+        # M3：默认端口去除、IPv6 保方括号、userinfo / 非法端口 / baseUrl 凭据均拒
+        self.assertEqual(gen_node._origin_from_base_url("https://host:443/path?a=1"), "https://host")
+        self.assertEqual(gen_node._origin_from_base_url("http://host:80/"), "http://host")
+        self.assertEqual(gen_node._origin_from_base_url("http://[::1]:4173/x"), "http://[::1]:4173")
         self.assertEqual(gen_node._origin_from_base_url("https://u:p@host:8443/path?a=1"),
                          "https://host:8443")
+        self.assertIsNone(gen_node._origin_from_base_url("http://host:bad/"))
         self.assertIsNone(gen_node._origin_from_base_url("not-a-url"))
         self.assertIsNone(gen_node._origin_from_base_url(None))
+
+    def test_storage_origin_userinfo_never_enters_spec(self):
+        from aatpy.core.plan import lint
+        secret = "USERINFO_SECRET_DO_NOT_LEAK"
+        case = self._case(storage={
+            "origin": f"https://user:{secret}@host:8443",
+            "localStorage": {"k": {"env": "AAT_K"}},
+        })
+        plan = {"schemaVersion": 1, "feature": "深链", "cases": [case]}
+        self.assertIn("case.storage", [v["rule"] for v in lint(plan)])
+        with self.assertRaises(gen_node.GenError) as caught:
+            gen_node.plan_files(plan, [{"anchors": list(ANCHORS.values())}], "// ev")
+        self.assertNotIn(secret, str(caught.exception))
+
+    def test_storage_normalizes_explicit_default_port_and_ipv6(self):
+        for raw, expected in (("https://host:443", "https://host"),
+                              ("http://[::1]:80", "http://[::1]")):
+            with self.subTest(raw=raw):
+                spec = self._spec(self._case(storage={
+                    "origin": raw, "localStorage": {"k": {"env": "AAT_K"}},
+                }))
+                self.assertIn(f'origin: "{expected}"', spec)
 
     def test_presteps_rendered_before_steps_without_shots(self):
         spec = self._spec(self._case(
