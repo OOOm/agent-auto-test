@@ -9,6 +9,7 @@ from contextlib import redirect_stderr, redirect_stdout
 from pathlib import Path
 
 from aatpy.cli.commands import gen as gen_cmd
+from aatpy.cli.commands import verify as verify_cmd
 from aatpy.cli.main import main
 from aatpy.core.errors import AatError
 from aatpy.core.gen import (UnsupportedAssert, js_locator_to_py, plan_files, write_files, sha256, plan_hash)
@@ -290,6 +291,150 @@ class DryRunTest(unittest.TestCase):
             again = gen_cmd.run(gen_ctx(root))
             self.assertEqual(again["data"]["written"], [], "第二次生成应全部跳过（幂等）")
             self.assertEqual({s["reason"] for s in again["data"]["skipped"]}, {"已存在且内容一致"})
+
+
+class StaleCleanupTest(unittest.TestCase):
+    """#215 2a：gen 清理上版清单里已不在本次 files 的 tests/、support/ 生成物。"""
+
+    def lock(self, root, plan):
+        (root / ".aat" / "plan.lock.json").write_text(
+            json.dumps({"schemaVersion": 1, "hash": plan_hash(plan)}, ensure_ascii=False),
+            encoding="utf-8")
+
+    def regen(self, root, plan):
+        (root / "plan.json").write_text(json.dumps(plan, ensure_ascii=False), encoding="utf-8")
+        self.lock(root, plan)
+        return gen_cmd.run(gen_ctx(root))
+
+    def test_gen_removes_unmodified_old_files(self):
+        with tempfile.TemporaryDirectory() as d:
+            force_pytest(d)
+            root = Path(d)
+            make_project(root, PLAN)
+            gen_cmd.run(gen_ctx(root))
+            old_spec = root / "tests" / "test_登录与任务列表.py"
+            old_page = root / "support" / "pages" / "登录与任务列表.py"
+            self.assertTrue(old_spec.is_file())
+            self.assertTrue(old_page.is_file())
+
+            plan_b = copy.deepcopy(PLAN)
+            plan_b["feature"] = "订单列表"
+            r = self.regen(root, plan_b)
+
+            self.assertEqual(r["data"]["removed"],
+                             ["support/pages/登录与任务列表.py", "tests/test_登录与任务列表.py"])
+            self.assertFalse(old_spec.exists())
+            self.assertFalse(old_page.exists())
+            self.assertEqual([p.name for p in (root / "tests").iterdir()], ["test_订单列表.py"])
+            self.assertTrue((root / "tests" / "test_订单列表.py").is_file())
+            manifest = json.loads((root / ".aat" / "gen.json").read_text(encoding="utf-8"))
+            self.assertEqual(manifest["planHash"], plan_hash(plan_b))
+            self.assertNotIn("stale", manifest)
+            self.assertIn("清理 2 个旧生成物", gen_cmd.render(r["data"]))
+
+    def test_hand_edited_old_file_is_kept_warned_and_verify_flags_it(self):
+        with tempfile.TemporaryDirectory() as d:
+            force_pytest(d)
+            root = Path(d)
+            make_project(root, PLAN)
+            gen_cmd.run(gen_ctx(root))
+            old_spec = root / "tests" / "test_登录与任务列表.py"
+            original_sha = sha256(old_spec.read_text(encoding="utf-8"))
+            old_spec.write_text(old_spec.read_text(encoding="utf-8") + "\n# 手改旧 spec\n",
+                                encoding="utf-8")
+
+            plan_b = copy.deepcopy(PLAN)
+            plan_b["feature"] = "订单列表"
+            (root / "plan.json").write_text(json.dumps(plan_b, ensure_ascii=False), encoding="utf-8")
+            self.lock(root, plan_b)
+            err = io.StringIO()
+            with redirect_stderr(err):
+                r = gen_cmd.run(gen_ctx(root))
+
+            self.assertTrue(old_spec.is_file(), "手改过的旧生成物不得删除")
+            self.assertIn("# 手改旧 spec", old_spec.read_text(encoding="utf-8"))
+            self.assertNotIn("tests/test_登录与任务列表.py", r["data"]["removed"])
+            self.assertIn("旧生成物已不在本次清单里", err.getvalue())
+            warn = [w for w in r["data"]["warnings"] if w["code"] == "stale-hand-edited"]
+            self.assertEqual(warn[0]["paths"], ["tests/test_登录与任务列表.py"])
+            manifest = json.loads((root / ".aat" / "gen.json").read_text(encoding="utf-8"))
+            self.assertEqual(manifest["stale"],
+                             [{"path": "tests/test_登录与任务列表.py", "sha256": original_sha}])
+
+            v = verify_cmd.run({"root": root, "flags": {}, "sub": None})
+            self.assertEqual(v["exitCode"], 1)
+            hits = [x for x in v["data"]["violations"] if x["rule"] == "gen.hand-edited"]
+            self.assertEqual([x["file"] for x in hits], ["tests/test_登录与任务列表.py"])
+
+            # 再 gen 一次也不能把这条 stale 记录静默丢掉
+            err2 = io.StringIO()
+            with redirect_stderr(err2):
+                r2 = gen_cmd.run(gen_ctx(root))
+            self.assertTrue(old_spec.is_file())
+            self.assertIn("旧生成物已不在本次清单里", err2.getvalue())
+            self.assertEqual({w["code"] for w in r2["data"]["warnings"]}, {"stale-hand-edited"})
+            manifest2 = json.loads((root / ".aat" / "gen.json").read_text(encoding="utf-8"))
+            self.assertEqual(manifest2["stale"],
+                             [{"path": "tests/test_登录与任务列表.py", "sha256": original_sha}])
+
+    def test_dry_run_predicts_cleanup_without_deleting(self):
+        with tempfile.TemporaryDirectory() as d:
+            force_pytest(d)
+            root = Path(d)
+            make_project(root, PLAN)
+            gen_cmd.run(gen_ctx(root))
+            old_spec = root / "tests" / "test_登录与任务列表.py"
+            old_page = root / "support" / "pages" / "登录与任务列表.py"
+            manifest_path = root / ".aat" / "gen.json"
+            sentinel = manifest_path.read_text(encoding="utf-8")
+
+            plan_b = copy.deepcopy(PLAN)
+            plan_b["feature"] = "订单列表"
+            (root / "plan.json").write_text(json.dumps(plan_b, ensure_ascii=False), encoding="utf-8")
+            self.lock(root, plan_b)
+            ctx = gen_ctx(root)
+            ctx["flags"] = {"dry-run": True}
+            r = gen_cmd.run(ctx)
+
+            self.assertEqual(r["data"]["removed"], [])
+            self.assertEqual(r["data"]["wouldRemove"],
+                             ["support/pages/登录与任务列表.py", "tests/test_登录与任务列表.py"])
+            self.assertTrue(old_spec.is_file())
+            self.assertTrue(old_page.is_file())
+            self.assertEqual(manifest_path.read_text(encoding="utf-8"), sentinel)
+            self.assertFalse((root / "tests" / "test_订单列表.py").exists())
+            self.assertIn("将清理 2 个旧生成物", gen_cmd.render(r["data"]))
+
+            r2 = gen_cmd.run(ctx)
+            self.assertEqual(r2["data"]["wouldRemove"], r["data"]["wouldRemove"],
+                             "dry-run 的清理预测应可重复")
+
+    def test_cleanup_only_touches_tests_and_support(self):
+        with tempfile.TemporaryDirectory() as d:
+            force_pytest(d)
+            root = Path(d)
+            make_project(root, PLAN)
+            old_entries = []
+            for rel, body in (("tests/old.py", "old-test\n"),
+                              ("support/nested/old.py", "old-support\n"),
+                              ("playwright.config.ts", "old-config\n"),
+                              ("notes/keep.txt", "keep\n")):
+                p = root / rel
+                p.parent.mkdir(parents=True, exist_ok=True)
+                p.write_text(body, encoding="utf-8")
+                old_entries.append({"path": rel, "sha256": sha256(body)})
+            (root / ".aat" / "gen.json").write_text(
+                json.dumps({"schemaVersion": 1, "files": old_entries}), encoding="utf-8")
+
+            r = gen_cmd.run(gen_ctx(root))
+
+            self.assertEqual(r["data"]["removed"], ["support/nested/old.py", "tests/old.py"])
+            self.assertFalse((root / "tests" / "old.py").exists())
+            self.assertFalse((root / "support" / "nested").exists(), "清理后留下的空子目录应删除")
+            self.assertTrue((root / "playwright.config.ts").is_file(), "tests/support 之外不得删除")
+            self.assertEqual((root / "playwright.config.ts").read_text(encoding="utf-8"),
+                             "old-config\n")
+            self.assertTrue((root / "notes" / "keep.txt").is_file())
 
 
 

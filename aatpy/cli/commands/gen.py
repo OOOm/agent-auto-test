@@ -5,9 +5,10 @@ from pathlib import Path
 
 from aatpy.core.errors import EXIT, content, env
 from aatpy.core.facts import load_facts
-from aatpy.core.gen import UnsupportedAssert, assert_lock_matches, plan_files, preview_files, sha256, write_files
+from aatpy.core.gen import (UnsupportedAssert, assert_lock_matches, cleanup_old_outputs, plan_files,
+                            preview_files, read_manifest, sha256, write_files)
 from aatpy.core.plan import (PlanBadJson, PlanMissing, PlanSchemaTooNew, _short_digest,
-                             anchor_stale, case_asserts, load_plan)
+                             anchor_stale, case_asserts, load_plan, plan_hash)
 
 meta = {"name": "gen", "summary": "由 plan + facts 生成 pytest 用例", "usage": "aatpy gen [--force] [--json]"}
 
@@ -91,41 +92,58 @@ def run(ctx):
                       fix=e.fix or "改 plan 里的断言类型，或先跑 aatpy recon 补锚点")
 
     manifest_path = root / ".aat" / "gen.json"
-    previous = {}
-    if manifest_path.exists():
-        try:
-            previous = {f["path"]: f["sha256"] for f in json.loads(manifest_path.read_text(encoding="utf-8")).get("files", [])}
-        except Exception:
-            previous = {}
+    previous_state = read_manifest(root)
+    # 上版清单里的旧生成物（含上次保留下来的 stale）也算「我们写的」：同一路径回到新清单时可直接刷新。
+    previous = {**previous_state["stale"], **previous_state["files"]}
 
     force = bool(flags.get("force"))
     dry_run = bool(flags.get("dry-run"))
     if dry_run:
         # docs/02 的契约：dry-run 只算清单与 hash，不写生成物、也不写 manifest
         result = preview_files(root, files, previous=previous, force=force)
+        cleanup = cleanup_old_outputs(root, files, previous_state, dry_run=True)
     else:
         result = write_files(root, files, previous=previous, force=force)
+        cleanup = cleanup_old_outputs(root, files, previous_state)
         manifest_path.parent.mkdir(parents=True, exist_ok=True)
         manifest = {
             "schemaVersion": 1,
+            "planHash": plan_hash(plan),
             "files": [{"path": f["path"], "sha256": sha256(f["content"])} for f in files],
         }
+        if cleanup["stale"]:
+            manifest["stale"] = cleanup["stale"]
         manifest_path.write_text(json.dumps(manifest, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
 
     from aatpy.core.assets import stale_source_paths
     stale_sources = stale_source_paths(root)
-    data = {**result, "files": [f["path"] for f in files], "dryRun": dry_run}
+    warnings = []
     if stale_sources:
         paths = "、".join(stale_sources)
         print(f"warning: 资产/plan 可能过期：源 Excel 已变更（.aat/sources/index.json 与 "
               f".aat/assets-meta.json 的 sources 不一致）：{paths}；"
               f"请重新导出资产 aatpy assets export --to <新目录>.assets", file=sys.stderr)
-        data["warnings"] = [{
+        warnings.append({
             "code": "sources-stale",
             "paths": stale_sources,
             "message": "资产/plan 可能过期：源 Excel 已变更（.aat/sources/index.json 与 "
                        ".aat/assets-meta.json 的 sources 不一致），请重新导出资产",
-        }]
+        })
+    stale_paths = [s["path"] for s in cleanup["stale"]]
+    if stale_paths:
+        paths = "、".join(stale_paths)
+        message = "旧生成物已不在本次清单里，但被手改过，未删除"
+        print(f"warning: {message}：{paths}（aatpy verify 会报 gen.hand-edited；"
+              "确认无用后手动删除，或把它改回旧生成内容再 aatpy gen）", file=sys.stderr)
+        warnings.append({"code": "stale-hand-edited", "paths": stale_paths, "message": message})
+    data = {**result, "files": [f["path"] for f in files], "dryRun": dry_run,
+            "removed": cleanup["removed"]}
+    if dry_run:
+        data["wouldRemove"] = cleanup["wouldRemove"]
+    if cleanup["stale"]:
+        data["stale"] = cleanup["stale"]
+    if warnings:
+        data["warnings"] = warnings
     return {"data": data, "exitCode": EXIT["OK"]}
 
 
@@ -140,6 +158,10 @@ def render(d):
         lines.append(f"  + {w['path']}  ({w['bytes']} B)")
     for s in d["skipped"]:
         lines.append(f"  = {s['path']}  跳过：{s['reason']}")
+    if dry and d.get("wouldRemove"):
+        lines.append(f"将清理 {len(d['wouldRemove'])} 个旧生成物：" + "、".join(d["wouldRemove"]))
+    if not dry and d.get("removed"):
+        lines.append(f"清理 {len(d['removed'])} 个旧生成物：" + "、".join(d["removed"]))
     for w in d.get("warnings") or []:
         paths = "、".join(w.get("paths") or [])
         lines.append(f"警告：{w.get('message', '')}（{paths}）")
