@@ -101,6 +101,12 @@ def _run_code(state: dict, js: str) -> None:
             state["dialog_open"] = True
             _save(_state_path(), state)
             _fail(ALERT_BLOCKED)      # 模拟弹窗挡 collect（每 URL 只触发一次）
+        repeat = state.get("alert_collect_times")
+        if isinstance(repeat, int) and repeat > 0:
+            state["alert_collect_times"] = repeat - 1
+            state["dialog_open"] = True
+            _save(_state_path(), state)
+            _fail(ALERT_BLOCKED)      # 模拟加载数据后连续/再次弹窗（每次 dismiss 后再弹）
         fail_urls = state.get("fail_collect_urls") or []
         if any(u and u in str(state.get("url") or "") for u in fail_urls):
             _fail("Error: injected collect failure on " + str(state.get("url") or ""))
@@ -179,6 +185,14 @@ def _run_code(state: dict, js: str) -> None:
         if state.get("fail_add_init_script"):
             _fail("Error: addInitScript failed while evaluating code: " + js)
         _emit(1)
+        return
+    if "page.reload()" in js:
+        # #215 3b：同 URL goto 不触发导航时，apply_storage_state 显式 reload。
+        # 测试可用 nodes_after_reload 模拟「initScript 执行后恢复成登录后的页面」。
+        state["reload_count"] = int(state.get("reload_count") or 0) + 1
+        if "nodes_after_reload" in state:
+            state["nodes"] = state.pop("nodes_after_reload")
+        _emit(True)
         return
     _emit(1)
 

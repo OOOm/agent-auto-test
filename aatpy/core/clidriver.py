@@ -12,6 +12,7 @@ import os
 import shlex
 import subprocess
 import tempfile
+import time
 from pathlib import Path
 
 from aatpy.core.errors import AatError, env
@@ -24,6 +25,11 @@ DEFAULT_CLI = "npx -y @playwright/cli"
 # 原因：Windows CreateProcess 命令行上限约 32767 字符；auth-state 大（如 72 KB，
 # 含 sessionStorage）时整段 JS 拼在 argv 里会 WinError 206 —— 曾被误报成「找不到 CLI 命令：node」。
 RUN_CODE_ARGV_MAX = 6000
+
+# 弹窗重试：页面加载数据后可能连续/再次弹 alert（dismiss 一次还会再弹），
+# 因此被 dialog 挡住时最多 dismiss + 重试 3 次；只对 dialog_blocked 生效。
+DIALOG_RETRY_ATTEMPTS = 3
+DIALOG_RETRY_DELAY = 0.3
 
 
 def _parse_run_code_output(out: str):
@@ -130,15 +136,17 @@ class CliDriver:
         self._run(*(("open", url, "--headed") if headed else ("open", url)))
         self.dismiss_dialog()
 
-    def dismiss_dialog(self) -> None:
+    def dismiss_dialog(self) -> bool:
         """关掉页面弹窗（"系统有新版本可用"这类 alert 会挡住后续点击）。
 
-        只供 `open()` 自动调用一次（吞异常）；显式处理弹窗走 `dialog(mode)`，失败必须抛错。
+        自动兜底路径用（吞异常，返回是否成功发出 dialog-dismiss）；显式处理弹窗走
+        `dialog(mode)`，失败必须抛错。
         """
         try:
             self._run("dialog-dismiss", timeout=15)
         except Exception:
-            pass
+            return False
+        return True
 
     def dialog(self, mode: str) -> bool:
         """显式处理页面弹窗：`dismiss` → `dialog-dismiss`，`accept` → `dialog-accept`。
@@ -158,15 +166,22 @@ class CliDriver:
             raise
         return True
 
-    def _retry_after_dialog(self, call):
-        """被弹窗挡住 → dismiss 一次并重试一次；其它错误 / 二次失败原样上抛。"""
-        try:
-            return call()
-        except CliError as e:
-            if not dialog_blocked(e):
-                raise
-            self.dismiss_dialog()
-            return call()
+    def _retry_after_dialog(self, call, *, retries: int = DIALOG_RETRY_ATTEMPTS,
+                            delay: float = DIALOG_RETRY_DELAY):
+        """被弹窗挡住 → dismiss 后重试（默认最多 3 次，间隔 0.3s）。
+
+        只对 `dialog_blocked` 生效：普通错误立即原样上抛；重试用尽仍被挡 →
+        上抛最后一次的原始错误。
+        """
+        for attempt in range(retries + 1):
+            try:
+                return call()
+            except CliError as e:
+                if not dialog_blocked(e) or attempt >= retries:
+                    raise
+                self.dismiss_dialog()
+                if delay > 0:
+                    time.sleep(delay)
 
     def _run_dialog_safe(self, *args: str, timeout: int | None = None) -> str:
         return self._retry_after_dialog(lambda: self._run(*args, timeout=timeout))
@@ -176,7 +191,8 @@ class CliDriver:
 
         超长 JS（> RUN_CODE_ARGV_MAX）走临时文件 + `run-code --filename=`，避开 Windows
         命令行 ~32K 上限（0.9.6 实测：72 KB auth-state 注入 → WinError 206 → 误报缺 node）。
-        dialog_retry=True 时被弹窗挡会自动 dismiss 一次并重试一次（默认 False：不改 `do` 的显式 dialog 语义）。
+        dialog_retry=True 时被弹窗挡会自动 dismiss 并重试（默认最多 3 次；默认 False：
+        不改 `do` 的显式 dialog 语义）。
         """
         def once():
             if len(js) > RUN_CODE_ARGV_MAX:
@@ -280,7 +296,13 @@ class CliDriver:
                       " }, stores); return stores.length; }")
                 self.run_code(js, dialog_retry=True)
             step = "goto"
-            self._run_dialog_safe("goto", url)       # 带上登录态重新进入（被弹窗挡 → dismiss + 重试一次）
+            self._run_dialog_safe("goto", url)       # 带上登录态重新进入（被弹窗挡 → dismiss + 重试）
+            self.dismiss_dialog()
+            # hash-route SPA 的「同 URL goto」可能只是同文档导航（不重新加载文档），
+            # addInitScript 不会执行 → 登录态没恢复、采到登录页。显式 reload 一次强制
+            # 新文档走 init script；失败仍按 goto 步骤清洗（不含 auth-state 值）。
+            self.run_code("async page => { await page.reload(); return true; }",
+                          dialog_retry=True)
             self.dismiss_dialog()
         except AatError as e:
             if step in ("addCookies", "addInitScript"):
