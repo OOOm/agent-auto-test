@@ -51,6 +51,7 @@ SKILL_TOKENS = [
     "browser.driver", "language", "needsHumanReview", "unmappedValues", "question.json",
     "contains", "notContains", "--selector", "--nth", "--timeout",
     "inputValueContains", "timeoutMs", "steps[].nth", "cases[].timeoutMs",
+    "preSteps", "storage",
 ]
 
 # docs/03 与 SKILL 都要有的断言契约词

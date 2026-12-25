@@ -6,14 +6,15 @@ TS 版走 @playwright/test（Node），没有原生扩展依赖，是受限环�
 """
 import json
 from pathlib import Path
+from urllib.parse import urlsplit
 
 from aatpy.core.gen import (INPUT_VALUE_TIMEOUT_MS, MIN_ROWS_SELECTOR, SHOT_AFTER_LABEL,
                             UnsupportedAssert, assert_nth, case_timeout_ms, is_smoke, slug,
                             step_nth, step_options)
-from aatpy.core.plan import case_asserts, custom_language
+from aatpy.core.plan import STORAGE_KINDS, case_asserts, custom_language, storage_violations
 from aatpy.core.queries import check_from_assert, render_check_node
 from aatpy.core.targets import render_node, target_from_anchor, with_nth
-from aatpy.core.vocab import SHOT_STEP_AFTER, SHOT_STEP_BEFORE, SHOT_STEP_FAILURE
+from aatpy.core.vocab import ACTIONS, SHOT_STEP_AFTER, SHOT_STEP_BEFORE, SHOT_STEP_FAILURE
 
 GenError = UnsupportedAssert
 
@@ -70,13 +71,14 @@ def assert_code(assertion: dict, anchors: dict, case_id: str) -> str:
     raise GenError(f"用例 {case_id} 的断言类型 {kind} 在 Node 执行器里还不支持")
 
 
-def step_lines(step: dict, anchors: dict, case_id: str, index: int) -> list[str]:
+def step_lines(step: dict, anchors: dict, case_id: str, index: int, stage: str = "") -> list[str]:
     from aatpy.core.vocab import action_needs
     action = step.get("action")
     needs = action_needs(action)
     anchor = anchors.get(step.get("anchorId") or "")
+    where = f"{stage}第 {index + 1} 步"
     if needs.get("anchor") and not anchor:
-        raise GenError(f"用例 {case_id} 第 {index + 1} 步的锚点不存在：{step.get('anchorId')}")
+        raise GenError(f"用例 {case_id} {where}的锚点不存在：{step.get('anchorId')}")
     value = step.get("value", "")
     opts = step_options(step, case_id, index)
     nth = step_nth(step, case_id, index)
@@ -115,7 +117,80 @@ def step_lines(step: dict, anchors: dict, case_id: str, index: int) -> list[str]
     if action == "waitForResponse":
         extra = f", {timeout_js}" if timeout_js else ""
         return [f"  await page.waitForResponse({js_str(value)}{extra});"]
-    raise GenError(f"用例 {case_id} 第 {index + 1} 步的动作 {action} 在 Node 执行器里还不支持")
+    raise GenError(f"用例 {case_id} {where}的动作 {action} 在 Node 执行器里还不支持")
+
+
+def _origin_from_base_url(base_url: str | None) -> str | None:
+    """只取 scheme://host[:port]（去掉凭据/路径/查询，避免 baseUrl 里的 secret 写进生成物）。"""
+    if not base_url:
+        return None
+    try:
+        u = urlsplit(str(base_url))
+        if u.scheme not in ("http", "https") or not u.hostname:
+            return None
+        port = f":{u.port}" if u.port else ""
+        return f"{u.scheme}://{u.hostname}{port}"
+    except ValueError:
+        return None
+
+
+def _env_js(env_name: str) -> str:
+    """Node 侧读取环境变量；缺失即显式失败，不吞、不回显任何值。"""
+    return (f"(() => {{ const v = process.env[{js_str(env_name)}]; "
+            f"if (v === undefined) throw new Error('缺少环境变量 ' + {js_str(env_name)} + '（plan.storage 需要）'); "
+            "return v; })()")
+
+
+def storage_lines(case: dict, case_id: str, base_url: str | None) -> list[str]:
+    """#191：cases[].storage → 在页面脚本前写 localStorage/sessionStorage。
+
+    值只从环境变量读取（plan 存 {"env":"VAR"}），生成物不含 secret；
+    origin 不匹配时跳过（与 support/auth.ts 的 addInitScript 同口径，避免 about:blank 报错）。
+    """
+    st = case.get("storage")
+    if st is None:
+        return []
+    errors = storage_violations(case)
+    if errors:
+        raise GenError(f"用例 {case_id} 的 storage 非法：" + "；".join(errors),
+                       fix='用 {"localStorage":{"<键>":{"env":"AAT_VAR"}}}，值只从环境变量读')
+    origin = st.get("origin") or _origin_from_base_url(base_url)
+    if not origin:
+        raise GenError(f"用例 {case_id} 的 storage 无法确定 origin",
+                       fix="在 plan 的 storage.origin 写 http(s)://host[:port]，或在 .aat/config.json 配 baseUrl")
+    parts = []
+    for kind in STORAGE_KINDS:
+        items = ", ".join(f"[{js_str(name)}, {_env_js(ref['env'])}]"
+                          for name, ref in (st.get(kind) or {}).items())
+        parts.append(f"{kind}: [{items}]")
+    return [
+        "  // 深链上下文：storage 值只从环境变量读取，生成物不含 secret",
+        f"  const __aatStorage = {{ origin: {js_str(origin)}, {', '.join(parts)} }};",
+        "  await page.addInitScript((spec) => {",
+        "    if (location.origin !== spec.origin) return;",
+        "    for (const [name, value] of spec.localStorage) localStorage.setItem(name, value);",
+        "    for (const [name, value] of spec.sessionStorage) sessionStorage.setItem(name, value);",
+        "  }, __aatStorage);",
+    ]
+
+
+def pre_step_lines(case: dict, anchors: dict, case_id: str) -> list[str]:
+    """#191：cases[].preSteps → 复用 steps 的形状与 step_lines，渲染在正常 steps 之前。"""
+    raw = case.get("preSteps")
+    if raw is None:
+        return []
+    if not isinstance(raw, list):
+        raise GenError(f"用例 {case_id} 的 preSteps 必须是数组（复用 steps 的 step 形状）",
+                       fix='如 "preSteps": [{"action":"goto","value":"/boot"}]')
+    out: list[str] = []
+    for i, step in enumerate(raw):
+        if not isinstance(step, dict):
+            raise GenError(f"用例 {case_id} preSteps 第 {i + 1} 步必须是对象")
+        if step.get("action") not in ACTIONS:
+            raise GenError(f"用例 {case_id} preSteps 第 {i + 1} 步的 action={step.get('action')} 不在词表",
+                           fix=f"用 {'|'.join(ACTIONS)}")
+        out += step_lines(step, anchors, case_id, i, stage="preSteps ")
+    return out
 
 
 def _indent_block(text: str, prefix: str = "  ") -> str:
@@ -123,10 +198,12 @@ def _indent_block(text: str, prefix: str = "  ") -> str:
     return "\n".join(prefix + line if line.strip() else "" for line in text.splitlines())
 
 
-def render_case(case: dict, anchors: dict) -> str:
+def render_case(case: dict, anchors: dict, base_url: str | None = None) -> str:
     case_id = case["id"]
     timeout_ms = case_timeout_ms(case, case_id)
     body = []
+    body += storage_lines(case, case_id, base_url)
+    body += pre_step_lines(case, anchors, case_id)
     for i, step in enumerate(case.get("steps") or []):
         body += step_lines(step, anchors, case_id, i)
         label = f"完成：{step.get('action')} {step.get('anchorId') or step.get('value') or ''}".strip()
@@ -215,7 +292,8 @@ def aria_source(aria_script: str, auth_state: bool = False) -> str:
 
 
 def plan_files(plan: dict, facts: list[dict], evidence_source: str,
-               auth_state: bool = False, aria_script: str | None = None) -> list[dict]:
+               auth_state: bool = False, aria_script: str | None = None,
+               base_url: str | None = None) -> list[dict]:
     anchors = {}
     for f in facts:
         for a in f.get("anchors") or []:
@@ -229,7 +307,7 @@ def plan_files(plan: dict, facts: list[dict], evidence_source: str,
         f"import {{ test, expect, shot }} from '{source}';",
         "",
     ])
-    body = "\n\n".join(render_case(c, anchors) for c in plan.get("cases") or [])
+    body = "\n\n".join(render_case(c, anchors, base_url) for c in plan.get("cases") or [])
     name = slug(plan.get("feature") or "feature")
     files = [
         {"path": f"tests/{name}.spec.ts", "content": f"{header}\n{body}\n"},

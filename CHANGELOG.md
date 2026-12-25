@@ -2,6 +2,14 @@
 
 本项目按 [SemVer](https://semver.org/lang/zh-CN/) 打 tag：`0.x` 阶段 **次版本号**用于新能力，**修订号**用于修 bug。
 
+## 未发布（#191）· 深链上下文 `preSteps` / `storage`（Node-only）
+
+> Owner 显式指定的冻结令例外（见 `docs/06`）；分支 `feat/191-plan-presteps`，PR 关联 `Closes #191`，**未 merge / 未发版**。
+
+- **additive plan 字段**：`cases[].preSteps`（step 对象数组，复用 `ACTIONS` 与 `step.waitUntil`/`timeout`/`nth` 规则；不插 shot；`anchorId` 纳入 `anchorDigest`/lock 引用）与 `cases[].storage`（`{"localStorage"|"sessionStorage": {"<键>":{"env":"VAR"}}}` + 可选 `origin`，值禁字面量以免 secret 落盘）。`schemaVersion` 仍 1；`plan_hash`/lock/`anchorDigest` 算法不变；旧 plan 字节不变。
+- **Node 生成**：`gen_node` 在 `try` 内、正常 steps 前生成 `page.addInitScript`（origin 限定，Node 侧 `process.env[VAR]` 缺失显式抛错，不吞失败）→ `preSteps` → 正常 `steps`。pytest 栈按 `cases[].timeoutMs` 先例在 gen 报 `content.assert-unsupported`。
+- **校验/文档/验证**：`plan.lint` 新增 `case.preSteps`/`case.storage` 规则（复用 `step.*` 规则）；SKILL_MD、docs/02·03·06·09·13、离线 replay 深链 fixture 同步；新增单测覆盖 lint、Node 生成、pytest 拒绝、旧 plan 固定 hash 与 secret 不泄漏。无新命令/flag/动作/断言/事件/错误码/依赖。
+
 ## v0.10.1（2026-12-25，已发布）· #215 0.10.0 UAT 全量回归热修
 
 > 依据 2026-12-24 的 UAT 全量回归（Windows / CodeBuddy / 0.10.0 / Node v24.21.0）。终轮 11/11、report --check ok，但过程中暴露 P0 阻断与 P1 摩擦；本版全修。**未新增**命令/flag/断言/动作/事件/错误码；测试 1204→**1249**（31 文件）；docs 7 受控（+9 archive）。

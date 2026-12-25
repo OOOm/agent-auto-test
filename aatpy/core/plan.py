@@ -46,6 +46,11 @@ from aatpy.core.wait import (MAX_CASE_TIMEOUT_MS, MAX_STEP_TIMEOUT_MS,
 NTH_ACTIONS = frozenset({"fill", "click", "select", "check", "upload", "hover"})
 NTH_ASSERTS = frozenset({"visible", "hidden", "text", "value"})
 
+# #191：深链上下文（Node-only，additive plan 字段）
+STORAGE_KINDS = ("localStorage", "sessionStorage")
+ENV_VAR_RE = re.compile(r"^[A-Za-z_][A-Za-z0-9_]*$")
+STORAGE_ORIGIN_RE = re.compile(r"^https?://[^/\s?#]+$")
+
 
 class PlanError(Exception):
     """plan.json 读不出来。"""
@@ -102,9 +107,13 @@ def custom_language(assertion: dict) -> str:
     return str(lang)
 
 
+def _step_anchor_ids(steps) -> list:
+    return [s.get("anchorId") for s in (steps or [])
+            if isinstance(s, dict) and s.get("anchorId")]
+
+
 def _anchor_ids(case: dict) -> list[str]:
-    ids = [s.get("anchorId") for s in (case.get("steps") or [])
-           if isinstance(s, dict) and s.get("anchorId")]
+    ids = _step_anchor_ids(case.get("steps") or []) + _step_anchor_ids(case.get("preSteps") or [])
     for a in case_asserts(case):
         if a.get("anchorId"):
             ids.append(a["anchorId"])
@@ -132,11 +141,12 @@ def _referenced_ids_raw(plan) -> list:
     for c in cases:
         if not isinstance(c, dict):
             continue
-        steps = c.get("steps")
-        if isinstance(steps, list):
-            for s in steps:
-                if isinstance(s, dict) and s.get("anchorId"):
-                    ids.append(s["anchorId"])
+        for key in ("steps", "preSteps"):
+            steps = c.get(key)
+            if isinstance(steps, list):
+                for s in steps:
+                    if isinstance(s, dict) and s.get("anchorId"):
+                        ids.append(s["anchorId"])
         for a in case_asserts(c):
             if a.get("anchorId"):
                 ids.append(a["anchorId"])
@@ -285,6 +295,49 @@ def schema_violations(plan) -> list[dict]:
     return out
 
 
+def storage_violations(case: dict) -> list[str]:
+    """cases[].storage 的纯校验（lint 与 gen_node 共用，避免两处漂移）。
+
+    值只用 {"env": "VAR"} 引用环境变量：字面值（尤其 secret/token）不得进入 plan、
+    生成物、audit 或日志。
+    """
+    st = (case or {}).get("storage")
+    if not isinstance(st, dict) or not st:
+        return ['storage 必须是非空对象，含 localStorage 和/或 sessionStorage']
+    out: list[str] = []
+    for key in st:
+        if key not in (*STORAGE_KINDS, "origin"):
+            out.append(f"storage 不支持 {key!r}（只支持 {'/'.join(STORAGE_KINDS)} 与 origin）")
+    if "origin" in st:
+        origin = st["origin"]
+        if not isinstance(origin, str) or not STORAGE_ORIGIN_RE.match(origin):
+            out.append("storage.origin 必须是 http(s)://host[:port] 形式的 origin")
+    for kind in STORAGE_KINDS:
+        if kind not in st:
+            continue
+        entries = st[kind]
+        if not isinstance(entries, dict) or not entries:
+            out.append(f"storage.{kind} 必须是非空对象（键 → {{\"env\":\"VAR\"}}）")
+            continue
+        for name, ref in entries.items():
+            if not isinstance(name, str) or not name:
+                out.append(f"storage.{kind} 的键必须是非空字符串：{name!r}")
+            env_name = ref.get("env") if isinstance(ref, dict) and set(ref) == {"env"} else None
+            if not isinstance(env_name, str) or not ENV_VAR_RE.match(env_name):
+                out.append(f"storage.{kind}[{name!r}] 必须是 {{\"env\":\"VAR\"}}"
+                           "（环境变量名，禁止字面值以免 secret 写入 plan/生成物/日志）")
+    return out
+
+
+def _step_items(case: dict):
+    """迭代 steps 与可选的 preSteps，返回 (文案前缀, step)；旧 plan 的文案逐字不变。"""
+    for key, prefix in (("steps", ""), ("preSteps", "preSteps ")):
+        raw = case.get(key)
+        if isinstance(raw, list):
+            for i, s in enumerate(raw):
+                yield f"{prefix}第 {i + 1} 步", s
+
+
 def lint(plan, facts=None, config=None, lock=None) -> list[dict]:
     """与 Node 的 lint() 同规则、同顺序、同 rule 名。"""
     facts = facts or []
@@ -425,10 +478,22 @@ def lint(plan, facts=None, config=None, lock=None) -> list[dict]:
                      f"用例 {cid} 的 timeoutMs 必须是 1–{MAX_CASE_TIMEOUT_MS} 的整数毫秒：{t!r}",
                      f'写整数毫秒，如 "timeoutMs": 240000（1–{MAX_CASE_TIMEOUT_MS}）')
 
-        for i, s in enumerate(c.get("steps") or []):
-            if isinstance(s, dict) and s.get("action") not in ACTIONS:
-                push("step.action", cid, f"第 {i + 1} 步的 action={s.get('action')} 不在词表", f"用 {'|'.join(ACTIONS)}")
-        for i, s in enumerate(c.get("steps") or []):
+        if "preSteps" in c and not isinstance(c.get("preSteps"), list):
+            push("case.preSteps", cid, "preSteps 必须是数组（复用 steps 的 step 形状，无新动作）",
+                 '如 "preSteps": [{"action":"goto","value":"/boot"}]')
+        if "storage" in c:
+            for msg in storage_violations(c):
+                push("case.storage", cid, f"用例 {cid} 的 {msg}",
+                     '用 {"localStorage":{"key":{"env":"AAT_KEY"}}}，'
+                     "值只从环境变量读，不把 secret 写进 plan")
+
+        for where, s in _step_items(c):
+            if where.startswith("preSteps") and not isinstance(s, dict):
+                push("case.preSteps", cid, f"{where}必须是对象（复用 steps 的 step 形状）",
+                     '如 {"action":"goto","value":"/boot"}')
+            elif isinstance(s, dict) and s.get("action") not in ACTIONS:
+                push("step.action", cid, f"{where}的 action={s.get('action')} 不在词表", f"用 {'|'.join(ACTIONS)}")
+        for where, s in _step_items(c):
             if not isinstance(s, dict):
                 continue
             action = s.get("action")
@@ -436,32 +501,32 @@ def lint(plan, facts=None, config=None, lock=None) -> list[dict]:
                 wu = s.get("waitUntil")
                 if action != "goto":
                     push("step.waitUntil", cid,
-                         f"第 {i + 1} 步的 waitUntil 只有 goto 支持（当前 action={action!r}）",
+                         f"{where}的 waitUntil 只有 goto 支持（当前 action={action!r}）",
                          'waitUntil 只用于 goto：{"action":"goto","value":"/x","waitUntil":"domcontentloaded"}')
                 elif not isinstance(wu, str) or wu not in WAIT_UNTIL_VALUES:
                     push("step.waitUntil", cid,
-                         f"第 {i + 1} 步的 waitUntil 必须是 {'|'.join(WAIT_UNTIL_VALUES)} 之一：{wu!r}",
+                         f"{where}的 waitUntil 必须是 {'|'.join(WAIT_UNTIL_VALUES)} 之一：{wu!r}",
                          f'waitUntil 只能是 {"|".join(WAIT_UNTIL_VALUES)}（字符串）')
             if "timeout" in s:
                 t = s.get("timeout")
                 if isinstance(t, bool) or not isinstance(t, int) or t < 1 or t > MAX_STEP_TIMEOUT_MS:
                     push("step.timeout", cid,
-                         f"第 {i + 1} 步的 timeout 必须是 1–{MAX_STEP_TIMEOUT_MS} 的整数毫秒：{t!r}",
+                         f"{where}的 timeout 必须是 1–{MAX_STEP_TIMEOUT_MS} 的整数毫秒：{t!r}",
                          f'写整数毫秒，如 "timeout": 15000（1–{MAX_STEP_TIMEOUT_MS}）')
                 elif action not in STEP_TIMEOUT_ACTIONS:
                     push("step.timeout", cid,
-                         f"第 {i + 1} 步的 action={action!r} 不支持 timeout（只有 "
+                         f"{where}的 action={action!r} 不支持 timeout（只有 "
                          f"{'/'.join(sorted(STEP_TIMEOUT_ACTIONS))} 支持）",
                          "去掉这一步的 timeout；press 等动作没有 Playwright timeout 语义")
             if "nth" in s:
                 nth = s.get("nth")
                 if isinstance(nth, bool) or not isinstance(nth, int) or nth < 1:
                     push("step.nth", cid,
-                         f"第 {i + 1} 步的 nth 必须是 ≥1 的整数（1-based）：{nth!r}",
+                         f"{where}的 nth 必须是 ≥1 的整数（1-based）：{nth!r}",
                          '写整数，如 "nth": 2；1 表示第一个匹配')
                 elif action not in NTH_ACTIONS or not s.get("anchorId"):
                     push("step.nth", cid,
-                         f"第 {i + 1} 步的 action={action} 不支持 nth"
+                         f"{where}的 action={action} 不支持 nth"
                          f"（只有 fill/click/select/check/upload/hover 且带 anchorId 的步骤可用）",
                          "给这一步加 anchorId，或删掉 nth")
 

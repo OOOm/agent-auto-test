@@ -62,6 +62,20 @@ def assert_nth(assertion: dict, case_id: str) -> int | None:
     return nth
 
 
+def validate_pytest_deep_link_fields(plan: dict) -> None:
+    """#191：preSteps / storage 是 Node-only 字段；pytest 栈按 cases[].timeoutMs 先例明确报错。"""
+    for case in (plan or {}).get("cases") or []:
+        if not isinstance(case, dict):
+            continue
+        cid = case.get("id")
+        for field in ("preSteps", "storage"):
+            if field in case:
+                raise UnsupportedAssert(
+                    f"用例 {cid} 的 {field} 只在 Node 执行器生效，pytest 栈不支持",
+                    fix=f"删掉 cases[].{field}（在 steps 里用两步 goto 绕法），"
+                        "或把 runner.kind 改成 playwright-node")
+
+
 def slug(text: str) -> str:
     s = SLUG_STRIP.sub("-", str(text or "feature")).strip("-")
     return s or "feature"

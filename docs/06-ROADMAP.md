@@ -11,6 +11,7 @@ Owner 已批准按独立架构师评审（issue #196）执行阶段 0「止血�
 
 - 90 天内**不新增**命令 / flag / 动作 / 断言类型 / 事件 / 错误码；只允许现有维度的组合、删减、别名、bugfix 与安全修复。新增 surface 的改在评审环节拒绝。
 - #186、#187、#191–#194 不进实现队列，统一归入 **`Target / Wait / Lifecycle` 主题 backlog**，等 0.10.0 出口后按主题评审；**不单独实现**（#191–#194 不拆成四个 Mission）。
+- **Owner 显式例外（#191，2026-12-25）**：Owner 在 #191 单独指定下一项实现；按冻结令零新增 surface 的口径，仅加 additive Node-only plan 字段 `cases[].preSteps` / `cases[].storage`（不改命令/flag/动作/断言/事件/错误码/schemaVersion/plan_hash 算法，pytest 栈明确报错），PR 关联 #191 交人 review；#186/#187/#192–#194 仍留 backlog。
 - 0.10.0 后续方向：**Target / Query / Wait IR**、**单解析器**（`do` 与 plan 共用一套 Target）、**Node 唯一主栈 / pytest 冻结**、**docs 15 → 7**（已收敛：7 篇受控 + 9 篇历史档案）、**timeout 入口 6 → 3**。
 - **执行器支持矩阵（0.10.0 起）**：**Node 执行器是唯一主栈**（`runner.kind=playwright-node` + `browser.driver=cli`）；**pytest 栈冻结**（旧项目仍可跑，只修崩溃/安全，不新增字段/不追 parity；0.11 再评估是否移除）。已有 Node-only 项（`runner.options.*` / `run --timeout` / `cases[].timeoutMs`）按既有约定处理。
 - 阶段 1 的模型 ADR 见 [`docs/archive/15-ADR-010-CORE-MODEL.md`](archive/15-ADR-010-CORE-MODEL.md)（Target / Query·Op / Wait + 单解析器契约；Accepted）。

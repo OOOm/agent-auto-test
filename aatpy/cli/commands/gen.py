@@ -72,7 +72,7 @@ def run(ctx):
             from aatpy.core.gen_node import config_ts, evidence_ts, plan_files as plan_files_node
             files = plan_files_node(plan, facts, evidence_ts(),
                                     auth_state=bool((config.get("browser") or {}).get("authState")),
-                                    aria_script=aria_script)
+                                    aria_script=aria_script, base_url=config.get("baseUrl"))
             node_opts = (config.get("runner") or {}).get("options") or {}
             files.append({"path": "playwright.config.ts",
                           "content": config_ts(config.get("baseUrl") or "http://127.0.0.1:4173",
@@ -84,8 +84,10 @@ def run(ctx):
                                                navigation_timeout=timeouts.get("navigationTimeout")),
                           "generated": True})
         else:
+            from aatpy.core.gen import validate_pytest_deep_link_fields
             from aatpy.core.wait import validate_pytest_case_timeouts
             validate_pytest_case_timeouts(plan)   # pytest 不支持 cases[].timeoutMs → 直接报错
+            validate_pytest_deep_link_fields(plan)  # pytest 不支持 preSteps/storage → 直接报错
             files = plan_files(plan, facts, aria_script=aria_script)
     except UnsupportedAssert as e:
         raise content(str(e), code="content.assert-unsupported",

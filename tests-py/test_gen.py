@@ -1153,3 +1153,25 @@ class CaseTimeoutTest(unittest.TestCase):
                 gen_cmd.run(gen_ctx(root))
             self.assertEqual(caught.exception.code, "content.assert-unsupported")
             self.assertNotIn("warning:", err.getvalue())
+
+
+class PytestDeepLinkFieldsTest(unittest.TestCase):
+    """#191：preSteps / storage 是 Node-only；pytest 栈在 gen 明确报错，不静默忽略。"""
+
+    def test_pytest_rejects_presteps_and_storage(self):
+        for field, value in (("preSteps", [{"action": "goto", "value": "/boot"}]),
+                             ("storage", {"localStorage": {"k": {"env": "AAT_K"}}})):
+            with self.subTest(field=field):
+                with tempfile.TemporaryDirectory() as d:
+                    root = Path(d)
+                    force_pytest(root)
+                    plan = copy.deepcopy(PLAN)
+                    plan["cases"][0][field] = value
+                    make_project(root, plan)
+                    with self.assertRaises(AatError) as caught:
+                        gen_cmd.run(gen_ctx(root))
+                    self.assertEqual(caught.exception.code, "content.assert-unsupported")
+                    self.assertIn(field, caught.exception.message)
+                    self.assertIn("pytest 栈不支持", caught.exception.message)
+                    self.assertFalse((root / "tests").exists())
+                    self.assertFalse((root / ".aat" / "gen.json").exists())

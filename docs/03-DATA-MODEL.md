@@ -279,7 +279,7 @@
 }
 ```
 
-必填：`schemaVersion` / `feature` / `cases`；每条 case 必填 `id` / `title` / `priority` / `steps` / `assert`。 可选（v0.9.19 / #189）：`cases[].timeoutMs`（1–3600000 整数毫秒，Node-only）与 `steps[].nth` / `asserts[].nth`（见下）。
+必填：`schemaVersion` / `feature` / `cases`；每条 case 必填 `id` / `title` / `priority` / `steps` / `assert`。 可选（v0.9.19 / #189）：`cases[].timeoutMs`（1–3600000 整数毫秒，Node-only）与 `steps[].nth` / `asserts[].nth`（见下）。可选（#191，Node-only）：`cases[].preSteps` 与 `cases[].storage`（深链上下文，见下）。
 
 `assert` 可以是**单个对象**，也可以是**非空对象数组**（按数组顺序渲染；`shot(..., 99, "断言前：type+type")` 只发一次；**全部断言通过后**再发一次 `shot(..., 101, "断言后：全部断言通过")`，v0.9.16 / #176），详见下文「证据（`.aat/runs/<run-id>/`）」。旧 plan（单对象、`custom` 不带 `language`）继续有效且 `plan_hash` 逐字节不变；`schemaVersion` 仍为 1。数组为空 / 元素不是对象 / 元素缺 `type` 分别报 `schema` 违规。
 
@@ -346,6 +346,8 @@ table tbody tr:not(.ant-table-placeholder):not(.ant-table-measure-row):not(.el-t
 | `assert.nth` | `asserts[].nth` 非 ≥1 整数，或断言类型不在 `visible/hidden/text/value` |
 | `step.nth` | `steps[].nth` 非 ≥1 整数，或 action 不在 `fill/click/select/check/upload/hover` / 没有 `anchorId` |
 | `case.timeoutMs` | `cases[].timeoutMs` 不是 1–3600000 的整数毫秒（bool/float/str/0/负/超界拒） |
+| `case.preSteps` | `cases[].preSteps` 不是 step 对象数组（内部 step 沿用 `step.action`/`step.waitUntil`/`step.timeout`/`step.nth` 规则） |
+| `case.storage` | `cases[].storage` 形状非法：仅允许 `localStorage`/`sessionStorage` 两字典与可选 `origin`；每项须 `{"env":"VAR"}`（禁字面值），`origin` 须 `http(s)://host[:port]` |
 
 `steps[].action` 词表（`ACTIONS`）→ 生成代码：
 
@@ -368,6 +370,8 @@ table tbody tr:not(.ant-table-placeholder):not(.ant-table-measure-row):not(.el-t
 **`steps[].nth` / `asserts[].nth`（additive，v0.9.19 / #189；`schemaVersion` 仍 1）**：1-based 整数。`steps[].nth` 仅 `anchorId` 且 action ∈ `fill/click/select/check/upload/hover`；`asserts[].nth` 仅 `visible/hidden/text/value`（`count`/`rowCount` 是整组计数，不接受 nth）。渲染为该 anchor expression 的 `.nth(nth-1)`（Node `.nth(1).click({ timeout: 15000 })` / pytest `.nth(1).click(timeout=15000)`；在动作 options 之前）。不改 `anchor.id`/`anchorDigest`/lock 语义（facts 不重编号/不补 matchCount）；`nth` 进 `plan_hash`，改后要 `plan lock`。无 `nth` 的 plan 两栈生成物逐字节不变。
 
 **`cases[].timeoutMs`（additive，v0.9.19 / #189；Node-only）**：1–3600000 整数毫秒；Node 在该 test 的 `try {` 之前生成 `test.setTimeout(ms);`；优先级 `cases[].timeoutMs` > `run --timeout` > `runner.options.timeout` > Playwright 30s 默认（`steps[].timeout` 是动作级）。pytest 的 gen 直接报 `content.assert-unsupported`（不再 warning 后静默忽略；慢步骤用 `steps[].timeout`，或把 `runner.kind` 改成 `playwright-node`）；非法值绕过 lint → `content.assert-unsupported` 且不写生成物。超时的唯一校验/解析在 `aatpy/core/wait.py`（step / case / global 三层 + `env.node-timeout` 子进程硬限）。
+
+**`cases[].preSteps` / `cases[].storage`（additive，#191；Node-only，`schemaVersion` 仍 1）**：深链上下文声明式入口，替代「先 goto 业务页再 goto 目标页」的两步绕法。`preSteps` 是 step 对象数组（复用 `ACTIONS`，无新动作；`waitUntil`/`timeout`/`nth` 与 `steps` 同规则；不插 shot，正常 steps 仍从 1 起；`preSteps[].anchorId` 纳入 `anchorDigest`/lock 绑定）。`storage` 形如 `{"origin":"http://127.0.0.1:4173","localStorage":{"transferData":{"env":"AAT_TRANSFER_DATA"}},"sessionStorage":{...}}`：`origin` 可省（取 `baseUrl` 的 scheme://host[:port]，不含凭据）；键必须是非空字符串，**值必须是 `{"env":"VAR"}` 环境变量引用**（变量名 `^[A-Za-z_][A-Za-z0-9_]*$`，禁止字面值，避免 secret 写入 plan/生成物/audit/日志）。Node 生成 `page.addInitScript`（按 origin 限定，在 `about:blank` 上跳过；Node 侧读取 `process.env[VAR]`，缺失即显式 `throw new Error('缺少环境变量 …')`，不吞失败）在页面脚本前写回两存储，随后渲染 `preSteps`，再渲染正常 `steps`。pytest 栈按 `cases[].timeoutMs` 先例在 gen 报 `content.assert-unsupported`。两字段进 `plan_hash`，改后需 `aatpy plan lock`；无新字段的旧 plan 输出逐字节不变。
 
 **`steps[].waitUntil` / `steps[].timeout`（additive，v0.9.18 / #184；`schemaVersion` 仍 1）**：`waitUntil` 仅 `action:"goto"`，值 `domcontentloaded|load|networkidle`（缺省 = 旧 `page.goto(value)`；渲染为 Node `{ waitUntil: "…" }` / pytest `wait_until="…"`）；`timeout` 是整数毫秒 1–600000（bool/float/字符串拒），仅 `goto/fill/click/select/check/upload/hover/waitForResponse` 可用（`press` 不支持）。lint rule 为 `step.waitUntil` / `step.timeout`（只在这两个键出现时新增，旧 plan lint 输出不变）；绕过 lint 到 gen → `content.assert-unsupported` 且不写生成物。`plan_hash` 仍对整份 plan JSON 取 hash（字段自然进 hash）。`verify` 对 `waitUntil:"networkidle"` / `wait_until="networkidle"` 两种 goto 写法豁免 `spec.forbidden`，其它位置仍禁。
 
