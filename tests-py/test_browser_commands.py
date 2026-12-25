@@ -27,6 +27,27 @@ LOGIN_URL = "http://fake/#/login"
 HOME_URL = "http://fake/#/home"
 NODES = [{"tag": "button", "role": "button", "text": "查询", "visible": True,
           "rect": {"x": 1, "y": 2, "w": 3, "h": 4}}]
+# #215 3b 的登录页样本：9 个可见节点，无业务表格/菜单，含 password + “登录”文案。
+LOGIN_PAGE_NODES = [
+    {"tag": "h1", "text": "用户登录", "visible": True,
+     "rect": {"x": 1, "y": 1, "w": 100, "h": 30}},
+    {"tag": "input", "type": "text", "placeholder": "请输入用户名", "visible": True,
+     "rect": {"x": 1, "y": 40, "w": 200, "h": 30}},
+    {"tag": "input", "type": "password", "placeholder": "请输入密码", "visible": True,
+     "rect": {"x": 1, "y": 80, "w": 200, "h": 30}},
+    {"tag": "input", "type": "text", "placeholder": "请输入验证码", "visible": True,
+     "rect": {"x": 1, "y": 120, "w": 100, "h": 30}},
+    {"tag": "img", "alt": "验证码", "visible": True,
+     "rect": {"x": 110, "y": 120, "w": 90, "h": 30}},
+    {"tag": "button", "role": "button", "text": "登 录", "visible": True,
+     "rect": {"x": 1, "y": 160, "w": 200, "h": 30}},
+    {"tag": "a", "text": "忘记密码", "visible": True,
+     "rect": {"x": 1, "y": 200, "w": 80, "h": 20}},
+    {"tag": "a", "text": "登录日志", "visible": True,
+     "rect": {"x": 90, "y": 200, "w": 80, "h": 20}},
+    {"tag": "img", "alt": "logo", "visible": True,
+     "rect": {"x": 1, "y": 230, "w": 40, "h": 40}},
+]
 SECRET = "FakeSecret!23"
 CAPTCHA_ANSWER = "1870"
 # R4：auth-state 内容（cookie / localStorage / sessionStorage 值）；值与文件名都要避开假 CLI 的自动状态
@@ -874,6 +895,136 @@ class ReconCommandTest(FakeCliBase):
         facts = self.read_json(self.root / ".aat" / "facts" / "py.json")
         self.assertEqual((facts["driver"], facts["browserSessionId"], facts["browserSession"]),
                          ("pytest", None, None))
+
+
+# ------------------------------------------------ #215 3b 登录页 facts 防护
+
+
+class LoginPageHeuristicTest(unittest.TestCase):
+    """pure function：登录页判据正反例（不启动浏览器/CLI）。"""
+
+    def test_url_login_route_is_suspected(self):
+        from aatpy.cli.commands.recon import looks_like_login_page
+        for url in ("https://x/login", "https://x/user/login/",
+                    "https://x/#/login?redirect=/home",
+                    "https://x/index.html#/signin", "https://x/#sign-in"):
+            with self.subTest(url=url):
+                self.assertTrue(looks_like_login_page([], url))
+        for url in ("https://x/#/home?next=/login", "https://x/login-history",
+                    "https://x/#/home", "https://x/?redirect=login"):
+            with self.subTest(url=url):
+                self.assertFalse(looks_like_login_page(
+                    [{"tag": "button", "text": "查询"}], url))
+
+    def test_password_or_login_copy_with_few_nodes_is_suspected(self):
+        from aatpy.cli.commands.recon import looks_like_login_page
+        self.assertTrue(looks_like_login_page(LOGIN_PAGE_NODES, HOME_URL))
+        self.assertTrue(looks_like_login_page(
+            [{"tag": "input", "type": "password", "visible": True},
+             {"tag": "button", "text": "提交"}], HOME_URL))
+        self.assertTrue(looks_like_login_page(
+            [{"tag": "button", "text": "请登录"}, {"tag": "a", "text": "帮助"}], HOME_URL))
+
+    def test_business_page_with_password_or_many_menus_is_not_suspected(self):
+        from aatpy.cli.commands.recon import looks_like_login_page
+        business_with_password = [
+            {"tag": "table", "visible": True},
+            {"tag": "input", "type": "password", "placeholder": "请输入新密码"},
+            {"tag": "button", "text": "保存"},
+            {"tag": "button", "text": "查询"},
+        ]
+        self.assertFalse(looks_like_login_page(business_with_password, HOME_URL))
+        menu_page = [{"tag": "div", "role": "menuitem", "text": "登录日志"},
+                     {"tag": "input", "type": "password"},
+                     {"tag": "button", "text": "保存"}]
+        self.assertFalse(looks_like_login_page(menu_page, HOME_URL))
+        many_nodes = [{"tag": "a", "text": f"订单{i}"} for i in range(25)]
+        many_nodes.append({"tag": "input", "type": "password"})
+        self.assertFalse(looks_like_login_page(many_nodes, HOME_URL))
+        self.assertFalse(looks_like_login_page(
+            [{"tag": "button", "text": "退出登录"}, {"tag": "button", "text": "查询"}], HOME_URL))
+        self.assertFalse(looks_like_login_page(NODES, HOME_URL))
+        self.assertFalse(looks_like_login_page([], HOME_URL))
+
+
+class LoginPageFactGuardTest(FakeCliBase):
+    """auth-state 路径疑似登录页 → env.cli-failed，不写/不覆盖 facts；无 auth 只 warning。"""
+
+    def test_auth_state_login_page_fails_and_writes_no_facts(self):
+        self.write_auth_state()
+        self.patch_state(open=True, url=HOME_URL, nodes=LOGIN_PAGE_NODES)
+        rc, out, err = self.invoke("recon", "--url", HOME_URL, "--name", "guarded",
+                                   "--auth-state", AUTH_FILE, "--json")
+        self.assertEqual(rc, 3, err)
+        data = json.loads(out)
+        self.assertEqual(data["error"]["code"], "env.cli-failed")
+        self.assertIn("疑似登录页", data["error"]["message"])
+        self.assertFalse((self.root / ".aat" / "facts" / "guarded.json").exists())
+        self.assertFalse((self.root / ".aat" / "facts" / "guarded.png").exists())
+        actions = self.actions(self.last_run_id)
+        self.assertEqual([a["action"] for a in actions], ["state-apply", "collect"])
+        self.assertEqual((actions[1]["action"], actions[1]["ok"]), ("collect", False))
+        self.assert_no_secret(*AUTH_SECRETS, texts=(out, err))
+
+    def test_auth_state_login_url_fails_even_with_business_nodes(self):
+        self.write_auth_state()
+        self.patch_state(open=True, url=LOGIN_URL, nodes=NODES)
+        rc, out, err = self.invoke("recon", "--url", LOGIN_URL, "--name", "login-url",
+                                   "--auth-state", AUTH_FILE, "--json")
+        self.assertEqual(rc, 3, err)
+        self.assertEqual(json.loads(out)["error"]["code"], "env.cli-failed")
+        self.assertFalse((self.root / ".aat" / "facts" / "login-url.json").exists())
+
+    def test_login_page_without_auth_state_warns_but_writes_facts(self):
+        self.patch_state(open=True, url=HOME_URL, nodes=LOGIN_PAGE_NODES)
+        rc, out, err = self.invoke("recon", "--url", HOME_URL, "--name", "login-warning", "--json")
+        self.assertEqual(rc, 0, err)
+        data = json.loads(out)
+        self.assertEqual(data["warnings"], ["looks-like-login-page"])
+        facts = self.read_json(self.root / ".aat" / "facts" / "login-warning.json")
+        self.assertEqual(facts["warnings"], ["looks-like-login-page"])
+        self.assertIn("looks-like-login-page", err)
+
+    def test_batch_auth_state_login_page_is_failed_not_ok(self):
+        self.write_auth_state()
+        self.write_json(self.root / "pages.json", [
+            {"name": "a", "url": HOME_URL}, {"name": "b", "url": "http://fake/#/list"}])
+        self.patch_state(open=True, url=HOME_URL, nodes_sequence=[LOGIN_PAGE_NODES, NODES])
+        rc, out, err = self.invoke("recon", "--from-pages", "pages.json",
+                                   "--auth-state", AUTH_FILE, "--json")
+        self.assertEqual(rc, 3, err)
+        data = json.loads(out)
+        self.assertEqual([p["status"] for p in data["pages"]], ["failed", "ok"])
+        self.assertEqual(data["pages"][0]["error"]["code"], "env.cli-failed")
+        self.assertFalse((self.root / ".aat" / "facts" / "a.json").exists())
+        self.assertEqual(self.read_json(self.root / ".aat" / "facts" / "b.json")["page"], "b")
+        self.assertEqual(data["summary"]["failed"], 1)
+        self.assertEqual(data["summary"]["ok"], 1)
+
+    def test_auth_state_reload_recovers_business_page(self):
+        """模拟同 URL goto 没重新加载：reload 后 initScript 生效，页面变回业务页 → 成功。"""
+        self.write_auth_state()
+        self.patch_state(open=True, url=HOME_URL, nodes=LOGIN_PAGE_NODES,
+                         nodes_after_reload=NODES)
+        rc, out, err = self.invoke("recon", "--url", HOME_URL, "--name", "reloaded",
+                                   "--auth-state", AUTH_FILE, "--json")
+        self.assertEqual(rc, 0, err)
+        self.assertEqual(self.state().get("reload_count"), 1)
+        facts = self.read_json(self.root / ".aat" / "facts" / "reloaded.json")
+        self.assertEqual(facts["anchors"][0]["name"], "查询")
+        self.assertNotIn("warnings", facts)
+
+    def test_collect_survives_two_consecutive_alerts(self):
+        """#215 3a：连续两次 alert（第一次 dismiss 后又弹）→ 有限次重试后 collect 成功。"""
+        self.patch_state(open=True, url=HOME_URL, nodes=NODES, alert_collect_times=2)
+        with patch("aatpy.cli.commands.recon.time.sleep", return_value=None):
+            rc, out, err = self.invoke("recon", "--url", HOME_URL, "--name", "repeat-alert",
+                                       "--json")
+        self.assertEqual(rc, 0, err)
+        facts = self.read_json(self.root / ".aat" / "facts" / "repeat-alert.json")
+        self.assertEqual(len(facts["anchors"]), 1)
+        self.assertEqual(self.state().get("alert_collect_times"), 0)
+        self.assertGreaterEqual(self.state().get("dialog_count", 0), 2)
 
 
 # ---------------------------------------------------------------- login
@@ -3469,6 +3620,43 @@ class ReconPytestAuthFailureTest(ReconAuthBase):
                 if not show_url:
                     for marker in AUTH_SCRIPT_MARKERS + ("13800138000",):
                         self.assertNotIn(marker, out + err)
+
+
+class ReconPytestLoginGuardTest(ReconAuthBase):
+    """#215 3b：pytest 驱动的登录页防护与 warning（与 CLI 共用判据）。"""
+
+    def test_pytest_auth_suspected_login_page_fails_without_facts_or_shot(self):
+        self.write_auth_state()
+        self.set_browser_cfg("pytest")
+        env = FakePwEnv()
+        with _fake_pw_modules(env), patch.object(sys.modules[__name__], "NODES",
+                                                  LOGIN_PAGE_NODES):
+            rc, out, err = self.invoke("recon", "--url", HOME_URL, "--name", "py-login-guard",
+                                       "--auth-state", AUTH_FILE, "--json")
+        self.assertEqual(rc, 3, err)
+        self.assertEqual(json.loads(out)["error"]["code"], "env.cli-failed")
+        self.assertIn("疑似登录页", err)
+        self.assertFalse((self.root / ".aat" / "facts" / "py-login-guard.json").exists())
+        self.assertFalse((self.root / ".aat" / "facts" / "py-login-guard.png").exists())
+        self.assertNotIn("screenshot", env.names())
+        actions = self.actions(self.last_run_id)
+        self.assertEqual([(a["action"], a["ok"]) for a in actions],
+                         [("state-apply", True), ("collect", False), ("close", True)])
+        self.assert_pytest_clean(*AUTH_SECRETS, texts=(out, err))
+
+    def test_pytest_without_auth_login_page_warns_and_writes_facts(self):
+        self.set_browser_cfg("pytest")
+        env = FakePwEnv()
+        with _fake_pw_modules(env), patch.object(sys.modules[__name__], "NODES",
+                                                  LOGIN_PAGE_NODES):
+            rc, out, err = self.invoke("recon", "--url", HOME_URL, "--name", "py-login-warn",
+                                       "--json")
+        self.assertEqual(rc, 0, err)
+        data = json.loads(out)
+        self.assertEqual(data["warnings"], ["looks-like-login-page"])
+        facts = self.read_json(self.root / ".aat" / "facts" / "py-login-warn.json")
+        self.assertEqual(facts["warnings"], ["looks-like-login-page"])
+        self.assertIn("looks-like-login-page", err)
 
 
 # ================================================================ ATO-2026-006 final fallback：R1/R2 fill 值一律 ***（old-main）

@@ -246,6 +246,75 @@ def _filter_warning_text(code: str) -> str:
     return f"warning: {code}"
 
 
+# 疑似登录页判据（只在 auth-state 本该生效时用来拦截，保守优先）：
+# - URL 的 path / hash 路由段就是 login/signin 等 → 直接判；
+# - 否则：无业务表格/菜单/导航、节点很少（≤ 20），且有 password 输入框或登录文案。
+#   「含 password 字段但多菜单/表格的业务页」不判登录页。
+LOGIN_PAGE_MAX_NODES = 20
+_LOGIN_URL_SEGMENTS = frozenset({"login", "signin", "sign-in", "sign_in", "logon", "log-in"})
+_LOGIN_COPY_RE = re.compile(
+    r"(请输入密码|密码登录|账号登录|用户登录|请登录|登录系统|手机号登录|验证码登录|扫码登录|"
+    r"\b(?:log\s?in|sign\s?in)\b)", re.I)
+_LOGIN_LABELS = frozenset({"登录", "登入", "立即登录", "重新登录", "登录系统",
+                           "login", "signin", "sign in", "log in"})
+_BUSINESS_ROLES = frozenset({"table", "grid", "treegrid", "menu", "menubar", "menuitem",
+                             "tree", "navigation", "tablist"})
+_LOGIN_PAGE_MSG = "疑似登录页（auth-state 未生效或已过期），未写入 facts：{url}"
+_LOGIN_PAGE_FIX = ("重新执行 aatpy login --save <文件> 更新登录态；或带 --session <已登录会话> 重试；"
+                   "确认 auth-state 与目标站点匹配")
+
+
+def _login_url_hint(url) -> bool:
+    """URL 的 path 或 hash 路由段是否就是登录路由（忽略 query 里的回跳地址）。"""
+    if not isinstance(url, str) or not url:
+        return False
+    try:
+        parts = urlsplit(url)
+    except ValueError:
+        return False
+    fragment_route = (parts.fragment or "").split("?", 1)[0]
+    for chunk in (parts.path or "", fragment_route):
+        for segment in chunk.lower().split("/"):
+            if segment.split(".", 1)[0] in _LOGIN_URL_SEGMENTS:
+                return True
+    return False
+
+
+def _is_login_copy(value) -> bool:
+    if not isinstance(value, str) or not value.strip():
+        return False
+    text = re.sub(r"\s+", " ", value).strip()
+    compact = text.replace(" ", "").lower()
+    if compact in _LOGIN_LABELS:
+        return True
+    return bool(_LOGIN_COPY_RE.search(text))
+
+
+def looks_like_login_page(nodes, url) -> bool:
+    """采集到的页面是否疑似登录页（用于 auth-state 路径的 facts 防护与无 auth 的 warning）。"""
+    if _login_url_hint(url):
+        return True
+    if not isinstance(nodes, list) or not nodes:
+        return False
+    usable = [n for n in nodes if isinstance(n, dict)]
+    if not usable or len(usable) > LOGIN_PAGE_MAX_NODES:
+        return False
+    has_password = False
+    has_copy = False
+    for node in usable:
+        tag = str(node.get("tag") or "").lower()
+        role = str(node.get("role") or "").lower()
+        if tag == "table" or role in _BUSINESS_ROLES:
+            return False
+        if tag == "input" and str(node.get("type") or "").lower() == "password":
+            has_password = True
+        for key in ("text", "label", "placeholder", "ariaLabel"):
+            if _is_login_copy(node.get(key)):
+                has_copy = True
+    # password 单独出现时只在页面极简时判（避免把业务页的改密表单误判为登录页）。
+    return has_copy or (has_password and len(usable) <= 8)
+
+
 def _anchors_with_filter(nodes: list, page_name: str, only_targets: list[str] | None,
                          target_source: str | None, semantic_source: bool = False):
     """dedupe →（可选）按文案过滤；返回 (anchors, filter_meta, warnings)。
@@ -647,6 +716,11 @@ def _recon_cli(root: Path, url: str, page_name: str, browser_cfg: dict, *, heade
         title = cli.run_code("async page => await page.title()", dialog_retry=True) or ""
     except (CliError, AatError) as e:
         raise cli_error("collect", e, target=shown_url) from None
+    login_like = looks_like_login_page(nodes, url)
+    if login_like and auth is not None:
+        message = _LOGIN_PAGE_MSG.format(url=shown_url)
+        audit.action("collect", ok=False, target=shown_url, error=message)
+        raise env(message, code="env.cli-failed", fix=_LOGIN_PAGE_FIX)
     audit.action("collect", target=shown_url, count=len(nodes))
 
     try:
@@ -658,6 +732,10 @@ def _recon_cli(root: Path, url: str, page_name: str, browser_cfg: dict, *, heade
     anchors, filter_meta, warnings = _anchors_with_filter(nodes, page_name, only_targets,
                                                           target_source,
                                                           semantic_source=aria_script is not None)
+    if login_like:
+        warnings = list(warnings) + ["looks-like-login-page"]
+        print(f"warning: 疑似登录页（looks-like-login-page）：{shown_url}"
+              "（未使用 auth-state；如要采登录后页面请注入登录态）", file=sys.stderr)
     facts = {
         "schemaVersion": 1,
         "page": page_name,
@@ -682,11 +760,14 @@ def _pytest_facts(root: Path, url: str, page_name: str, title, nodes,
                   audit: BrowserAudit, shot_rel: str,
                   only_targets: list[str] | None = None,
                   target_source: str | None = None,
-                  semantic_source: bool = False) -> dict:
+                  semantic_source: bool = False,
+                  extra_warnings: list[str] | None = None) -> dict:
     """pytest 驱动成功事实卡：字段与旧行为一致（driver=pytest、session 字段 null）。"""
     anchors, filter_meta, warnings = _anchors_with_filter(nodes, page_name, only_targets,
                                                           target_source,
                                                           semantic_source=semantic_source)
+    if extra_warnings:
+        warnings = list(warnings) + list(extra_warnings)
     facts = {
         "schemaVersion": 1,
         "page": page_name,
@@ -738,6 +819,7 @@ def _recon_pytest(root: Path, url: str, page_name: str, browser_cfg: dict, *, ch
             step = "collect"
             nodes = page.evaluate(COLLECT_JS)
             title = page.title()
+            login_like = looks_like_login_page(nodes, url)
             audit.action("collect", target=redact_url(url), count=len(nodes))
             step = "shot"
             shot_dir = root / ".aat" / "facts"
@@ -755,9 +837,15 @@ def _recon_pytest(root: Path, url: str, page_name: str, browser_cfg: dict, *, ch
                   code="env.browser-launch",
                   fix=_PYTEST_LAUNCH_FIX)
 
+    extra_warnings = None
+    if login_like:
+        extra_warnings = ["looks-like-login-page"]
+        print(f"warning: 疑似登录页（looks-like-login-page）：{redact_url(url)}"
+              "（未使用 auth-state；如要采登录后页面请注入登录态）", file=sys.stderr)
     return _pytest_facts(root, url, page_name, title, nodes, audit, shot_rel,
                          only_targets=only_targets, target_source=target_source,
-                         semantic_source=aria_script is not None)
+                         semantic_source=aria_script is not None,
+                         extra_warnings=extra_warnings)
 
 
 def _recon_pytest_auth(root: Path, url: str, page_name: str, *, channel: str, headed: bool,
@@ -813,15 +901,23 @@ def _recon_pytest_auth(root: Path, url: str, page_name: str, *, channel: str, he
             stage = "collect"
             nodes = page.evaluate(COLLECT_JS)
             title = page.title()
-            audit.action("collect", target=shown_url, count=len(nodes))
-            stage = "shot"
-            shot_dir = root / ".aat" / "facts"
-            shot_dir.mkdir(parents=True, exist_ok=True)
-            page.screenshot(path=str(shot_dir / f"{page_name}.png"), full_page=True)
-            audit.action("shot", target=shot_rel, evidence=shot_rel)
-            stage = "close"
-            browser.close()
-            audit.action("close")
+            login_like = looks_like_login_page(nodes, url)
+            if login_like:
+                login_msg = _LOGIN_PAGE_MSG.format(url=shown_url)
+                audit.action("collect", ok=False, target=shown_url, error=login_msg)
+                stage = "close"
+                browser.close()
+                audit.action("close")
+            else:
+                audit.action("collect", target=shown_url, count=len(nodes))
+                stage = "shot"
+                shot_dir = root / ".aat" / "facts"
+                shot_dir.mkdir(parents=True, exist_ok=True)
+                page.screenshot(path=str(shot_dir / f"{page_name}.png"), full_page=True)
+                audit.action("shot", target=shot_rel, evidence=shot_rel)
+                stage = "close"
+                browser.close()
+                audit.action("close")
     except _AuthInjectError as e:
         if e.step == "storage_state":
             msg, code, fix = _AUTH_STORAGE_FAIL, "env.auth-state-bad", _AUTH_BAD_FIX
@@ -841,6 +937,9 @@ def _recon_pytest_auth(root: Path, url: str, page_name: str, *, channel: str, he
         raise env(f"打不开浏览器（channel={channel}）：{cleaned_first}",
                   code="env.browser-launch", fix=_PYTEST_LAUNCH_FIX) from None
 
+    if login_like:
+        raise env(_LOGIN_PAGE_MSG.format(url=shown_url), code="env.cli-failed",
+                  fix=_LOGIN_PAGE_FIX)
     return _pytest_facts(root, url, page_name, title, nodes, audit, shot_rel,
                          only_targets=only_targets, target_source=target_source,
                          semantic_source=aria_script is not None)
