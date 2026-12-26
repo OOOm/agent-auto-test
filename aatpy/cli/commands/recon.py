@@ -25,7 +25,8 @@ from aatpy.core.auth_expiry import expiry_from_file, warning_for
 from aatpy.core.browser_session import resolve_session
 from aatpy.core.config import ensure_node_only_stack, load_config
 from aatpy.core.errors import EXIT, AatError, content, env, usage
-from aatpy.core.pages_manifest import (canonical_row, is_project_pages, read_project_pages,
+from aatpy.core.pages_manifest import (build_last_recon, canonical_row, check_reusable,
+                                       is_project_pages, page_fingerprint, read_project_pages,
                                        row_content, write_project_pages)
 from aatpy.core.redact import (auth_state_secrets, redact_text, redact_url, scrub_exception,
                                scrub_text, url_secrets)
@@ -456,8 +457,25 @@ def _prepare_batch_pages(rows: list, base_url) -> list[dict]:
     return pages
 
 
+def _page_targets(page: dict, cli_targets: list[str] | None) -> tuple[list[str], str | None]:
+    """该页本次的有效 targets 与来源：CLI 显式覆盖页面 targets，否则页面 targets，否则空。"""
+    if cli_targets is not None:
+        return list(cli_targets), "cli"
+    if page["targets"]:
+        return list(page["targets"]), "page"
+    return [], None
+
+
+def _page_fingerprint(page: dict, cli_targets: list[str] | None, aria_script) -> str:
+    targets, target_source = _page_targets(page, cli_targets)
+    return page_fingerprint(page=page["page"], url=page["url"], targets=targets,
+                            target_source=target_source, aria_script=aria_script)
+
+
 def _merge_project_rows(selected_pages: list[dict], base_rows: list, base_pages: list[dict],
-                        *, is_project_input: bool) -> tuple[list, dict[str, int]]:
+                        *, is_project_input: bool,
+                        cli_targets: list[str] | None = None,
+                        aria_script=None) -> tuple[list, dict[str, int]]:
     """把本次选中的页面行 upsert 进项目级清单（#238 A）。
 
     - 项目清单作为输入（is_project_input）：输入行就是清单行，按输入顺序归一；
@@ -470,7 +488,9 @@ def _merge_project_rows(selected_pages: list[dict], base_rows: list, base_pages:
         for page in selected_pages:
             raw = page["raw"]
             old_meta = raw.get("lastRecon")
-            keep = old_meta if isinstance(old_meta, dict) else None
+            fp = _page_fingerprint(page, cli_targets, aria_script)
+            keep = (old_meta if isinstance(old_meta, dict)
+                    and old_meta.get("fingerprint") == fp else None)
             merged.append(canonical_row(raw, page=page["page"], raw_url=page["raw_url"],
                                         keep_meta=keep))
         return merged, {p["page"]: i for i, p in enumerate(selected_pages)}
@@ -480,13 +500,15 @@ def _merge_project_rows(selected_pages: list[dict], base_rows: list, base_pages:
     for page in selected_pages:
         raw = page["raw"]
         new_row = canonical_row(raw, page=page["page"], raw_url=page["raw_url"], keep_meta=None)
+        fp = _page_fingerprint(page, cli_targets, aria_script)
         idx = index_by_name.get(page["page"])
         if idx is not None and 0 <= idx < len(merged):
             old_row = merged[idx]
             old_meta = (old_row.get("lastRecon")
                         if isinstance(old_row, dict) and isinstance(old_row.get("lastRecon"), dict)
                         else None)
-            if old_meta is not None and row_content(old_row) == row_content(new_row):
+            if (old_meta is not None and old_meta.get("fingerprint") == fp
+                    and row_content(old_row) == row_content(new_row)):
                 new_row = canonical_row(raw, page=page["page"], raw_url=page["raw_url"],
                                         keep_meta=old_meta)
             merged[idx] = new_row
@@ -496,8 +518,38 @@ def _merge_project_rows(selected_pages: list[dict], base_rows: list, base_pages:
     return merged, index_by_name
 
 
+def _record_page_success(merged_rows: list, row_index: dict[str, int], page_name: str,
+                         facts: dict, fingerprint: str) -> None:
+    """成功写 facts 后刷新项目清单行里的 lastRecon（B 复用元数据）。"""
+    idx = row_index.get(page_name)
+    if idx is None or not (0 <= idx < len(merged_rows)) or not isinstance(merged_rows[idx], dict):
+        return
+    row = dict(merged_rows[idx])
+    row["lastRecon"] = build_last_recon(facts=facts, fingerprint=fingerprint)
+    merged_rows[idx] = row
+
+
+def _summarize_pages(out_pages: list[dict]) -> dict:
+    """批量汇总；unchanged 复用页的 anchors 计入合计（needsRecon=false 跳过不计）。"""
+    ok_n = sum(1 for p in out_pages if p["status"] == "ok")
+    failed_n = sum(1 for p in out_pages if p["status"] == "failed")
+    skipped_n = sum(1 for p in out_pages if p["status"] == "skipped")
+    anchors_n = sum(p.get("anchors", 0) for p in out_pages
+                    if p["status"] == "ok"
+                    or (p["status"] == "skipped" and p.get("reason") == "unchanged"))
+    warnings_n = sum(len(p.get("warnings") or []) for p in out_pages if p["status"] == "ok")
+    return {"total": len(out_pages), "ok": ok_n, "failed": failed_n,
+            "skipped": skipped_n, "anchors": anchors_n, "warnings": warnings_n}
+
+
 def _run_from_pages(ctx) -> dict:
-    """O1 批量 recon：--from-pages（恒批量形状）；逐页串行、失败隔离、共享一次 session/auth 加载。"""
+    """批量 recon：--from-pages（恒批量形状）；逐页串行、失败隔离、共享一次 session/auth 加载。
+
+    #238 A：把页面行沉淀进 `.aat/pages.json`（稀疏文件按 name upsert，只运行列出行）。
+    #238 B：仅当输入就是 `.aat/pages.json` 时默认增量：行指纹 + facts 摘要校验通过 → unchanged
+    跳过（不启浏览器/不访问该页，带 reusedFrom/anchorDigest/collectedAt）；`needsRecon:true`
+    强制重探；任何校验不符都重探。
+    """
     root = Path(ctx["root"])
     flags = ctx["flags"]
     raw_from = flags.get("from-pages")
@@ -528,19 +580,38 @@ def _run_from_pages(ctx) -> dict:
         base_rows = read_project_pages(root)
         if base_rows:
             base_pages = _prepare_batch_pages(base_rows, config.get("baseUrl"))
-    merged_rows, _row_index = _merge_project_rows(pages, base_rows, base_pages,
-                                                  is_project_input=is_project_input)
+    merged_rows, row_index = _merge_project_rows(
+        pages, base_rows, base_pages, is_project_input=is_project_input,
+        cli_targets=cli_targets, aria_script=aria_script)
     write_project_pages(root, merged_rows)
 
-    if all(p["skip"] for p in pages):
-        out_pages = [{"page": p["page"], "url": redact_url(p["url"]), "status": "skipped",
-                      "reason": "needsRecon=false"} for p in pages]
+    # #238 B：先决定每页是 run / needsRecon=false / unchanged，再决定是否短路/起浏览器。
+    decisions: list[tuple[str, dict | None]] = []
+    for page in pages:
+        base = {"page": page["page"], "url": redact_url(page["url"])}
+        if page["skip"]:
+            decisions.append(("skip", {**base, "status": "skipped",
+                                       "reason": "needsRecon=false"}))
+            continue
+        if is_project_input and page["raw"].get("needsRecon") is not True:
+            row = merged_rows[row_index[page["page"]]]
+            targets, target_source = _page_targets(page, cli_targets)
+            trace = check_reusable(root, row=row, page=page["page"], url=page["url"],
+                                   targets=targets, target_source=target_source,
+                                   aria_script=aria_script)
+            if trace is not None:
+                decisions.append(("unchanged", {**base, "status": "skipped",
+                                                "reason": "unchanged", **trace}))
+                continue
+        decisions.append(("run", None))
+
+    if all(kind != "run" for kind, _entry in decisions):
+        out_pages = [entry for _kind, entry in decisions]
         print("warning: 所有页面均被跳过（all-pages-skipped）；未启动浏览器/未加载登录态",
               file=sys.stderr)
         return {"data": {
             "pages": out_pages,
-            "summary": {"total": len(pages), "ok": 0, "failed": 0, "skipped": len(pages),
-                        "anchors": 0, "warnings": 0},
+            "summary": _summarize_pages(out_pages),
             "errors": [],
             "warnings": ["all-pages-skipped"],
         }, "exitCode": EXIT["OK"]}
@@ -559,22 +630,17 @@ def _run_from_pages(ctx) -> dict:
 
     out_pages: list[dict] = []
     errors: list[dict] = []
-    for page in pages:
+    for page, (kind, pre_entry) in zip(pages, decisions):
         base = {"page": page["page"], "url": redact_url(page["url"])}
-        if page["skip"]:
-            out_pages.append({**base, "status": "skipped", "reason": "needsRecon=false"})
+        if kind != "run":
+            out_pages.append(pre_entry)
             continue
-        if cli_targets is not None:
-            targets, target_source = cli_targets, "cli"
-        elif page["targets"]:
-            targets, target_source = page["targets"], "page"
-        else:
-            targets, target_source = None, None
+        targets, target_source = _page_targets(page, cli_targets)
         try:
             result = _recon_cli(root, page["url"], page["page"], browser_cfg,
                                 headed=bool(flags.get("headed")), auth=auth,
                                 session_name=session_name, session_id=session_id, audit=audit,
-                                only_targets=targets, target_source=target_source,
+                                only_targets=targets or None, target_source=target_source,
                                 aria_script=aria_script)
             data = result["data"]
             entry = {**base, "status": "ok", "path": data["path"],
@@ -584,6 +650,8 @@ def _run_from_pages(ctx) -> dict:
             if data.get("warnings"):
                 entry["warnings"] = list(data["warnings"])
             out_pages.append(entry)
+            _record_page_success(merged_rows, row_index, page["page"], data,
+                                 _page_fingerprint(page, cli_targets, aria_script))
         except AatError as e:
             secrets = list(auth["secrets"]) if auth else []
             for item in url_secrets(page["url"]):
@@ -595,15 +663,11 @@ def _run_from_pages(ctx) -> dict:
             errors.append({**base, "error": error})
         # 不捕获意外 Exception（沿用 cli 层 internal.unexpected 收口）
 
-    ok_n = sum(1 for p in out_pages if p["status"] == "ok")
+    write_project_pages(root, merged_rows)
     failed_n = sum(1 for p in out_pages if p["status"] == "failed")
-    skipped_n = sum(1 for p in out_pages if p["status"] == "skipped")
-    anchors_n = sum(p.get("anchors", 0) for p in out_pages if p["status"] == "ok")
-    warnings_n = sum(len(p.get("warnings") or []) for p in out_pages if p["status"] == "ok")
     data = {
         "pages": out_pages,
-        "summary": {"total": len(out_pages), "ok": ok_n, "failed": failed_n,
-                    "skipped": skipped_n, "anchors": anchors_n, "warnings": warnings_n},
+        "summary": _summarize_pages(out_pages),
         "errors": errors,
     }
     return {"data": data, "exitCode": EXIT["ENV"] if failed_n else EXIT["OK"]}
@@ -804,7 +868,11 @@ def render(d):
                 err = p.get("error") or {}
                 lines.append(f"  [FAIL] {p['page']}  {err.get('code', '')}: {err.get('message', '')}")
             else:
-                lines.append(f"  [SKIP] {p['page']}  {p.get('reason', '')}")
+                if p.get("reason") == "unchanged":
+                    lines.append(f"  [SKIP] {p['page']}  unchanged（复用 "
+                                 f"{p.get('reusedFrom', '旧 facts')}，锚点 {p.get('anchors', 0)}）")
+                else:
+                    lines.append(f"  [SKIP] {p['page']}  {p.get('reason', '')}")
         for code in d.get("warnings") or []:
             lines.append(f"  警告：{code}")
         if s.get("warnings"):
