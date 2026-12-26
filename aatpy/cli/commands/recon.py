@@ -25,6 +25,8 @@ from aatpy.core.auth_expiry import expiry_from_file, warning_for
 from aatpy.core.browser_session import resolve_session
 from aatpy.core.config import ensure_node_only_stack, load_config
 from aatpy.core.errors import EXIT, AatError, content, env, usage
+from aatpy.core.pages_manifest import (canonical_row, is_project_pages, read_project_pages,
+                                       row_content, write_project_pages)
 from aatpy.core.redact import (auth_state_secrets, redact_text, redact_url, scrub_exception,
                                scrub_text, url_secrets)
 
@@ -439,7 +441,7 @@ def _prepare_batch_pages(rows: list, base_url) -> list[dict]:
                 targets = None
         skip = row.get("needsRecon") is False
         pages.append({"index": index, "url": url, "page": _batch_page_name(raw_name, url, index),
-                      "targets": targets, "skip": skip})
+                      "targets": targets, "skip": skip, "raw": row, "raw_url": raw_url})
     seen: dict[str, int] = {}
     conflicts: list[tuple[str, int, int]] = []
     for page in pages:
@@ -452,6 +454,46 @@ def _prepare_batch_pages(rows: list, base_url) -> list[dict]:
         raise usage(f"页面名重复：{detail}", code="usage.bad-value",
                     fix="给冲突页写显式且互不相同的 name；不要依赖自动加后缀/覆盖")
     return pages
+
+
+def _merge_project_rows(selected_pages: list[dict], base_rows: list, base_pages: list[dict],
+                        *, is_project_input: bool) -> tuple[list, dict[str, int]]:
+    """把本次选中的页面行 upsert 进项目级清单（#238 A）。
+
+    - 项目清单作为输入（is_project_input）：输入行就是清单行，按输入顺序归一；
+      行内容未变时保留旧 lastRecon（B 再按指纹/摘要校验）。
+    - 普通/稀疏 pages 文件：以现有 `.aat/pages.json` 为底，已有 name 原位更新、新 name
+      追加、未列出的行保留（只更新/只运行列出的行）；更新行内容不变时保留旧 lastRecon。
+    """
+    if is_project_input:
+        merged = []
+        for page in selected_pages:
+            raw = page["raw"]
+            old_meta = raw.get("lastRecon")
+            keep = old_meta if isinstance(old_meta, dict) else None
+            merged.append(canonical_row(raw, page=page["page"], raw_url=page["raw_url"],
+                                        keep_meta=keep))
+        return merged, {p["page"]: i for i, p in enumerate(selected_pages)}
+
+    index_by_name = {p["page"]: i for i, p in enumerate(base_pages)}
+    merged = [dict(row) if isinstance(row, dict) else row for row in base_rows]
+    for page in selected_pages:
+        raw = page["raw"]
+        new_row = canonical_row(raw, page=page["page"], raw_url=page["raw_url"], keep_meta=None)
+        idx = index_by_name.get(page["page"])
+        if idx is not None and 0 <= idx < len(merged):
+            old_row = merged[idx]
+            old_meta = (old_row.get("lastRecon")
+                        if isinstance(old_row, dict) and isinstance(old_row.get("lastRecon"), dict)
+                        else None)
+            if old_meta is not None and row_content(old_row) == row_content(new_row):
+                new_row = canonical_row(raw, page=page["page"], raw_url=page["raw_url"],
+                                        keep_meta=old_meta)
+            merged[idx] = new_row
+        else:
+            index_by_name[page["page"]] = len(merged)
+            merged.append(new_row)
+    return merged, index_by_name
 
 
 def _run_from_pages(ctx) -> dict:
@@ -475,6 +517,20 @@ def _run_from_pages(ctx) -> dict:
     session_name, session_id, source = resolve_session(flags, config)
     auth_target = _resolve_auth_state(flags, browser_cfg)
     _warn_auth_expiry(root, auth_target)
+    # #238 A：项目级探索清单 `.aat/pages.json`；稀疏/普通 pages 文件按 name upsert 进去。
+    input_path = Path(raw_from)
+    if not input_path.is_absolute():
+        input_path = root / input_path
+    is_project_input = is_project_pages(root, input_path)
+    base_rows: list = []
+    base_pages: list[dict] = []
+    if not is_project_input:
+        base_rows = read_project_pages(root)
+        if base_rows:
+            base_pages = _prepare_batch_pages(base_rows, config.get("baseUrl"))
+    merged_rows, _row_index = _merge_project_rows(pages, base_rows, base_pages,
+                                                  is_project_input=is_project_input)
+    write_project_pages(root, merged_rows)
 
     if all(p["skip"] for p in pages):
         out_pages = [{"page": p["page"], "url": redact_url(p["url"]), "status": "skipped",

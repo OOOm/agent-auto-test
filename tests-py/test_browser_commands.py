@@ -3640,6 +3640,127 @@ class BatchReconTest(FakeCliBase):
 
 
 
+class ReconPagesManifestTest(FakeCliBase):
+    """#238 A：项目级探索清单 .aat/pages.json 沉淀 / 稀疏更新 / 复用入口。"""
+
+    def write_pages(self, rows, name="pages.json"):
+        (self.root / name).write_text(json.dumps(rows, ensure_ascii=False), encoding="utf-8")
+        return name
+
+    def set_base_url(self, url):
+        cfg_path = self.root / ".aat" / "config.json"
+        cfg = self.read_json(cfg_path)
+        cfg["baseUrl"] = url
+        self.write_json(cfg_path, cfg)
+
+    def test_batch_run_persists_project_manifest_order_fields_and_unknown(self):
+        self.patch_state(open=False, nodes=FILTER_NODES)
+        self.set_base_url("http://fake")
+        self.write_pages([
+            {"name": "home", "url": "/#/home", "targets": ["查询"], "title": "首页"},
+            {"url": "/#/order/list"},
+            {"name": "skip", "url": "/#/skip", "needsRecon": False, "targets": ["新增"]},
+        ])
+        rc, out, err = self.invoke("recon", "--from-pages", "pages.json", "--json")
+        self.assertEqual(rc, 0, err)
+        data = json.loads(out)
+        self.assertEqual([p["page"] for p in data["pages"]], ["home", "list", "skip"])
+        self.assertEqual([p["status"] for p in data["pages"]], ["ok", "ok", "skipped"])
+        manifest = self.read_json(self.root / ".aat" / "pages.json")
+        self.assertEqual(manifest["schemaVersion"], 1)
+        rows = manifest["pages"]
+        self.assertEqual([r["name"] for r in rows], ["home", "list", "skip"])
+        self.assertEqual(rows[0]["url"], "/#/home", "相对 URL 按输入原文沉淀")
+        self.assertEqual(rows[0]["targets"], ["查询"])
+        self.assertEqual(rows[0]["title"], "首页", "未知字段保留")
+        self.assertEqual(rows[1]["url"], "/#/order/list")
+        self.assertNotIn("targets", rows[1])
+        self.assertIs(rows[2]["needsRecon"], False)
+        self.assertEqual(rows[2]["targets"], ["新增"])
+
+    def test_sparse_file_updates_only_listed_rows_and_runs_only_them(self):
+        self.patch_state(open=False, nodes=FILTER_NODES)
+        self.write_pages([
+            {"name": "a", "url": "http://fake/#/a"},
+            {"name": "b", "url": "http://fake/#/b"},
+            {"name": "c", "url": "http://fake/#/c"},
+        ])
+        rc, out, err = self.invoke("recon", "--from-pages", "pages.json", "--json")
+        self.assertEqual(rc, 0, err)
+        old_a = self.read_json(self.root / ".aat/facts/a.json")
+        old_c = self.read_json(self.root / ".aat/facts/c.json")
+        self.write_pages([{"name": "b", "url": "http://fake/#/b2", "targets": ["查询"]}],
+                         name="update.json")
+        rc, out, err = self.invoke("recon", "--from-pages", "update.json", "--json")
+        self.assertEqual(rc, 0, err)
+        data = json.loads(out)
+        self.assertEqual([p["page"] for p in data["pages"]], ["b"], "稀疏文件只运行列出的行")
+        self.assertEqual(data["pages"][0]["status"], "ok")
+        self.assertEqual(self.read_json(self.root / ".aat/facts/a.json"), old_a,
+                         "未列出的行 facts 不被改写")
+        self.assertEqual(self.read_json(self.root / ".aat/facts/c.json"), old_c)
+        new_b = self.read_json(self.root / ".aat/facts/b.json")
+        self.assertEqual(new_b["url"], "http://fake/#/b2")
+        self.assertEqual(new_b["filter"]["targets"], ["查询"])
+        manifest = self.read_json(self.root / ".aat/pages.json")
+        self.assertEqual([r["name"] for r in manifest["pages"]], ["a", "b", "c"])
+        self.assertEqual(manifest["pages"][1]["url"], "http://fake/#/b2")
+        self.assertEqual(manifest["pages"][1]["targets"], ["查询"])
+        self.assertEqual(manifest["pages"][0]["url"], "http://fake/#/a", "已有行原位更新、保序")
+
+        self.write_pages([{"name": "d", "url": "http://fake/#/d"}], name="add.json")
+        rc, out, err = self.invoke("recon", "--from-pages", "add.json", "--json")
+        self.assertEqual(rc, 0, err)
+        manifest = self.read_json(self.root / ".aat/pages.json")
+        self.assertEqual([r["name"] for r in manifest["pages"]], ["a", "b", "c", "d"],
+                         "新行追加在末尾")
+
+    def test_project_manifest_is_directly_reusable_and_cli_only_text_not_persisted(self):
+        self.patch_state(open=False, nodes=FILTER_NODES)
+        self.write_pages([{"name": "p1", "url": "http://fake/#/p1", "targets": ["查询"]}])
+        rc, out, err = self.invoke("recon", "--from-pages", "pages.json",
+                                   "--only-text", "机密文案", "--json", "--no-log")
+        self.assertEqual(rc, 0, err)
+        manifest_text = (self.root / ".aat" / "pages.json").read_text(encoding="utf-8")
+        self.assertNotIn("机密文案", manifest_text, "CLI --only-text 原文不写入项目清单")
+        row = self.read_json(self.root / ".aat/pages.json")["pages"][0]
+        self.assertEqual(row["targets"], ["查询"], "只沉淀页行自带 targets")
+
+        (self.root / "pages.json").unlink()
+        rc, out, err = self.invoke("recon", "--from-pages", ".aat/pages.json", "--json")
+        self.assertEqual(rc, 0, err)
+        data = json.loads(out)
+        self.assertEqual([p["page"] for p in data["pages"]], ["p1"])
+        self.assertIn(data["pages"][0]["status"], ("ok", "skipped"))
+        if data["pages"][0]["status"] == "skipped":
+            self.assertEqual(data["pages"][0]["reason"], "unchanged")
+            self.assertTrue(data["pages"][0]["reusedFrom"].startswith(".aat/facts/"))
+        facts = self.read_json(self.root / ".aat/facts/p1.json")
+        self.assertEqual(facts["page"], "p1")
+        self.assertIn("anchors", facts)
+
+    def test_manifest_keeps_relative_url_and_derived_name_stable(self):
+        self.set_base_url("http://fake")
+        self.patch_state(open=False, nodes=FILTER_NODES)
+        self.write_pages([{"url": "/#/order/list"}])
+        rc, out, err = self.invoke("recon", "--from-pages", "pages.json", "--json", "--no-log")
+        self.assertEqual(rc, 0, err)
+        row = self.read_json(self.root / ".aat/pages.json")["pages"][0]
+        self.assertEqual(row["name"], "list")
+        self.assertEqual(row["url"], "/#/order/list")
+
+    def test_corrupt_project_manifest_fails_before_browser_and_is_not_clobbered(self):
+        self.write_pages([{"name": "a", "url": "http://fake/#/a"}])
+        bad = self.root / ".aat" / "pages.json"
+        bad.parent.mkdir(parents=True, exist_ok=True)
+        bad.write_text("{bad json", encoding="utf-8")
+        rc, out, err = self.invoke("recon", "--from-pages", "pages.json", "--json", "--no-log")
+        self.assertEqual(rc, 1, err)
+        self.assertEqual(json.loads(out)["error"]["code"], "content.pages-missing")
+        self.assertEqual(bad.read_text(encoding="utf-8"), "{bad json", "坏清单不被覆盖")
+        self.assertEqual(self.calls(), [], "坏项目清单必须在任何浏览器动作前失败")
+
+
 class BatchReconAlertTest(FakeCliBase):
     """F1（#163）：默认会话 + browser.authState + 两页，open/goto/collect 遇到 alert 也能过。
 
