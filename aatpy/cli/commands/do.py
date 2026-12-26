@@ -116,7 +116,7 @@ def _preflight_js(timeout_ms: int | None) -> str:
           while (owner) {
             if (owner === el) { ours = true; break; }
             owner = owner.parentNode || null;
-            if (owner && owner.host) owner = owner.host;
+            if (owner && owner.nodeType === 11 && owner.host) owner = owner.host;
           }
           blocked = !(ours || el.contains(top));
         }

@@ -5387,6 +5387,7 @@ const CLICK_NORMAL = __CLICK_NORMAL__;
 const CLICK_DISABLED = __CLICK_DISABLED__;
 const CLICK_SHADOW = __CLICK_SHADOW__;
 const CLICK_HOST = __CLICK_HOST__;
+const CLICK_ANCHOR_HOST = __CLICK_ANCHOR_HOST__;
 const FILL_OVERLAY = __FILL_OVERLAY__;
 const FILL_NORMAL = __FILL_NORMAL__;
 const clickOverlay = eval('(' + CLICK_OVERLAY + ')');
@@ -5396,6 +5397,7 @@ const clickNormal = eval('(' + CLICK_NORMAL + ')');
 const clickDisabled = eval('(' + CLICK_DISABLED + ')');
 const clickShadow = eval('(' + CLICK_SHADOW + ')');
 const clickHost = eval('(' + CLICK_HOST + ')');
+const clickAnchorHost = eval('(' + CLICK_ANCHOR_HOST + ')');
 const fillOverlay = eval('(' + FILL_OVERLAY + ')');
 const fillNormal = eval('(' + FILL_NORMAL + ')');
 let browser = null;
@@ -5440,6 +5442,16 @@ if (skip) {
         hb.style.width = '100%'; hb.style.height = '100%';
         hb.onclick = () => window.__hits.push('hostbtn');
         hr.appendChild(hb);
+      </script>`);
+    out['click-anchor-host'] = await scenario(clickAnchorHost,
+      `<div id="host" style="width:200px;height:50px"></div><script>
+        const ar = document.getElementById('host').attachShadow({mode: 'open'});
+        const aa = document.createElement('a');
+        aa.href = 'https://example.com/x'; aa.style.display = 'block'; aa.style.width = '100%'; aa.style.height = '100%';
+        const ab = document.createElement('button');
+        ab.textContent = '链接按钮'; ab.style.width = '100%'; ab.style.height = '100%';
+        ab.onclick = (e) => { e.preventDefault(); window.__hits.push('anchorhost'); };
+        aa.appendChild(ab); ar.appendChild(aa);
       </script>`);
     out['click-shadow'] = await scenario(clickShadow,
       `<div id="host"></div><script>
@@ -5488,6 +5500,7 @@ class DoOcclusionDiagBrowserTest(unittest.TestCase):
                   .replace("__CLICK_DISABLED__", json.dumps(_click_js("禁用按钮", 1500)))
                   .replace("__CLICK_SHADOW__", json.dumps(_click_js("影子按钮")))
                   .replace("__CLICK_HOST__", json.dumps(_click_selector_js("#host", None, 1500)))
+                  .replace("__CLICK_ANCHOR_HOST__", json.dumps(_click_selector_js("#host", None, 1500)))
                   .replace("__FILL_OVERLAY__", json.dumps(_fill_js("请输入", "abc", 1500)))
                   .replace("__FILL_NORMAL__", json.dumps(_fill_js("请输入", "abc"))))
         try:
@@ -5553,6 +5566,11 @@ class DoOcclusionDiagBrowserTest(unittest.TestCase):
         m = self.matrix()["click-host"]
         self.assertEqual(m["error"], "")
         self.assertEqual(m["hits"], ["hostbtn"])
+
+    def test_anchor_inside_shadow_host_is_not_false_blocked(self):
+        m = self.matrix()["click-anchor-host"]
+        self.assertEqual(m["error"], "")
+        self.assertEqual(m["hits"], ["anchorhost"])
 
     def test_shadow_dom_target_is_not_false_blocked(self):
         m = self.matrix()["click-shadow"]
