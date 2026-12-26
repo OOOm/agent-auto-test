@@ -12,6 +12,7 @@ from urllib.parse import urlsplit
 
 SCHEMA_VERSION = 1
 from aatpy.core.anchors import anchor_digest
+from aatpy.core.plan_vars import variable_errors
 from aatpy.core.vocab import ASSERT_NAMES as ASSERT_TYPES
 # 这些断言必须落在具体元素上：没有 anchorId 时 gen 会渲染出 expect(None)
 from aatpy.core.vocab import ASSERTS as _A
@@ -372,6 +373,56 @@ def plan_has_storage(plan) -> bool:
     return False
 
 
+# #186：明文凭据 lint warning（绝不回显值；仅提示，不阻断、不改 plan_hash/lock）
+_CREDENTIAL_VALUE_RE = re.compile(
+    r"(?i)(?<![A-Za-z0-9_])(token|password|passwd|pwd|authorization)[\"']?\s*[=:]\s*[\"']?([^\s&;,\"')]+)")
+
+
+def _credential_keys(text: str) -> list[str]:
+    """返回文本里疑似明文凭据的键名（不回传值）。${env:NAME} 占位符不算明文。"""
+    out = []
+    if not isinstance(text, str):
+        return out
+    for m in _CREDENTIAL_VALUE_RE.finditer(text):
+        value = m.group(2)
+        if value.startswith("${"):
+            continue
+        out.append(m.group(1).lower())
+    return out
+
+
+def credential_warnings(plan) -> list[dict]:
+    """#186：plan lint 的凭据 warning（不阻断、不改 plan_hash/lock，旧无问题 plan 不新增字段）。
+
+    扫描 steps[].value（goto / upload 等）与 custom 的 snippet；负例 tokenCount /
+    passwordPolicy / account 不匹配（必须键后跟 = 或 :）。
+    """
+    if not isinstance(plan, dict):
+        return []
+    out: list[dict] = []
+    for case in plan.get("cases") or []:
+        if not isinstance(case, dict):
+            continue
+        cid = case.get("id")
+        for where, s in _step_items(case):
+            if not isinstance(s, dict):
+                continue
+            for field in ("value", "snippet"):
+                for key in _credential_keys(s.get(field)):
+                    out.append({"rule": "plan.credential", "caseId": cid,
+                                "message": f"{where}的 {field} 含疑似明文凭据（{key}）；"
+                                           "不要把真实密钥写进 plan",
+                                "fixHint": "改用 ${env:NAME} plan 变量，或把凭据放进凭据文件/auth-state"})
+        for idx, one in enumerate(case_asserts(case), start=1):
+            for key in _credential_keys(one.get("snippet")):
+                label = f"第 {idx} 条断言" if isinstance(case.get("assert"), list) else "断言"
+                out.append({"rule": "plan.credential", "caseId": cid,
+                            "message": f"{label}的 snippet 含疑似明文凭据（{key}）；"
+                                       "不要把真实密钥写进 plan",
+                            "fixHint": "改用 ${env:NAME} plan 变量，或把凭据放进凭据文件/auth-state"})
+    return out
+
+
 def _step_items(case: dict):
     """迭代 steps 与可选的 preSteps，返回 (文案前缀, step)；旧 plan 的文案逐字不变。"""
     for key, prefix in (("steps", ""), ("preSteps", "preSteps ")):
@@ -435,6 +486,18 @@ def lint(plan, facts=None, config=None, lock=None) -> list[dict]:
             if not kind:
                 continue                       # 缺 type 已在上面报 assert.missing
             label = f"第 {pos} 条断言：" if isinstance(a, list) else ""
+            for vfield in ("expected", "pattern"):
+                vval = one.get(vfield)
+                if isinstance(vval, str) and "${" in vval:
+                    verrs = variable_errors(vval)
+                    for msg in verrs:
+                        push("plan.variable", cid, f"{label}{kind} 断言的 {vfield}：{msg}",
+                             "只支持 ${env:NAME}（NAME 符合 ^[A-Z_][A-Z0-9_]*$）与 ${workspace}")
+                    if not verrs and not (vfield == "expected" and kind in
+                                          ("text", "value", "contains", "notContains")):
+                        push("plan.variable", cid,
+                             f"{label}{kind} 断言的 {vfield} 不支持 plan 变量",
+                             "目前只支持 steps[].value 与 text/value/contains/notContains 的 expected")
             if kind in UNSUPPORTED_TYPES:
                 push("assert.unsupported", cid,
                      f"{label}断言类型 {kind} 还没实现：lint 放行的话 gen 只会生成必红的占位代码",
@@ -540,6 +603,24 @@ def lint(plan, facts=None, config=None, lock=None) -> list[dict]:
             if not isinstance(s, dict):
                 continue
             action = s.get("action")
+            if action == "custom":
+                if s.get("language") != "js":
+                    push("step.custom.language", cid,
+                         f"{where}的 custom 步骤 language 必须是 js（pytest 栈已移除）",
+                         '写 "language": "js"，snippet 为 JS 片段')
+                snippet = s.get("snippet")
+                if not isinstance(snippet, str) or not snippet.strip():
+                    push("step.custom.snippet", cid,
+                         f"{where}的 custom 步骤必须有非空 snippet（人工写好的 JS 片段）",
+                         '把人工写好的步骤代码放进这一步的 snippet')
+                if s.get("needsHumanReview") is not True:
+                    push("step.custom.needsHumanReview", cid,
+                         f"{where}的 custom 步骤必须标 needsHumanReview: true",
+                         "标上，并在评审时由人看 snippet")
+            if isinstance(s.get("value"), str) and "${" in s["value"]:
+                for msg in variable_errors(s["value"]):
+                    push("plan.variable", cid, f"{where}的 value：{msg}",
+                         "只支持 ${env:NAME}（NAME 符合 ^[A-Z_][A-Z0-9_]*$）与 ${workspace}")
             if "waitUntil" in s:
                 wu = s.get("waitUntil")
                 if action != "goto":

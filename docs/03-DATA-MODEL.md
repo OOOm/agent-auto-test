@@ -365,6 +365,13 @@ table tbody tr:not(.ant-table-placeholder):not(.ant-table-measure-row):not(.el-t
 | `hover` | `loc.hover()` |
 | `upload` | `loc.set_input_files(value)` |
 | `waitForResponse` | `page.wait_for_response(value)` |
+| `custom` | `snippet`（JS 原样插入；需 `language:"js"` + `needsHumanReview:true`，失败报「第 N 步（custom）」） |
+
+**`steps[].action:"custom"`（#186，Node-only）**：`language:"js"` + 非空 `snippet` + `needsHumanReview:true`（均在 step 上）；`gen` 把 snippet 原样放进该步，失败用 `用例 <id> 第 N 步（custom）失败：…` 报出，动作后的 101 / 失败 100 截图照常。lint 规则 `step.custom.language` / `step.custom.snippet` / `step.custom.needsHumanReview`。`custom` 加入 `ACTIONS`（9→10）。
+
+**plan 变量（#186，Node-only）**：`steps[].value`（goto/fill/select/upload/press/waitForResponse）与 `text`/`value`/`contains`/`notContains` 断言的 `expected` 支持 `${env:NAME}`（`NAME` 符合 `^[A-Z_][A-Z0-9_]*$`）与 `${workspace}`（项目根，`AAT_WORKSPACE`，缺省 `process.cwd()`）。生成物只写 `process.env[...]` 取值表达式，**不写 env 值**；未定义 env 在运行期显式 throw「缺少 plan 变量环境变量」。其他字段/其他 `${...}`/未闭合 → lint `plan.variable` 违规，gen 也拒。旧 plan 无变量时输出逐字节不变。
+
+**凭据 lint warning（#186）**：`plan lint` 的 `data.warnings`（不阻断、不改 plan_hash/lock）会警告 `steps[].value` 与 `snippet` 中疑似明文 `token=`/`password=`/`Authorization:`（不回显值，`${env:NAME}` 占位符不算）；负例 `tokenCount`/`passwordPolicy`/`account` 不误报。
 
 `anchorId` 会先被渲染成表达式：有 `role` 用 `page.get_by_role(role, name=…)`，否则把 `locator` 文本转换成 `page.get_by_*` / `page.locator`（`js_locator_to_py`，转不了直接报错）。
 

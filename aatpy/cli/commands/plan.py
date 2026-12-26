@@ -8,7 +8,7 @@ from aatpy.core.config import load_config
 from aatpy.core.errors import EXIT, AatError, content, env
 from aatpy.core.facts import load_facts
 from aatpy.core.plan import (PlanBadJson, PlanError, PlanMissing, PlanSchemaTooNew,
-                             anchor_snapshot, lint, load_plan, load_plan_lock,
+                             anchor_snapshot, credential_warnings, lint, load_plan, load_plan_lock,
                              plan_hash, schema_violations)
 
 meta = {"name": "plan", "summary": "plan draft / fill / lint / lock", "usage": "aatpy plan draft|fill|lint|lock [--json]"}
@@ -136,8 +136,11 @@ def run(ctx):
     lock = load_plan_lock(root) if sub == "lint" else None
     violations = schema_violations(plan) + lint(plan, facts=facts, config=config, lock=lock)
     if sub == "lint":
-        return {"data": {"violations": violations, "cases": len(plan.get("cases") or [])},
-                "exitCode": EXIT["CONTENT"] if violations else EXIT["OK"]}
+        data = {"violations": violations, "cases": len(plan.get("cases") or [])}
+        warnings = credential_warnings(plan)
+        if warnings:
+            data["warnings"] = warnings
+        return {"data": data, "exitCode": EXIT["CONTENT"] if violations else EXIT["OK"]}
 
     if sub == "lock":
         # 固化的入口：没记录任务边界（6 个问题）就不许冻结清单
@@ -190,9 +193,15 @@ def render(d):
                 f"  再 recon 取锚点、删掉 draft 标记，最后 plan lint → plan lock。")
     if "violations" in d and not d.get("locked"):
         if not d["violations"]:
-            return f"清单 OK：{d['cases']} 条用例，0 违规。"
-        return "清单有问题：\n" + "\n".join(
+            text = f"清单 OK：{d['cases']} 条用例，0 违规。"
+            for w in d.get("warnings") or []:
+                text += f"\n  警告 [{w['rule']}] {w['caseId'] or '-'}：{w['message']}\n      建议：{w['fixHint']}"
+            return text
+        text = "清单有问题：\n" + "\n".join(
             f"  [{v['rule']}] {v['caseId'] or '-'}：{v['message']}\n      修复：{v['fixHint']}" for v in d["violations"])
+        for w in d.get("warnings") or []:
+            text += f"\n  警告 [{w['rule']}] {w['caseId'] or '-'}：{w['message']}\n      建议：{w['fixHint']}"
+        return text
     lines = [f"已冻结：{d['path']}", f"  hash：{d['hash']}", f"  用例：{d['cases']} 条"]
     if d.get("anchorDigest"):
         lines.append(f"  锚点摘要：{d['anchorDigest']}（{d['anchorCount']} 个被引用锚点）")
