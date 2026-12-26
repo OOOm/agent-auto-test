@@ -7,6 +7,7 @@
 """
 from __future__ import annotations
 
+import contextlib
 import hashlib
 import hmac
 import json
@@ -14,6 +15,7 @@ import os
 import re
 import secrets
 import tempfile
+import time
 from pathlib import Path
 
 from aatpy.core.anchors import COLLECT_JS, anchor_digest
@@ -46,6 +48,58 @@ def _reject_symlink(path: Path, label: str) -> None:
         raise content(f"{label} 不能是符号链接：{path.name}（拒绝跟随/覆盖）",
                       code="content.pages-missing",
                       fix="把该符号链接换成普通文件，或删除后重跑 recon 重建")
+
+
+@contextlib.contextmanager
+def project_pages_lock(root):
+    """跨进程项目清单锁（`.aat/pages.lock`，0600）：串行化清单读取→合并→写回。
+
+    POSIX 用 `fcntl.flock`；Windows 用 `msvcrt.locking`（1 字节非阻塞轮询）。
+    锁在命令结束时释放（OS 也会在进程退出时释放）；同进程内并行 worker 只共用一把锁。
+    符号链接锁文件拒绝（`content.pages-missing`）。
+    """
+    path = project_lock_path(root)
+    _reject_symlink(path, "项目级页面锁")
+    path.parent.mkdir(parents=True, exist_ok=True)
+    fh = open(path, "a+b")
+    try:
+        try:
+            os.chmod(path, PROJECT_FILE_MODE)
+        except OSError:
+            pass
+        if os.name == "nt":
+            import msvcrt
+            fh.seek(0, os.SEEK_END)
+            if fh.tell() == 0:
+                fh.write(b"\0")
+                fh.flush()
+            fh.seek(0)
+            while True:
+                try:
+                    msvcrt.locking(fh.fileno(), msvcrt.LK_NBLCK, 1)
+                    break
+                except OSError:
+                    time.sleep(0.05)
+            try:
+                yield
+            finally:
+                try:
+                    fh.seek(0)
+                    msvcrt.locking(fh.fileno(), msvcrt.LK_UNLCK, 1)
+                except OSError:
+                    pass
+        else:
+            import fcntl
+            fcntl.flock(fh.fileno(), fcntl.LOCK_EX)
+            try:
+                yield
+            finally:
+                try:
+                    fcntl.flock(fh.fileno(), fcntl.LOCK_UN)
+                except OSError:
+                    pass
+    finally:
+        fh.close()
 
 
 def _cleanup_temp_files(directory: Path) -> None:

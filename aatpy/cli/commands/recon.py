@@ -29,8 +29,8 @@ from aatpy.core.config import ensure_node_only_stack, load_config
 from aatpy.core.errors import EXIT, AatError, content, env, usage
 from aatpy.core.pages_manifest import (build_last_recon, canonical_row, check_reusable,
                                        ensure_pages_key, is_project_pages, page_fingerprint,
-                                       project_pages_path, read_project_pages, row_content,
-                                       write_project_pages)
+                                       project_pages_lock, project_pages_path, read_project_pages,
+                                       row_content, write_project_pages)
 from aatpy.core.redact import (auth_state_secrets, redact_text, redact_url, scrub_exception,
                                scrub_text, url_secrets)
 
@@ -619,10 +619,11 @@ def _parse_workers_flag(flags: dict) -> int:
 
 
 def _worker_session_names(base_name: str, count: int) -> list[str]:
-    """并行 worker 的独立 CLI 会话名：worker 0 复用 base（保住已登录 session），其余派生 `-wN`。"""
+    """并行 worker 的独立 CLI 会话名：worker 0 复用 base（保住已登录 session），
+    其余派生 `-aat-wN`（命名空间降低与用户自建会话误撞；N 从 2 起）。"""
     names = [base_name]
     for index in range(1, count):
-        names.append(f"{base_name}-w{index + 1}")
+        names.append(f"{base_name}-aat-w{index + 1}")
     return names
 
 
@@ -659,37 +660,11 @@ def _run_batch_page(root: Path, page: dict, *, flags: dict, browser_cfg: dict, a
         return {**base, "status": "failed", "error": error}, None
 
 
-def _run_from_pages(ctx) -> dict:
-    """批量 recon：--from-pages（恒批量形状）；逐页串行、失败隔离、共享一次 session/auth 加载。
-
-    #238 A：把页面行沉淀进 `.aat/pages.json`（稀疏文件按 name upsert，只运行列出行）。
-    #238 B：仅当输入就是 `.aat/pages.json` 时默认增量：行指纹 + facts 摘要校验通过 → unchanged
-    跳过（不启浏览器/不访问该页，带 reusedFrom/anchorDigest/collectedAt）；`needsRecon:true`
-    强制重探；任何校验不符都重探。
-    #238 C：`--workers n`（默认 1）；n>1 时有效 worker = min(n, 可执行页数)，按输入顺序轮询
-    分页，每 worker 独立 CLI 会话/page 状态与独立 BrowserAudit session；pages/errors 仍按输入
-    顺序汇总；n=1（或只有 1 个可执行页）走既有串行路径。
-    """
-    root = Path(ctx["root"])
-    flags = ctx["flags"]
-    raw_from = flags.get("from-pages")
-    if isinstance(raw_from, bool) or not isinstance(raw_from, str) or not raw_from.strip():
-        raise usage("--from-pages 需要一个页面清单文件路径", code="usage.bad-value", fix=_PAGES_FIX)
-    if "name" in flags:
-        raise usage("--name 仅用于单 URL 探查；批量页请用页面对象的 name 字段",
-                    code="usage.bad-value", fix="去掉 --name，改页面清单里的 name")
-    cli_targets = _parse_only_text_flag(flags)
-    workers = _parse_workers_flag(flags)
-    config = load_config(root)
-    ensure_node_only_stack(config)
-    aria_script = aria_init_script(config)
-    browser_cfg = config.get("browser") or {}
-    rows = _load_pages_file(root, raw_from)
-    pages = _prepare_batch_pages(rows, config.get("baseUrl"))
-    # 预检顺序：页文件/URL/名/targets → session 解析 → auth 目标语法 → 全跳过短路
-    session_name, session_id, source = resolve_session(flags, config)
-    auth_target = _resolve_auth_state(flags, browser_cfg)
-    _warn_auth_expiry(root, auth_target)
+def _run_batch_locked(*, root: Path, flags: dict, raw_from: str, cli_targets,
+                      workers: int, config: dict, aria_script, browser_cfg: dict,
+                      pages: list[dict], session_name: str, session_id: str,
+                      source: str, auth_target, log) -> dict:
+    """持有跨进程项目清单锁后执行：读取/合并/决策/写回/逐页（串行或 slot 并行）。"""
     pages_key = ensure_pages_key(root)
     auth_token = _auth_fingerprint_token(root, auth_target)
     # #238 A：项目级探索清单 `.aat/pages.json`；稀疏/普通 pages 文件按 name upsert 进去。
@@ -697,6 +672,10 @@ def _run_from_pages(ctx) -> dict:
     if not input_path.is_absolute():
         input_path = root / input_path
     is_project_input = is_project_pages(root, input_path)
+    if is_project_input and input_path.is_symlink():
+        raise content("项目级页面清单不能是符号链接：.aat/pages.json",
+                      code="content.pages-missing",
+                      fix="把 .aat/pages.json 换成普通文件，或删除后重跑 recon 重建")
     base_rows: list = []
     base_pages: list[dict] = []
     if not is_project_input:
@@ -735,11 +714,13 @@ def _run_from_pages(ctx) -> dict:
 
     executable = [i for i, (kind, _entry) in enumerate(decisions) if kind == "run"]
     effective_workers = min(workers, len(executable))
-    if effective_workers > 1 and len(session_name) + len(f"-w{effective_workers}") > SESSION_MAX_LEN:
+    suffix = f"-aat-w{effective_workers}"
+    if effective_workers > 1 and len(session_name) + len(suffix) > SESSION_MAX_LEN:
+        where = "browser.cliSession" if source == "config" else "--session"
         raise usage(
-            f"派生并行 worker 会话名过长：--session 最长 {SESSION_MAX_LEN} 字符（当前 {len(session_name)}，"
-            f"需要追加 -w{effective_workers}）", code="usage.bad-value",
-            fix="缩短 --session 名或减少 --workers（并行 worker 0 用 base，其余用 <base>-wN）")
+            f"派生并行 worker 会话名过长：base 会话名最长 {SESSION_MAX_LEN} 字符（当前 {len(session_name)}，"
+            f"需要追加 {suffix}）", code="usage.bad-value",
+            fix=f"缩短 {where} 或减少 --workers（并行 worker 0 用 base，其余用 <base>-aat-wN）")
     if all(kind != "run" for kind, _entry in decisions):
         _write_project_rows(root, merged_rows, unsafe_names, key=pages_key)
         out_pages = [entry for _kind, entry in decisions]
@@ -756,13 +737,13 @@ def _run_from_pages(ctx) -> dict:
         worker_sessions = []
         for name in _worker_session_names(session_name, effective_workers):
             wsid = browser_session_id(name)
-            waudit = BrowserAudit(ctx.get("log"), browser_session=name,
+            waudit = BrowserAudit(log, browser_session=name,
                                   browser_session_id=wsid, driver="cli")
             waudit.session(source)
             worker_sessions.append((name, wsid, waudit))
         audit = worker_sessions[0][2]
     else:
-        audit = BrowserAudit(ctx.get("log"), browser_session=session_name,
+        audit = BrowserAudit(log, browser_session=session_name,
                              browser_session_id=session_id, driver="cli")
         audit.session(source)
         worker_sessions = [(session_name, session_id, audit)]
@@ -853,6 +834,47 @@ def _run_from_pages(ctx) -> dict:
         "errors": errors,
     }
     return {"data": data, "exitCode": EXIT["ENV"] if failed_n else EXIT["OK"]}
+
+
+
+def _run_from_pages(ctx) -> dict:
+    """批量 recon：--from-pages（恒批量形状）；逐页串行、失败隔离、共享一次 session/auth 加载。
+
+    #238 A：把页面行沉淀进 `.aat/pages.json`（稀疏文件按 name upsert，只运行列出行）。
+    #238 B：仅当输入就是 `.aat/pages.json` 时默认增量：行指纹 + facts 摘要校验通过 → unchanged
+    跳过（不启浏览器/不访问该页，带 reusedFrom/anchorDigest/collectedAt）；`needsRecon:true`
+    强制重探；任何校验不符都重探。
+    #238 C：`--workers n`（默认 1）；n>1 时有效 worker = min(n, 可执行页数)，按输入顺序轮询
+    分页，每 worker 独立 CLI 会话/page 状态与独立 BrowserAudit session；pages/errors 仍按输入
+    顺序汇总；n=1（或只有 1 个可执行页）走既有串行路径。
+    """
+    root = Path(ctx["root"])
+    flags = ctx["flags"]
+    raw_from = flags.get("from-pages")
+    if isinstance(raw_from, bool) or not isinstance(raw_from, str) or not raw_from.strip():
+        raise usage("--from-pages 需要一个页面清单文件路径", code="usage.bad-value", fix=_PAGES_FIX)
+    if "name" in flags:
+        raise usage("--name 仅用于单 URL 探查；批量页请用页面对象的 name 字段",
+                    code="usage.bad-value", fix="去掉 --name，改页面清单里的 name")
+    cli_targets = _parse_only_text_flag(flags)
+    workers = _parse_workers_flag(flags)
+    config = load_config(root)
+    ensure_node_only_stack(config)
+    aria_script = aria_init_script(config)
+    browser_cfg = config.get("browser") or {}
+    rows = _load_pages_file(root, raw_from)
+    pages = _prepare_batch_pages(rows, config.get("baseUrl"))
+    # 预检顺序：页文件/URL/名/targets → session 解析 → auth 目标语法 → 全跳过短路
+    session_name, session_id, source = resolve_session(flags, config)
+    auth_target = _resolve_auth_state(flags, browser_cfg)
+    _warn_auth_expiry(root, auth_target)
+    with project_pages_lock(root):
+        return _run_batch_locked(
+            root=root, flags=flags, raw_from=raw_from, cli_targets=cli_targets,
+            workers=workers, config=config, aria_script=aria_script,
+            browser_cfg=browser_cfg, pages=pages, session_name=session_name,
+            session_id=session_id, source=source, auth_target=auth_target,
+            log=ctx.get("log"))
 
 
 def run(ctx):

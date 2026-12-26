@@ -239,6 +239,23 @@ class VendoredNodeTest(unittest.TestCase):
 class CliDriverSessionTest(unittest.TestCase):
     """会话原语：current_url / is_open / navigate / dialog（不启动真浏览器）。"""
 
+    def test_list_command_also_injects_session(self):
+        """ATO-2026-029 R6：browser.cli 配成参数数组时也必须注入 -s=<session>。"""
+        self.assertEqual(CliDriver(["fake"], session="login").argv,
+                         ["fake", "-s=login"])
+        self.assertEqual(CliDriver(["fake"]).argv, ["fake"])
+        self.assertEqual(CliDriver(["node", "/x/playwright-cli.js"], session="login").argv,
+                         ["node", "/x/playwright-cli.js", "-s=login"])
+        self.assertEqual(
+            CliDriver(["node", "/x/playwright-cli.js", "--config", "/cfg"],
+                      session="s2").argv,
+            ["node", "/x/playwright-cli.js", "-s=s2", "--config", "/cfg"])
+        self.assertEqual(CliDriver([sys.executable, "/x/fake_cli.py"], session="s").argv,
+                         [sys.executable, "/x/fake_cli.py", "-s=s"])
+        self.assertEqual(CliDriver(["npx", "-y", "@playwright/cli"], session="s").argv,
+                         ["npx", "-y", "@playwright/cli", "-s=s"])
+        self.assertEqual(CliDriver("fake-cli", session="s").argv, ["fake-cli", "-s=s"])
+
     def test_current_url_returns_url_when_open(self):
         d = CliDriver(["fake"])
         with mock.patch.object(d, "run_code", return_value="http://x/home") as rc:
