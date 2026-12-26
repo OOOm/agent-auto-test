@@ -320,9 +320,18 @@ def _anchors_with_filter(nodes: list, page_name: str, only_targets: list[str] | 
     """dedupe →（可选）按文案过滤；返回 (anchors, filter_meta, warnings)。
 
     0 节点重试在调用本函数之前完成；过滤后 0 锚点不触发重试。
+    #194：给 dedupe 后保留的 anchor 写 additive matchCount = dedupe 前同 locator 的候选 anchor 数
+    （例如 5 个「带入」被 dedupe 成 1 个 anchor → matchCount: 5，作者据此用 steps[].nth）。
+    只影响 facts 字段；不改 anchor.id/locator/anchorDigest（摘要仍只取 {id, locator}）。
     """
-    anchors = dedupe([to_anchor(n, i + 1, page_name, semantic_source=semantic_source)
-                      for i, n in enumerate(nodes)])
+    raw = [to_anchor(n, i + 1, page_name, semantic_source=semantic_source)
+           for i, n in enumerate(nodes)]
+    counts: dict[str, int] = {}
+    for anchor in raw:
+        counts[anchor["locator"]] = counts.get(anchor["locator"], 0) + 1
+    anchors = dedupe(raw)
+    for anchor in anchors:
+        anchor["matchCount"] = counts[anchor["locator"]]
     if not only_targets:
         return anchors, None, []
     kept, meta, warnings = filter_anchors(anchors, only_targets, target_source or "cli", redact=redact_text)

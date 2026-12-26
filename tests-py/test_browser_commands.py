@@ -5598,3 +5598,60 @@ class DoOcclusionDiagBrowserTest(unittest.TestCase):
                 self.assertFalse(d["enabled"])
                 self.assertGreaterEqual(d["matchCount"], 1)
                 self.assertEqual(m[key]["hits"], [])
+
+
+class ReconMatchCountTest(unittest.TestCase):
+    """#194：recon facts anchor 的 additive matchCount（dedupe 前同 locator 候选数）。"""
+
+    @staticmethod
+    def _nodes(*texts):
+        return [{"tag": "button", "text": t, "visible": True} for t in texts]
+
+    def _anchors(self, nodes, only_targets=None):
+        from aatpy.cli.commands.recon import _anchors_with_filter
+        anchors, _meta, _warnings = _anchors_with_filter(nodes, "p", only_targets, None)
+        return anchors
+
+    def test_duplicate_locator_match_count(self):
+        anchors = self._anchors(self._nodes("带入", "带入", "带入", "一键带入", "一键带入"))
+        by = {a["name"]: a for a in anchors}
+        self.assertEqual(len(anchors), 2)
+        self.assertEqual(by["带入"]["matchCount"], 3)
+        self.assertEqual(by["一键带入"]["matchCount"], 2)
+
+    def test_single_locator_match_count_is_one(self):
+        anchors = self._anchors(self._nodes("查询"))
+        self.assertEqual(anchors[0]["matchCount"], 1)
+
+    def test_only_text_filter_keeps_match_count(self):
+        anchors = self._anchors(self._nodes("带入", "带入", "一键带入", "一键带入"), only_targets=["一键带入"])
+        self.assertEqual([a["name"] for a in anchors], ["一键带入"])
+        self.assertEqual(anchors[0]["matchCount"], 2)
+
+    def test_anchor_digest_ignores_match_count(self):
+        from aatpy.core.anchors import anchor_digest
+        anchors = self._anchors(self._nodes("带入", "带入", "查询"))
+        stripped = [{k: v for k, v in a.items() if k != "matchCount"} for a in anchors]
+        self.assertEqual(anchor_digest(anchors), anchor_digest(stripped))
+
+
+class ReconMatchCountE2ETest(FakeCliBase):
+    """#194：fake CLI recon e2e —— facts.anchors[].matchCount 写出，anchorDigest 不变。"""
+
+    def test_recon_facts_carry_match_count(self):
+        self.patch_state(open=True, url=HOME_URL, nodes=[
+            {"tag": "button", "text": "带入", "visible": True},
+            {"tag": "button", "text": "带入", "visible": True},
+            {"tag": "button", "text": "带入", "visible": True},
+            {"tag": "button", "text": "一键带入", "visible": True},
+            {"tag": "button", "text": "一键带入", "visible": True},
+        ])
+        rc, out, err = self.invoke("recon", "--url", HOME_URL, "--name", "dups", "--json")
+        self.assertEqual(rc, 0, err)
+        facts = self.read_json(self.root / ".aat" / "facts" / "dups.json")
+        by = {a["name"]: a for a in facts["anchors"]}
+        self.assertEqual(by["带入"]["matchCount"], 3)
+        self.assertEqual(by["一键带入"]["matchCount"], 2)
+        from aatpy.core.anchors import anchor_digest
+        stripped = [{k: v for k, v in a.items() if k != "matchCount"} for a in facts["anchors"]]
+        self.assertEqual(facts["anchorDigest"], anchor_digest(stripped))

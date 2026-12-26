@@ -174,6 +174,7 @@
       "locator": "getByRole('button', { name: '新建订单' })",
       "source": "recon",
       "stability": "high",
+      "matchCount": 1,
       "role": "button",
       "name": "新建订单",
       "tag": "button",
@@ -188,6 +189,8 @@
 ```
 
 **`collectedAt` / `anchorDigest`（additive，v0.9.15 / #168，B）**：所有 facts 写入口（CLI 单页 / `--from-pages` 批量 / pytest 驱动）都汇聚到 `recon` 的 `_write_facts`：成功写盘时追加 `collectedAt`（ISO8601 **带本地时区偏移**、秒精度，如 `2026-12-17T09:30:12+08:00`；与 `lockedAt`/`startedAt`/`createdAt` 同格式，CI 在 UTC 时为 `+00:00`）与 `anchorDigest`（**写入的** `anchors` 的 `{id: locator}` 规范 JSON sha256，与 `_meta.pages[].anchorDigest` / `plan.lock.anchorDigest` 同一 `anchor_digest` 算法；`anchors: []` 时 = `anchor_digest([])` = sha256(`{}`)）。`--only-text` 过滤后按**保留的** anchors 算（`stats.anchors` 同源）；`--no-log`（`runId:null`）也写；失败/跳过页仍不写 facts（不覆盖旧 facts）；`schemaVersion` 仍为 1；旧 facts 无两字段照常（读取方不要求）。**`anchorDigest` 只是采集时的信息字段，不是判据**：`plan lint`/`gen`/`assets export` 一律按 `anchors` 现算（不读存储值）；`collectedAt` 不参与任何 pass/fail 判定（没有「多久算过期」规则）；`_meta.pages`/README 不加 `collectedAt`；`--from-pages` 的 `pages[]` 条目形状不变（仍 `{page,url,status,path,anchors,stats[,filter][,warnings]}`）；单页 `recon --json` 的 data 因 `{**facts, path}` 自然带两字段（additive）。
+
+**`matchCount`（additive，v0.10.x / #194；仅 recon 写 facts）**：dedupe **之前**同一页 `to_anchor()` 候选里，与这个 anchor 的 `locator` 字符串完全相同的候选 anchor 数（整数 ≥1）。例：5 个「带入」被 dedupe 成 1 个 anchor → 它的 `matchCount: 5`；作者据此用 `steps[].nth` / `asserts[].nth` 取第 N 个。`--only-text` / 页面 targets 过滤不重算（计数用过滤前的全页候选，filter 保留的 anchor 仍带原 matchCount）。`matchCount` 不进 `anchor.id`/`locator`/`anchorDigest`/lock/plan_hash；旧 facts 无该字段照常（读取方不要求）。口径是「recon 采到的候选节点」的数量（不是任意 Playwright locator 在 DOM 上的全量 count）。
 
 **`semanticSource`（additive，v0.9.17 / #180 R1；仅 recon 本次启用 `browser.aria` 时写）**：anchor 在 `stability` 之后多一个 `"semanticSource": "native" | "patched"`。判定按**元素**：`COLLECT_JS` 每个节点多一个内存布尔 `ariaPatched: el.hasAttribute('data-aat-aria-patched')`（选择器集合不扩，仍 `[role]` 等；这个布尔只用于 `to_anchor`，不写进 facts）；核心补丁给**自己写了 role** 的元素打 `data-aat-aria-patched="1"` → 该元素的 anchor 为 `patched`；原本有 role / 原生元素 / 无 marker → `native`（patched listbox 里的原生 button 仍是 native）。`recon` 仅在本次 `aria_init_script(config)` 非 None 时把 `semantic_source=True` 传给 `to_anchor`；**关闭 aria 时 anchor/facts 完全不含该键**（旧 facts 逐字节不变）。`semanticSource` 不参与 `anchor.id` / `anchorDigest` / plan_hash / lock / assets 摘要（仍只取 `{id: locator}`）；补丁后 locator 变化 → `anchor.stale` / `content.anchor-stale` 照常。页面自定义同名 marker 可能被误判为 `patched`（已知边界）。
 
@@ -369,7 +372,7 @@ table tbody tr:not(.ant-table-placeholder):not(.ant-table-measure-row):not(.el-t
 
 **`steps[].force`（additive，v0.10.x / #192；仅 click，两栈）**：boolean，默认 false。true 时 Node 生成 `<loc>.click({ force: true })`（有 timeout 时 `{ timeout: N, force: true }`）；pytest 生成 `<loc>.click(force=True)`（有 timeout 时 `timeout=N, force=True`）。`force` 跳过 Playwright 的全部 actionability，**可能点到被遮挡元素/误点**——仅作过渡动画、关闭中等场景的 opt-in 逃生口（先看 #187 的遮挡诊断）。lint 规则 `step.force`：非 bool 或 action 非 click → 违规（force 字段出现即只允许 click：click 上 `force:false` 等价缺省；其它动作即便 false 也拒，presence 惯例同 nth）。**不提供 `steps[].waitStable`**：Playwright 没有只跳过 stable 的 API；lint 的 `step.waitStable` 会直接拒绝并指引 `force`。无字段旧输出逐字节不变；`force` 进 `plan_hash`（改后需 `plan lock`）。
 
-**`steps[].nth` / `asserts[].nth`（additive，v0.9.19 / #189；`schemaVersion` 仍 1）**：1-based 整数。`steps[].nth` 仅 `anchorId` 且 action ∈ `fill/click/select/check/upload/hover`；`asserts[].nth` 仅 `visible/hidden/text/value`（`count`/`rowCount` 是整组计数，不接受 nth）。渲染为该 anchor expression 的 `.nth(nth-1)`（Node `.nth(1).click({ timeout: 15000 })` / pytest `.nth(1).click(timeout=15000)`；在动作 options 之前）。不改 `anchor.id`/`anchorDigest`/lock 语义（facts 不重编号/不补 matchCount）；`nth` 进 `plan_hash`，改后要 `plan lock`。无 `nth` 的 plan 两栈生成物逐字节不变。
+**`steps[].nth` / `asserts[].nth`（additive，v0.9.19 / #189；`schemaVersion` 仍 1）**：1-based 整数。`steps[].nth` 仅 `anchorId` 且 action ∈ `fill/click/select/check/upload/hover`；`asserts[].nth` 仅 `visible/hidden/text/value`（`count`/`rowCount` 是整组计数，不接受 nth）。渲染为该 anchor expression 的 `.nth(nth-1)`（Node `.nth(1).click({ timeout: 15000 })` / pytest `.nth(1).click(timeout=15000)`；在动作 options 之前）。不改 `anchor.id`/`anchorDigest`/lock 语义（facts 不重编号；#194 起 anchor 有 additive matchCount，见上）；`nth` 进 `plan_hash`，改后要 `plan lock`。无 `nth` 的 plan 两栈生成物逐字节不变。
 
 **`cases[].timeoutMs`（additive，v0.9.19 / #189；Node-only）**：1–3600000 整数毫秒；Node 在该 test 的 `try {` 之前生成 `test.setTimeout(ms);`；优先级 `cases[].timeoutMs` > `run --timeout` > `runner.options.timeout` > Playwright 30s 默认（`steps[].timeout` 是动作级）。pytest 的 gen 直接报 `content.assert-unsupported`（不再 warning 后静默忽略；慢步骤用 `steps[].timeout`，或把 `runner.kind` 改成 `playwright-node`）；非法值绕过 lint → `content.assert-unsupported` 且不写生成物。超时的唯一校验/解析在 `aatpy/core/wait.py`（step / case / global 三层 + `env.node-timeout` 子进程硬限）。
 
