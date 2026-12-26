@@ -39,10 +39,11 @@ REV-29 首轮 **REVISE**（自动化门禁全绿，但发现 R3 并发读锁缺�
 - **m7** 真实 Chrome 测试证明力弱/超时断言过宽 → 增加 daemon 双 session 文件断言、逐页真实 `title` 断言、错误码严格 `env.cli-timeout`；重跑 2 tests 43.818s OK（skipped=0）。
 - **n1/n3/n4** 证据记录完整命令与 Chrome/Node/CLI 版本、`skipped=0`；修正 docs/02 符号链接/警告措辞（普通 pages 文件 symlink 既有行为跟随读取；警告改为「写回时移除同名旧行；普通 pages 输入文件原样保留」）；补充 POSIX 0600 与 Windows 语义、`msvcrt` 锁属 T14；契约 R1「expiring」措辞归档统一（`.aat/pages.json` 普通行 0600）；**n2** 测试补充 57 边界/更严 mode/`.aat` symlink/锁目录/全 unsafe 删清单/旧凭据→干净同名行/`do._client` cwd/项目清单并发读锁。
 - **二轮 APPROVE 后收尾（仍本 PR）**：按 REV-29 非阻塞意见收窄文档口径（`.aat` symlink 拒绝仅 `--from-pages` pages 状态文件；默认日志/单 URL 沿用既有行为）、只读 `.aat`/锁不可写映射 `content.pages-missing`（不再 `internal.unexpected`）、`_stricter_mode` 不保留 owner 不可读的 0000（+2 测试：只读 `.aat` 缺清单、0000 密钥收紧；测试 1132）；REV-29 复查见 CODE-REVIEW-001 Round 3。
+- **三轮 APPROVE 后收尾（仍本 PR）**：锁 `open` 的 `PermissionError` 放宽为 `OSError`（只读挂载 `EROFS` 也映射 `content.pages-missing`，仍保留 0400 只读锁的 POSIX `rb` 回退）；文档注明「更严权限保留」以 owner 可读为前提（0000/0200/0100 收紧 0600）；证据补记 `@playwright/cli 0.1.26` 实测版本与完整命令；REV-29 Round 4 短 delta 见 CODE-REVIEW-001。
 
 ### 文档 / 验证 / 边界
 
-- **R9 文档**：docs/00、01、02、03、06、09、13 + README（#238 节、状态块 1130）+ 内嵌 `SKILL_MD` + 本 CHANGELOG + `DELIVERY-PROFILE.md` + DOC-SYNC 矩阵；docs/06 新增「#238 残差（ATO-2026-029）」关闭行并更新 T14/已知欠账口径。
+- **R9 文档**：docs/00、01、02、03、06、09、13 + README（#238 节、状态块 1132）+ 内嵌 `SKILL_MD` + 本 CHANGELOG + `DELIVERY-PROFILE.md` + DOC-SYNC 矩阵；docs/06 新增「#238 残差（ATO-2026-029）」关闭行并更新 T14/已知欠账口径。
 - **验证**：`python3 tools/check.py` Ran **1132** tests OK（skipped=22）；`check_docs` 0 error；`check_drift` OK（flags 86）；`check_labels` OK；真实 Chrome 冒烟 2/2（skipped=0）。单 PR + REV-29 复审 APPROVE + DOC-SYNC + PR/main CI 绿 + main 回归 + MISSION-EVIDENCE。
 - **边界 / residual**：**R10 不修**——`unchanged` 只是本地清单 + facts 摘要自洽，**不检测线上 DOM/JS 改版**（强制重探用行内 `needsRecon:true`）；预登录会话登录/登出不可观测（仅 session 名入指纹）；`.aat/pages.json` 普通行仍镜像用户页面 URL/targets 原文（0600/POSIX；含凭据的行不落清单，但不要把凭据写进页面清单）；**T14 仍余**：Windows/Edge、真实公司站点/SSO/验证码、真实多账号权限差异、真桌面 `--headed`、`run`/`smoke`/`do`/`login` 真实端到端（Windows 0600 ACL/`msvcrt` 锁/`npx.cmd` 注入未真机验证）；**R11 未发版**（不发 tag/Release/离线包）。
 

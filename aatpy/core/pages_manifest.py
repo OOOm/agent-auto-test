@@ -99,7 +99,8 @@ def project_pages_lock(root):
     mode = _stricter_mode(path) if existed else PROJECT_FILE_MODE
     try:
         fh = open(path, "a+b")
-    except PermissionError:
+    except OSError:
+        # 权限只读（EACCES）或只读挂载（EROFS）等：新锁/Windows 直接映射为 content.pages-missing。
         if os.name == "nt" or not existed:
             raise content("无法写入项目级页面锁 .aat/pages.lock（项目只读或无权限）",
                           code="content.pages-missing",
