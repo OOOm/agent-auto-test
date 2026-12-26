@@ -3844,11 +3844,12 @@ class ReconIncrementalTest(FakeCliBase):
         self.assertEqual(rc, 0, err)
         self.assertIn("[SKIP] a  unchanged（复用 .aat/facts/a.json，锚点 3）", text)
         self.assertEqual(len(self.calls()), calls_before)
-        # 全 unchanged 与全 needsRecon=false 一样短路：不加载缺失的 auth 文件
+        # ATO-2026-029 R1：显式换了不可读的 auth 配置 → 指纹不再匹配 → 不复用 →
+        # auth 文件缺失报错（不再静默 all-skip；仍不得启动浏览器）
         rc, out, err = self.invoke("recon", "--from-pages", ".aat/pages.json",
                                    "--auth-state", "missing-state.json", "--json", "--no-log")
-        self.assertEqual(rc, 0, err)
-        self.assertEqual(json.loads(out)["warnings"], ["all-pages-skipped"])
+        self.assertEqual(rc, 3, err)
+        self.assertEqual(json.loads(out)["error"]["code"], "env.auth-state-missing")
         self.assertEqual(len(self.calls()), calls_before)
         # 清单形状是数组也可读（兼容既有 pages.json）
         self.write_json(self.root / ".aat/pages.json", self.manifest()["pages"])
@@ -4021,6 +4022,231 @@ class ReconIncrementalTest(FakeCliBase):
         self.assertGreater(len(self.calls()), calls_before)
         facts = self.read_json(self.root / ".aat/facts/a.json")
         self.assertTrue(all("semanticSource" in a for a in facts["anchors"]))
+
+
+class ReconResidualsTest(FakeCliBase):
+    """ATO-2026-029：auth/过期/session 复用安全、密钥 HMAC、凭据行不落清单。"""
+
+    def write_pages(self, rows, name="pages.json"):
+        (self.root / name).write_text(json.dumps(rows, ensure_ascii=False), encoding="utf-8")
+        return name
+
+    def manifest(self):
+        return self.read_json(self.root / ".aat" / "pages.json")
+
+    def write_manifest(self, doc):
+        self.write_json(self.root / ".aat" / "pages.json", doc)
+
+    def seed(self, rows, *extra, auth=None):
+        self.write_pages(rows)
+        self.patch_state(open=False, nodes=FILTER_NODES)
+        args = ["recon", "--from-pages", "pages.json", "--json"]
+        if auth:
+            args += ["--auth-state", auth]
+        args += list(extra)
+        rc, out, err = self.invoke(*args)
+        self.assertEqual(rc, 0, err)
+        return json.loads(out)
+
+    @staticmethod
+    def _jwt(exp):
+        import base64
+        def seg(obj):
+            return base64.urlsafe_b64encode(json.dumps(obj).encode()).decode().rstrip("=")
+        return f"{seg({'alg': 'none'})}.{seg({'exp': exp})}.sig"
+
+    def write_auth(self, name, *, exp=None, ls="LSVAL"):
+        value = self._jwt(exp) if exp is not None else ls
+        doc = {"cookies": [{"name": "sid", "value": "COOKIEVAL", "domain": "fake", "path": "/"}],
+               "origins": [{"origin": "http://fake",
+                            "localStorage": [{"name": "aat_ls", "value": value}],
+                            "sessionStorage": [{"name": "aat_ss", "value": "SSVAL"}]}]}
+        self.write_auth_state(name, doc)
+        return name
+
+    def test_same_auth_reuses_and_auth_content_change_reprobes(self):
+        self.write_auth("a1.json")
+        self.seed([{"name": "a", "url": "http://fake/#/a"}], auth="a1.json")
+        calls_before = len(self.calls())
+        rc, out, err = self.invoke("recon", "--from-pages", ".aat/pages.json",
+                                   "--auth-state", "a1.json", "--json")
+        self.assertEqual(rc, 0, err)
+        self.assertEqual(json.loads(out)["pages"][0]["reason"], "unchanged")
+        self.assertEqual(len(self.calls()), calls_before, "相同 auth 可复用")
+        self.write_auth("a1.json", ls="LSVAL2")
+        rc, out, err = self.invoke("recon", "--from-pages", ".aat/pages.json",
+                                   "--auth-state", "a1.json", "--json")
+        self.assertEqual(rc, 0, err)
+        self.assertEqual(json.loads(out)["pages"][0]["status"], "ok",
+                         "auth-state 内容变化必须重探")
+        self.assertGreater(len(self.calls()), calls_before)
+        calls_before = len(self.calls())
+        rc, out, err = self.invoke("recon", "--from-pages", ".aat/pages.json",
+                                   "--auth-state", "a1.json", "--json")
+        self.assertEqual(rc, 0, err)
+        self.assertEqual(json.loads(out)["pages"][0]["reason"], "unchanged")
+        self.assertEqual(len(self.calls()), calls_before)
+
+    def test_auth_removed_or_added_reprobes(self):
+        self.write_auth("a2.json")
+        self.seed([{"name": "a", "url": "http://fake/#/a"}], auth="a2.json")
+        calls_before = len(self.calls())
+        rc, out, err = self.invoke("recon", "--from-pages", ".aat/pages.json", "--json")
+        self.assertEqual(rc, 0, err)
+        self.assertEqual(json.loads(out)["pages"][0]["status"], "ok",
+                         "从有 auth 变成无 auth 必须重探")
+        self.assertGreater(len(self.calls()), calls_before)
+        calls_before = len(self.calls())
+        rc, out, err = self.invoke("recon", "--from-pages", ".aat/pages.json",
+                                   "--auth-state", "a2.json", "--json")
+        self.assertEqual(rc, 0, err)
+        self.assertEqual(json.loads(out)["pages"][0]["status"], "ok",
+                         "从无 auth 变成有 auth 必须重探")
+        self.assertGreater(len(self.calls()), calls_before)
+
+    def test_expiring_auth_reuses_and_expired_never_reuses(self):
+        import time as _time
+        self.write_auth("exp.json", exp=int(_time.time()) + 3600)
+        self.seed([{"name": "a", "url": "http://fake/#/a"}], auth="exp.json")
+        rc, out, err = self.invoke("recon", "--from-pages", ".aat/pages.json",
+                                   "--auth-state", "exp.json", "--json")
+        self.assertEqual(rc, 0, err)
+        self.assertEqual(json.loads(out)["pages"][0]["reason"], "unchanged",
+                         "24h 内临期但未过期：相同指纹可复用")
+        self.write_auth("exp.json", exp=int(_time.time()) - 10)
+        calls_before = len(self.calls())
+        rc, out, err = self.invoke("recon", "--from-pages", ".aat/pages.json",
+                                   "--auth-state", "exp.json", "--json")
+        self.assertEqual(rc, 0, err)
+        self.assertEqual(json.loads(out)["pages"][0]["status"], "ok",
+                         "auth 过期必须重探")
+        self.assertGreater(len(self.calls()), calls_before)
+        calls_before = len(self.calls())
+        rc, out, err = self.invoke("recon", "--from-pages", ".aat/pages.json",
+                                   "--auth-state", "exp.json", "--json")
+        self.assertEqual(rc, 0, err)
+        self.assertEqual(json.loads(out)["pages"][0]["status"], "ok",
+                         "过期 auth 的 facts 永不复用")
+        self.assertGreater(len(self.calls()), calls_before)
+
+    def test_session_name_change_reprobes(self):
+        self.seed([{"name": "a", "url": "http://fake/#/a"}])
+        rc, out, err = self.invoke("recon", "--from-pages", ".aat/pages.json", "--json")
+        self.assertEqual(rc, 0, err)
+        self.assertEqual(json.loads(out)["pages"][0]["reason"], "unchanged")
+        calls_before = len(self.calls())
+        rc, out, err = self.invoke("recon", "--from-pages", ".aat/pages.json",
+                                   "--session", "other", "--json")
+        self.assertEqual(rc, 0, err)
+        self.assertEqual(json.loads(out)["pages"][0]["status"], "ok",
+                         "session 名变化必须重探")
+        self.assertGreater(len(self.calls()), calls_before)
+        calls_before = len(self.calls())
+        rc, out, err = self.invoke("recon", "--from-pages", ".aat/pages.json",
+                                   "--session", "other", "--json")
+        self.assertEqual(rc, 0, err)
+        self.assertEqual(json.loads(out)["pages"][0]["reason"], "unchanged")
+        self.assertEqual(len(self.calls()), calls_before)
+
+    def test_key_file_hmac_and_old_sha256_or_missing_key_reprobes(self):
+        import stat as _stat
+        from aatpy.core.pages_manifest import read_pages_key
+        self.seed([{"name": "a", "url": "http://fake/#/a"}])
+        manifest_text = (self.root / ".aat/pages.json").read_text(encoding="utf-8")
+        doc = self.manifest()
+        fp = doc["pages"][0]["lastRecon"]["fingerprint"]
+        self.assertTrue(fp.startswith("hmac-sha256:"), fp)
+        key = read_pages_key(self.root)
+        self.assertIsNotNone(key)
+        self.assertEqual(len(key), 32)
+        self.assertNotIn(key.hex(), manifest_text, "密钥不写入项目清单")
+        key_path = self.root / ".aat" / "pages.key"
+        self.assertTrue(key_path.is_file())
+        if os.name != "nt":
+            self.assertEqual(_stat.S_IMODE(key_path.stat().st_mode), 0o600)
+            self.assertEqual(_stat.S_IMODE((self.root / ".aat/pages.json").stat().st_mode),
+                             0o600)
+        # 旧 sha256 指纹（#238 之前/旧版本）→ 不匹配 → 一次重探后刷新为 HMAC
+        doc["pages"][0]["lastRecon"]["fingerprint"] = "sha256:" + "0" * 64
+        self.write_manifest(doc)
+        calls_before = len(self.calls())
+        rc, out, err = self.invoke("recon", "--from-pages", ".aat/pages.json", "--json")
+        self.assertEqual(rc, 0, err)
+        self.assertEqual(json.loads(out)["pages"][0]["status"], "ok")
+        self.assertGreater(len(self.calls()), calls_before)
+        fp2 = self.manifest()["pages"][0]["lastRecon"]["fingerprint"]
+        self.assertTrue(fp2.startswith("hmac-sha256:"))
+        # 密钥缺失 → 新 key 与旧元数据不匹配 → 重探并重建 key
+        key_path.unlink()
+        calls_before = len(self.calls())
+        rc, out, err = self.invoke("recon", "--from-pages", ".aat/pages.json", "--json")
+        self.assertEqual(rc, 0, err)
+        self.assertEqual(json.loads(out)["pages"][0]["status"], "ok")
+        self.assertTrue(key_path.is_file())
+        self.assertGreater(len(self.calls()), calls_before)
+        calls_before = len(self.calls())
+        rc, out, err = self.invoke("recon", "--from-pages", ".aat/pages.json", "--json")
+        self.assertEqual(rc, 0, err)
+        self.assertEqual(json.loads(out)["pages"][0]["reason"], "unchanged")
+        self.assertEqual(len(self.calls()), calls_before)
+
+    def test_keys_differ_between_projects_and_fingerprint_uses_hmac(self):
+        from aatpy.core.pages_manifest import ensure_pages_key, page_fingerprint
+        with tempfile.TemporaryDirectory() as d1, tempfile.TemporaryDirectory() as d2:
+            k1 = ensure_pages_key(d1)
+            k2 = ensure_pages_key(d2)
+            self.assertNotEqual(k1, k2)
+            kw = dict(page="a", url="http://fake/#/a", targets=["查询"],
+                      target_source="page", aria_script=None, auth="none", session="default")
+            f1 = page_fingerprint(key=k1, **kw)
+            f2 = page_fingerprint(key=k2, **kw)
+            self.assertTrue(f1.startswith("hmac-sha256:"))
+            self.assertNotEqual(f1, f2)
+            self.assertEqual(f1, page_fingerprint(key=k1, **kw))
+            self.assertEqual(f1, page_fingerprint(key=k1, **{**kw, "auth": "none"}))
+            self.assertNotEqual(f1, page_fingerprint(key=k1, **{**kw, "auth": "sha256:x:ok"}))
+            self.assertNotEqual(f1, page_fingerprint(key=k1, **{**kw, "session": "other"}))
+
+    def test_credential_rows_not_persisted_and_warn_without_values(self):
+        rows = [{"name": "safe", "url": "http://fake/#/safe", "targets": ["查询"]},
+                {"name": "u1", "url": "https://alice:secret@fake/#/u?token=TOK"},
+                {"name": "t1", "url": "http://fake/#/st",
+                 "targets": ["https://bob:pw@h/x?token=TOKTARGET", "查询"]}]
+        self.write_pages(rows)
+        self.patch_state(open=False, nodes=FILTER_NODES)
+        rc, out, err = self.invoke("recon", "--from-pages", "pages.json", "--json")
+        self.assertEqual(rc, 0, err)
+        data = json.loads(out)
+        self.assertEqual([p["status"] for p in data["pages"]], ["ok", "ok", "ok"],
+                         "凭据行仍可运行，只是不落清单")
+        self.assertIn("u1", err)
+        self.assertIn("t1", err)
+        self.assertIn("不写入 .aat/pages.json", err)
+        self.assertEqual([r["name"] for r in self.manifest()["pages"]], ["safe"])
+        manifest_text = (self.root / ".aat/pages.json").read_text(encoding="utf-8")
+        logs_text = "\n".join(p.read_text(encoding="utf-8")
+                              for p in (self.root / ".aat/logs").glob("*.jsonl"))
+        for text in (out, err, manifest_text, logs_text):
+            for bad in ("alice", "secret", "TOK", "bob", "pw", "TOKTARGET"):
+                self.assertNotIn(bad, text, f"疑似凭据值不得出现在输出/日志/清单：{bad}")
+
+    def test_project_manifest_credential_row_forced_run_and_dropped(self):
+        self.patch_state(open=False, nodes=FILTER_NODES)
+        self.write_manifest({"schemaVersion": 1, "pages": [
+            {"name": "safe", "url": "http://fake/#/safe", "needsRecon": False},
+            {"name": "u1", "url": "https://alice:secret@fake/#/u?token=TOK"}]})
+        rc, out, err = self.invoke("recon", "--from-pages", ".aat/pages.json", "--json")
+        self.assertEqual(rc, 0, err)
+        by = {p["page"]: p for p in json.loads(out)["pages"]}
+        self.assertEqual(by["safe"]["reason"], "needsRecon=false")
+        self.assertEqual(by["u1"]["status"], "ok", "项目清单里的凭据行不复用")
+        self.assertEqual([r["name"] for r in self.manifest()["pages"]], ["safe"],
+                         "凭据行写回时被移除")
+        self.assertIn("u1", err)
+        manifest_text = (self.root / ".aat/pages.json").read_text(encoding="utf-8")
+        for text in (out, err, manifest_text):
+            for bad in ("alice", "secret", "TOK"):
+                self.assertNotIn(bad, text)
 
 
 class ParallelReconTest(FakeCliBase):

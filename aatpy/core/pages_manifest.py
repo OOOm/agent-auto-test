@@ -8,8 +8,11 @@
 from __future__ import annotations
 
 import hashlib
+import hmac
 import json
 import os
+import re
+import secrets
 import tempfile
 from pathlib import Path
 
@@ -18,6 +21,9 @@ from aatpy.core.errors import content
 from aatpy.core.redact import redact_url
 
 PROJECT_PAGES_REL = ".aat/pages.json"
+PROJECT_KEY_REL = ".aat/pages.key"
+PROJECT_LOCK_REL = ".aat/pages.lock"
+PROJECT_FILE_MODE = 0o600
 PROJECT_PAGES_FIX = ('页面清单示例：aatpy recon --from-pages pages.json；'
                      '项目级清单固定在 .aat/pages.json（格式 [{"name":"order-list","url":"https://site/#/order/list"}] '
                      '或 {"pages":[{"url":"/order/list","targets":["查询"]}]}；相对 URL 需 baseUrl）')
@@ -25,6 +31,97 @@ PROJECT_PAGES_FIX = ('页面清单示例：aatpy recon --from-pages pages.json�
 
 def project_pages_path(root) -> Path:
     return Path(root) / ".aat" / "pages.json"
+
+
+def project_key_path(root) -> Path:
+    return Path(root) / ".aat" / "pages.key"
+
+
+def project_lock_path(root) -> Path:
+    return Path(root) / ".aat" / "pages.lock"
+
+
+def _reject_symlink(path: Path, label: str) -> None:
+    if path.is_symlink():
+        raise content(f"{label} 不能是符号链接：{path.name}（拒绝跟随/覆盖）",
+                      code="content.pages-missing",
+                      fix="把该符号链接换成普通文件，或删除后重跑 recon 重建")
+
+
+def _cleanup_temp_files(directory: Path) -> None:
+    """清理上次异常退出可能残留的 `.pages-*.tmp`（调用方需持有项目清单锁）。"""
+    try:
+        for tmp in directory.glob(".pages-*.tmp"):
+            try:
+                tmp.unlink()
+            except OSError:
+                pass
+    except OSError:
+        pass
+
+
+def _atomic_write_text(path: Path, payload: str, *, mode: int = PROJECT_FILE_MODE) -> None:
+    """同目录临时文件 → fsync → chmod → os.replace；异常清理临时文件。"""
+    path.parent.mkdir(parents=True, exist_ok=True)
+    fd, tmp_name = tempfile.mkstemp(prefix=".pages-", suffix=".tmp", dir=str(path.parent))
+    try:
+        with os.fdopen(fd, "w", encoding="utf-8") as fh:
+            fh.write(payload)
+            fh.flush()
+            try:
+                os.fsync(fh.fileno())
+            except OSError:
+                pass
+        try:
+            os.chmod(tmp_name, mode)
+        except OSError:
+            pass
+        os.replace(tmp_name, path)
+    except BaseException:
+        try:
+            os.unlink(tmp_name)
+        except OSError:
+            pass
+        raise
+
+
+def read_pages_key(root) -> bytes | None:
+    """读项目 HMAC 密钥（`.aat/pages.key`，64 hex）；不存在/无效 → None；符号链接/非普通文件拒绝。"""
+    path = project_key_path(root)
+    if not path.exists() and not path.is_symlink():
+        return None
+    _reject_symlink(path, "项目级页面密钥")
+    if not path.is_file():
+        raise content("项目级页面密钥不是普通文件：.aat/pages.key",
+                      code="content.pages-missing", fix=PROJECT_PAGES_FIX)
+    try:
+        text = path.read_text(encoding="utf-8")
+    except (OSError, UnicodeDecodeError):
+        return None
+    text = text.strip()
+    if not re.fullmatch(r"[0-9a-fA-F]{64}", text):
+        return None
+    return bytes.fromhex(text)
+
+
+def ensure_pages_key(root) -> bytes:
+    """读现有密钥；缺失/无效则生成新密钥（仅内存，写回时落盘；旧指纹会因此重探）。"""
+    key = read_pages_key(root)
+    return key if key is not None else secrets.token_bytes(32)
+
+
+def write_pages_key(root, key: bytes) -> Path:
+    """原子写入项目密钥（新文件 0600；已有相同内容不重写；符号链接拒绝）。"""
+    path = project_key_path(root)
+    _reject_symlink(path, "项目级页面密钥")
+    if path.exists() and read_pages_key(root) == key:
+        try:
+            os.chmod(path, PROJECT_FILE_MODE)
+        except OSError:
+            pass
+        return path
+    _atomic_write_text(path, key.hex() + "\n", mode=PROJECT_FILE_MODE)
+    return path
 
 
 def is_project_pages(root, path) -> bool:
@@ -38,8 +135,9 @@ def is_project_pages(root, path) -> bool:
 def read_project_pages(root) -> list:
     """读项目级清单；不存在 → []；坏文件/形状错 → content.pages-missing；空 → content.no-pages。"""
     path = project_pages_path(root)
-    if not path.exists():
+    if not path.exists() and not path.is_symlink():
         return []
+    _reject_symlink(path, "项目级页面清单")
     if not path.is_file():
         raise content("项目级页面清单不是普通文件：.aat/pages.json",
                       code="content.pages-missing", fix=PROJECT_PAGES_FIX)
@@ -69,23 +167,16 @@ def read_project_pages(root) -> list:
     return pages
 
 
-def write_project_pages(root, rows: list) -> Path:
-    """规范写回项目清单（deterministic JSON；同目录临时文件 + os.replace，避免半写）。"""
+def write_project_pages(root, rows: list, *, key: bytes | None = None) -> Path:
+    """规范写回项目清单（deterministic JSON；临时文件 + os.replace；0600；清理残留 .pages-*.tmp）。"""
     path = project_pages_path(root)
-    path.parent.mkdir(parents=True, exist_ok=True)
+    _reject_symlink(path, "项目级页面清单")
+    if key is not None:
+        write_pages_key(root, key)
     doc = {"schemaVersion": 1, "pages": rows}
     payload = json.dumps(doc, ensure_ascii=False, indent=2) + "\n"
-    fd, tmp_name = tempfile.mkstemp(prefix=".pages-", suffix=".tmp", dir=str(path.parent))
-    try:
-        with os.fdopen(fd, "w", encoding="utf-8") as fh:
-            fh.write(payload)
-        os.replace(tmp_name, path)
-    except BaseException:
-        try:
-            os.unlink(tmp_name)
-        except OSError:
-            pass
-        raise
+    _atomic_write_text(path, payload, mode=PROJECT_FILE_MODE)
+    _cleanup_temp_files(path.parent)
     return path
 
 
@@ -99,10 +190,13 @@ def _canon(obj) -> str:
 
 
 def page_fingerprint(*, page: str, url: str, targets: list[str], target_source: str | None,
-                     aria_script: str | None) -> str:
-    """增量复用的行指纹：解析后 URL、有效 targets/source、ARIA 脚本、采集器摘要。
+                     aria_script: str | None, key: bytes,
+                     auth: str = "none", session: str = "") -> str:
+    """增量复用的行指纹（项目密钥 HMAC-SHA256）：解析后 URL、有效 targets/source、ARIA、
+    采集器摘要、auth-state 内容/过期状态、session 名。
 
     只用于判断“上次写 facts 时的配置是否仍一致”；不进 plan_hash/lock/anchorDigest。
+    密钥在 `.aat/pages.key`（不写进清单）；旧 `sha256:` 指纹不再匹配 → 一次重探后刷新。
     """
     doc = {
         "page": page,
@@ -111,8 +205,11 @@ def page_fingerprint(*, page: str, url: str, targets: list[str], target_source: 
         "targetSource": target_source or "",
         "aria": hashlib.sha256((aria_script or "").encode("utf-8")).hexdigest() if aria_script else "",
         "collector": hashlib.sha256(COLLECT_JS.encode("utf-8")).hexdigest(),
+        "auth": auth or "none",
+        "session": session or "",
     }
-    return "sha256:" + hashlib.sha256(_canon(doc).encode("utf-8")).hexdigest()
+    mac = hmac.new(key, _canon(doc).encode("utf-8"), hashlib.sha256).hexdigest()
+    return "hmac-sha256:" + mac
 
 
 def build_last_recon(*, facts: dict, fingerprint: str) -> dict:
@@ -128,21 +225,27 @@ def build_last_recon(*, facts: dict, fingerprint: str) -> dict:
 
 
 def check_reusable(root, *, row: dict, page: str, url: str, targets: list[str],
-                   target_source: str | None, aria_script: str | None) -> dict | None:
+                   target_source: str | None, aria_script: str | None, key: bytes,
+                   auth: str = "none", session: str = "") -> dict | None:
     """校验旧 facts 是否可原样复用（#238 B）；通过返回可追溯字段，否则 None（必须重探）。
 
     复用条件（全部满足）：
-    - 行有 `lastRecon` 且行指纹与当前一致（解析后 URL、有效 targets/source、aria/采集器）；
+    - 行有 `lastRecon` 且行指纹与当前一致（解析后 URL、有效 targets/source、aria/采集器、
+      auth-state 内容/过期状态、session 名）；
     - `.aat/facts/<page>.json` 存在、合法、schemaVersion=1、page/URL 匹配；
     - facts 有 `collectedAt`，`anchorDigest` 与现算 `anchor_digest(anchors)` 及行元数据都一致。
 
     这是本地清单 + facts 摘要自洽校验，不是在线 DOM 改版检测；要强制重探用 `needsRecon:true`。
+    auth 文件不可读或 JWT 已过期（auth token `unreadable` / `*:expired`）永不复用。
     """
     meta = row.get("lastRecon") if isinstance(row, dict) else None
     if not isinstance(meta, dict):
         return None
+    if auth == "unreadable" or str(auth).endswith(":expired"):
+        return None
     fingerprint = page_fingerprint(page=page, url=url, targets=targets,
-                                   target_source=target_source, aria_script=aria_script)
+                                   target_source=target_source, aria_script=aria_script,
+                                   key=key, auth=auth, session=session)
     if meta.get("fingerprint") != fingerprint:
         return None
     meta_digest = meta.get("anchorDigest")
