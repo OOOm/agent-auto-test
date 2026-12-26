@@ -845,3 +845,86 @@ class CaseTimeoutLintTest(unittest.TestCase):
             with self.subTest(bad=bad):
                 self.assertIn("case.timeoutMs",
                               [v["rule"] for v in lint(self._plan(bad), self.FACTS)])
+
+
+class DeepLinkContextLintTest(unittest.TestCase):
+    """#191：cases[].preSteps / cases[].storage 的 additive 校验（Node-only）。"""
+
+    FACTS = [{"anchors": [{"id": "anchor-1", "locator": "getByRole('button')",
+                           "stability": "high"}]}]
+
+    def _plan(self, case_patch):
+        import copy
+        plan = copy.deepcopy(GOOD)
+        plan["cases"][0].update(case_patch)
+        return plan
+
+    def _rules(self, case_patch):
+        return [v["rule"] for v in lint(self._plan(case_patch), self.FACTS)]
+
+    def test_old_plan_unchanged(self):
+        self.assertEqual(lint(GOOD, self.FACTS), [])
+        # 基线 main @ efd08c4 的固定 hash（plan_hash 算法逐字节不变）
+        self.assertEqual(plan_hash(GOOD),
+                         "sha256:8244d266d6bdd9f493707855d5ee0e1899e8ce30ac158b84b684b863c232c15a")
+
+    def test_valid_presteps_and_storage(self):
+        rules = self._rules({
+            "preSteps": [
+                {"action": "goto", "value": "/boot.html", "waitUntil": "domcontentloaded", "timeout": 15000},
+                {"action": "click", "anchorId": "anchor-1", "nth": 1},
+            ],
+            "storage": {
+                "origin": "http://127.0.0.1:4173",
+                "localStorage": {"transferData": {"env": "AAT_TRANSFER_DATA"}},
+                "sessionStorage": {"claimScope": {"env": "AAT_CLAIM_SCOPE"}},
+            },
+        })
+        self.assertEqual(rules, [], rules)
+
+    def test_presteps_shape_and_reused_step_rules(self):
+        self.assertIn("case.preSteps", self._rules({"preSteps": {}}))
+        self.assertIn("case.preSteps", self._rules({"preSteps": ["goto"]}))
+        self.assertIn("step.action", self._rules({"preSteps": [{"action": "sleep"}]}))
+        self.assertIn("step.waitUntil", self._rules({"preSteps": [{"action": "goto", "value": "/", "waitUntil": "x"}]}))
+        self.assertIn("step.timeout", self._rules({"preSteps": [{"action": "goto", "value": "/", "timeout": 0}]}))
+        self.assertIn("step.nth", self._rules({"preSteps": [{"action": "goto", "value": "/", "nth": 2}]}))
+
+    def test_presteps_anchors_join_reference_snapshot(self):
+        from aatpy.core.plan import anchor_snapshot, referenced_anchor_ids
+        plan = self._plan({"preSteps": [{"action": "click", "anchorId": "anchor-1"}]})
+        self.assertEqual(referenced_anchor_ids(plan), ["anchor-1"])
+        self.assertEqual(anchor_snapshot(plan, self.FACTS)["anchorCount"], 1)
+        self.assertNotEqual(plan_hash(plan), plan_hash(GOOD))
+
+    def test_storage_invalid_values_and_no_secret_in_messages(self):
+        secret = "SUPER_SECRET_TOKEN_DO_NOT_LEAK"
+        cases = [
+            {},
+            {"localStorage": {}},
+            {"localStorage": {"transferData": secret}},
+            {"localStorage": {"transferData": {"env": "1-BAD"}}},
+            {"localStorage": {"transferData": {"env": "AAT_X", "value": "x"}}},
+            {"cookies": {"a": {"env": "AAT_X"}}},
+            {"origin": "ftp://host", "localStorage": {"a": {"env": "AAT_X"}}},
+        ]
+        for st in cases:
+            with self.subTest(st=st):
+                violations = lint(self._plan({"storage": st}), self.FACTS)
+                self.assertIn("case.storage", [v["rule"] for v in violations])
+                self.assertNotIn(secret, __import__("json").dumps(violations, ensure_ascii=False))
+
+    def test_storage_origin_optional(self):
+        self.assertEqual(self._rules({"storage": {"localStorage": {"k": {"env": "AAT_K"}}}}), [])
+
+    def test_storage_origin_strict_and_at_least_one_store(self):
+        from aatpy.core.plan import normalize_origin
+        for bad in ("https://user:secret@host:8443", "http://host:bad", "http://host:65536",
+                    "https://host/path", "http://host/?q=1", "ftp://host", "http://[::1"):
+            with self.subTest(bad=bad):
+                self.assertIsNone(normalize_origin(bad, allow_path=False))
+                self.assertIn("case.storage", self._rules({"storage": {
+                    "origin": bad, "localStorage": {"k": {"env": "AAT_K"}}}}))
+        self.assertIn("case.storage", self._rules({"storage": {"origin": "http://host"}}))
+        self.assertEqual(normalize_origin("https://host:443", allow_path=False), "https://host")
+        self.assertEqual(normalize_origin("http://[::1]:4173", allow_path=False), "http://[::1]:4173")

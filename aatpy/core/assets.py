@@ -20,7 +20,8 @@ from urllib.parse import unquote, urlsplit
 from aatpy.core.anchors import anchor_digest
 from aatpy.core.config import DEFAULTS, load_config
 from aatpy.core.errors import AatError, content
-from aatpy.core.plan import PlanBadJson, PlanMissing, PlanSchemaTooNew, load_plan, plan_hash
+from aatpy.core.plan import (ENV_VAR_RE, STORAGE_KINDS, PlanBadJson, PlanMissing,
+                             PlanSchemaTooNew, load_plan, normalize_origin, plan_hash)
 
 README_NAME = "README.md"
 META_NAME = "_meta.json"
@@ -164,20 +165,63 @@ def _scan_url_cred(text: str, rel: str) -> None:
         # 路径/片段里非 URL 参数（如 `token=***`）不做全文扫描；不把业务文本当凭据
 
 
-def scan_credential_obj(obj, rel: str, path: str = "") -> None:
-    """递归扫描 JSON 对象：凭据键 / auth-state 结构 / URL 凭据（硬拒，绝不回显值）。"""
+def _is_case_path(path: str) -> bool:
+    return path == "cases" or bool(re.fullmatch(r"cases\[\d+\]", path or ""))
+
+
+def _scan_allowed_storage(storage, rel: str, path: str) -> None:
+    """#191 / M1：仅 `cases[].storage` 子树按「只允许 origin + env 引用」结构放行。
+
+    不是全局删 `localstorage`/`sessionstorage` 后缀：子树内任何字面值、多余字段、
+    非法 origin 仍按 content.asset-credential 硬拒（不回显值）。
+    """
+    def deny() -> None:
+        raise _bad_cred(rel, f"字段 {path}（storage 仅允许合法 origin 与 env 引用）")
+
+    if not isinstance(storage, dict) or not storage:
+        deny()
+    if not any(kind in storage for kind in STORAGE_KINDS):
+        deny()
+    for k, v in storage.items():
+        if k == "origin":
+            if normalize_origin(v, allow_path=False) is None:
+                deny()
+            _scan_url_cred(v, rel)
+        elif k in STORAGE_KINDS:
+            if not isinstance(v, dict) or not v:
+                deny()
+            for name, ref in v.items():
+                if not isinstance(name, str) or not name:
+                    deny()
+                _scan_url_cred(name, rel)
+                if not (isinstance(ref, dict) and set(ref) == {"env"}
+                        and isinstance(ref["env"], str) and ENV_VAR_RE.match(ref["env"])):
+                    deny()
+                _scan_url_cred(ref["env"], rel)
+        else:
+            deny()
+
+
+def scan_credential_obj(obj, rel: str, path: str = "", *, plan_context: bool = False) -> None:
+    """递归扫描 JSON 对象：凭据键 / auth-state 结构 / URL 凭据（硬拒，绝不回显值）。
+
+    开启 plan_context 时只对 `cases[].storage` 子树做上下文白名单（#191 allowlist）。
+    """
     if isinstance(obj, dict):
         norm_keys = {_norm_key(k) for k in obj}
         if "cookies" in norm_keys and "origins" in norm_keys:
             raise _bad_cred(rel, f"{path or '.'} 含 auth-state 结构（cookies/origins）")
         for k, v in obj.items():
             child = f"{path}.{k}" if path else str(k)
+            if plan_context and _is_case_path(path) and k == "storage":
+                _scan_allowed_storage(v, rel, child)
+                continue
             if _is_cred_key(k):
                 raise _bad_cred(rel, f"字段 {child}")
-            scan_credential_obj(v, rel, child)
+            scan_credential_obj(v, rel, child, plan_context=plan_context)
     elif isinstance(obj, list):
         for i, v in enumerate(obj):
-            scan_credential_obj(v, rel, f"{path}[{i}]")
+            scan_credential_obj(v, rel, f"{path}[{i}]", plan_context=plan_context)
     elif isinstance(obj, str):
         _scan_url_cred(obj, rel)
 
@@ -903,7 +947,7 @@ def inspect_asset(root: Path, asset_dir: Path) -> dict:
     parsed: dict[str, object] = {}
     for rel, raw in sorted(content_files.items()):
         obj = _parse_json_bytes(raw, rel)
-        scan_credential_obj(obj, rel)
+        scan_credential_obj(obj, rel, plan_context=(rel == "plan.json"))
         parsed[rel] = obj
     if not isinstance(parsed.get("plan.json"), dict):
         raise _bad_invalid("plan.json", "顶层必须是对象")

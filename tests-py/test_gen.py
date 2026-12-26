@@ -1153,3 +1153,104 @@ class CaseTimeoutTest(unittest.TestCase):
                 gen_cmd.run(gen_ctx(root))
             self.assertEqual(caught.exception.code, "content.assert-unsupported")
             self.assertNotIn("warning:", err.getvalue())
+
+
+class PytestDeepLinkFieldsTest(unittest.TestCase):
+    """#191：preSteps / storage 是 Node-only；pytest 栈在 gen 明确报错，不静默忽略。"""
+
+    def test_pytest_rejects_presteps_and_storage(self):
+        for field, value in (("preSteps", [{"action": "goto", "value": "/boot"}]),
+                             ("storage", {"localStorage": {"k": {"env": "AAT_K"}}})):
+            with self.subTest(field=field):
+                with tempfile.TemporaryDirectory() as d:
+                    root = Path(d)
+                    force_pytest(root)
+                    plan = copy.deepcopy(PLAN)
+                    plan["cases"][0][field] = value
+                    make_project(root, plan)
+                    with self.assertRaises(AatError) as caught:
+                        gen_cmd.run(gen_ctx(root))
+                    self.assertEqual(caught.exception.code, "content.assert-unsupported")
+                    self.assertIn(field, caught.exception.message)
+                    self.assertIn("pytest 栈不支持", caught.exception.message)
+                    self.assertFalse((root / "tests").exists())
+                    self.assertFalse((root / ".aat" / "gen.json").exists())
+
+
+class PreStepsAnchorContractTest(unittest.TestCase):
+    """#191 / M2：preSteps 锚点与 steps 同语义（facts 预检 + setup_refs + 错误前缀）。"""
+
+    def _plan(self, **case_extra):
+        plan = copy.deepcopy(PLAN)
+        plan["cases"][0]["steps"] = [{"action": "goto", "value": "/"}]
+        plan["cases"][0]["assert"] = {"type": "url", "pattern": "/"}
+        plan["cases"][0].update(case_extra)
+        return plan
+
+    def test_presteps_anchor_without_facts_is_facts_missing(self):
+        with tempfile.TemporaryDirectory() as d:
+            root = Path(d)
+            make_project(root, self._plan(preSteps=[{"action": "click", "anchorId": "a1"}]), facts=[])
+            with self.assertRaises(AatError) as caught:
+                gen_cmd.run(gen_ctx(root))
+            self.assertEqual(caught.exception.code, "content.facts-missing")
+            self.assertIn("先跑 aat recon", caught.exception.fix)
+
+    def test_setup_refs_collect_presteps_anchors(self):
+        from aatpy.core.setup_refs import _plan_anchor_ids
+        plan = self._plan(preSteps=[{"action": "click", "anchorId": "a1"}])
+        self.assertEqual(_plan_anchor_ids(plan), {"a1"})
+        plan["cases"][0]["steps"].append({"action": "click", "anchorId": "a2"})
+        plan["cases"][0]["assert"] = {"type": "visible", "anchorId": "a3"}
+        self.assertEqual(_plan_anchor_ids(plan), {"a1", "a2", "a3"})
+
+    def test_step_options_and_nth_errors_have_presteps_prefix(self):
+        from aatpy.core import gen_node
+        facts = [{"anchors": [{"id": "a1", "locator": "getByRole('button')"}]}]
+        for bad_step, token in (
+            ({"action": "goto", "value": "/", "waitUntil": "bogus"}, "waitUntil"),
+            ({"action": "goto", "value": "/", "timeout": 0}, "timeout"),
+            ({"action": "goto", "value": "/", "nth": 2}, "nth"),
+        ):
+            with self.subTest(token=token):
+                plan = self._plan(preSteps=[bad_step])
+                with self.assertRaises(gen_node.GenError) as caught:
+                    gen_node.plan_files(plan, facts, "// ev")
+                self.assertIn("preSteps 第 1 步", str(caught.exception))
+                self.assertIn(token, str(caught.exception))
+
+
+class StorageTraceGuardTest(unittest.TestCase):
+    """#191 / M4：含 storage 的 plan 强制关闭 trace，避免 env 值落 trace.zip。"""
+
+    def _storage_plan(self):
+        plan = copy.deepcopy(PLAN)
+        plan["cases"][0]["steps"] = [{"action": "goto", "value": "/"}]
+        plan["cases"][0]["assert"] = {"type": "url", "pattern": "/"}
+        plan["cases"][0]["storage"] = {"localStorage": {"k": {"env": "AAT_K"}}}
+        return plan
+
+    def test_gen_config_forces_trace_off_for_storage_plan(self):
+        import contextlib
+        import io
+        with tempfile.TemporaryDirectory() as d:
+            root = Path(d)
+            make_project(root, self._storage_plan())
+            cfg = json.loads((root / ".aat/config.json").read_text(encoding="utf-8")) if (root / ".aat/config.json").exists() else {}
+            cfg.setdefault("baseUrl", "http://127.0.0.1:4173")
+            cfg.setdefault("runner", {})["options"] = {"tracing": "retain-on-failure"}
+            (root / ".aat/config.json").write_text(json.dumps(cfg, ensure_ascii=False), encoding="utf-8")
+            buf = io.StringIO()
+            with contextlib.redirect_stderr(buf):
+                gen_cmd.run(gen_ctx(root))
+            spec = (root / "playwright.config.ts").read_text(encoding="utf-8")
+            self.assertIn('trace: "off"', spec)
+            self.assertIn("storage", buf.getvalue())
+
+    def test_run_trace_helper_forces_off_only_for_storage_plan(self):
+        from aatpy.cli.commands.run import _storage_safe_trace
+        self.assertEqual(_storage_safe_trace(self._storage_plan(), "on"), "off")
+        self.assertEqual(_storage_safe_trace(self._storage_plan(), "retain-on-failure"), "off")
+        self.assertEqual(_storage_safe_trace(self._storage_plan(), "off"), "off")
+        self.assertEqual(_storage_safe_trace(PLAN, "on"), "on")
+        self.assertIsNone(_storage_safe_trace(PLAN, None))

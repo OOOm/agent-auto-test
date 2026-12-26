@@ -30,7 +30,7 @@ python3 tools/bench/vehclaim-8591/replay/run_replay.py --verbose
     | tee /tmp/vehclaim-replay.json | python3 -m json.tool > /dev/null
   ```
 
-- **exit 0 仅当**：4 条声明式 case 全部 `passed`（`passed == total > 0`、无 failed/skipped）、
+- **exit 0 仅当**：5 条声明式 case 全部 `passed`（`passed == total > 0`、无 failed/skipped）、
   0 个 custom 断言、fixture 静态检查点成立、且 `contains` 负基线**按预期失败**。
   任何一步失败都会如实返回 1，并在 metrics 的 `error` 里给出步骤/详情。
 - 默认在系统临时目录建工程，成功后清理；失败或 `--keep` 时保留路径（stderr 会打印）。
@@ -63,6 +63,7 @@ python3 tools/bench/vehclaim-8591/replay/run_replay.py --verbose
 | `inputValueContains` | `input-value.html` 的 `<input>.value` 由 JS 设为 `京AA5599`，body 文本不含它；CASE-04 该断言通过（同时 `visible` 锚点通过） |
 | `contains` 的已知边界（负基线） | 同页 `contains: "京AA5599"` 期望失败；实测 `expect(locator).toContainText(expected) failed`（1 failed） |
 | `cases[].timeoutMs` | CASE-01 声明 `timeoutMs: 120000`；lint/gen 接受并生成 `test.setTimeout(120000)`（只证明声明式入口，未验证真实慢接口） |
+| `cases[].storage`（#191 深链上下文） | `fixtures/deep-link-storage.html` 的弹窗只读 `localStorage.getItem('aatTransferData')`；CASE-05 声明 `storage.localStorage.aatTransferData = {"env":"AAT_REPLAY_TRANSFER_JSON"}` + **单步 `goto`**（无两步 warm-up），生成 `page.addInitScript` 在页面脚本前注入环境变量值 → 断言 `案件号：CLAIM-FIXTURE-01`；生成物只含 env 名、不含注入值 |
 | 默认安全配置 | 生成的工程 `runner.options == {"tracing":"off","workers":1}` 并由 runner 断言 |
 | 真 recon → 真生成 → 真跑 | recon 产出 10 + 4 个 anchors，plan 直接引用它们；`plan lint` / `verify` 0 违规；4 条 case 4/4 passed；7 条断言全部内置，**0 custom** |
 
@@ -83,13 +84,14 @@ python3 tools/bench/vehclaim-8591/replay/run_replay.py --verbose
 |---|---|---|
 | `fixtures/duplicate-buttons.html` | 5 个「带入」+ 3 个「一键带入」同名按钮，点击后更新显示结果（`data-testid=result` / `click-count`、`body.dataset.clicked`）；3 个同名 `data-testid=slot` 槽位 | 已实现，已被 3 条 case 覆盖 |
 | `fixtures/input-value.html` | `<input>` 的 value 由 JS 设成 `京AA5599`（HTML/可见正文没有该字面量）；body 文本不含值 | 已实现，已被 `inputValueContains` 覆盖；`contains` 负基线按预期失败 |
+| `fixtures/deep-link-storage.html` | 深链弹窗只读 `localStorage.getItem('aatTransferData')`（离线等价 `getTransferData`），无上下文时显示「弹窗为空」 | 已实现，已被 CASE-05 单步 goto 覆盖 |
 | `fixtures/whitespace-close.html` | DOM 文本「关 闭」带空白的已知 gap（R2-P1-7） | 只落 fixture，**未跑、不要求过**（当前匹配不做空白归一） |
 
 ### 未覆盖（明确不在本轮）
 
 - **safe-delete / Windows teardown**：真机专属（Windows 文件/清理钩子），离线不能可靠仿真；仍是真机 runbook 的事。
 - **Element UI 动画 / 点击稳定（element is not stable）**：未做 fixture，未覆盖。
-- **深链依赖 localStorage / 前置路由写入（CASE-06/07/08）**：未做 fixture，未覆盖。
+- **真站深链依赖 localStorage / 前置路由写入（CASE-06/07/08）**：已用离线合成 fixture 等价覆盖（CASE-05）；真站未复测。
 - **接口层（page.request）/ 慢接口 / 真实 `timeoutMs` 行为 / 登录态 / 报告**：未覆盖。
 - **`whitespace-close.html` 的白空间归一**：只记录 gap，不修复、不要求通过。
 - 本轮只是离线 benchmark，**不等于** 0.9.19 之后 13 条真机基线已重跑。

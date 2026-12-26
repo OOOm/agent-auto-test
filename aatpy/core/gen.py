@@ -27,12 +27,12 @@ SLUG_STRIP = re.compile(r"[^\w\u4e00-\u9fff]+")
 # 断言后截图 label（两渲染器同一文案；报告 caption 用「断言后」+ 这个 label）
 SHOT_AFTER_LABEL = "断言后：全部断言通过"
 
-def step_nth(step: dict, case_id: str, index: int | None = None) -> int | None:
-    """校验并取 steps[].nth（1-based）；没有该键返回 None。"""
+def step_nth(step: dict, case_id: str, index: int | None = None, stage: str = "") -> int | None:
+    """校验并取 steps[].nth（1-based）；没有该键返回 None。stage 传 "preSteps " 以区分预步骤。"""
     if "nth" not in step:
         return None
     nth = step.get("nth")
-    where = f"用例 {case_id}" + (f" 第 {index + 1} 步" if index is not None else "")
+    where = f"用例 {case_id}" + (f" {stage}第 {index + 1} 步" if index is not None else "")
     if isinstance(nth, bool) or not isinstance(nth, int) or nth < 1:
         raise UnsupportedAssert(
             f"{where} 的 nth 必须是 ≥1 的整数（1-based）：{nth!r}",
@@ -60,6 +60,20 @@ def assert_nth(assertion: dict, case_id: str) -> int | None:
             f"用例 {case_id} 的 {kind} 断言不支持 nth（只有 visible/hidden/text/value 支持）",
             fix="count/rowCount 是整组计数，不接受 nth；删掉 nth，或用 text/value 断言第 N 个")
     return nth
+
+
+def validate_pytest_deep_link_fields(plan: dict) -> None:
+    """#191：preSteps / storage 是 Node-only 字段；pytest 栈按 cases[].timeoutMs 先例明确报错。"""
+    for case in (plan or {}).get("cases") or []:
+        if not isinstance(case, dict):
+            continue
+        cid = case.get("id")
+        for field in ("preSteps", "storage"):
+            if field in case:
+                raise UnsupportedAssert(
+                    f"用例 {cid} 的 {field} 只在 Node 执行器生效，pytest 栈不支持",
+                    fix=f"删掉 cases[].{field}（在 steps 里用两步 goto 绕法），"
+                        "或把 runner.kind 改成 playwright-node")
 
 
 def slug(text: str) -> str:

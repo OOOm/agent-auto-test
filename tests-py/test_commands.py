@@ -1585,8 +1585,8 @@ class SkillCustomCapabilityTest(unittest.TestCase):
         from aatpy.cli.commands.install import SKILL_MD
         for token in ("require('fs')", "page.request", "test.setTimeout", "force:true",
                       "shot(page", "102", "99/100/101", "steps[].nth", "cases[].timeoutMs",
-                      "inputValueContains", "timeoutMs", "深链 warm-up",
-                      "当前没有 `preSteps`/`storage`/`init` 字段"):
+                      "inputValueContains", "timeoutMs", "深链上下文",
+                      "preSteps", "storage", "AAT_TRANSFER_DATA"):
             with self.subTest(token=token):
                 self.assertIn(token, SKILL_MD)
         self.assertIn("新工程默认已是安全档", SKILL_MD)

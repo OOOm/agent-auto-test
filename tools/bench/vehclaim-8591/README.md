@@ -131,7 +131,7 @@ python3 tools/bench/vehclaim-8591/replay/run_replay.py
 | 同名按钮页 | 5 个【带入】+ 3 个【一键带入】同名 | CASE-02..05，R2-P0-2 / R1-P1-1（**已实现并跑**） |
 | input value 页 | OCR 值只在 `<input>.value`，body 文本没有 | CASE-01/06/09/10，R2-P0-3（**已实现并跑**） |
 | Element UI 动画页 / 「关 闭」空白 | 动画中点击、DOM 文本「关 闭」带空白 | CASE-07/08/10，R2-P1-6 / P1-7（whitespace fixture 已落、未跑；动画未做） |
-| 深链 storage 页 | 直接 goto 深链依赖上一路由写的 localStorage | CASE-06/07/08，R2-P1-5（**未覆盖**） |
+| 深链 storage 页 | 直接 goto 深链依赖上一路由写的 localStorage | CASE-06/07/08，#191（离线等价 fixture 已覆盖；真站未复测） |
 | 慢接口页 | 串行多次接口超过 30s，需要 per-case timeout | CASE-13，R2-P1-4（**未覆盖**） |
 | safe-delete / teardown | Windows 清理钩子（离线难仿真，保留真机专属） | CASE-05/09/11/13，R2-P0-1（**未覆盖/真机专属**） |
 

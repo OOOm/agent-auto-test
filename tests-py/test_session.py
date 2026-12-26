@@ -775,3 +775,62 @@ class SafeDeleteDefaultsTest(unittest.TestCase):
         self.assertEqual(cb["runner"]["options"], {"tracing": "off", "workers": 1})
         self.assertEqual(b["data"]["profile"], "batch-smoke")
         self.assertNotIn("profile", a["data"])
+
+
+class AssetStorageContextAllowlistTest(unittest.TestCase):
+    """#191 / M1：合法 cases[].storage 子树放行，字面值/畸形结构仍硬拒。"""
+
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.root = _asset_session_project(Path(self.tmp.name) / "proj")
+        plan = json.loads((self.root / "plan.json").read_text(encoding="utf-8"))
+        plan["cases"][0]["preSteps"] = [{"action": "goto", "value": "/boot"}]
+        plan["cases"][0]["storage"] = {
+            "origin": "http://127.0.0.1:4173",
+            "localStorage": {"aatTransferData": {"env": "AAT_TRANSFER_DATA"},
+                             "token": {"env": "AAT_API_TOKEN"}},
+            "sessionStorage": {"secret": {"env": "AAT_SESSION_SECRET"}},
+        }
+        (self.root / "plan.json").write_text(json.dumps(plan, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
+        lock = json.loads((self.root / ".aat/plan.lock.json").read_text(encoding="utf-8"))
+        lock["hash"] = _plan_hash(plan)
+        (self.root / ".aat/plan.lock.json").write_text(json.dumps(lock, ensure_ascii=False, indent=2) + "\n",
+                                                       encoding="utf-8")
+
+    def tearDown(self):
+        self.tmp.cleanup()
+
+    def test_export_verify_import_and_from_assets_roundtrip(self):
+        from aatpy.core.assets import export_asset, import_asset, verify_asset
+        r = export_asset(self.root, "deep.assets", now=NOW)
+        self.assertTrue(r["files"] and "plan.json" in r["files"])
+        self.assertTrue(verify_asset(self.root, "deep.assets")["ok"])
+        (self.root / "imported").mkdir()
+        imported = import_asset(self.root, "deep.assets", into_raw="imported", now=NOW)
+        self.assertIn("plan.json", imported["files"])
+        created = session_cmd.run(ctx(self.root, flags={"from-assets": "deep.assets", "name": "from-deep"}))
+        self.assertEqual(created["exitCode"], 0, created.get("data"))
+
+    def test_literal_and_malformed_storage_still_rejected(self):
+        from aatpy.core.assets import export_asset, verify_asset
+        for storage in (
+            {"localStorage": {"token": "LITERAL_SECRET"}},
+            {"origin": "http://127.0.0.1:4173"},
+            {"localStorage": {"k": {"env": "AAT_X"}, "extra": "1"}},
+            {"cookies": {"k": {"env": "AAT_X"}}},
+            {"origin": "https://user:secret@host:8443", "localStorage": {"k": {"env": "AAT_X"}}},
+        ):
+            with self.subTest(storage=storage):
+                plan = json.loads((self.root / "plan.json").read_text(encoding="utf-8"))
+                plan["cases"][0]["storage"] = storage
+                (self.root / "plan.json").write_text(json.dumps(plan, ensure_ascii=False), encoding="utf-8")
+                lock = json.loads((self.root / ".aat/plan.lock.json").read_text(encoding="utf-8"))
+                lock["hash"] = _plan_hash(plan)
+                (self.root / ".aat/plan.lock.json").write_text(json.dumps(lock, ensure_ascii=False), encoding="utf-8")
+                import shutil
+                shutil.rmtree(self.root / "bad.assets", ignore_errors=True)
+                export_asset(self.root, "bad.assets", now=NOW)
+                with self.assertRaises(AatError) as caught:
+                    verify_asset(self.root, "bad.assets")
+                self.assertEqual(caught.exception.code, "content.asset-credential")
+                self.assertNotIn("LITERAL_SECRET", caught.exception.message)

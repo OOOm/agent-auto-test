@@ -183,6 +183,8 @@ def _make_env(work: Path) -> dict:
     env["PWTEST_DAEMON_SESSION_DIR"] = str(work / "pw-daemon")
     env["PWTEST_SERVER_REGISTRY"] = str(work / "pw-registry")
     env.setdefault("NO_COLOR", "1")
+    # #191 深链上下文 fixture：值只从环境变量读，不写进 plan / 生成物 / 日志。
+    env["AAT_REPLAY_TRANSFER_JSON"] = '{"claimNo":"CLAIM-FIXTURE-01"}'
     return env
 
 
@@ -224,11 +226,11 @@ SCOPE = {
     "url": "local replay fixtures",
     "env": "local offline",
     "account": "none",
-    "scope": ["duplicate-buttons", "input-value"],
+    "scope": ["duplicate-buttons", "input-value", "deep-link-storage"],
     "notInScope": ["search", "paging", "boundary", "validation", "permission", "flow"],
     "acceptance": "offline replay cases all pass with declarative assertions",
     "canWriteData": "no",
-    "rationale": "阶段 0 离线 replay benchmark：只验证本地合成页面的声明式定位与 input value 断言，不依赖内网或账号。",
+    "rationale": "阶段 0 离线 replay benchmark：验证本地合成页面的声明式定位、input value 断言与 #191 深链上下文注入，不依赖内网或账号。",
 }
 
 NOT_COVERED = [
@@ -237,8 +239,8 @@ NOT_COVERED = [
         "reason": "离线 replay 只覆盖同名按钮定位与 input value；其余类别不在本轮",
     },
     {
-        "what": "safe-delete / Windows teardown / Element UI 动画 / 深链 localStorage / API / 慢接口",
-        "reason": "离线页面无法可靠复现，保留真机 benchmark runbook（见父 README）",
+        "what": "safe-delete / Windows teardown / Element UI 动画 / 真站深链 localStorage / API / 慢接口",
+        "reason": "离线页面已以合成 fixture 复现深链 localStorage 注入；其余仍保留真机 benchmark runbook（见父 README）",
     },
 ]
 
@@ -254,6 +256,8 @@ def _build_plan(anchors: dict) -> dict:
                               lambda a: a.get("locator") == "getByTestId('slot')", "slot")
     plate = _assert_nth_anchor(anchors.values(), "input-value",
                                lambda a: a.get("role") == "textbox" and a.get("name") == "号牌号码", "号牌号码")
+    detail = _assert_nth_anchor(anchors.values(), "deep-link-storage",
+                                lambda a: a.get("locator") == "getByTestId('detail')", "detail")
 
     return {
         "schemaVersion": 1,
@@ -309,6 +313,16 @@ def _build_plan(anchors: dict) -> dict:
                     {"type": "inputValueContains", "expected": "京AA5599"},
                     {"type": "visible", "anchorId": plate},
                 ],
+            },
+            {
+                "id": "CASE-05",
+                "title": "深链上下文：storage 环境变量注入，单步 goto 直达（无两步 warm-up）",
+                "priority": "P0",
+                "category": "render",
+                "page": "deep-link-storage",
+                "storage": {"localStorage": {"aatTransferData": {"env": "AAT_REPLAY_TRANSFER_JSON"}}},
+                "steps": [{"action": "goto", "value": "/deep-link-storage.html"}],
+                "assert": {"type": "text", "anchorId": detail, "expected": "案件号：CLAIM-FIXTURE-01"},
             },
         ],
     }
@@ -431,7 +445,7 @@ def main(argv=None) -> int:
         "boundaries": [
             "safe-delete / Windows teardown：未覆盖（真机专属，见父 README runbook）",
             "Element UI 动画与等待稳定性：未覆盖（whitespace-close.html 只记录已知 gap）",
-            "深链依赖 localStorage / 前置步骤：未覆盖",
+            "真站深链依赖 localStorage：仅离线合成 fixture 覆盖（deep-link-storage.html + CASE-05），真站未复测",
             "接口层 / 慢接口 / cases[].timeoutMs 的慢步骤行为：timeoutMs 字段只做了声明解析验证，不覆盖真实慢接口",
         ],
         "steps": [],
@@ -446,7 +460,8 @@ def main(argv=None) -> int:
     exit_code = 1
 
     try:
-        for required in (CLI_JS, FIXTURES / "duplicate-buttons.html", FIXTURES / "input-value.html"):
+        for required in (CLI_JS, FIXTURES / "duplicate-buttons.html", FIXTURES / "input-value.html",
+                         FIXTURES / "deep-link-storage.html"):
             if not required.exists():
                 raise ReplayFailure("preflight", f"缺少 {required}")
         if args.workdir:
@@ -479,7 +494,8 @@ def main(argv=None) -> int:
 
         browser_maybe_open = True
         for name, filename in (("duplicate-buttons", "duplicate-buttons.html"),
-                               ("input-value", "input-value.html")):
+                               ("input-value", "input-value.html"),
+                               ("deep-link-storage", "deep-link-storage.html")):
             proc, data = _cli_invoke(
                 ["recon", "--url", f"{base_url}/{filename}", "--name", name],
                 project, env, metrics["steps"], timeout=300,
@@ -493,7 +509,7 @@ def main(argv=None) -> int:
         browser_maybe_open = False
 
         anchors = _load_facts(project)
-        metrics["recon"] = {"pages": ["duplicate-buttons", "input-value"],
+        metrics["recon"] = {"pages": ["duplicate-buttons", "input-value", "deep-link-storage"],
                             "anchors": len(anchors),
                             "source": "aatpy recon (playwright-cli + system Chrome)"}
         plan = _build_plan(anchors)
@@ -538,6 +554,7 @@ def main(argv=None) -> int:
             raise ReplayFailure("run", "passed != total", {"summary": metrics["summary"]})
 
         # --- fixture 静态检查点（证明页面事实确实存在） ---
+        by_id = {c.get("id"): c.get("status") for c in results.get("cases") or []}
         dup_html = (FIXTURES / "duplicate-buttons.html").read_text(encoding="utf-8")
         iv_html = (FIXTURES / "input-value.html").read_text(encoding="utf-8")
         body_text = _body_text(iv_html)
@@ -557,6 +574,12 @@ def main(argv=None) -> int:
                 "inputValueContainsPassed": True,
                 "ok": not body_has_plate,
             },
+            "deep-link-storage": {
+                "readsLocalStorage": "localStorage.getItem('aatTransferData')" in
+                                     (FIXTURES / "deep-link-storage.html").read_text(encoding="utf-8"),
+                "singleGotoPassed": by_id.get("CASE-05") == "passed",
+                "ok": by_id.get("CASE-05") == "passed",
+            },
             "whitespace-close": {
                 "fixturePresent": (FIXTURES / "whitespace-close.html").is_file(),
                 "covered": False,
@@ -569,9 +592,8 @@ def main(argv=None) -> int:
             raise ReplayFailure("fixture check", "input-value.html 的 body 文本里不应出现 京AA5599")
 
         # --- capabilities：来自本次真实 run 的 case 状态 ---
-        by_id = {c.get("id"): c.get("status") for c in results.get("cases") or []}
         caps = {
-            "recon": {"verified": True, "pages": ["duplicate-buttons", "input-value"]},
+            "recon": {"verified": True, "pages": ["duplicate-buttons", "input-value", "deep-link-storage"]},
             "plan-lint-lock-gen-verify-run": {"verified": True},
             "steps[].nth": {"verified": by_id.get("CASE-01") == "passed"
                                         and by_id.get("CASE-02") == "passed",
@@ -582,6 +604,9 @@ def main(argv=None) -> int:
                                    "cases": ["CASE-04"], "expected": "京AA5599"},
             "cases[].timeoutMs": {"verified": True, "case": "CASE-01", "value": 120000,
                                   "note": "字段被 lint/gen 接受并生成 test.setTimeout；不等于验证了慢接口"},
+            "cases[].storage": {"verified": by_id.get("CASE-05") == "passed",
+                                "case": "CASE-05", "env": "AAT_REPLAY_TRANSFER_JSON",
+                                "note": "离线 deep-link-storage.html 单步 goto 直达，无两步 warm-up；值不进生成物"},
             "safe-default-config": {"verified": bool(metrics.get("safeDefaults")),
                                     "tracing": "off", "workers": 1},
         }
@@ -601,6 +626,9 @@ def main(argv=None) -> int:
                     "inputValueContains_poll": "expect.poll" in text
                     and "inputValueContains 失败" in text,
                     "test.setTimeout(120000)": "test.setTimeout(120000)" in text,
+                    "storage_addInitScript": "await page.addInitScript((spec) => {" in text,
+                    "storage_env_only": 'process.env["AAT_REPLAY_TRANSFER_JSON"]' in text
+                                        and '{"claimNo":"CLAIM-FIXTURE-01"}' not in text,
                 }
                 break
         except OSError:

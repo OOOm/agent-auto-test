@@ -7,14 +7,14 @@
 - `setup.login` 只读当前 `.aat/login/state.json`（有非空 `runId` 即收录，含 `mode=save-only`）；
   它代表项目最近一次成功 `login` 的产物；**不读/不校验本轮 `browser.authState`**，
   不校验登录态是否仍有效或与当前会话匹配，不查 `.aat/logs` 历史、不做 mtime 排序。
-- `setup.recon` 只收录被 plan 引用到锚点（steps / 断言 anchorId）且有 `runId` 的 facts。
+- `setup.recon` 只收录被 plan 引用到锚点（steps / preSteps / 断言 anchorId）且有 `runId` 的 facts。
 - 两类都无 → 返回 None，`results.json` 不写 `setup`；它是“最近准备步骤引用”，
   不是本轮实际使用了这些登录态/事实卡的证明。
 """
 import json
 from pathlib import Path
 
-from aatpy.core.plan import case_asserts
+from aatpy.core.plan import referenced_anchor_ids
 
 
 def _read_json(path: Path):
@@ -25,18 +25,8 @@ def _read_json(path: Path):
 
 
 def _plan_anchor_ids(plan: dict | None) -> set[str]:
-    """plan 引用到的锚点：所有 case 的 steps[].anchorId + 所有断言（含数组）的 anchorId。"""
-    ids: set[str] = set()
-    for case in (plan or {}).get("cases") or []:
-        if not isinstance(case, dict):
-            continue
-        for step in case.get("steps") or []:
-            if isinstance(step, dict) and step.get("anchorId"):
-                ids.add(step["anchorId"])
-        for assertion in case_asserts(case):
-            if assertion.get("anchorId"):
-                ids.add(assertion["anchorId"])
-    return ids
+    """plan 引用到的锚点：steps + preSteps + 所有断言（与 gen / lint 同一唯一实现）。"""
+    return set(referenced_anchor_ids(plan))
 
 
 def collect_setup(root: Path, plan: dict | None) -> dict | None:

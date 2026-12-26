@@ -759,3 +759,106 @@ class NodeModulesBootstrapTest(unittest.TestCase):
         self.assertIsNotNone(m)
         self.assertTrue(LAUNCHER_CMD.isascii())
         self.assertTrue(m.group(1).isascii())
+
+
+class NodeDeepLinkContextTest(unittest.TestCase):
+    """#191：preSteps / storage 在 Node 生成物的落点与旧 plan 逐字节不变。"""
+
+    def _spec(self, case, base_url="http://127.0.0.1:4173"):
+        plan = {"schemaVersion": 1, "feature": "深链", "cases": [case]}
+        files = gen_node.plan_files(plan, [{"anchors": list(ANCHORS.values())}], "// ev",
+                                    base_url=base_url)
+        return files[0]["content"]
+
+    def _case(self, **extra):
+        return {"id": "CASE-01", "title": "深链直通", "priority": "P0",
+                "steps": [{"action": "goto", "value": "/deep-link.html"}],
+                "assert": {"type": "visible", "anchorId": "a1"}, **extra}
+
+    def test_storage_init_uses_env_and_never_embeds_secret(self):
+        import os
+        secret = "SUPER_SECRET_TOKEN_DO_NOT_LEAK"
+        old = os.environ.get("AAT_TRANSFER_DATA")
+        os.environ["AAT_TRANSFER_DATA"] = secret
+        try:
+            spec = self._spec(self._case(storage={
+                "localStorage": {"transferData": {"env": "AAT_TRANSFER_DATA"}},
+                "sessionStorage": {"claimScope": {"env": "AAT_CLAIM_SCOPE"}},
+            }))
+        finally:
+            if old is None:
+                os.environ.pop("AAT_TRANSFER_DATA", None)
+            else:
+                os.environ["AAT_TRANSFER_DATA"] = old
+        self.assertIn("await page.addInitScript((spec) => {", spec)
+        self.assertIn('process.env["AAT_TRANSFER_DATA"]', spec)
+        self.assertIn('process.env["AAT_CLAIM_SCOPE"]', spec)
+        self.assertIn('origin: "http://127.0.0.1:4173"', spec)
+        self.assertNotIn(secret, spec)
+        self.assertLess(spec.index("await page.addInitScript"), spec.index('await page.goto("/deep-link.html")'))
+
+    def test_origin_normalization_and_rejects_userinfo(self):
+        # M3：默认端口去除、IPv6 保方括号、userinfo / 非法端口 / baseUrl 凭据均拒
+        self.assertEqual(gen_node._origin_from_base_url("https://host:443/path?a=1"), "https://host")
+        self.assertEqual(gen_node._origin_from_base_url("http://host:80/"), "http://host")
+        self.assertEqual(gen_node._origin_from_base_url("http://[::1]:4173/x"), "http://[::1]:4173")
+        self.assertEqual(gen_node._origin_from_base_url("https://u:p@host:8443/path?a=1"),
+                         "https://host:8443")
+        self.assertIsNone(gen_node._origin_from_base_url("http://host:bad/"))
+        self.assertIsNone(gen_node._origin_from_base_url("not-a-url"))
+        self.assertIsNone(gen_node._origin_from_base_url(None))
+
+    def test_storage_origin_userinfo_never_enters_spec(self):
+        from aatpy.core.plan import lint
+        secret = "USERINFO_SECRET_DO_NOT_LEAK"
+        case = self._case(storage={
+            "origin": f"https://user:{secret}@host:8443",
+            "localStorage": {"k": {"env": "AAT_K"}},
+        })
+        plan = {"schemaVersion": 1, "feature": "深链", "cases": [case]}
+        self.assertIn("case.storage", [v["rule"] for v in lint(plan)])
+        with self.assertRaises(gen_node.GenError) as caught:
+            gen_node.plan_files(plan, [{"anchors": list(ANCHORS.values())}], "// ev")
+        self.assertNotIn(secret, str(caught.exception))
+
+    def test_storage_normalizes_explicit_default_port_and_ipv6(self):
+        for raw, expected in (("https://host:443", "https://host"),
+                              ("http://[::1]:80", "http://[::1]")):
+            with self.subTest(raw=raw):
+                spec = self._spec(self._case(storage={
+                    "origin": raw, "localStorage": {"k": {"env": "AAT_K"}},
+                }))
+                self.assertIn(f'origin: "{expected}"', spec)
+
+    def test_presteps_rendered_before_steps_without_shots(self):
+        spec = self._spec(self._case(
+            storage={"localStorage": {"transferData": {"env": "AAT_TRANSFER_DATA"}}},
+            preSteps=[{"action": "goto", "value": "/boot.html", "waitUntil": "domcontentloaded"},
+                      {"action": "click", "anchorId": "a1"}],
+        ))
+        self.assertLess(spec.index("await page.addInitScript"), spec.index('await page.goto("/boot.html"'))
+        self.assertLess(spec.index('await page.goto("/boot.html"'),
+                        spec.index('await page.goto("/deep-link.html")'))
+        self.assertIn('await page.goto("/boot.html", { waitUntil: "domcontentloaded" })', spec)
+        self.assertIn('await shot(page, "CASE-01", 1,', spec)
+        self.assertEqual(spec.count('await shot(page, "CASE-01", '), 4,
+                         "preSteps 不插 shot：仅正常 step 1 + 99/100/101 四张")
+
+    def test_old_plan_spec_byte_identical(self):
+        case = self._case()
+        self.assertEqual(self._spec(case, base_url=None), self._spec(case, base_url="http://127.0.0.1:4173"))
+        self.assertNotIn("addInitScript", self._spec(case))
+        self.assertNotIn("preSteps", self._spec(case))
+
+    def test_invalid_storage_and_presteps_raise(self):
+        secret = "SUPER_SECRET_TOKEN_DO_NOT_LEAK"
+        with self.assertRaises(gen_node.GenError) as caught:
+            self._spec(self._case(storage={"localStorage": {"k": secret}}))
+        self.assertIn('{"env":"VAR"}', str(caught.exception))
+        self.assertNotIn(secret, str(caught.exception))
+        with self.assertRaises(gen_node.GenError):
+            self._spec(self._case(preSteps="goto"))
+        with self.assertRaises(gen_node.GenError):
+            self._spec(self._case(preSteps=[{"action": "sleep"}]))
+        with self.assertRaises(gen_node.GenError):
+            self._spec(self._case(preSteps=[{"action": "goto", "value": "/", "waitUntil": "bogus"}]))

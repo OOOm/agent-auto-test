@@ -75,13 +75,13 @@ def case_timeout_ms(case: dict, case_id: str) -> int | None:
     return t
 
 
-def step_options(step: dict, case_id: str, index: int | None = None) -> dict:
+def step_options(step: dict, case_id: str, index: int | None = None, stage: str = "") -> dict:
     """校验并取 steps[].waitUntil / steps[].timeout（lint 已拒的值绕过 lint 到 gen 时抛）。
 
-    只返回给出的键（缺省 {}）；不改变旧 plan 的渲染。
+    只返回给出的键（缺省 {}）；不改变旧 plan 的渲染。stage 传 "preSteps " 以区分预步骤。
     """
     action = step.get("action")
-    where = f"用例 {case_id}" + (f" 第 {index + 1} 步" if index is not None else "")
+    where = f"用例 {case_id}" + (f" {stage}第 {index + 1} 步" if index is not None else "")
     out: dict = {}
     if "waitUntil" in step:
         wu = step.get("waitUntil")

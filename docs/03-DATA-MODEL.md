@@ -279,7 +279,7 @@
 }
 ```
 
-必填：`schemaVersion` / `feature` / `cases`；每条 case 必填 `id` / `title` / `priority` / `steps` / `assert`。 可选（v0.9.19 / #189）：`cases[].timeoutMs`（1–3600000 整数毫秒，Node-only）与 `steps[].nth` / `asserts[].nth`（见下）。
+必填：`schemaVersion` / `feature` / `cases`；每条 case 必填 `id` / `title` / `priority` / `steps` / `assert`。 可选（v0.9.19 / #189）：`cases[].timeoutMs`（1–3600000 整数毫秒，Node-only）与 `steps[].nth` / `asserts[].nth`（见下）。可选（#191，Node-only）：`cases[].preSteps` 与 `cases[].storage`（深链上下文，见下）。
 
 `assert` 可以是**单个对象**，也可以是**非空对象数组**（按数组顺序渲染；`shot(..., 99, "断言前：type+type")` 只发一次；**全部断言通过后**再发一次 `shot(..., 101, "断言后：全部断言通过")`，v0.9.16 / #176），详见下文「证据（`.aat/runs/<run-id>/`）」。旧 plan（单对象、`custom` 不带 `language`）继续有效且 `plan_hash` 逐字节不变；`schemaVersion` 仍为 1。数组为空 / 元素不是对象 / 元素缺 `type` 分别报 `schema` 违规。
 
@@ -346,6 +346,8 @@ table tbody tr:not(.ant-table-placeholder):not(.ant-table-measure-row):not(.el-t
 | `assert.nth` | `asserts[].nth` 非 ≥1 整数，或断言类型不在 `visible/hidden/text/value` |
 | `step.nth` | `steps[].nth` 非 ≥1 整数，或 action 不在 `fill/click/select/check/upload/hover` / 没有 `anchorId` |
 | `case.timeoutMs` | `cases[].timeoutMs` 不是 1–3600000 的整数毫秒（bool/float/str/0/负/超界拒） |
+| `case.preSteps` | `cases[].preSteps` 不是 step 对象数组（内部 step 沿用 `step.action`/`step.waitUntil`/`step.timeout`/`step.nth` 规则） |
+| `case.storage` | `cases[].storage` 形状非法：仅允许 `localStorage`/`sessionStorage` 两字典与可选 `origin`，至少含一个 store 键；每项须 `{"env":"VAR"}`（禁字面值）；`origin` 经 `urlsplit` 校验/归一（拒 userinfo、校验端口、去默认端口、保 IPv6 方括号） |
 
 `steps[].action` 词表（`ACTIONS`）→ 生成代码：
 
@@ -369,6 +371,8 @@ table tbody tr:not(.ant-table-placeholder):not(.ant-table-measure-row):not(.el-t
 
 **`cases[].timeoutMs`（additive，v0.9.19 / #189；Node-only）**：1–3600000 整数毫秒；Node 在该 test 的 `try {` 之前生成 `test.setTimeout(ms);`；优先级 `cases[].timeoutMs` > `run --timeout` > `runner.options.timeout` > Playwright 30s 默认（`steps[].timeout` 是动作级）。pytest 的 gen 直接报 `content.assert-unsupported`（不再 warning 后静默忽略；慢步骤用 `steps[].timeout`，或把 `runner.kind` 改成 `playwright-node`）；非法值绕过 lint → `content.assert-unsupported` 且不写生成物。超时的唯一校验/解析在 `aatpy/core/wait.py`（step / case / global 三层 + `env.node-timeout` 子进程硬限）。
 
+**`cases[].preSteps` / `cases[].storage`（additive，#191；Node-only，`schemaVersion` 仍 1）**：深链上下文声明式入口，替代「先 goto 业务页再 goto 目标页」的两步绕法。`preSteps` 是 step 对象数组（复用 `ACTIONS`，无新动作；`waitUntil`/`timeout`/`nth` 与 `steps` 同规则；不插 shot，正常 steps 仍从 1 起；`preSteps[].anchorId` 纳入 `anchorDigest`/lock 绑定）。`storage` 形如 `{"origin":"http://127.0.0.1:4173","localStorage":{"transferData":{"env":"AAT_TRANSFER_DATA"}},"sessionStorage":{...}}`：`origin` 可省（取 `baseUrl` 的 scheme://host[:port]），与 `storage.origin` 共用 `normalize_origin`（`urlsplit` 拒 userinfo、校验端口、去默认端口、保 IPv6 方括号，与浏览器 `location.origin` 一致）；至少含一个 store 键；键必须是非空字符串，**值必须是 `{"env":"VAR"}` 环境变量引用**（变量名 `^[A-Za-z_][A-Za-z0-9_]*$`，禁止字面值，避免 secret 写入 plan/生成物/audit/日志）。Node 生成 `page.addInitScript`（按归一 origin 限定，在 `about:blank` 上跳过；Node 侧读取 `process.env[VAR]`，缺失即显式 `throw new Error('缺少环境变量 …')`，不吞失败）在页面脚本前写回两存储，随后渲染 `preSteps`，再渲染正常 `steps`。**trace 边界（M4）**：env 值会经 `addInitScript` 参数进入 Playwright trace 的 `params.source`，因此含 `storage` 的 plan 在 gen 强制 `trace: "off"`、`run` 强制 `--trace=off`（含显式 `--trace on`），不写 `trace.zip`；无 `storage` 的旧 plan 不受影响。pytest 栈按 `cases[].timeoutMs` 先例在 gen 报 `content.assert-unsupported`。两字段进 `plan_hash`，改后需 `aatpy plan lock`；无新字段的旧 plan 输出逐字节不变。
+
 **`steps[].waitUntil` / `steps[].timeout`（additive，v0.9.18 / #184；`schemaVersion` 仍 1）**：`waitUntil` 仅 `action:"goto"`，值 `domcontentloaded|load|networkidle`（缺省 = 旧 `page.goto(value)`；渲染为 Node `{ waitUntil: "…" }` / pytest `wait_until="…"`）；`timeout` 是整数毫秒 1–600000（bool/float/字符串拒），仅 `goto/fill/click/select/check/upload/hover/waitForResponse` 可用（`press` 不支持）。lint rule 为 `step.waitUntil` / `step.timeout`（只在这两个键出现时新增，旧 plan lint 输出不变）；绕过 lint 到 gen → `content.assert-unsupported` 且不写生成物。`plan_hash` 仍对整份 plan JSON 取 hash（字段自然进 hash）。`verify` 对 `waitUntil:"networkidle"` / `wait_until="networkidle"` 两种 goto 写法豁免 `spec.forbidden`，其它位置仍禁。
 
 ### `.aat/plan.lock.json`
@@ -380,7 +384,7 @@ table tbody tr:not(.ant-table-placeholder):not(.ant-table-measure-row):not(.el-t
 
 `hash` = `sha256(plan 的 JS 等价 JSON 序列化)`（键序保持、无空格、数字按 JS 规则），与历史实现逐字一致；**`plan_hash` 语义不变**（只算 plan；同一 plan 新旧版 `hash` 逐字节相同），`cases`/`lockedAt`/`schemaVersion` 不变。
 
-**`anchorDigest` / `anchorCount`（additive，v0.9.15 / #168，A）**：`plan lock` 在 plan 里**被引用的**锚点（`steps[].anchorId` + `assert`（单对象或数组）里的 `anchorId`，**去重**）在当前 facts 里按 id 找到 `locator`，组成 `[{id, locator},…]` 后调 `anchor_digest`：`{id: locator}` 规范 JSON（`sort_keys=True, separators=(",",":"), ensure_ascii=False`）sha256（`sha256:` 前缀），与 `_meta.pages[].anchorDigest` / `facts.anchorDigest` 同一函数；`anchorCount` = 去重后的被引用锚点数（int，非 bool）。**何时写**：仅当 plan 引用了 ≥1 个锚点**且**每个被引用锚点在当前 facts 都能解析到非空字符串 `locator` → 两字段一起写；否则**两个都不写**（无锚点 plan；或 lock 时 facts 为空/缺锚点——与旧 lock 同形，不绑定）。keys 追加在 `lockedAt` 之后；`--json` 的 data 与 `plan lock` 写入文件的内容同步（无快照时输出与旧版逐字相同）。**重新 lock**：`plan lock` 不传 lock → 永不被 `anchor.stale` 卡死，直接按当前 facts 刷新摘要（`hash` 不变、`lockedAt` 刷新）；其它 lint 违规（含 `anchor.unknown`）仍照旧阻断。**assets 共存**：`_lock_from_plan`/`inspect_asset` 仍只校验 `schemaVersion/hash/cases/lockedAt`，不要求也不校验新字段；`_meta.lock` 仍 `{hash,lockedAt,cases}`、`_meta.planHash` 不变；新 lock 字节变化 → export 的 `assetDigest` 会变（内容变了，正确），同内容仍同 digest。
+**`anchorDigest` / `anchorCount`（additive，v0.9.15 / #168，A）**：`plan lock` 在 plan 里**被引用的**锚点（`steps[].anchorId` + `preSteps[].anchorId` + `assert`（单对象或数组）里的 `anchorId`，**去重**）在当前 facts 里按 id 找到 `locator`，组成 `[{id, locator},…]` 后调 `anchor_digest`：`{id: locator}` 规范 JSON（`sort_keys=True, separators=(",",":"), ensure_ascii=False`）sha256（`sha256:` 前缀），与 `_meta.pages[].anchorDigest` / `facts.anchorDigest` 同一函数；`anchorCount` = 去重后的被引用锚点数（int，非 bool）。**何时写**：仅当 plan 引用了 ≥1 个锚点**且**每个被引用锚点在当前 facts 都能解析到非空字符串 `locator` → 两字段一起写；否则**两个都不写**（无锚点 plan；或 lock 时 facts 为空/缺锚点——与旧 lock 同形，不绑定）。keys 追加在 `lockedAt` 之后；`--json` 的 data 与 `plan lock` 写入文件的内容同步（无快照时输出与旧版逐字相同）。**重新 lock**：`plan lock` 不传 lock → 永不被 `anchor.stale` 卡死，直接按当前 facts 刷新摘要（`hash` 不变、`lockedAt` 刷新）；其它 lint 违规（含 `anchor.unknown`）仍照旧阻断。**assets 共存**：`_lock_from_plan`/`inspect_asset` 仍只校验 `schemaVersion/hash/cases/lockedAt`，不要求也不校验新字段；`_meta.lock` 仍 `{hash,lockedAt,cases}`、`_meta.planHash` 不变；新 lock 字节变化 → export 的 `assetDigest` 会变（内容变了，正确），同内容仍同 digest。
 
 **旧 lock / 畸形字段**：旧 lock 无 `anchorDigest`/`anchorCount` → `plan lint` / `gen` 跳过 stale 检查（完全旧行为）；`anchorDigest` 非 `sha256:<64hex>` 或 `anchorCount` 非 int（含 bool）/缺失 → 跳过（不崩、不算 stale）；旧 facts 无 `collectedAt`/`anchorDigest` 照常按 `anchors` 现算检出 stale；`facts.anchorDigest` 存储值被改但 anchors 未动 → 不影响任何判定（不信任存储值）。
 

@@ -16,13 +16,22 @@ from aatpy.core.errors import EXIT, content, env, usage
 from aatpy.core.assets import compute_provenance
 from aatpy.core.facts import load_facts
 from aatpy.core.gen import check_run_freshness
-from aatpy.core.plan import PlanError, load_plan
+from aatpy.core.plan import PlanError, load_plan, plan_has_storage
 from aatpy.core.redact import redact_label, scrub_text, url_secrets
 from aatpy.core.setup_refs import collect_setup
 from aatpy.core.triage import safe_delete_hint
 from aatpy.core.wait import RunTimeoutUsageError, parse_run_timeout_flag
 
 meta = {"name": "run", "summary": "执行用例并归一结果", "usage": "aatpy run [--smoke] [--json]"}
+
+
+def _storage_safe_trace(plan, trace):
+    """M4：含 storage 的 plan 强制关闭 trace，避免 env 值随 addInitScript 参数写入 trace.zip。"""
+    if plan_has_storage(plan) and trace != "off":
+        print("warning: plan 含 cases[].storage，--trace 已强制降为 off"
+              "（避免环境变量值写入 trace.zip；见 docs/09）", file=sys.stderr)
+        return "off"
+    return trace
 
 
 def _warn_auth_expiry(root: Path, config: dict) -> None:
@@ -295,6 +304,7 @@ def run(ctx):
     else:
         use_node = runner_kind == "playwright-node"
     if use_node:
+        trace = _storage_safe_trace(plan, trace)
         from aatpy.core.node_runner import run_node
         results, code = run_node(root, run_dir, config, headed=headed, workers=workers, trace=trace,
                                  test_timeout=test_timeout)

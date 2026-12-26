@@ -288,7 +288,19 @@ cd sessions\20261214-101530-订单冒烟
 - **input 里的值用 `inputValueContains`**：`contains` 只看 body 文本，input 的 value 不是文本节点 → 看不到。用 `{"type":"inputValueContains","expected":"京AA5599"}`：整页 `input, textarea, select` 的 DOM `.value` 任一 includes（含隐藏/disabled，不按可见性过滤；`select` 取当前 value），区分大小写子串；固定 5000ms 自动等待（Node `expect.poll` / pytest `wait_for_function`）；**无锚点 scope、不接受 `nth`**；失败文案 `inputValueContains 失败：5s 内页面没有任何 input/textarea/select 的 value 包含 "<expected>"`（不回显页面 value）；`contains`/`notContains` 旧语义不变；断言词表 11 → 12。
 - **用例自带超时 `cases[].timeoutMs`**：1–3600000 整数毫秒；Node 在 test 函数体 `try` 之前生成 `test.setTimeout(ms);`；优先级 `cases[].timeoutMs` > `run --timeout` > `runner.options.timeout` > Playwright 30s 默认；`steps[].timeout` 动作级、可能先触发。**pytest 栈不支持**：gen 直接报 `content.assert-unsupported`（不再 warning 后忽略；慢步骤用 `steps[].timeout`，或把 `runner.kind` 改成 `playwright-node`）。超时校验/解析的唯一模块是 `aatpy/core/wait.py`（6 入口 → step/case/global 三层 + `env.node-timeout` 子进程硬限）。
 - **custom（Node）可用能力 / 边界**：generated spec 已 `import { test, expect, shot }`，`language:"js"` 的 custom 片段在 test 函数体内执行，可用 `require('fs')` 等 Node 内置模块（不是任意 npm 包，不加依赖）、`page.request.get(...)` 接口层断言、`test.setTimeout(ms)`（优先用 `cases[].timeoutMs`）、`page.locator(...).click({ force: true })`（`force:true` 跳过可操作性等待，可能点到被遮挡元素，慎用）、`await shot(page, 'CASE-01', 102, '说明')` 中间截图（99/100/101 是自动截图保留号，102+ 可用）。限制：仅 Node 栈（`language:"js"`）、Python 栈 `language:"python"` 不能照搬 Node API、不保证任意 page API/自定义 fixture、片段错误会让用例失败、不绕过 verify 禁词。
-- **深链 warm-up**：若直接深链打开弹窗为空，页面可能依赖上一路由写入的 localStorage → 先 `{"action":"goto","value":"/<业务页>"}` 再 `goto` 目标页（两步 warm-up）。当前**没有** `preSteps`/`storage`/`init` 字段（follow-up）。
+- **深链上下文 `preSteps` / `storage`（#191，Node-only，旧两步 goto 仍可用）**：若直接深链打开弹窗为空，页面可能依赖上一路由写入的 localStorage（`getTransferData`）。声明式写法（示例均为占位符）：
+
+```json
+{
+  "id": "CASE-06", "title": "直通深链", "priority": "P0", "category": "render",
+  "preSteps": [{"action": "goto", "value": "/<业务页>"}],
+  "storage": {"localStorage": {"<transferKey>": {"env": "AAT_TRANSFER_DATA"}}},
+  "steps": [{"action": "goto", "value": "/<深链目标页>"}],
+  "assert": {"type": "visible", "anchorId": "<已 recon 的锚点>"}
+}
+```
+
+`storage` 值只从环境变量读（`{"env":"VAR"}`，禁止把 secret/token 字面量写进 plan），运行时由 Node 侧从 `process.env` 取、缺失即显式失败；至少含一个 store 键；`origin` 可省（默认取 `baseUrl` 的 origin），用 `urlsplit` 校验/归一（拒 userinfo、校验端口、去默认端口、保 IPv6 方括号），按归一 origin 限定注入（与 `support/auth.ts` 同口径）。**trace 边界（M4）**：为防止解析后的 env 值随 `addInitScript` 参数写入 `trace.zip`，含 `storage` 的 plan 在 gen 强制 `trace: "off"`、`run` 强制 `--trace=off`（含显式 `--trace on`，stderr 有 warning）；无 `storage` 的旧 plan 不变。生成物先 `page.addInitScript` 再 `preSteps` 再正常 `steps`，不插额外 shot；`schemaVersion` 仍 1，字段进 `plan_hash` 需重新 `plan lock`。pytest 栈不支持（gen 报 `content.assert-unsupported`）；不要依赖旧 `init` 字段名，注入语义即 `storage`。
 
 ## 验证码：截下来交给模型自己读
 

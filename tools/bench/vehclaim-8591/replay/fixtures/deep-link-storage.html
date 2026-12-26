@@ -1,0 +1,33 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>深链依赖上一路由写入的 localStorage</title>
+  <style>
+    body { font-family: -apple-system, "PingFang SC", sans-serif; margin: 24px; }
+    [data-testid="detail"] { padding: 12px; border: 1px solid #ccc; }
+  </style>
+</head>
+<body>
+  <h1>深链弹窗（依赖 localStorage 的 getTransferData）</h1>
+  <p>直接打开本页时，若没有上一路由写入的 localStorage，弹窗为空。</p>
+  <div data-testid="detail"></div>
+  <div data-testid="empty">弹窗为空</div>
+
+  <script>
+    (function () {
+      // 离线等价 getTransferData：只读 localStorage，不下载接口、不依赖内网。
+      var raw = localStorage.getItem('aatTransferData');
+      var detail = document.querySelector('[data-testid="detail"]');
+      var empty = document.querySelector('[data-testid="empty"]');
+      var claimNo = '';
+      try { claimNo = (JSON.parse(raw || '{}') || {}).claimNo || ''; } catch (e) { claimNo = ''; }
+      if (claimNo) {
+        detail.textContent = '案件号：' + claimNo;
+        empty.remove();
+      }
+    })();
+  </script>
+</body>
+</html>
