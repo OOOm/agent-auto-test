@@ -6,11 +6,11 @@
 |---|---|
 | 版本 | v0.10.2 |
 | 命令 | 22 |
-| flags | 85 |
+| flags | 86 |
 | 断言 | 12 |
 | 动作 | 10 |
 | 事件 | 6 |
-| 测试 | 1079 |
+| 测试 | 1099 |
 | 测试文件 | 30 |
 | docs | 7 |
 <!-- AAT:STATUS:END -->
@@ -23,7 +23,7 @@
 ```
 
 - 当前版本 **v0.10.2**（`python3 -m aatpy version`；**已发布**，含 v0.10.1 已发布全部内容），变更见 [`CHANGELOG.md`](CHANGELOG.md)
-- 唯一实现是 **`aatpy/`**（Python 3.10+）；22 个命令全部已实现，1079 项 unittest 全绿，30 个测试文件
+- 唯一实现是 **`aatpy/`**（Python 3.10+）；22 个命令全部已实现，1099 项 unittest 全绿，30 个测试文件
 - 第一次用看 [`docs/09-USAGE.md`](docs/09-USAGE.md)；要改工具看 [`docs/archive/08-IMPLEMENTATION.md`](docs/archive/08-IMPLEMENTATION.md)
 
 ## 是什么
@@ -309,4 +309,4 @@ agent-auto-test/
 | [`CHANGELOG.md`](CHANGELOG.md) | 版本变更（历史与新栈相关的记录都在这里） |
 | [`DELIVERY-PROFILE.md`](DELIVERY-PROFILE.md) | 交付/CI 事实与规则 |
 
-> 最后核对：v0.10.2 · 2026-12-26 · 对应 aatpy 22 命令 / 1079 测试
+> 最后核对：v0.10.2 · 2026-12-26 · 对应 aatpy 22 命令 / 1099 测试

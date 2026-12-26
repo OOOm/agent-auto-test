@@ -47,7 +47,7 @@ Windows 离线包用 `aatpy.cmd <命令>`，等价于 `python -m aatpy`。
 | `smoke` | `--pages` `--from-facts` `--name` `--smoke` `--headed` |
 | `do` | `<动作> [参数]`；`--session` `--headed` `--url` `--timeout` `--all` `--selector` `--nth` |
 | `login` | `--url` `--save` `--session` `--timeout` `--captcha-selector` `--captcha-input` `--submit` `--captcha` `--user-selector` `--password-selector` `--user` `--password` `--password-env` `--password-stdin` `--save-only` |
-| `recon` | `--url` `--name` `--from-pages` `--only-text` `--headed` `--auth-state` `--session` |
+| `recon` | `--url` `--name` `--from-pages` `--only-text` `--workers` `--headed` `--auth-state` `--session` |
 | `log` | `--run` `--kind` `--session` |
 | `replay` | `--run` `--case` `--list` `--print` |
 | `init` | `--dir` `--force` `--base-url` `--profile` |
@@ -456,7 +456,7 @@ aatpy pipeline [--smoke] [--check] [--json]
 ## recon
 
 ```bash
-aatpy recon (--url <url> [--name <page>] | --from-pages <file>) [--only-text <文案,...>] [--session <名>] [--auth-state <文件>] [--headed] [--json]
+aatpy recon (--url <url> [--name <page>] | --from-pages <file>) [--only-text <文案,...>] [--workers <n>] [--session <名>] [--auth-state <文件>] [--headed] [--json]
 ```
 
 用系统浏览器打开页面、收集节点 → 归一成锚点，成功时写 `.aat/facts/<page>.json` + `<page>.png`（失败边界见下）：
@@ -489,6 +489,7 @@ aatpy recon (--url <url> [--name <page>] | --from-pages <file>) [--only-text <�
 
 - **输入**：`--from-pages <file>`（相对项目根）；文件为页面数组，或 `{"pages":[...]}`（兼容 `smoke --pages` 与只读字段 `title`/`targets`/`needsRecon`；未知字段忽略）。每项必须是对象，`url` 或 `href` 至少一个非空字符串（同时存在时 `url` 优先）；任一非法条目 → `content.no-pages`（不静默跳过）。根为空/无页面 → `content.no-pages`；文件缺失/不可读/非 UTF-8/坏 JSON/形状错 → `content.pages-missing`（消息不打印 JSON 原文）。
 - **互斥/用法**：`--url` 与 `--from-pages` 互斥；`--name` 仅单页 `--url`；`--from-pages` 无值/空/纯空白、`--only-text` 无值/空/全分隔符 → `usage.bad-value`；两者都缺 → `usage.missing-arg`（`缺 --url（或用 --from-pages <文件>）`）；**`--targets` 不是 CLI 参数**（`usage.unknown-flag`）。
+- **并行 workers（#238 C，additive）**：`--workers <n>` 仅用于 `--from-pages`（默认 1；`--url` 配 `--workers`、无值/非十进制正整数/0 → `usage.bad-value`，在浏览器动作前失败）。`workers=1`（或只有 1 个可执行页）走既有串行路径，输出/facts/审计顺序不变；`workers>1` 时有效 worker 数 = min(n, 可执行页数)，按输入顺序轮询分页，worker 0 复用 base 会话、worker k 用 `base-w{k+1}`，每 worker 独立 CLI 会话/page 状态、独立 `browser.session` 与 `browserSession` 审计；单页 `AatError` 隔离，`pages[]`/`errors[]` 仍按输入顺序汇总，exit 3 规则不变；`Logger` 写序加锁保证 seq 连续。并行鉴权：`--auth-state`/`browser.authState` 整批只加载一次、每 worker 各自注入；已有登录会话仅 base worker 复用（推荐并行时带 auth-state）。
 - **URL**：绝对 `http/https` 原样；以 `#` 或 `/` 开头的相对 URL 用 `.aat/config.json` 的 `baseUrl` `urljoin` 解析；`baseUrl` 缺失/非字符串/非 http(s) → `usage.bad-value`；其它 scheme/无 scheme/控制字符 → `usage.bad-value`。单 `--url` 保持原样、不支持相对 URL。
 - **页名**：显式 `name`（若为 URL 按路由末段）> `page_name_from_url(resolved)` > `page-{NN}`（1 基）；`title` **不参与命名**（facts 的 `title` 仍取页面实际标题）；全部页名计算后检测重名（含跳过页）→ `usage.bad-value`，不静默加后缀/不覆盖；同一 URL 不同显式 `name` 允许。
 - **跳过**：仅显式布尔 `needsRecon:false` 跳过（`true`/字符串/缺失均按需要执行）；不读取 `plan`/`prepared`、不计算 `needsRecon`、不写 prepared。
@@ -847,4 +848,4 @@ aatpy status [--json]
 9. **页面文本与执行期原始证据边界（N7 已收窄：N7-A 已修 + N7-B 保留；Owner-Agent 已接受，不豁免 R10）**：**N7-A 已洗**新 run `results.json` 的 `cases[].shotIndex[].label`（`run` 写盘前）、`report` 的 `summary.md`/`report.html` 标签（旧 dirty results 也覆盖）、复制后的 `test-report/evidence/shots/index.jsonl` 标签（旧 run 再洗；**JSON 语法坏行/非对象行/`label` 非字符串或缺失行跳过（B2）**；合法行保留其余字段；当前 run 无源 index 时旧归档 index 不自动清理（O3））；N7-A 的 URL/已知凭据清洗遵循 old-main（完整/绝对 URL 与 fill/已知值整段；相对/嵌套 URL 片段按 N8 ①/③ residual）。**N7-B 仍保留原文**：页面正文、path 段、`raw/`、`test-results/`、`trace.zip`、PNG、源 `shots/index.jsonl`、旧 `results.json`/旧 `.aat`、Node 原始 events、plan/smoke 输入及生成 `tests/` 标签；`report` 只再洗复制 events（old-main URL 规则）、summary/HTML、labels/evidence index；不迁移旧 `.aat`；`.aat/` 与 `test-report/` 外发前自审
 10. **安全扫尾（N8；final fallback：①/③ 降级 accepted residual；②/④/⑤ 保留 accepted residual）**：**① residual（old-main）**：自由文本/相对 URL（`/path?token=...`、`?token=...`、`#/route?...`、`//u:p@host/...`、裸 `path?token=...`）不自动结构遮罩（`redact_text` 仅 `https?://`；`do` click/fill/press 仅 `"://"` 提取 `url_secrets`）；**③ residual（old-main）**：嵌套 `next=`/`redirect=` 内层 userinfo/token 不递归；嵌套 scheme-less/裸 userinfo、混合编码内层 path、顶层 percent-encoded userinfo、`goto alice:secret@host/...` username 部分保留（O7）。**R1–R10 old-main 恢复**：fill/结构 known 值整段 `***`、完整/绝对 URL known 整段、R7 host/phone、R1–R9 保持；**不宣称 ①/③ 已修/“任意 URL 形态”/“应洗面 0”**。② `<3` 短值不全局替换（完整 URL 敏感参数仍结构遮罩）；④ 旧 `.aat/logs`/旧 run 不迁移（读取/复制再脱敏）；⑤ `baseUrl` 运行期透传（输出/audit/report/doctor 脱敏保持）；详见 [`docs/06-ROADMAP.md`](06-ROADMAP.md) N8；N9 不重开
 
-> 最后核对：v0.10.2 · 2026-12-26 · 对应 aatpy 22 命令 / 1079 测试
+> 最后核对：v0.10.2 · 2026-12-26 · 对应 aatpy 22 命令 / 1099 测试

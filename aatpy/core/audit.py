@@ -19,6 +19,7 @@ import platform
 import random
 import re
 import sys
+import threading
 from datetime import datetime
 from pathlib import Path
 from urllib.parse import parse_qsl, urlsplit
@@ -96,6 +97,8 @@ class Logger:
         self.argv = list(argv or [])
         self.redact = redact_payload
         self._seq = 0
+        # #238 C：并行 recon 的 worker 共用一个 Logger；写序加锁保证 seq 连续且不丢事件。
+        self._lock = threading.Lock()
         base = logs_dir(self.root)
         base.mkdir(parents=True, exist_ok=True)
         # 同一秒 + 同 4 位随机会撞（CI 上 660 个测试里真出现过一次）。
@@ -114,20 +117,21 @@ class Logger:
         return self._seq
 
     def _write(self, event: str, data: dict | None = None) -> dict:
-        self._seq += 1
-        # 先脱敏再截断：凭据始终洗掉；redact 开关只影响"其余内容是否整体裁剪"
-        data = redact_record(data or {})
-        clean = truncate(redact(data)) if self.redact else truncate(data)
-        record = {
-            "ts": datetime.now().astimezone().isoformat(timespec="milliseconds"),
-            "runId": self.run_id,
-            "seq": self._seq,
-            "event": event,
-            **clean,
-        }
-        with open(self.file, "a", encoding="utf-8") as fh:
-            fh.write(json.dumps(record, ensure_ascii=False) + "\n")
-        return record
+        with self._lock:
+            self._seq += 1
+            # 先脱敏再截断：凭据始终洗掉；redact 开关只影响"其余内容是否整体裁剪"
+            data = redact_record(data or {})
+            clean = truncate(redact(data)) if self.redact else truncate(data)
+            record = {
+                "ts": datetime.now().astimezone().isoformat(timespec="milliseconds"),
+                "runId": self.run_id,
+                "seq": self._seq,
+                "event": event,
+                **clean,
+            }
+            with open(self.file, "a", encoding="utf-8") as fh:
+                fh.write(json.dumps(record, ensure_ascii=False) + "\n")
+            return record
 
     def event(self, event_type: str, payload: dict | None = None) -> dict:
         return self._write(event_type, payload)

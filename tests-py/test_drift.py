@@ -302,10 +302,10 @@ if __name__ == "__main__":
 class FeedbackFlagsDriftTest(unittest.TestCase):
     """v0.9.18 / #184：flags 83 → 87 且新 token 进 docs/02 / SKILL。"""
 
-    def test_flags_85_and_new_tokens(self):
+    def test_flags_86_and_new_tokens(self):
         counts, errors = check_drift.check(ROOT)
         self.assertEqual(errors, [], messages(errors))
-        self.assertEqual(counts["flags"], 85)
+        self.assertEqual(counts["flags"], 86)
         self.assertEqual(counts["commands"], 22)
         self.assertEqual(counts["asserts"], 12)
         self.assertEqual(counts["actions"], 10)
