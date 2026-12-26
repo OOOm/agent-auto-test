@@ -78,8 +78,8 @@ session → doctor → ingest → login → recon → plan           → gen+ver
 | 项 | 内容 |
 |---|---|
 | 模型决策 | 探哪些页面、页面名（`--name`）怎么取；探完觉得锚点不够就再探；要不要复用登录会话 |
-| 命令 | `aatpy recon (--url <url> [--name <page>] \| --from-pages <file>) [--only-text <文案,...>] [--session <名>] [--auth-state <文件>] [--headed]`（`--from-pages` 批量；`--only-text`/页面 `targets` 按文案过滤；无锚点快路径见 docs/09）；跨会话复用资产见 `assets export/import/verify` / `session new --from-assets`（docs/09） |
-| 产物 | `.aat/facts/<page>.json`（锚点 + 截图 + `collectedAt`/`anchorDigest` + `driver`/`runId`/`browserSessionId`/`browserSession`）、`.aat/facts/<page>.png` |
+| 命令 | `aatpy recon (--url <url> [--name <page>] \| --from-pages <file>) [--only-text <文案,...>] [--session <名>] [--auth-state <文件>] [--headed] [--workers <n>]`（`--from-pages` 批量；`--only-text`/页面 `targets` 按文案过滤；#238 项目清单 `.aat/pages.json` 增量复用 + `--workers` 并行；无锚点快路径见 docs/09）；跨会话复用资产见 `assets export/import/verify` / `session new --from-assets`（docs/09） |
+| 产物 | `.aat/facts/<page>.json`（锚点 + 截图 + `collectedAt`/`anchorDigest` + `driver`/`runId`/`browserSessionId`/`browserSession`）、`.aat/facts/<page>.png`、`.aat/pages.json`（项目级探索清单；`--from-pages` 自动 upsert） |
 | 日志 | `browser.session` + 按实际动作写 `browser.action`（`open`/`goto`/`state-apply`/`collect`/`shot`/`close`）；有 auth-state 时 CLI 为 `state-apply`→`collect`→`shot`、pytest 为 `state-apply`→`collect`→`shot`→`close`（无 `open`）；锚点明细不在日志里 |
 | 失败退回 | CLI 驱动失败 → `env.cli-failed`（exit 3）；`--auth-state` / `browser.authState` 缺失 → `env.auth-state-missing`、存在但坏/不可读/非法 → `env.auth-state-bad`（均 exit 3，写 `state-apply` `ok:false`、不写任何 facts（JSON/PNG））；`--auth-state` 无值/空 → `usage.bad-value`（exit 2）；`browser.authState` 非字符串 → `content.config-bad`（exit 1）；pytest 驱动缺依赖/打不开浏览器 → `env.playwright-missing`/`env.browser-launch`；**需要登录的页面**：CLI 驱动可用已登录 `--session` 或 `--auth-state`，pytest 驱动用 `--auth-state` / `browser.authState`（`--session` 仅 CLI） |
 
@@ -87,6 +87,8 @@ session → doctor → ingest → login → recon → plan           → gen+ver
 
 事实卡的锚点 id 是 `anchor-<page>-<n>`，`locator` 形如 `getByRole('button', { name: '查询' })`。
 **后续 `plan` 只能引用 `anchor.id`，不能自己写 locator**——这是杜绝"猜选择器"的结构性手段。
+
+**探索提速 v2（#238）**：`recon --from-pages <file>` 把页面行沉淀到 `.aat/pages.json`（按 `name` upsert；稀疏文件只更新/运行列出的行）；下次 `--from-pages .aat/pages.json` 默认增量——未变页且行指纹 + facts 摘要校验通过 → `skipped/unchanged`（不启浏览器/不访问该页，带 `reusedFrom`/`anchorDigest`/`collectedAt`），url/targets/`--only-text`/aria 变化、facts 缺失/旧字段/摘要不符、`needsRecon:true` 必重探；`needsRecon:false` 仍跳过。`--workers <n>`（默认 1；仅 `--from-pages`）并行：>1 时 worker 各自独立 CLI session/page，单页失败隔离，`pages[]`/`errors[]` 按输入顺序；并行鉴权推荐 `--auth-state`。口径边界：`unchanged` 是本地清单 + facts 摘要自洽，不是线上 DOM 改版检测（强制重探用行内 `needsRecon:true`）。plan 仍是唯一必须人确认的关，不自动改 plan/lock，不改 `plan_hash`/lock/`anchorDigest`。
 
 **ARIA 语义适配层（v0.9.17 / #180 R1，opt-in）**：`.aat/config.json` 配了 `browser.aria`（`{"enabled": true, "presets": ["gwt"]}`；缺省/`null`/`enabled:false` = 关；严格校验，非法 → `content.config-bad`）时，`recon` 在页面脚本执行前注入**同一份组合脚本**（preset(s) 文本在前、core 在后，一次 `addInitScript`；Context/Page 级、全帧）——CLI 在既有 open/auth 动作成功后注册并**再 goto 一次**（已有 page 也重载），pytest 无 auth 在 `new_page` 后、`goto` 前 `page.add_init_script`，有 auth 在 `context.add_init_script(sessionStorage)` 后、`new_page`/`goto` 前 `context.add_init_script`（不依赖 auth 与 aria 两个 init script 的执行先后）。核心只给原本没有 role 的可见控件加 `role`（button/listbox/option）与 `data-aat-aria-patched="1"`，不写 `aria-label`、不改文字/class/style/事件/结构；gwt preset 仅 3 条 selector（`.gwt-FilterPopupPanel`→listbox、其 `.gwt-Label`→option、`.gwt-StackPanelItem`→button）。启用时 anchor 才会在 `stability` 之后多 `semanticSource: "native" | "patched"`（按元素 marker 判定；additive）；`anchor.id` / `anchorDigest` / lock 摘要算法不变。`COLLECT_JS` 仍只读主文档（全帧注入 ≠ frame anchors；R4 不做）。关闭时旧 config/facts/生成物/行为逐字节不变。
 
