@@ -4,7 +4,7 @@
 <!-- 由 tools/gen_status.py 生成，别手改；更新：python3 tools/gen_status.py -->
 | 项 | 值 |
 |---|---|
-| 版本 | v0.10.1 |
+| 版本 | v0.10.2 |
 | 命令 | 22 |
 | flags | 85 |
 | 断言 | 12 |
@@ -22,8 +22,8 @@
 命令负责：登录与会话 · 探查 · 渲染用例 · 执行 · 归因初判 · 出报告 · 记日志
 ```
 
-- 当前版本 **v0.10.1**（`python3 -m aatpy version`；**已发布**，含 v0.10.0 已发布全部内容），变更见 [`CHANGELOG.md`](CHANGELOG.md)
-- 唯一实现是 **`aatpy/`**（Python 3.10+）；22 个命令全部已实现，1126 项 unittest 全绿，28 个测试文件
+- 当前版本 **v0.10.2**（`python3 -m aatpy version`；**已发布**，含 v0.10.1 已发布全部内容），变更见 [`CHANGELOG.md`](CHANGELOG.md)
+- 唯一实现是 **`aatpy/`**（Python 3.10+）；22 个命令全部已实现，1079 项 unittest 全绿，30 个测试文件
 - 第一次用看 [`docs/09-USAGE.md`](docs/09-USAGE.md)；要改工具看 [`docs/archive/08-IMPLEMENTATION.md`](docs/archive/08-IMPLEMENTATION.md)
 
 ## 是什么
@@ -309,4 +309,4 @@ agent-auto-test/
 | [`CHANGELOG.md`](CHANGELOG.md) | 版本变更（历史与新栈相关的记录都在这里） |
 | [`DELIVERY-PROFILE.md`](DELIVERY-PROFILE.md) | 交付/CI 事实与规则 |
 
-> 最后核对：v0.10.1 · 2026-12-25 · 对应 aatpy 22 命令 / 1249 测试
+> 最后核对：v0.10.2 · 2026-12-26 · 对应 aatpy 22 命令 / 1079 测试
