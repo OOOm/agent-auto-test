@@ -131,7 +131,7 @@ class CliTest(unittest.TestCase):
             (root / "plan.json").write_text(json.dumps(PLAN), encoding="utf-8")
 
             r = subprocess.run([sys.executable, "-m", "aatpy", "report", "--check", "--json"],
-                               cwd=root, capture_output=True, text=True, env={"PYTHONPATH": str(ROOT)})
+                               cwd=root, capture_output=True, text=True, env={"PYTHONPATH": str(ROOT), "PYTHONUTF8": "1", "PYTHONIOENCODING": "utf-8"})
             self.assertEqual(r.returncode, 1, r.stderr)
             data = json.loads(r.stdout)
             self.assertFalse(data["ok"])
@@ -148,7 +148,7 @@ class CliTest(unittest.TestCase):
             (root / "plan.json").write_text(json.dumps(PLAN), encoding="utf-8")
 
             r = subprocess.run([sys.executable, "-m", "aatpy", "report", "--html", "--check", "--json"],
-                               cwd=root, capture_output=True, text=True, env={"PYTHONPATH": str(ROOT)})
+                               cwd=root, capture_output=True, text=True, env={"PYTHONPATH": str(ROOT), "PYTHONUTF8": "1", "PYTHONIOENCODING": "utf-8"})
             self.assertEqual(r.returncode, 0, r.stderr)
             data = json.loads(r.stdout)
             self.assertTrue(data["ok"])
@@ -195,7 +195,7 @@ class EvidenceArchiveTest(unittest.TestCase):
 
     def _report(self, root):
         return subprocess.run([sys.executable, "-m", "aatpy", "report", "--json"],
-                              cwd=root, capture_output=True, text=True, env={"PYTHONPATH": str(ROOT)})
+                              cwd=root, capture_output=True, text=True, env={"PYTHONPATH": str(ROOT), "PYTHONUTF8": "1", "PYTHONIOENCODING": "utf-8"})
 
     def test_trace_is_archived_by_case(self):
         with tempfile.TemporaryDirectory() as d:
@@ -350,7 +350,7 @@ class LegacyCliTest(unittest.TestCase):
             (root / ".aat/triage.json").write_text(json.dumps(triage()), encoding="utf-8")
             (root / "plan.json").write_text(json.dumps(PLAN), encoding="utf-8")
             r = subprocess.run([sys.executable, "-m", "aatpy", "report", "--html", "--json"],
-                               cwd=root, capture_output=True, text=True, env={"PYTHONPATH": str(ROOT)})
+                               cwd=root, capture_output=True, text=True, env={"PYTHONPATH": str(ROOT), "PYTHONUTF8": "1", "PYTHONIOENCODING": "utf-8"})
             self.assertEqual(r.returncode, 0, r.stderr)
             summary = (root / "test-report/summary.md").read_text(encoding="utf-8")
             html = (root / "test-report/report.html").read_text(encoding="utf-8")
@@ -761,7 +761,7 @@ class N7LabelRenderTest(unittest.TestCase):
                 encoding="utf-8")
             r = subprocess.run([sys.executable, "-m", "aatpy", "report", "--run", run_id,
                                 "--html", "--json"], cwd=root, capture_output=True, text=True,
-                               env={"PYTHONPATH": str(ROOT)})
+                               env={"PYTHONPATH": str(ROOT), "PYTHONUTF8": "1", "PYTHONIOENCODING": "utf-8"})
             self.assertEqual(r.returncode, 0, r.stderr)
             summary = (root / "test-report/summary.md").read_text(encoding="utf-8")
             html = (root / "test-report/report.html").read_text(encoding="utf-8")
@@ -914,7 +914,7 @@ class ReportExportCliTest(unittest.TestCase):
             root = self._root(d)
             r = subprocess.run([sys.executable, "-m", "aatpy", "report", "--html", "--standalone", "--xlsx",
                                 "--check", "--json"], cwd=root, capture_output=True, text=True,
-                               env={"PYTHONPATH": str(ROOT)})
+                               env={"PYTHONPATH": str(ROOT), "PYTHONUTF8": "1", "PYTHONIOENCODING": "utf-8"})
             self.assertEqual(r.returncode, 0, r.stderr)
             data = json.loads(r.stdout)
             self.assertTrue(data["ok"])
@@ -936,7 +936,7 @@ class ReportExportCliTest(unittest.TestCase):
         with tempfile.TemporaryDirectory() as d:
             root = self._root(d)
             r = subprocess.run([sys.executable, "-m", "aatpy", "report", "--standalone", "--json"],
-                               cwd=root, capture_output=True, text=True, env={"PYTHONPATH": str(ROOT)})
+                               cwd=root, capture_output=True, text=True, env={"PYTHONPATH": str(ROOT), "PYTHONUTF8": "1", "PYTHONIOENCODING": "utf-8"})
             self.assertEqual(r.returncode, 0, r.stderr)
             data = json.loads(r.stdout)
             self.assertEqual(data["standalonePath"], "test-report/report-share.html")
@@ -950,7 +950,7 @@ class ReportExportCliTest(unittest.TestCase):
         with tempfile.TemporaryDirectory() as d:
             root = self._root(d)
             r = subprocess.run([sys.executable, "-m", "aatpy", "report", "--xlsx", "--json"],
-                               cwd=root, capture_output=True, text=True, env={"PYTHONPATH": str(ROOT)})
+                               cwd=root, capture_output=True, text=True, env={"PYTHONPATH": str(ROOT), "PYTHONUTF8": "1", "PYTHONIOENCODING": "utf-8"})
             self.assertEqual(r.returncode, 0, r.stderr)
             data = json.loads(r.stdout)
             self.assertEqual(data.get("xlsxPath"), "test-report/report.xlsx")
@@ -1080,7 +1080,7 @@ class ShotTimingTest(unittest.TestCase):
                                                        encoding="utf-8")
             (root / "plan.json").write_text(json.dumps(self.PLAN, ensure_ascii=False), encoding="utf-8")
             r = subprocess.run([sys.executable, "-m", "aatpy", "report", "--standalone", "--check", "--json"],
-                               cwd=root, capture_output=True, text=True, env={"PYTHONPATH": str(ROOT)})
+                               cwd=root, capture_output=True, text=True, env={"PYTHONPATH": str(ROOT), "PYTHONUTF8": "1", "PYTHONIOENCODING": "utf-8"})
             self.assertEqual(r.returncode, 0, r.stderr + r.stdout)
             data = json.loads(r.stdout)
             self.assertTrue(data.get("ok"), data)

@@ -81,7 +81,14 @@ def vendored_cli(node_root: str | None = None) -> list[str] | None:
 def resolve_command(configured: str | None = None, node_root: str | None = None,
                     session: str | None = None) -> list[str]:
     """解析 CLI 命令；`session` 会作为 `-s=<name>` 插到子命令之前。"""
-    argv = vendored_cli(node_root) or shlex.split(configured or DEFAULT_CLI)
+    # On Windows `shlex.split(..., posix=True)` treats the backslashes in a path
+    # like C:\Users\... as quote escapes and strips them, so every configured
+    # CLI path becomes unusable. Keep Windows path separators intact.
+    raw = configured or DEFAULT_CLI
+    argv = vendored_cli(node_root) or (
+        [part.strip('"') for part in shlex.split(raw, posix=False)]
+        if os.name == "nt" else shlex.split(raw)
+    )
     if not session:
         return argv
     flag = f"-s={session}"
