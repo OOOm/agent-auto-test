@@ -40,6 +40,7 @@ REV-29 首轮 **REVISE**（自动化门禁全绿，但发现 R3 并发读锁缺�
 - **n1/n3/n4** 证据记录完整命令与 Chrome/Node/CLI 版本、`skipped=0`；修正 docs/02 符号链接/警告措辞（普通 pages 文件 symlink 既有行为跟随读取；警告改为「写回时移除同名旧行；普通 pages 输入文件原样保留」）；补充 POSIX 0600 与 Windows 语义、`msvcrt` 锁属 T14；契约 R1「expiring」措辞归档统一（`.aat/pages.json` 普通行 0600）；**n2** 测试补充 57 边界/更严 mode/`.aat` symlink/锁目录/全 unsafe 删清单/旧凭据→干净同名行/`do._client` cwd/项目清单并发读锁。
 - **二轮 APPROVE 后收尾（仍本 PR）**：按 REV-29 非阻塞意见收窄文档口径（`.aat` symlink 拒绝仅 `--from-pages` pages 状态文件；默认日志/单 URL 沿用既有行为）、只读 `.aat`/锁不可写映射 `content.pages-missing`（不再 `internal.unexpected`）、`_stricter_mode` 不保留 owner 不可读的 0000（+2 测试：只读 `.aat` 缺清单、0000 密钥收紧；测试 1132）；REV-29 复查见 CODE-REVIEW-001 Round 3。
 - **三轮 APPROVE 后收尾（仍本 PR）**：锁 `open` 的 `PermissionError` 放宽为 `OSError`（只读挂载 `EROFS` 也映射 `content.pages-missing`，仍保留 0400 只读锁的 POSIX `rb` 回退）；文档注明「更严权限保留」以 owner 可读为前提（0000/0200/0100 收紧 0600）；证据补记 `@playwright/cli 0.1.26` 实测版本与完整命令；REV-29 Round 4 短 delta 见 CODE-REVIEW-001。
+- **二/三/四轮复审**：REV-29 Round 2 **APPROVE**（M1 以旧快照回归失败验证闭合）→ 二轮收尾 → Round 3 **APPROVE** → 三轮收尾 → Round 4 **APPROVE**（余非阻塞：非权限 `OSError`（EMFILE/ENOSPC/EIO）也归 `content.pages-missing`，未按 errno 白名单收紧，登记为已文档化残差）。
 
 ### 文档 / 验证 / 边界
 
