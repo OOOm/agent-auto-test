@@ -2,6 +2,11 @@
 
 本项目按 [SemVer](https://semver.org/lang/zh-CN/) 打 tag：`0.x` 阶段 **次版本号**用于新能力，**修订号**用于修 bug。
 
+## 未发布（#194）· recon facts `matchCount`
+
+- **anchor additive `matchCount`（#194）**：`recon` facts 的每个 anchor 新增 `matchCount` = dedupe 前同 `locator` 候选 anchor 数（1..N）；帮助 plan 作者选择 `steps[].nth`。计在 `_anchors_with_filter`（CLI/批量/pytest 共用），`--only-text` 过滤后保留；不进 `anchor.id`/`anchorDigest`/lock/plan_hash；旧 facts 无字段照常。无新命令/flag/错误码/依赖；测试 1303→1308（31 文件）。
+- **验证**：`ReconMatchCountTest` 4 + `ReconMatchCountE2ETest` 1（重复→N、单个→1、only-text 过滤保留、anchorDigest 忽略 matchCount、fake CLI recon e2e）；check / check_docs / check_drift 全绿。
+
 ## 未发布（#192）· plan click `force` 稳定性逃生口
 
 - **`steps[].force`（#192，仅 click，opt-in）**：boolean，默认 false；true → Node `.click({ force: true })` / 有 timeout `{ timeout: N, force: true }`，pytest `.click(force=True)` / `timeout=N, force=True`；跳过 Playwright 全部 actionability，可能误点，先看 #187 的遮挡诊断再用。lint 新规则 `step.force`（非 bool/非 click 违规）。**不提供 `steps[].waitStable`**（Playwright 无只跳 stable 的 API；lint `step.waitStable` 拒绝并指引 force）。无字段旧输出逐字节不变、force 进 plan_hash。无新命令/flag/动作/断言/事件/错误码/依赖；测试 1291→1303（31 文件）。
