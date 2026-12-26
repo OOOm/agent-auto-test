@@ -651,6 +651,25 @@ class DoCommandTest(FakeCliBase):
         self.assertEqual(json.loads(proc.stdout),
                          [True, True, True, True, True, True, False, False])
 
+    def test_all_do_click_fill_paths_carry_preflight_fields(self):
+        """#187：六条 click/fill 路径都带 elementFromPoint 预检与诊断字段；生成的 JS 可解析。"""
+        from aatpy.cli.commands.do import (_click_js, _click_selector_js, _click_nth_js,
+                                           _fill_js, _fill_selector_js, _fill_nth_js)
+        js_list = [_click_js("被遮按钮", 1500), _click_selector_js("#a", None, 1500),
+                   _click_nth_js("按钮", 2, 1500), _fill_js("请输入", "abc", 1500),
+                   _fill_selector_js("#a", "abc", None, 1500),
+                   _fill_nth_js("请输入", "abc", 2, 1500)]
+        for js in js_list:
+            for token in ("__aatPreflight", "elementFromPoint", "blockedBy", "visible",
+                          "enabled", "stable", "matchCount", "目标不可操作"):
+                self.assertIn(token, js)
+        node = shutil.which("node")
+        if node:
+            script = ("const xs=" + json.dumps(js_list, ensure_ascii=False) + ";"
+                      "for (const s of xs) new Function('return (' + s + ')'); console.log('ok');")
+            proc = subprocess.run([node, "-e", script], capture_output=True, text=True)
+            self.assertEqual(proc.returncode, 0, proc.stderr)
+
     def test_fill_js_candidates_and_readonly_hint(self):
         """2.3：placeholder 多命中给候选、readonly 给明确提示（不再裸 strict mode）。"""
         from aatpy.cli.commands.do import _fill_js
@@ -5355,3 +5374,168 @@ class DoClickWhitespaceBrowserTest(unittest.TestCase):
             with self.subTest(key=key):
                 self.assertEqual(m[key]["hits"], [])
                 self.assertIn("没找到可点的元素", m[key]["error"])
+
+
+_OCCLUSION_NODE_MATRIX = r"""
+import { createRequire } from 'node:module';
+const require = createRequire(process.cwd() + '/package.json');
+const { chromium } = require('playwright');
+const CLICK_OVERLAY = __CLICK_OVERLAY__;
+const CLICK_HIDDEN = __CLICK_HIDDEN__;
+const CLICK_BOTTOM = __CLICK_BOTTOM__;
+const CLICK_NORMAL = __CLICK_NORMAL__;
+const CLICK_DISABLED = __CLICK_DISABLED__;
+const FILL_OVERLAY = __FILL_OVERLAY__;
+const FILL_NORMAL = __FILL_NORMAL__;
+const clickOverlay = eval('(' + CLICK_OVERLAY + ')');
+const clickHidden = eval('(' + CLICK_HIDDEN + ')');
+const clickBottom = eval('(' + CLICK_BOTTOM + ')');
+const clickNormal = eval('(' + CLICK_NORMAL + ')');
+const clickDisabled = eval('(' + CLICK_DISABLED + ')');
+const fillOverlay = eval('(' + FILL_OVERLAY + ')');
+const fillNormal = eval('(' + FILL_NORMAL + ')');
+let browser = null;
+let skip = '';
+try { browser = await chromium.launch({ headless: true, channel: 'chrome' }); }
+catch (e1) {
+  try { browser = await chromium.launch({ headless: true }); }
+  catch (e2) { skip = String((e2 && e2.message) || e2).split('\n')[0]; }
+}
+if (skip) {
+  console.log('SKIP: 浏览器无法启动（' + skip + '）');
+} else {
+  try {
+    const page = await browser.newPage();
+    const wrap = (body) => '<!doctype html><html><head><meta charset="utf-8"></head><body><script>window.__hits=[]</script>' + body + '</body></html>';
+    const scenario = async (fn, body) => {
+      await page.setContent(wrap(body));
+      const t0 = Date.now();
+      let error = '';
+      let result = null;
+      try { result = await fn(page); } catch (e) { error = String((e && e.message) || e); }
+      const durationMs = Date.now() - t0;
+      const hits = await page.evaluate(() => window.__hits || []);
+      return { error, durationMs, hits, result };
+    };
+    const out = {};
+    out['click-overlay'] = await scenario(clickOverlay,
+      `<div style="position:relative;width:240px;height:60px"><button id="target" onclick="window.__hits.push('target')">被遮按钮</button><div id="overlay" class="sweet-overlay mask" style="position:absolute;inset:0;background:rgba(0,0,0,.05)"></div></div>`);
+    out['click-hidden'] = await scenario(clickHidden,
+      `<button style="display:none" onclick="window.__hits.push('hidden')">隐形按钮</button>`);
+    out['click-bottom'] = await scenario(clickBottom,
+      `<div style="height:2400px"></div><button onclick="window.__hits.push('bottom')">底部按钮</button>`);
+    out['click-normal'] = await scenario(clickNormal,
+      `<button onclick="window.__hits.push('normal')">正常按钮</button>`);
+    out['click-disabled'] = await scenario(clickDisabled,
+      `<button disabled onclick="window.__hits.push('disabled')">禁用按钮</button>`);
+    out['fill-overlay'] = await scenario(fillOverlay,
+      `<div style="position:relative;width:260px;height:50px"><input id="i1" placeholder="请输入"><div id="foverlay" class="sweet-overlay form-mask" style="position:absolute;inset:0;background:rgba(0,0,0,.05)"></div></div>`);
+    out['fill-disabled'] = await scenario(fillOverlay,
+      `<input id="i1" placeholder="请输入" disabled>`);
+    out['fill-normal'] = await scenario(fillNormal,
+      `<input id="i1" placeholder="请输入">`);
+    console.log(JSON.stringify(out));
+  } finally {
+    await browser.close();
+  }
+}
+"""
+
+
+class DoOcclusionDiagBrowserTest(unittest.TestCase):
+    """#187：真实 Chromium DOM 矩阵（缺 node / node_modules/playwright / Chrome → skip，CI 可接受）。"""
+
+    _cache = None
+
+    @classmethod
+    def matrix(cls):
+        if cls._cache is not None:
+            return cls._cache
+        root = Path(__file__).resolve().parents[1]
+        if not shutil.which("node"):
+            raise unittest.SkipTest("没有 node，跳过 #187 遮挡诊断 DOM 矩阵（CI 可接受）")
+        if not (root / "node_modules" / "playwright").exists():
+            raise unittest.SkipTest("没有 node_modules/playwright，跳过 #187 遮挡诊断 DOM 矩阵（CI 可接受）")
+        from aatpy.cli.commands.do import _click_js, _fill_js
+        script = (_OCCLUSION_NODE_MATRIX
+                  .replace("__CLICK_OVERLAY__", json.dumps(_click_js("被遮按钮", 1500)))
+                  .replace("__CLICK_HIDDEN__", json.dumps(_click_js("隐形按钮", 1500)))
+                  .replace("__CLICK_BOTTOM__", json.dumps(_click_js("底部按钮")))
+                  .replace("__CLICK_NORMAL__", json.dumps(_click_js("正常按钮")))
+                  .replace("__CLICK_DISABLED__", json.dumps(_click_js("禁用按钮", 1500)))
+                  .replace("__FILL_OVERLAY__", json.dumps(_fill_js("请输入", "abc", 1500)))
+                  .replace("__FILL_NORMAL__", json.dumps(_fill_js("请输入", "abc"))))
+        try:
+            proc = subprocess.run(["node", "--input-type=module", "-e", script], cwd=str(root),
+                                  capture_output=True, text=True, timeout=180)
+        except (OSError, subprocess.TimeoutExpired) as e:
+            raise unittest.SkipTest(f"node 浏览器矩阵跑不起来（{e}），跳过")
+        if proc.returncode != 0:
+            raise AssertionError("#187 遮挡诊断 DOM 矩阵失败：\n" + (proc.stderr or "")[-3000:])
+        out = (proc.stdout or "").strip()
+        if out.startswith("SKIP:"):
+            raise unittest.SkipTest(out[5:].strip() or "浏览器不可启动")
+        cls._cache = json.loads(out)
+        return cls._cache
+
+    @staticmethod
+    def _diag(error):
+        marker = "目标不可操作："
+        if marker not in error:
+            return None
+        try:
+            return json.loads(error[error.index(marker) + len(marker):])
+        except json.JSONDecodeError:
+            return None
+
+    def test_overlay_click_gets_fast_blocked_diagnostic(self):
+        m = self.matrix()["click-overlay"]
+        self.assertIn("blockedBy", m["error"], m["error"][:800])
+        self.assertLess(m["durationMs"], 3000)
+        d = self._diag(m["error"])
+        self.assertIsNotNone(d, m["error"][:500])
+        self.assertEqual(d["blockedBy"]["tag"], "div")
+        self.assertEqual(d["blockedBy"]["id"], "overlay")
+        self.assertIn("sweet-overlay", d["blockedBy"]["className"])
+        self.assertTrue(d["visible"])
+        self.assertTrue(d["enabled"])
+        self.assertTrue(d["stable"])
+        self.assertEqual(d["matchCount"], 1)
+        self.assertEqual(m["hits"], [])
+
+    def test_hidden_click_reports_visible_false(self):
+        m = self.matrix()["click-hidden"]
+        self.assertLess(m["durationMs"], 3000)
+        d = self._diag(m["error"])
+        self.assertIsNotNone(d, m["error"][:500])
+        self.assertFalse(d["visible"])
+        self.assertEqual(m["hits"], [])
+
+    def test_offscreen_element_scrolls_and_clicks(self):
+        m = self.matrix()["click-bottom"]
+        self.assertEqual(m["error"], "")
+        self.assertEqual(m["hits"], ["bottom"])
+
+    def test_normal_click_and_fill_still_work(self):
+        m = self.matrix()
+        self.assertEqual(m["click-normal"]["error"], "")
+        self.assertEqual(m["click-normal"]["hits"], ["normal"])
+        self.assertEqual(m["fill-normal"]["error"], "")
+        self.assertEqual(m["fill-normal"]["result"]["actual"], "abc")
+
+    def test_overlay_does_not_block_fill(self):
+        """fill 不要求 pointer events（Playwright fill 在遮罩下仍成功）——不能误报 blocked。"""
+        m = self.matrix()["fill-overlay"]
+        self.assertEqual(m["error"], "")
+        self.assertEqual(m["result"]["actual"], "abc")
+
+    def test_click_and_fill_disabled_get_fast_enabled_false_diagnostic(self):
+        m = self.matrix()
+        for key in ("click-disabled", "fill-disabled"):
+            with self.subTest(key=key):
+                self.assertLess(m[key]["durationMs"], 3000)
+                d = self._diag(m[key]["error"])
+                self.assertIsNotNone(d, m[key]["error"][:500])
+                self.assertFalse(d["enabled"])
+                self.assertGreaterEqual(d["matchCount"], 1)
+                self.assertEqual(m[key]["hits"], [])
