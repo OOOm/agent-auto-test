@@ -67,6 +67,88 @@ def _whitespace_regex_source(text: str) -> str | None:
         ("\\" + ch) if ch in _JS_REGEX_SPECIAL else ch for ch in compact) + "\\s*$"
 
 
+_DIAG_GRACE_MS = 1500
+
+
+def _preflight_js(timeout_ms: int | None) -> str:
+    """#187：选中目标后的可操作预检（elementFromPoint / visible / enabled / stable）。
+
+    预检最多等 ~1.5s（--timeout 更小时跟随）→ 仍不可操作则抛一行 JSON 诊断（不新增错误码）；
+    click 把「最上层不是目标/其后代」判为被遮挡（blockedBy）；fill 不看 blocked
+    （Playwright fill 不要求 pointer events，遮罩下也能填，不能误报）。
+    """
+    grace = _DIAG_GRACE_MS if timeout_ms is None else max(1, min(timeout_ms, _DIAG_GRACE_MS))
+    return r"""
+  const __aatProbe = async (loc) => {
+    try {
+      return await loc.evaluate(async (el) => {
+        const cs = getComputedStyle(el);
+        const visible = !!(el.offsetWidth || el.offsetHeight || el.getClientRects().length)
+          && cs.visibility !== 'hidden' && cs.visibility !== 'collapse';
+        let enabled = !el.matches(':disabled');
+        let ariaOff = false;
+        for (let a = el; a; a = a.parentElement || (a.parentNode && a.parentNode.host) || null) {
+          if (a.getAttribute && a.getAttribute('aria-disabled') === 'true') { ariaOff = true; break; }
+        }
+        enabled = enabled && !ariaOff;
+        const a = el.getBoundingClientRect();
+        await new Promise((res) => setTimeout(res, 30));
+        const b = el.getBoundingClientRect();
+        const stable = a.left === b.left && a.top === b.top && a.width === b.width && a.height === b.height;
+        const cx = b.left + b.width / 2;
+        const cy = b.top + b.height / 2;
+        const inView = cx >= 0 && cy >= 0 && cx < window.innerWidth && cy < window.innerHeight;
+        let top = null;
+        if (visible && inView) {
+          const root = el.getRootNode();
+          top = (root && typeof root.elementFromPoint === 'function')
+            ? root.elementFromPoint(cx, cy) : document.elementFromPoint(cx, cy);
+          while (top && top.shadowRoot) {
+            const deeper = top.shadowRoot.elementFromPoint(cx, cy);
+            if (!deeper || deeper === top) break;
+            top = deeper;
+          }
+        }
+        let blocked = false;
+        if (top) {
+          let owner = top;
+          let ours = false;
+          while (owner) {
+            if (owner === el) { ours = true; break; }
+            owner = owner.parentNode || null;
+            if (owner && owner.nodeType === 11 && owner.host) owner = owner.host;
+          }
+          blocked = !(ours || el.contains(top));
+        }
+        let blockedBy = null;
+        if (blocked) blockedBy = {tag: String(top.tagName || '').toLowerCase(), id: top.id || '',
+                                  className: String(top.getAttribute('class') || '').slice(0, 200)};
+        return {visible, enabled, stable, inView, blocked, blockedBy};
+      });
+    } catch (e) { return null; }
+  };
+  const __aatPreflight = async (loc, count, action) => {
+    const __aatT0 = Date.now();
+    try { await loc.scrollIntoViewIfNeeded({ timeout: Math.min(__GRACE__, 500) }); } catch (e) {}
+    let d = await __aatProbe(loc);
+    if (!d) return;
+    const ok = (x) => !!(x && x.visible && x.enabled && (action !== 'click' || (x.stable && !x.blocked)));
+    if (ok(d)) return;
+    const end = __aatT0 + __GRACE__;
+    while (Date.now() < end) {
+      await new Promise((res) => setTimeout(res, 100));
+      const n = await __aatProbe(loc);
+      if (n) d = n;
+      if (ok(d)) return;
+    }
+    if (ok(d)) return;
+    throw new Error('do ' + action + ' 目标不可操作：' + JSON.stringify({
+      blockedBy: d.blockedBy, visible: d.visible, enabled: d.enabled,
+      stable: d.stable, inView: d.inView, matchCount: count}));
+  };
+""".replace("__GRACE__", str(grace))
+
+
 def _click_js(text: str, timeout_ms: int | None = None) -> str:
     """do click 的 run-code JS（v0.9.10）：精确+可见优先 → 精确 → 可见 → 任一 → 空白宽松兜底；找不到 → 带候选报错。
 
@@ -87,7 +169,7 @@ def _click_js(text: str, timeout_ms: int | None = None) -> str:
     loose_any = render_do(loose_base, var="loose")
     return (
         "async page => {"
-        f" const want = {json.dumps(text, ensure_ascii=False)};"
+        + _preflight_js(timeout_ms) + f" const want = {json.dumps(text, ensure_ascii=False)};"
         " const short = (e) => (e.innerText || e.textContent || '').trim().replace(/\\s+/g, ' ').slice(0, 40);"
         " const seen = (e) => !!(e.offsetWidth || e.offsetHeight || e.getClientRects().length);"
         " const pick = async (loc) => { const n = await loc.count(); if (!n) return null;"
@@ -105,6 +187,7 @@ def _click_js(text: str, timeout_ms: int | None = None) -> str:
         ".evaluateAll(els => els.slice(0, 8).map(e => ({text: (e.innerText || '').trim().replace(/\\s+/g, ' ').slice(0, 40), visible: !!(e.offsetWidth || e.offsetHeight || e.getClientRects().length)})));"
         "   throw new Error('没找到可点的元素：' + JSON.stringify({text: want, candidates: near}));"
         " }"
+        " await __aatPreflight(hit.loc.first(), hit.n, 'click');"
         " await hit.loc.first()" + call +
         " return {clicked: hit.n, candidates: hit.info};"
         "}"
@@ -122,6 +205,7 @@ def _fill_js(label: str, value: str, timeout_ms: int | None = None) -> str:
         f" const label = {json.dumps(label, ensure_ascii=False)};"
         " const loc = " + loc_expr + ";"
         " const n = await loc.count();"
+        + _preflight_js(timeout_ms) +
         " if (!n) throw new Error('找不到 placeholder 为 ' + JSON.stringify(label) + ' 的输入框（do fill 只按 placeholder 找）');"
         " const info = await loc.evaluateAll(els => els.map((e, i) => ({i, visible: !!(e.offsetWidth || e.offsetHeight || e.getClientRects().length), readOnly: !!(e.readOnly || e.getAttribute('readonly')), tag: e.tagName.toLowerCase(), type: e.type || ''})));"
         " const vis = info.filter(x => x.visible);"
@@ -129,8 +213,10 @@ def _fill_js(label: str, value: str, timeout_ms: int | None = None) -> str:
         " if (vis.length > 1) throw new Error('placeholder 为 ' + JSON.stringify(label) + ' 的可见输入框有 ' + vis.length + ' 个（strict mode 会报错）：' + JSON.stringify(vis) + ' → 换更具体的 placeholder，或先 do click 打开对应区域');"
         " const pick = vis[0];"
         " if (pick.readOnly) throw new Error('placeholder 为 ' + JSON.stringify(label) + ' 的输入框是 readonly → 用 do click 点它再选选项，或换一个可输入的控件');"
-        " await loc.nth(pick.i)" + call + ";"
-        " return {filled: pick.i, actual: await loc.nth(pick.i).inputValue()};"
+        " const pickLoc = loc.nth(pick.i);"
+        " await __aatPreflight(pickLoc, n, 'fill');"
+        " await pickLoc" + call + ";"
+        " return {filled: pick.i, actual: await pickLoc.inputValue()};"
         "}"
     )
 
@@ -143,13 +229,16 @@ def _click_selector_js(selector: str, nth: int | None, timeout_ms: int | None = 
     action = render_do(with_nth(base, nth), var="sel") if nth else loc_expr + ".first()"
     return (
         "async page => {"
+        + _preflight_js(timeout_ms) +
         f" const sel = {json.dumps(selector, ensure_ascii=False)};"
         f" const nth = {nth or 0};"
         " const loc = " + loc_expr + ";"
         " const total = await loc.count();"
         " if (!total) throw new Error('没找到匹配选择器的元素：' + JSON.stringify({selector: sel, nth: nth || null, total: 0}));"
         " if (nth && nth > total) throw new Error('匹配选择器的元素只有 ' + total + ' 个，--nth ' + nth + ' 超出范围：' + JSON.stringify({selector: sel, nth: nth, total: total}) + '；换更具体的 --selector 或先 do snapshot');"
-        " await " + action + call +
+        " const pickLoc = " + action + ";"
+        " await __aatPreflight(pickLoc, total, 'click');"
+        " await pickLoc" + call +
         " return {clicked: total};"
         "}"
     )
@@ -163,13 +252,16 @@ def _click_nth_js(text: str, nth: int, timeout_ms: int | None = None) -> str:
     action = render_do(with_nth(base, nth), var="want")
     return (
         "async page => {"
+        + _preflight_js(timeout_ms) +
         f" const want = {json.dumps(text, ensure_ascii=False)};"
         f" const nth = {nth};"
         " const loc = " + loc_expr + ";"
         " const total = await loc.count();"
         " if (!total) throw new Error('没找到匹配选择器的元素：' + JSON.stringify({text: want, nth: nth, total: 0}) + '；换 --selector <css> 或先 do snapshot 看页面');"
         " if (nth > total) throw new Error('匹配选择器的元素只有 ' + total + ' 个，--nth ' + nth + ' 超出范围：' + JSON.stringify({text: want, nth: nth, total: total}) + '；换 --selector <css> 或先 do snapshot 看页面');"
-        " await " + action + call +
+        " const pickLoc = " + action + ";"
+        " await __aatPreflight(pickLoc, total, 'click');"
+        " await pickLoc" + call +
         " return {clicked: total};"
         "}"
     )
@@ -190,9 +282,11 @@ def _fill_selector_js(selector: str, value: str, nth: int | None,
         f" const nth = {nth or 0};"
         " const loc = " + loc_expr + ";"
         " const total = await loc.count();"
+        + _preflight_js(timeout_ms) +
         " if (!total) throw new Error('没找到匹配选择器的元素：' + JSON.stringify({selector: sel, nth: nth || null, total: 0}));"
         " if (nth && nth > total) throw new Error('匹配选择器的元素只有 ' + total + ' 个，--nth ' + nth + ' 超出范围：' + JSON.stringify({selector: sel, nth: nth, total: total}) + '；换更具体的 --selector 或先 do snapshot');"
         " const pick = " + action + ";"
+        " await __aatPreflight(pick, total, 'fill');"
         " await pick" + call + ";"
         " return {filled: nth ? nth - 1 : 0, actual: await pick.inputValue()};"
         "}"
@@ -212,14 +306,17 @@ def _fill_nth_js(label: str, value: str, nth: int, timeout_ms: int | None = None
         f" const nth = {nth};"
         " const loc = " + loc_expr + ";"
         " const n = await loc.count();"
+        + _preflight_js(timeout_ms) +
         " if (!n) throw new Error('找不到 placeholder 为 ' + JSON.stringify(label) + ' 的输入框（do fill 只按 placeholder 找）');"
         " if (nth > n) throw new Error('匹配选择器的元素只有 ' + n + ' 个，--nth ' + nth + ' 超出范围：' + JSON.stringify({placeholder: label, nth: nth, total: n}) + '；换 --selector <css> 或先 do snapshot 看页面');"
         " const info = await loc.evaluateAll(els => els.map((e, i) => ({i, visible: !!(e.offsetWidth || e.offsetHeight || e.getClientRects().length), readOnly: !!(e.readOnly || e.getAttribute('readonly')), tag: e.tagName.toLowerCase(), type: e.type || ''})));"
         " const pick = info[nth - 1];"
         " if (!pick.visible) throw new Error('placeholder 为 ' + JSON.stringify(label) + ' 的输入框都不可见：' + JSON.stringify(info));"
         " if (pick.readOnly) throw new Error('placeholder 为 ' + JSON.stringify(label) + ' 的输入框是 readonly → 用 do click 点它再选选项，或换一个可输入的控件');"
-        " await " + action + call + ";"
-        " return {filled: pick.i, actual: await " + action + ".inputValue()};"
+        " const pickLoc = " + action + ";"
+        " await __aatPreflight(pickLoc, n, 'fill');"
+        " await pickLoc" + call + ";"
+        " return {filled: pick.i, actual: await pickLoc.inputValue()};"
         "}"
     )
 

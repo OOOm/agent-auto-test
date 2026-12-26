@@ -2,6 +2,11 @@
 
 本项目按 [SemVer](https://semver.org/lang/zh-CN/) 打 tag：`0.x` 阶段 **次版本号**用于新能力，**修订号**用于修 bug。
 
+## 未发布（#187）· do click/fill 遮挡快速诊断
+
+- **可操作预检（#187）**：do click（文字 / `--selector` / `--nth`）与 do fill（placeholder / `--selector` / `--nth`）选中目标后：`scrollIntoViewIfNeeded` → rect 中心 `document.elementFromPoint`（`el.getRootNode().elementFromPoint` 支持 open shadow root）→ 不满足则先宽限约 1.5s（`--timeout` 更小时跟随）后抛 `do click|fill 目标不可操作：{...}`：`blockedBy{tag,id,className}`、`visible`、`enabled`、`stable`、`inView`、`matchCount`（不新增错误码/flag）。**click 要求 visible/enabled/stable/无遮挡；fill 只要求 visible/enabled**（fill 不要求 pointer events / stable，遮罩或动画下仍可填）。正常/无命中路径与 `--selector`/`--nth`/`--timeout` 语义不变。无新命令/flag/动作/断言/事件/错误码/依赖；测试 1280→1291（31 文件）。
+- **验证**：真实 Chromium DOM 矩阵（overlay → blockedBy；display:none → visible:false；disabled → enabled:false；不在视口 scroll 后成功；normal click/fill；overlay/animated fill 仍成功不误报；open shadow root 目标可点）；六条路径 JS 字段 + Node 语法检查；check / check_docs / check_drift 全绿。
+
 ## 未发布（#193）· do click 文字空白归一
 
 - **空白宽松兜底（#193）**：`do click <文字>` 在既有 4 级优先级（exact+visible → exact → 包含+visible → 包含）全不中后，追加「忽略字符间空白」的 anchored JS RegExp 兜底（visible → 全体）：去空白后的文字逐字用 `\s*` 连接、`^\s*…\s*$` 锚定（含两端空白）并转义 regex 特殊字符（`_whitespace_regex_source`）；`do click 关闭` 能点到 DOM 文本 `关 闭` 的按钮。旧成功路径优先；`--nth`/`--selector` 不变；不做大小写/同音/模糊匹配；空 compact 不生成兜底。无新命令/flag/动作/断言/事件/错误码/依赖；测试 1272→1280（31 文件）。
