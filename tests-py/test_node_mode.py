@@ -862,3 +862,33 @@ class NodeDeepLinkContextTest(unittest.TestCase):
             self._spec(self._case(preSteps=[{"action": "sleep"}]))
         with self.assertRaises(gen_node.GenError):
             self._spec(self._case(preSteps=[{"action": "goto", "value": "/", "waitUntil": "bogus"}]))
+
+
+class NodeClickForceTest(unittest.TestCase):
+    """#192：Node 的 steps[].force（仅 click）渲染；waitStable 被拒。"""
+
+    def _spec(self, steps=None):
+        plan = {"feature": "p", "cases": [{"id": "CASE-01", "title": "t",
+                "steps": steps or [{"action": "click", "anchorId": "a1"}],
+                "assert": {"type": "visible", "anchorId": "a1"}}]}
+        files = gen_node.plan_files(plan, [{"anchors": list(ANCHORS.values())}], "")
+        return next(f["content"] for f in files if f["path"].endswith(".spec.ts"))
+
+    def test_click_force_renders(self):
+        self.assertIn(".click({ force: true });", self._spec(
+            [{"action": "click", "anchorId": "a1", "force": True}]))
+        self.assertIn(".click({ timeout: 15000, force: true });", self._spec(
+            [{"action": "click", "anchorId": "a1", "force": True, "timeout": 15000}]))
+
+    def test_force_false_unchanged(self):
+        self.assertEqual(self._spec([{"action": "click", "anchorId": "a1", "force": False}]),
+                         self._spec())
+        self.assertEqual(self._spec(), NodeNthTest.GOLDEN)
+
+    def test_force_non_click_and_wait_stable_rejected(self):
+        for step in ({"action": "fill", "anchorId": "a1", "value": "v", "force": True},
+                     {"action": "fill", "anchorId": "a1", "value": "v", "force": False},
+                     {"action": "click", "anchorId": "a1", "waitStable": False}):
+            with self.subTest(step=step):
+                with self.assertRaises(gen_node.GenError):
+                    self._spec([step])

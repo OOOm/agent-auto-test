@@ -1254,3 +1254,38 @@ class StorageTraceGuardTest(unittest.TestCase):
         self.assertEqual(_storage_safe_trace(self._storage_plan(), "off"), "off")
         self.assertEqual(_storage_safe_trace(PLAN, "on"), "on")
         self.assertIsNone(_storage_safe_trace(PLAN, None))
+
+
+class PythonClickForceTest(unittest.TestCase):
+    """#192：pytest 的 steps[].force（仅 click）渲染；waitStable 被拒。"""
+
+    FACT = PythonNthTest.FACT
+
+    def _plan(self, step=None):
+        case = {"id": "CASE-01", "title": "登录页可用", "priority": "P0", "page": "index",
+                "steps": [step or {"action": "click", "anchorId": "anchor-1"}],
+                "assert": {"type": "visible", "anchorId": "anchor-1"}}
+        return {"schemaVersion": 1, "feature": "登录与任务列表", "cases": [case]}
+
+    def _spec(self, step=None):
+        files = {f["path"]: f["content"] for f in plan_files(self._plan(step), self.FACT)}
+        return files["tests/test_登录与任务列表.py"]
+
+    def test_click_force_renders(self):
+        self.assertIn('.click(force=True)', self._spec(
+            {"action": "click", "anchorId": "anchor-1", "force": True}))
+        self.assertIn('.click(timeout=15000, force=True)', self._spec(
+            {"action": "click", "anchorId": "anchor-1", "force": True, "timeout": 15000}))
+
+    def test_force_false_and_missing_unchanged(self):
+        self.assertEqual(self._spec({"action": "click", "anchorId": "anchor-1", "force": False}),
+                         self._spec())
+        self.assertEqual(self._spec(), PythonNthTest.GOLDEN)
+
+    def test_force_non_click_and_wait_stable_rejected(self):
+        for step in ({"action": "fill", "anchorId": "anchor-1", "value": "v", "force": True},
+                     {"action": "fill", "anchorId": "anchor-1", "value": "v", "force": False},
+                     {"action": "click", "anchorId": "anchor-1", "waitStable": False}):
+            with self.subTest(step=step):
+                with self.assertRaises(UnsupportedAssert):
+                    self._spec(step)

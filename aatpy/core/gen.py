@@ -19,7 +19,7 @@ from aatpy.core.queries import (INPUT_VALUE_JS, INPUT_VALUE_TIMEOUT_MS, MIN_ROWS
 from aatpy.core.targets import (render_python, target_from_anchor, target_from_locator,
                                 with_nth)
 from aatpy.core.vocab import SHOT_STEP_AFTER, SHOT_STEP_BEFORE, SHOT_STEP_FAILURE
-from aatpy.core.wait import case_timeout_ms, step_options
+from aatpy.core.wait import case_timeout_ms, step_force, step_options
 
 FORBIDDEN_HINT = "不要手改"
 SLUG_STRIP = re.compile(r"[^\w\u4e00-\u9fff]+")
@@ -164,6 +164,7 @@ def step_code(step: dict, anchors: dict, case_id: str) -> tuple[str, str]:
     loc = render_python(target) if target is not None else None
     label = f"{action} {step.get('anchorId') or step.get('value') or ''}".strip()
     opts = step_options(step, case_id)
+    force = step_force(step, case_id)
     tkw = f", timeout={opts['timeout']}" if "timeout" in opts else ""
     if action == "goto":
         args = [py_str(step.get("value") or "/")]
@@ -175,7 +176,12 @@ def step_code(step: dict, anchors: dict, case_id: str) -> tuple[str, str]:
     if action == "fill":
         return f"    {loc}.fill({py_str(step.get('value') or '')}{tkw})", label
     if action == "click":
-        return f"    {loc}.click({tkw[2:]})", label
+        args = []
+        if "timeout" in opts:
+            args.append(f"timeout={opts['timeout']}")
+        if force:
+            args.append("force=True")
+        return f"    {loc}.click({', '.join(args)})", label
     if action == "select":
         return f"    {loc}.select_option({py_str(step.get('value') or '')}{tkw})", label
     if action == "check":

@@ -572,6 +572,20 @@ def lint(plan, facts=None, config=None, lock=None) -> list[dict]:
                          f"{where}的 action={action} 不支持 nth"
                          f"（只有 fill/click/select/check/upload/hover 且带 anchorId 的步骤可用）",
                          "给这一步加 anchorId，或删掉 nth")
+            if "force" in s:
+                force = s.get("force")
+                if not isinstance(force, bool):
+                    push("step.force", cid,
+                         f"{where}的 force 必须是布尔值：{force!r}",
+                         '写 true/false，如 "force": true（仅 click；跳过 actionability，可能误点）')
+                elif action != "click":
+                    push("step.force", cid,
+                         f"{where}的 action={action} 不支持 force（只有 click 支持）",
+                         '只有 click 步骤可带 force 字段（true/false）；其它动作去掉 force')
+            if "waitStable" in s:
+                push("step.waitStable", cid,
+                     f"{where}的 waitStable 不受支持：Playwright 没有只跳过 stable 的 API",
+                     '改用 "force": true（会跳过全部 actionability，慎用），或先看 #187 的遮挡诊断')
 
     custom_langs = set()
     for c in cases:
