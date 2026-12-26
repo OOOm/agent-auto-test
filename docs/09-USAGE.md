@@ -8,7 +8,7 @@
 >
 > 只想看「怎么装、Excel 怎么写、报告怎么看」的**用户版**：见 [13-USER-GUIDE.md](13-USER-GUIDE.md)。
 
-> **执行器支持矩阵（0.10.0 起）**：Node 执行器（默认 `runner.kind=playwright-node` + `browser.driver=cli`）是唯一主栈；pytest 栈冻结（老项目仍可跑、只修崩溃/安全、不加字段/不追 parity）。新会话默认就是 Node，不需要切。
+**执行器支持矩阵**：只有 Node 栈（`runner.kind=playwright-node` + `browser.driver=cli`）。pytest 执行器栈已彻底移除，不再支持；`runner.kind=pytest` / `browser.driver=pytest` 会被拒绝。
 
 ## 这是什么
 

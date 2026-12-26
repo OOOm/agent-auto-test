@@ -62,7 +62,7 @@ def run_main(args, cwd):
     return rc, out.getvalue(), err.getvalue()
 
 
-def write_project(root: Path, *, runner="pytest", aria=None, anchor=None, locked=True):
+def write_project(root: Path, *, runner="playwright-node", aria=None, anchor=None, locked=True):
     """写一个最小可用工程（facts + plan + config + lock）；返回 (plan, facts)。"""
     root = Path(root)
     (root / ".aat" / "facts").mkdir(parents=True, exist_ok=True)
@@ -152,22 +152,15 @@ class AriaConfigTest(unittest.TestCase):
 
 class AriaCompatTest(unittest.TestCase):
     def test_default_generation_files_unchanged(self):
-        for runner in ("pytest", "playwright-node"):
-            with self.subTest(runner=runner):
-                if runner == "pytest":
-                    old = gen.plan_files(project_plan(), [{"anchors": [FACT_ANCHOR]}])
-                    new = gen.plan_files(project_plan(), [{"anchors": [FACT_ANCHOR]}],
-                                         aria_script=None)
-                else:
-                    old = gen_node.plan_files(project_plan(), [{"anchors": [FACT_ANCHOR]}], "// ev")
-                    new = gen_node.plan_files(project_plan(), [{"anchors": [FACT_ANCHOR]}], "// ev",
-                                              aria_script=None)
-                self.assertEqual(old, new)
-                paths = [f["path"] for f in new]
-                self.assertFalse(any("aria" in p for p in paths), paths)
-                joined = "\n".join(f["content"] for f in new)
-                self.assertNotIn("support/aria", joined)
-                self.assertNotIn("ARIA_SCRIPT", joined)
+        old = gen_node.plan_files(project_plan(), [{"anchors": [FACT_ANCHOR]}], "// ev")
+        new = gen_node.plan_files(project_plan(), [{"anchors": [FACT_ANCHOR]}], "// ev",
+                                  aria_script=None)
+        self.assertEqual(old, new)
+        paths = [f["path"] for f in new]
+        self.assertFalse(any("aria" in p for p in paths), paths)
+        joined = "\n".join(f["content"] for f in new)
+        self.assertNotIn("support/aria", joined)
+        self.assertNotIn("ARIA_SCRIPT", joined)
 
     def test_to_anchor_without_semantic_has_no_new_key(self):
         anchor = to_anchor({"tag": "div", "role": "button", "text": "查询", "ariaPatched": True},
@@ -311,36 +304,7 @@ class AriaGenTest(unittest.TestCase):
                 self.assertFalse(any(f["path"] == "support/aria.ts" for f in new))
                 self.assertNotIn("support/aria", "\n".join(f["content"] for f in new))
 
-    def test_python_aria_py_and_fixture_import_enabled(self):
-        files = gen.plan_files(project_plan(), [{"anchors": [FACT_ANCHOR]}],
-                               aria_script=self.SCRIPT)
-        by_path = {f["path"]: f for f in files}
-        self.assertIn("support/aria.py", by_path)
-        self.assertTrue(by_path["support/aria.py"].get("generated"))
-        spec = next(f["content"] for f in files if f["path"].startswith("tests/"))
-        self.assertIn("from support.aria import aat_aria_patch  # noqa: F401", spec)
-        self.assertLess(spec.index("from support.evidence import shot"),
-                        spec.index("from support.aria import aat_aria_patch"))
-        self.assertLess(spec.index("from support.aria import aat_aria_patch"),
-                        spec.index("FEATURE = "))
-        self.assertIn("from support.evidence import shot", spec)
-        aria = by_path["support/aria.py"]["content"]
-        self.assertIn("@pytest.fixture(autouse=True)", aria)
-        self.assertIn("def aat_aria_patch(page):", aria)
-        self.assertIn("page.add_init_script(script=ARIA_SCRIPT)", aria)
-        m = re.search(r"ARIA_SCRIPT = (.*)\n", aria)
-        self.assertIsNotNone(m, aria)
-        self.assertEqual(json.loads(m.group(1)), self.SCRIPT)
-        for f in files:
-            if f["path"].endswith(".py"):
-                compile(f["content"], f["path"], "exec")
 
-    def test_python_no_aria_files_unchanged(self):
-        old = gen.plan_files(project_plan(), [{"anchors": [FACT_ANCHOR]}])
-        new = gen.plan_files(project_plan(), [{"anchors": [FACT_ANCHOR]}], aria_script=None)
-        self.assertEqual(old, new)
-        self.assertFalse(any(f["path"] == "support/aria.py" for f in new))
-        self.assertNotIn("support.aria", "\n".join(f["content"] for f in new))
 
 
 class FakeCliProject(unittest.TestCase):
@@ -390,7 +354,7 @@ class FakeCliProject(unittest.TestCase):
     def read_json(self, path):
         return json.loads(Path(path).read_text(encoding="utf-8"))
 
-    def configure(self, *, runner="pytest", aria=None, driver="cli", auth_state=None):
+    def configure(self, *, runner="playwright-node", aria=None, driver="cli", auth_state=None):
         browser = {"driver": driver, "cli": str(self.wrapper)}
         if aria is not None:
             browser["aria"] = aria
@@ -548,13 +512,11 @@ class AriaOfflinePipelineTest(FakeCliProject):
     def test_node_stack_offline_pipeline(self):
         self._pipeline("playwright-node")
 
-    def test_pytest_stack_offline_pipeline(self):
-        self._pipeline("pytest")
 
 
 class AriaGenCommandTest(FakeCliProject):
     def test_gen_invalid_aria_rejects_before_writing(self):
-        write_project(self.root, runner="pytest", aria={"enabled": "yes"}, locked=True)
+        write_project(self.root, runner="playwright-node", aria={"enabled": "yes"}, locked=True)
         rc, out, err = run_main(["gen", "--json"], self.root)
         self.assertEqual(rc, 1, out + err)
         self.assertEqual(json.loads(out)["error"]["code"], "content.config-bad")
@@ -572,7 +534,7 @@ class AriaGenCommandTest(FakeCliProject):
         self.assertFalse((self.root / "tests").exists())
 
     def test_gen_anchor_stale_blocks_with_semantic_source(self):
-        write_project(self.root, runner="pytest", aria=ARIA_ON, locked=True)
+        write_project(self.root, runner="playwright-node", aria=ARIA_ON, locked=True)
         facts_path = self.root / ".aat" / "facts" / "index.json"
         facts = self.read_json(facts_path)
         facts["anchors"][0]["locator"] = "getByRole('button', { name: '新查询', exact: true })"

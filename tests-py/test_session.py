@@ -44,9 +44,10 @@ class SessionNewTest(unittest.TestCase):
         target = Path(r["data"]["path"])
         self.assertTrue(target.is_dir())
         self.assertEqual(target.name, r["data"]["sessionId"])
-        for rel in ("pytest.ini", "conftest.py",
-                    "support/evidence.py", "scope.example.json", ".aat/config.json"):
+        for rel in ("scope.example.json", "plan.example.json", ".aat/config.json"):
             self.assertTrue((target / rel).is_file(), f"缺模板：{rel}")
+        for rel in ("pytest.ini", "conftest.py", "support/evidence.py"):
+            self.assertFalse((target / rel).exists(), f"pytest 栈已移除，不应写：{rel}")
         # 会话目录不带占位用例：否则它会混进真实运行的统计（issue #67 N2）
         self.assertFalse((target / "tests/test_example.py").exists(),
                          "session new 不该写示例用例")
@@ -138,17 +139,17 @@ class SessionNewTest(unittest.TestCase):
     def test_same_second_same_name_refused_without_overwrite(self):
         first = new_session(self.root)
         target = Path(first["data"]["path"])
-        conftest = target / "conftest.py"
-        conftest.write_text("# 我改过：不要覆盖\n", encoding="utf-8")
+        scope = target / "scope.example.json"
+        scope.write_text("# 我改过：不要覆盖\n", encoding="utf-8")
         # 模板文件也一并按字节留证：拒绝创建时一个字节都不该被重写
         untouched = {rel: (target / rel).read_bytes()
-                     for rel in ("conftest.py", ".aat/config.json")}
+                     for rel in ("scope.example.json", ".aat/config.json")}
         marker = (target / ".aat/session.json").read_bytes()
         with self.assertRaises(Exception) as e:
             new_session(self.root)
         self.assertEqual(e.exception.code, "content.session-exists")
         self.assertEqual(e.exception.exit_code, 1)
-        self.assertEqual(conftest.read_text(encoding="utf-8"), "# 我改过：不要覆盖\n")
+        self.assertEqual(scope.read_text(encoding="utf-8"), "# 我改过：不要覆盖\n")
         for rel, raw in untouched.items():
             self.assertEqual((target / rel).read_bytes(), raw, f"被覆盖了：{rel}")
         self.assertEqual((target / ".aat/session.json").read_bytes(), marker)
@@ -168,7 +169,7 @@ class SessionNewTest(unittest.TestCase):
         self.assertTrue(relative.endswith(r["data"]["sessionId"]))
         target = Path(r["data"]["path"])
         self.assertTrue((target / ".aat/session.json").is_file(), "会话其实建成了")
-        self.assertTrue((target / "conftest.py").is_file())
+        self.assertTrue((target / ".aat/config.json").is_file())
         self.assertIn(".aat/session.json", r["data"]["written"])
 
     def test_relative_dir_resolved_against_root_not_process_cwd(self):
@@ -308,7 +309,7 @@ def _asset_session_project(root):
         ensure_ascii=False) + "\n", encoding="utf-8")
     (root / ".aat/config.json").write_text(json.dumps({
         "baseUrl": "http://h/", "browser": {"driver": "cli", "authState": "auth-state.json"},
-        "runner": {"kind": "pytest"}, "extraKey": "drop"}) + "\n", encoding="utf-8")
+        "runner": {"kind": "playwright-node"}, "extraKey": "drop"}) + "\n", encoding="utf-8")
     (root / ".aat/facts/home.json").write_text(json.dumps({
         "schemaVersion": 1, "page": "home", "url": "http://h/",
         "anchors": [{"id": "anchor-home-1", "locator": "getByRole('button', { name: '查询', exact: true })",
@@ -342,8 +343,9 @@ class SessionFromAssetsTest(unittest.TestCase):
         self.assertEqual(data["name"], "order")
         for rel in ("plan.json", ".aat/config.json", ".aat/plan.lock.json",
                     ".aat/decisions/scope-x.json", ".aat/facts/home.json",
-                    "README.md", ".aat/assets-meta.json", ".aat/session.json", "pytest.ini"):
+                    "README.md", ".aat/assets-meta.json", ".aat/session.json"):
             self.assertTrue((target / rel).is_file(), f"缺 {rel}")
+        self.assertFalse((target / "pytest.ini").exists(), "pytest 栈已移除，不再写 pytest.ini")
         self.assertFalse((target / "auth-state.json").exists())
         self.assertFalse((target / ".aat/login").exists())
         self.assertFalse((target / "tests/test_example.py").exists())
@@ -411,8 +413,8 @@ class SessionFromAssetsTest(unittest.TestCase):
             self.assertEqual(lock["lockedAt"], "2026-12-16T20:00:00+08:00")
         self.assertEqual(len(set(digests)), 1)
         # 正常登录资产可用：scaffold + 资产都已就位；不需要 auth-state
-        self.assertTrue((datas[0] / "pytest.ini").is_file())
-        self.assertTrue((datas[0] / "support/evidence.py").is_file())
+        self.assertTrue((datas[0] / "scope.example.json").is_file())
+        self.assertTrue((datas[0] / ".aat/config.json").is_file())
 
     def test_from_assets_no_name_sanitizes_asset_dir(self):
         weird = self.root / "订单.assets"
@@ -628,8 +630,8 @@ class SessionProfileTest(unittest.TestCase):
         cfg = self._config(target)
         self.assertEqual(cfg["runner"]["options"], {"tracing": "off", "workers": 1})
         self.assertEqual(r["data"]["profile"], "batch-smoke")
-        self.assertTrue((target / "tests/test_example.py").is_file(), "init 照旧写示例用例")
-        self.assertTrue((target / "pytest.ini").is_file())
+        self.assertFalse((target / "tests/test_example.py").exists(), "pytest 示例用例已移除")
+        self.assertFalse((target / "pytest.ini").exists())
         text = init_cmd.render(r["data"])
         self.assertIn("batch-smoke", text)
         self.assertIn("tracing=off", text)
@@ -678,12 +680,13 @@ class SessionProfileTest(unittest.TestCase):
         # init 已有工程（无 --force）：usage 先于 content.already-initialized，不写文件
         existing = self.root / "existing"
         existing.mkdir()
-        (existing / "pytest.ini").write_text("[pytest]\n", encoding="utf-8")
+        (existing / ".aat").mkdir()
+        (existing / ".aat" / "config.json").write_text("{}\n", encoding="utf-8")
         with self.assertRaises(AatError) as caught:
             init_cmd.run(ctx(self.root, sub=None,
                              flags={"dir": str(existing), "profile": "nope"}, positional=["init"]))
         self.assertEqual(caught.exception.code, "usage.bad-value")
-        self.assertEqual((existing / "pytest.ini").read_text(encoding="utf-8"), "[pytest]\n")
+        self.assertEqual((existing / ".aat" / "config.json").read_text(encoding="utf-8"), "{}\n")
 
     def test_profile_rejected_with_from_assets_and_adopt(self):
         proj = _asset_session_project(Path(self.tmp.name) / "assetproj")

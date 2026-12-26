@@ -91,12 +91,6 @@ class LocatorFormsTest(unittest.TestCase):
                 # Node 旧输出：facts locator 原样（补 page. 前缀）
                 self.assertEqual(render_node(t), "page." + locator)
 
-    def test_wrapper_delegates_to_target_render(self):
-        for locator, want_py in LOCATOR_FORMS:
-            with self.subTest(locator=locator):
-                self.assertEqual(gen.js_locator_to_py(locator), want_py)
-                self.assertEqual(gen.js_locator_to_py(locator),
-                                 render_python(target_from_locator(locator)))
 
     def test_option_parsing_matches_old_js_locator_to_py(self):
         locator = "getByLabel('x', { name: 'y', exact: false })"
@@ -166,14 +160,6 @@ class AnchorTargetTest(unittest.TestCase):
         self.assertEqual(render_node(Target(kind="css", value="#submit")),
                          "page.locator('#submit')")
 
-    def test_legacy_anchor_expr_goldens(self):
-        for anchor in LEGACY_ANCHORS:
-            with self.subTest(anchor=anchor["id"]):
-                self.assertEqual(gen.anchor_expr(anchor), LEGACY_PY[anchor["id"]])
-                self.assertEqual(gen_node.anchor_expr(anchor), LEGACY_TS[anchor["id"]])
-                t = target_from_anchor(anchor)
-                self.assertEqual(render_python(t), LEGACY_PY[anchor["id"]])
-                self.assertEqual(render_node(t), LEGACY_TS[anchor["id"]])
 
 
 class NthTargetTest(unittest.TestCase):
@@ -327,8 +313,6 @@ class LegacyPlanGoldenTest(unittest.TestCase):
     def _pick(self, files):
         return next(f["content"] for f in files if f["path"].startswith("tests/"))
 
-    def test_python_plan_files_byte_identical(self):
-        self.assertEqual(self._pick(gen.plan_files(MIXED_PLAN, MIXED_FACTS)), MIXED_PY_GOLDEN)
 
     def test_node_plan_files_byte_identical(self):
         self.assertEqual(

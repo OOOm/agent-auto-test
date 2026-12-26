@@ -17,18 +17,7 @@ sys.path.insert(0, str(ROOT))
 
 PREFIX = "aatpy/cli/commands/"
 REQUIRED = ("SKILL.md", "USAGE.md", "DATA-MODEL.md", "CLI-CONTRACT.md",
-            "requirements.txt", "requirements-pytest.txt", "install.cmd", "install-python.cmd",
-            "aatpy.cmd", "IT-WHITELIST.md")
-
-# 目标机（win32）离线安装必须能在 wheels/ 里找到的包（13 包闭包；与 requirements-pytest.txt 对齐）。
-# colorama 是 pytest 的 win32 条件依赖——v0.3.2 就是漏了它，Windows 上装不上；build 显式下载。
-REQUIRED_WHEELS: tuple[str, ...] = (
-    "playwright", "greenlet", "pytest", "pytest-playwright",
-    "python-slugify", "text-unidecode", "pytest-json-report",
-    "pytest-metadata", "iniconfig", "packaging", "pluggy",
-    "pygments", "colorama",
-)
-
+            "requirements.txt", "install.cmd", "aatpy.cmd", "IT-WHITELIST.md")
 
 def expected_commands() -> list[str]:
     """当前实现里的命令（与 `aatpy version --json` 的 implemented 同源）。"""
@@ -75,50 +64,7 @@ def verify(path: Path) -> list[str]:
     for required in REQUIRED:
         if required not in names:
             problems.append(f"zip 缺文件：{required}")
-    wheel_names = [n.rsplit("/", 1)[-1].lower() for n in names if n.startswith("wheels/")]
-
-    def has_wheel(pkg: str) -> bool:
-        norm = pkg.lower().replace("_", "-")
-        return any(w.replace("_", "-").startswith(norm + "-") for w in wheel_names)
-
-    for pkg in REQUIRED_WHEELS:
-        if not has_wheel(pkg):
-            problems.append(f"wheels/ 缺依赖：{pkg}（目标机离线安装会失败）")
-    for pkg in sorted(win32_deps_from_wheels(path)):
-        if not has_wheel(pkg):
-            problems.append(f"wheels/ 缺 win32 依赖：{pkg}（Windows 上会装不上，见 v0.3.2 的 colorama）")
     return problems
-
-
-def win32_deps_from_wheels(path: Path) -> set[str]:
-    """扫 zip 里所有 wheel 的 METADATA，找出 `sys_platform == "win32"` 的依赖包名。
-
-    pip download 按**宿主机**求值 marker，所以这类依赖不会被自动拉；只能静态扫出来再补。
-    """
-    import re
-    import zipfile as _zip
-    need: set[str] = set()
-    with _zip.ZipFile(path) as z:
-        for name in z.namelist():
-            if not (name.startswith("wheels/") and name.endswith(".whl")):
-                continue
-            try:
-                with _zip.ZipFile(__import__("io").BytesIO(z.read(name))) as whl:
-                    metas = [n for n in whl.namelist() if n.endswith(".dist-info/METADATA")]
-                    if not metas:
-                        continue
-                    text = whl.read(metas[0]).decode("utf-8", "ignore")
-            except Exception:
-                continue
-            for line in text.splitlines():
-                if not line.startswith("Requires-Dist:"):
-                    continue
-                if "sys_platform == \"win32\"" not in line and "sys_platform=='win32'" not in line:
-                    continue
-                pkg = re.split(r"[<>=!~;\s\[]", line.split(":", 1)[1].strip(), maxsplit=1)[0]
-                if pkg:
-                    need.add(pkg.lower().replace("-", "_"))
-    return need
 
 
 def find_zip() -> Path | None:

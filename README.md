@@ -6,12 +6,12 @@
 |---|---|
 | 版本 | v0.10.1 |
 | 命令 | 22 |
-| flags | 87 |
+| flags | 85 |
 | 断言 | 12 |
 | 动作 | 9 |
 | 事件 | 6 |
-| 测试 | 1308 |
-| 测试文件 | 31 |
+| 测试 | 1066 |
+| 测试文件 | 29 |
 | docs | 7 |
 <!-- AAT:STATUS:END -->
 
@@ -58,9 +58,9 @@
 - **系统 Chrome**（或 Edge：把 `.aat/config.json` 的 `browser.channel` 改成 `msedge`）
 - **Python ≥ 3.10**：核心零依赖（`requirements.txt` 为空说明，不需要 pip 装第三方包）
 
-**执行器支持矩阵（0.10.0 起）**：**Node 执行器（`runner.kind=playwright-node`，`browser.driver=cli`）是唯一主栈**——新能力只在这里；**pytest 栈（`runner.kind=pytest` + `browser.driver=pytest`）自 0.10.0 起冻结**：旧项目仍可跑，只修崩溃/安全问题，不新增字段、不追 parity（已有 Node-only 限制：`runner.options.{timeout,actionTimeout,navigationTimeout}`、`run --timeout`、`cases[].timeoutMs` 等）；0.11 再评估是否移除。
+**执行器支持矩阵**：只有 Node 栈（`runner.kind=playwright-node` + `browser.driver=cli`）。pytest 执行器栈已彻底移除，不再支持；`runner.kind=pytest` / `browser.driver=pytest` 会被拒绝。
 
-可选 Python 执行器（`runner.kind=pytest` + `browser.driver=pytest`）：联网环境 `pip install -r requirements-pytest.txt`；离线包随带 **13 个 win_amd64 wheels**（`wheels/`）与可选 `install-python.cmd`（默认 Node 栈不变；推荐先 `install.cmd` 再 `install-python.cmd`，反向也支持；`install-python.cmd`/`wheels/` 永不进 skill 目录）。
+pytest 执行器栈已移除：不再需要 `requirements-pytest.txt` / 离线 Python wheels / `install-python.cmd`。
 
 ## 30 秒上手
 
@@ -188,12 +188,12 @@ Mission ATO-2026-019（issue #180 **只做 R1**；R2–R5 / #141 不做）。老
 | `plan` | `draft` / `fill` / `lint` / `lock` | 子命令，无 flag | 1 = 有违规 / 缺前置 |
 | `gen` | 由 plan + facts 生成用例（pytest 或 Node） | `--dry-run` `--force` | 1 = 缺 plan/facts 或断言不支持 |
 | `verify` | 生成物手改检测 + 禁用写法检查 | — | 1 = 有违规 |
-| `run` | 执行用例并归一结果 | `--smoke` `--run <run-id>` `--driver` `--headed` `--no-ask` | 1 = 有用例失败；3 = 环境不满足 |
+| `run` | 执行用例并归一结果 | `--smoke` `--run <run-id>` `--headed` `--no-ask` | 1 = 有用例失败；3 = 环境不满足 |
 | `triage` | 失败归因：规则初判 + 合并决策 | `--run <run-id>` `--apply` | 1 = `--apply` 后仍有未定性 |
 | `decide` | 落一条决策（唯一写入口） | `--kind` `--file` `--run` | 2 = 决策字段不合法 |
 | `report` | 渲染报告 + 交付闸门 + 独立运行对比 | `--html` `--xlsx` `--standalone` `--check` `--run <run-id>` `--compare <baseRunId>` | 1 = `--check` 不过 / compare 缺或坏 run（content 1）；2 = 用法 |
 | `pipeline` | 一条命令跑完 gen → verify → run → [triage] → report | `--smoke` `--check` | 1 = 有失败或闸门不过 |
-| `recon` | 探查页面，产出锚点事实卡（单 URL 或 `--from-pages` 批量；`--from-pages` 推荐带 `--session <已登录会话>`；CLI 弹窗自动 dismiss 一次+重试一次；`--only-text`/页面 `targets` 按文案过滤；两驱动均支持 `--auth-state` / `browser.authState`；`--session` 仅 CLI） | `--url <url>` `--name <page>` `--from-pages <file>` `--only-text <文案,...>` `--session <名>` `--driver` `--auth-state <文件>` `--headed` | 3 = 缺驱动 / 打不开页面 / 登录态缺失 / 批量有失败页；2 = 用法/重名/URL/清单/`--only-text` |
+| `recon` | 探查页面，产出锚点事实卡（单 URL 或 `--from-pages` 批量；`--from-pages` 推荐带 `--session <已登录会话>`；CLI 弹窗自动 dismiss 一次+重试一次；`--only-text`/页面 `targets` 按文案过滤；支持 `--auth-state` / `browser.authState`） | `--url <url>` `--name <page>` `--from-pages <file>` `--only-text <文案,...>` `--session <名>` `--driver` `--auth-state <文件>` `--headed` | 3 = 缺驱动 / 打不开页面 / 登录态缺失 / 批量有失败页；2 = 用法/重名/URL/清单/`--only-text` |
 | `log` | 查审计日志 | `list [--session <名\|id>]` / `show <run-id>` / `decisions [--kind k]` | 1 = run-id 不存在 |
 | `replay` | 回放某次运行的 trace | `[run-id]` `--case` `--list` `--print` | 1 = 没有 trace |
 | `init` | 初始化测试工程 | `--dir <目录>` `--force` `--profile batch-smoke` | 1 = 已有工程；2 = 位置参数 / `--profile` 非法 |
@@ -219,7 +219,6 @@ session new ─→ doctor ─→ ingest（有 Excel 时）─→ login（需要�
 ```
 
 - 两个「会话」别混：**工作目录会话** = `session new/adopt`（一次任务一个目录）；**浏览器会话** = `--session <名>` / `browser.cliSession`（默认 `default`，`do`/`login`/`recon` 共用；用完 `do close`）
-- `run --driver node|pytest` 可**显式覆盖**本次执行器选择（`node` 强制 Node、`pytest` 强制 Python）；省略按 `runner.kind`。它只选执行器、不重新生成用例：`--driver pytest` 需要 `runner.kind=pytest` 生成的 `tests/test_*.py`
 - `plan` 是唯一必须人确认的关：`plan lock` 需要先落一条 `scope` 决策（开工 6 问）
 - 会停下来的地方：`doctor`/`run`/`recon` 的退出码 3（环境）、`login` 的退出码 4（读验证码 / 登录超时）、`plan fill` 补不上的锚点（带标注图问人）、`report --check` 不通过
 - 失败定性词表：`A` 用例/锚点 · `B` 断言/产品 · `C` 网络/环境 · `未定性`，以 `aatpy/core/triage.py` 为准

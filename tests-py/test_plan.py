@@ -409,7 +409,7 @@ class LockAnchorBindingTest(unittest.TestCase):
         self.dir = Path(self.tmp.name)
         (self.dir / ".aat/facts").mkdir(parents=True)
         (self.dir / ".aat/config.json").write_text(
-            json.dumps({"runner": {"kind": "pytest"}}), encoding="utf-8")
+            json.dumps({"runner": {"kind": "playwright-node"}}), encoding="utf-8")
         self.write_anchors(self.DEFAULT_ANCHORS)
         self.write(self.PLAN)
         self.record_scope()

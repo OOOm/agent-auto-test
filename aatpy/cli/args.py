@@ -16,7 +16,7 @@ COMMAND_FLAGS = {
     "plan": frozenset(),
     "gen": frozenset({"force", "dry-run"}),
     "verify": frozenset(),
-    "run": frozenset({"smoke", "run", "driver", "headed", "no-ask", "workers", "trace", "timeout"}),
+    "run": frozenset({"smoke", "run", "headed", "no-ask", "workers", "trace", "timeout"}),
     "triage": frozenset({"run", "apply"}),
     "decide": frozenset({"kind", "file", "run"}),
     "report": frozenset({"run", "check", "html", "xlsx", "standalone", "compare"}),
@@ -33,7 +33,7 @@ COMMAND_FLAGS = {
     "status": frozenset(),
     "do": frozenset({"session", "headed", "url", "timeout", "all", "selector", "nth"}),
     "smoke": frozenset({"pages", "from-facts", "name", "smoke", "headed"}),
-    "recon": frozenset({"url", "name", "headed", "driver", "auth-state", "session",
+    "recon": frozenset({"url", "name", "headed", "auth-state", "session",
                         "from-pages", "only-text"}),
     "assets": frozenset({"to", "from", "into"}),
 }

@@ -1,15 +1,12 @@
 """recon —— 用系统浏览器打开页面，产出锚点事实卡（.aat/facts/<page>.json）。
 
-两个驱动都支持 `--auth-state` / `browser.authState`（显式 flag 优先；相对路径按项目根）：
-- CLI 驱动（`browser.driver=cli`）：会话已开 → `goto` 复用当前页（保留 sessionStorage）；
-  未开 → `open`；注入走 `apply_storage_state`（addCookies + addInitScript + goto）；
-  成功与失败都**不关闭**会话（收尾用 `aatpy do close`）；`--session` 生效。
-- Python 驱动（`browser.driver=pytest`）：自开自闭，不复用 CLI 会话（`--session` 被接受但不参与）；
-  有 auth-state 时 `new_context(storage_state=原生 cookies+localStorage)` +
-  `context.add_init_script`（按 origin 恢复 sessionStorage）→ `goto`；无 auth-state 时保持
-  `new_page` 既有路径。
-- 共享校验：缺失保持 `env.auth-state-missing`；存在但坏/不可读/非法 schema/无可注入 →
-  `env.auth-state-bad`（exit 3）；flag/config 语法错误在 browser.session 之前拦下。
+只用 CLI 驱动（`browser.driver=cli`；pytest 驱动已移除）：会话已开 → `goto` 复用当前页
+（保留 sessionStorage）；未开 → `open`；注入走 `apply_storage_state`（addCookies +
+addInitScript + goto）；成功与失败都**不关闭**会话（收尾用 `aatpy do close`）；`--session` 生效。
+
+`--auth-state` / `browser.authState`（显式 flag 优先；相对路径按项目根）：
+缺失保持 `env.auth-state-missing`；存在但坏/不可读/非法 schema/无可注入 →
+`env.auth-state-bad`（exit 3）；flag/config 语法错误在 browser.session 之前拦下。
 """
 import json
 import re
@@ -26,14 +23,14 @@ from aatpy.core.aria import aria_init_script
 from aatpy.core.audit import BrowserAudit
 from aatpy.core.auth_expiry import expiry_from_file, warning_for
 from aatpy.core.browser_session import resolve_session
-from aatpy.core.config import load_config
+from aatpy.core.config import ensure_node_only_stack, load_config
 from aatpy.core.errors import EXIT, AatError, content, env, usage
 from aatpy.core.redact import (auth_state_secrets, redact_text, redact_url, scrub_exception,
                                scrub_text, url_secrets)
 
 meta = {"name": "recon", "summary": "探查页面，产出锚点事实卡（支持单 URL 或 --from-pages 批量）",
         "usage": "aatpy recon (--url <url> [--name <page>] | --from-pages <file>) "
-                 "[--only-text <文案,...>] [--session <名>] [--driver <cli|pytest>] "
+                 "[--only-text <文案,...>] [--session <名>] "
                  "[--auth-state <文件>] [--headed] [--json]"}
 
 _AUTH_MISSING_FIX = ("先 aatpy login --save <文件>（或 login --save-only 从已开会话保存），"
@@ -41,12 +38,6 @@ _AUTH_MISSING_FIX = ("先 aatpy login --save <文件>（或 login --save-only �
 _AUTH_BAD_FIX = ("重新执行 aatpy login --save <文件>（或 login --save-only）生成登录态；"
                  "或提供合法 Playwright storageState（cookies[] + origins[]，可带 "
                  "origins[].sessionStorage[]）后重试")
-_PYTEST_IMPORT_FIX = ("先 pip install -r requirements-pytest.txt（离线包默认 Node 栈；"
-                      "离线包随带 13 个 win_amd64 wheels，需离线 Python 栈时运行包根 install-python.cmd）；"
-                      "若公司机被应用控制拦 greenlet，"
-                      "把 .aat/config.json 的 browser.driver 设成 cli（用 npx -y @playwright/cli，"
-                      "不依赖原生扩展）")
-_PYTEST_LAUNCH_FIX = "确认本机装了 Chrome（或把 browser.channel 改成 msedge）"
 _AUTH_STORAGE_FAIL = "auth-state 注入失败（storage_state 步骤）：Playwright 无法加载登录态（原文已隐去）"
 _AUTH_SESSION_FAIL = "auth-state 注入失败（sessionStorage 步骤）：初始化脚本执行失败（原文已隐去）"
 _ARIA_INJECT_FAIL = "ARIA 语义适配层注入失败（初始化脚本注册失败；原文已隐去）"
@@ -475,10 +466,9 @@ def _run_from_pages(ctx) -> dict:
                     code="usage.bad-value", fix="去掉 --name，改页面清单里的 name")
     cli_targets = _parse_only_text_flag(flags)
     config = load_config(root)
+    ensure_node_only_stack(config)
     aria_script = aria_init_script(config)
     browser_cfg = config.get("browser") or {}
-    channel = browser_cfg.get("channel", "chrome")
-    driver = flags.get("driver") or browser_cfg.get("driver") or "cli"
     rows = _load_pages_file(root, raw_from)
     pages = _prepare_batch_pages(rows, config.get("baseUrl"))
     # 预检顺序：页文件/URL/名/targets → session 解析 → auth 目标语法 → 全跳过短路
@@ -499,14 +489,9 @@ def _run_from_pages(ctx) -> dict:
             "warnings": ["all-pages-skipped"],
         }, "exitCode": EXIT["OK"]}
 
-    if driver == "cli":
-        audit = BrowserAudit(ctx.get("log"), browser_session=session_name,
-                             browser_session_id=session_id, driver="cli")
-        audit.session(source)
-    else:
-        audit = BrowserAudit(ctx.get("log"), browser_session=None, browser_session_id=None,
-                             driver="pytest")
-        audit.session("driver")
+    audit = BrowserAudit(ctx.get("log"), browser_session=session_name,
+                         browser_session_id=session_id, driver="cli")
+    audit.session(source)
 
     auth = None
     if auth_target is not None:
@@ -530,18 +515,11 @@ def _run_from_pages(ctx) -> dict:
         else:
             targets, target_source = None, None
         try:
-            if driver == "cli":
-                result = _recon_cli(root, page["url"], page["page"], browser_cfg,
-                                    headed=bool(flags.get("headed")), auth=auth,
-                                    session_name=session_name, session_id=session_id, audit=audit,
-                                    only_targets=targets, target_source=target_source,
-                                    aria_script=aria_script)
-            else:
-                result = _recon_pytest(root, page["url"], page["page"], browser_cfg,
-                                       channel=channel, headed=bool(flags.get("headed")),
-                                       audit=audit, auth=auth,
-                                       only_targets=targets, target_source=target_source,
-                                       aria_script=aria_script)
+            result = _recon_cli(root, page["url"], page["page"], browser_cfg,
+                                headed=bool(flags.get("headed")), auth=auth,
+                                session_name=session_name, session_id=session_id, audit=audit,
+                                only_targets=targets, target_source=target_source,
+                                aria_script=aria_script)
             data = result["data"]
             entry = {**base, "status": "ok", "path": data["path"],
                      "anchors": len(data["anchors"]), "stats": data["stats"]}
@@ -591,10 +569,9 @@ def run(ctx):
     only_targets = _parse_only_text_flag(flags)
 
     config = load_config(root)
+    ensure_node_only_stack(config)
     aria_script = aria_init_script(config)
     browser_cfg = config.get("browser") or {}
-    channel = browser_cfg.get("channel", "chrome")
-    driver = flags.get("driver") or browser_cfg.get("driver") or "cli"
     # R6：默认 page 名只从 URL 的 hash 路由 / path 末段取（userinfo/query/fragment query 不参与）；
     # 显式 --name 若本身是 URL，也按同一规则取路由名，避免凭据进文件名/audit。
     raw_name = flags.get("name")
@@ -610,13 +587,9 @@ def run(ctx):
     _warn_auth_expiry(root, auth_target)
     log = ctx.get("log")
 
-    if driver == "cli":
-        audit = BrowserAudit(log, browser_session=session_name,
-                             browser_session_id=session_id, driver="cli")
-        audit.session(source)
-    else:
-        audit = BrowserAudit(log, browser_session=None, browser_session_id=None, driver="pytest")
-        audit.session("driver")
+    audit = BrowserAudit(log, browser_session=session_name,
+                         browser_session_id=session_id, driver="cli")
+    audit.session(source)
 
     auth = None
     if auth_target is not None:
@@ -627,15 +600,10 @@ def run(ctx):
             raise
 
     target_source = "cli" if only_targets else None
-    if driver == "cli":
-        return _recon_cli(root, url, page_name, browser_cfg, headed=bool(flags.get("headed")),
-                          auth=auth, session_name=session_name, session_id=session_id, audit=audit,
-                          only_targets=only_targets, target_source=target_source,
-                          aria_script=aria_script)
-    return _recon_pytest(root, url, page_name, browser_cfg, channel=channel,
-                         headed=bool(flags.get("headed")), audit=audit, auth=auth,
-                         only_targets=only_targets, target_source=target_source,
-                         aria_script=aria_script)
+    return _recon_cli(root, url, page_name, browser_cfg, headed=bool(flags.get("headed")),
+                      auth=auth, session_name=session_name, session_id=session_id, audit=audit,
+                      only_targets=only_targets, target_source=target_source,
+                      aria_script=aria_script)
 
 
 def _write_facts(root: Path, facts: dict) -> dict:
@@ -763,195 +731,6 @@ def _recon_cli(root: Path, url: str, page_name: str, browser_cfg: dict, *, heade
     if warnings:
         facts["warnings"] = warnings
     return _write_facts(root, facts)
-
-
-def _pytest_facts(root: Path, url: str, page_name: str, title, nodes,
-                  audit: BrowserAudit, shot_rel: str,
-                  only_targets: list[str] | None = None,
-                  target_source: str | None = None,
-                  semantic_source: bool = False,
-                  extra_warnings: list[str] | None = None) -> dict:
-    """pytest 驱动成功事实卡：字段与旧行为一致（driver=pytest、session 字段 null）。"""
-    anchors, filter_meta, warnings = _anchors_with_filter(nodes, page_name, only_targets,
-                                                          target_source,
-                                                          semantic_source=semantic_source)
-    if extra_warnings:
-        warnings = list(warnings) + list(extra_warnings)
-    facts = {
-        "schemaVersion": 1,
-        "page": page_name,
-        "url": redact_url(url),
-        "title": title if isinstance(title, str) else "",
-        "screenshot": shot_rel,
-        "driver": "pytest",
-        "runId": audit.run_id,
-        "browserSessionId": None,
-        "browserSession": None,
-        "anchors": anchors,
-        "stats": {"nodes": len(nodes), "anchors": len(anchors)},
-    }
-    if filter_meta is not None:
-        facts["filter"] = filter_meta
-    if warnings:
-        facts["warnings"] = warnings
-    return _write_facts(root, facts)
-
-
-def _recon_pytest(root: Path, url: str, page_name: str, browser_cfg: dict, *, channel: str,
-                  headed: bool, audit: BrowserAudit, auth: dict | None = None,
-                  only_targets: list[str] | None = None,
-                  target_source: str | None = None,
-                  aria_script: str | None = None) -> dict:
-    """Python 驱动（pytest）路径：自己的浏览器自己关；不关 CLI 会话。"""
-    if auth is not None:
-        return _recon_pytest_auth(root, url, page_name, channel=channel, headed=headed,
-                                  audit=audit, auth=auth, only_targets=only_targets,
-                                  target_source=target_source, aria_script=aria_script)
-    # 无 auth-state：完全保持既有行为（new_page 路径、动作 open→collect→shot→close）。
-    shot_rel = f".aat/facts/{page_name}.png"
-    try:
-        from playwright.sync_api import sync_playwright
-    except Exception as e:
-        audit.action("open", ok=False, target=redact_url(url), error=f"{type(e).__name__}: {e}")
-        raise env(f"导入 playwright 失败：{type(e).__name__}", code="env.playwright-missing",
-                  fix=_PYTEST_IMPORT_FIX)
-
-    step = "open"
-    try:
-        with sync_playwright() as p:
-            browser = p.chromium.launch(channel=channel, headless=not headed)
-            page = browser.new_page()
-            if aria_script is not None:
-                page.add_init_script(script=aria_script)
-            page.goto(url, wait_until="domcontentloaded")
-            audit.action("open", target=redact_url(url), opened=True)
-            step = "collect"
-            nodes = page.evaluate(COLLECT_JS)
-            title = page.title()
-            login_like = looks_like_login_page(nodes, url)
-            audit.action("collect", target=redact_url(url), count=len(nodes))
-            step = "shot"
-            shot_dir = root / ".aat" / "facts"
-            shot_dir.mkdir(parents=True, exist_ok=True)
-            page.screenshot(path=str(shot_dir / f"{page_name}.png"), full_page=True)
-            audit.action("shot", target=shot_rel, evidence=shot_rel)
-            step = "close"
-            browser.close()
-            audit.action("close")
-    except Exception as e:
-        url_secret_values = url_secrets(url)
-        text = scrub_text(str(e), url_secret_values)
-        audit.action(step, ok=False, target=redact_url(url), error=text)
-        raise env(f"打不开浏览器（channel={channel}）：{scrub_text(str(e).splitlines()[0], url_secret_values)}",
-                  code="env.browser-launch",
-                  fix=_PYTEST_LAUNCH_FIX)
-
-    extra_warnings = None
-    if login_like:
-        extra_warnings = ["looks-like-login-page"]
-        print(f"warning: 疑似登录页（looks-like-login-page）：{redact_url(url)}"
-              "（未使用 auth-state；如要采登录后页面请注入登录态）", file=sys.stderr)
-    return _pytest_facts(root, url, page_name, title, nodes, audit, shot_rel,
-                         only_targets=only_targets, target_source=target_source,
-                         semantic_source=aria_script is not None,
-                         extra_warnings=extra_warnings)
-
-
-def _recon_pytest_auth(root: Path, url: str, page_name: str, *, channel: str, headed: bool,
-                       audit: BrowserAudit, auth: dict,
-                       only_targets: list[str] | None = None,
-                       target_source: str | None = None,
-                       aria_script: str | None = None) -> dict:
-    """pytest + auth-state：new_context(storage_state) + add_init_script(sessionStorage)。
-
-    成功：state-apply(ok) → collect → shot → close；失败：state-apply(ok=false)（导入/launch/
-    context/init/page）或已完成 state-apply 后的 collect/shot/close(ok=false)；任何失败都不写 facts。
-    所有异常文本只用 auth-state + URL 已知敏感值清洗；注入步骤失败只给固定安全摘要（原文已隐去）。
-    """
-    shot_rel = f".aat/facts/{page_name}.png"
-    auth_target = auth["target"]
-    secret_values = list(auth["secrets"])
-    for item in url_secrets(url):
-        if item not in secret_values:
-            secret_values.append(item)
-    shown_url = redact_url(url)
-
-    try:
-        from playwright.sync_api import sync_playwright
-    except Exception as e:
-        msg = f"导入 playwright 失败：{type(e).__name__}"
-        audit.action("state-apply", ok=False, target=auth_target, error=msg)
-        raise env(msg, code="env.playwright-missing", fix=_PYTEST_IMPORT_FIX) from None
-
-    stage = "launch"
-    try:
-        with sync_playwright() as p:
-            browser = p.chromium.launch(channel=channel, headless=not headed)
-            stage = "context"
-            try:
-                context = browser.new_context(storage_state=auth["native_state"])
-            except Exception:
-                raise _AuthInjectError("storage_state") from None
-            stage = "sessionStorage"
-            if auth["session_stores"]:
-                try:
-                    context.add_init_script(script=_session_storage_script(auth["session_stores"]))
-                except Exception:
-                    raise _AuthInjectError("sessionStorage") from None
-            if aria_script is not None:
-                try:
-                    context.add_init_script(script=aria_script)
-                except Exception:
-                    raise _AuthInjectError("aria") from None
-            stage = "page"
-            page = context.new_page()
-            page.goto(url, wait_until="domcontentloaded")
-            audit.action("state-apply", target=auth_target)
-            stage = "collect"
-            nodes = page.evaluate(COLLECT_JS)
-            title = page.title()
-            login_like = looks_like_login_page(nodes, url)
-            if login_like:
-                login_msg = _LOGIN_PAGE_MSG.format(url=shown_url)
-                audit.action("collect", ok=False, target=shown_url, error=login_msg)
-                stage = "close"
-                browser.close()
-                audit.action("close")
-            else:
-                audit.action("collect", target=shown_url, count=len(nodes))
-                stage = "shot"
-                shot_dir = root / ".aat" / "facts"
-                shot_dir.mkdir(parents=True, exist_ok=True)
-                page.screenshot(path=str(shot_dir / f"{page_name}.png"), full_page=True)
-                audit.action("shot", target=shot_rel, evidence=shot_rel)
-                stage = "close"
-                browser.close()
-                audit.action("close")
-    except _AuthInjectError as e:
-        if e.step == "storage_state":
-            msg, code, fix = _AUTH_STORAGE_FAIL, "env.auth-state-bad", _AUTH_BAD_FIX
-        elif e.step == "sessionStorage":
-            msg, code, fix = _AUTH_SESSION_FAIL, "env.browser-launch", _PYTEST_LAUNCH_FIX
-        else:
-            msg, code, fix = _ARIA_INJECT_FAIL, "env.browser-launch", _PYTEST_LAUNCH_FIX
-        audit.action("state-apply", ok=False, target=auth_target, error=msg)
-        raise env(msg, code=code, fix=fix) from None
-    except Exception as e:
-        cleaned_full = scrub_text(str(e), secret_values)
-        cleaned_first = scrub_text(str(e).splitlines()[0], secret_values)
-        if stage in ("launch", "page"):
-            audit.action("state-apply", ok=False, target=auth_target, error=cleaned_full)
-        else:
-            audit.action(stage, ok=False, target=shown_url, error=cleaned_full)
-        raise env(f"打不开浏览器（channel={channel}）：{cleaned_first}",
-                  code="env.browser-launch", fix=_PYTEST_LAUNCH_FIX) from None
-
-    if login_like:
-        raise env(_LOGIN_PAGE_MSG.format(url=shown_url), code="env.cli-failed",
-                  fix=_LOGIN_PAGE_FIX)
-    return _pytest_facts(root, url, page_name, title, nodes, audit, shot_rel,
-                         only_targets=only_targets, target_source=target_source,
-                         semantic_source=aria_script is not None)
 
 
 def render(d):

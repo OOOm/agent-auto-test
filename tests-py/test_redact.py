@@ -11,7 +11,6 @@ from urllib.parse import quote
 
 from aatpy.core import redact as core_redact
 from aatpy.core.audit import create_logger
-from aatpy.templates import evidence as tpl
 
 ROOT = Path(__file__).resolve().parents[1]
 DIRTY_URL = "https://alice:S3cretPwd@h.example.com/api/order?token=SECRET&phone=13800138000&page=2"
@@ -36,79 +35,8 @@ class UrlTest(unittest.TestCase):
         rec = core_redact.redact_record({"password": "pw", "sessionid": "sid", "phone": "13800138000"})
         self.assertEqual(rec, {"password": "***", "sessionid": "***", "phone": "13800138000"})
 
-    def test_template_uses_same_rule(self):
-        for url in (DIRTY_URL, "https://u:p@h/x", "https://h/a?key=k&ok=1",
-                    "https://h/a?access_token=abc&pwd=x", "http://[::1/x",
-                    "/api/x?token=SECRET&phone=1",
-                    "https://h/#/home?token=FRAG&phone=13800138000",
-                    "https://h/#access_token=FRAG&token_type=bearer",
-                    "https://h/#/login", "https://h/path#section"):
-            self.assertEqual(tpl.redact_url(url), core_redact.redact_url(url), url)
 
 
-class EvidenceCollectorTest(unittest.TestCase):
-    class _Page:
-        def on(self, *args):
-            pass
-
-    class _Req:
-        resource_type = "xhr"
-        method = "GET"
-        url = DIRTY_URL
-
-    class _Msg:
-        type = "error"
-        text = "request failed: " + DIRTY_URL
-
-    def test_events_jsonl_has_no_credentials(self):
-        with tempfile.TemporaryDirectory() as d:
-            old = os.environ.get("AAT_EVIDENCE_DIR")
-            os.environ["AAT_EVIDENCE_DIR"] = d
-            try:
-                collector = tpl._Collector(self._Page())
-                collector._on_request(self._Req())
-                collector._on_console(self._Msg())
-                collector.write("CASE-01")
-            finally:
-                if old is None:
-                    os.environ.pop("AAT_EVIDENCE_DIR", None)
-                else:
-                    os.environ["AAT_EVIDENCE_DIR"] = old
-
-            text = (Path(d) / "CASE-01.jsonl").read_text(encoding="utf-8")
-            self.assertIn("token=***", text)
-            self.assertIn("phone=13800138000", text)  # 非凭据参数不误伤
-            self.assertNotIn("SECRET", text)
-            self.assertNotIn("alice:S3cretPwd", text)
-
-    def test_fragment_credentials_redacted_in_events(self):
-        """R8：hash 路由/ fragment 里的 token 也不进事件流（但路由与 phone 保留）。"""
-        class FragReq:
-            resource_type = "xhr"
-            method = "GET"
-            url = "https://site.example/#/home?token=FRAGTOK123&phone=13800138000"
-
-        class FragMsg:
-            type = "error"
-            text = "failed at https://site.example/#/home?token=FRAGTOK123&phone=13800138000"
-
-        with tempfile.TemporaryDirectory() as d:
-            old = os.environ.get("AAT_EVIDENCE_DIR")
-            os.environ["AAT_EVIDENCE_DIR"] = d
-            try:
-                collector = tpl._Collector(self._Page())
-                collector._on_request(FragReq())
-                collector._on_console(FragMsg())
-                collector.write("CASE-01")
-            finally:
-                if old is None:
-                    os.environ.pop("AAT_EVIDENCE_DIR", None)
-                else:
-                    os.environ["AAT_EVIDENCE_DIR"] = old
-            text = (Path(d) / "CASE-01.jsonl").read_text(encoding="utf-8")
-        self.assertNotIn("FRAGTOK123", text)
-        self.assertIn("#/home?token=***", text)
-        self.assertIn("phone=13800138000", text)
 
 
 class FragmentUrlTest(unittest.TestCase):
@@ -851,17 +779,6 @@ class ResidualBoundaryTest(unittest.TestCase):
             self.assertEqual((root / ".aat" / "logs" / "R-OLD.jsonl").read_text(encoding="utf-8"), old + "\n")
             self.assertEqual((root / ".aat" / "runs" / "R-OLD" / "results.json").read_text(encoding="utf-8"), old)
 
-    def test_baseurl_runtime_passthrough_but_output_scrubbed(self):
-        from aatpy.core import runner
-        base = "https://alice:secret@h/base?token=TOK&phone=13800138000"
-        cmd = runner.build_command("tests", "r.json", False, base_url=base)
-        self.assertIn("--base-url=" + base, cmd, "⑤ baseUrl 运行期透传保持（accepted residual）")
-        vals = core_redact.url_secrets(base)
-        out = core_redact.scrub_text("base=" + base, vals)
-        self.assertNotIn("alice", out)
-        self.assertNotIn("secret", out)
-        self.assertNotIn("TOK", out)
-        self.assertIn("phone=13800138000", out)
 
 
 class ShortValueBoundaryTest(unittest.TestCase):

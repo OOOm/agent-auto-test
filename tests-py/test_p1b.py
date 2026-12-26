@@ -202,40 +202,6 @@ class UnknownFlagTest(unittest.TestCase):
             self.assertIn("version", json.loads(out))
 
 
-class TracingCompatTest(unittest.TestCase):
-    """P1-8：统一读 runner.options.tracing；旧键 trace 仍生效但提示迁移。"""
-
-    def _run(self, options):
-        with tempfile.TemporaryDirectory() as d:
-            root = Path(d)
-            (root / "tests").mkdir()
-            write_json(root / ".aat" / "config.json",
-                       {"runner": {"kind": "pytest", "options": options},
-                        "browser": {"driver": "pytest"}})
-            seen = {}
-
-            def fake(cmd, **kwargs):
-                seen["cmd"] = cmd
-                arg = next(a for a in cmd if a.startswith("--json-report-file="))
-                Path(arg.split("=", 1)[1]).write_text(json.dumps({"tests": []}), encoding="utf-8")
-                return _Proc(5, "no tests ran")
-
-            err = io.StringIO()
-            with redirect_stderr(err), patch.object(run_cmd.subprocess, "run", side_effect=fake):
-                with self.assertRaises(AatError):
-                    run_cmd.run({"root": root, "flags": {}, "sub": None, "positional": [], "command": "run"})
-            return seen["cmd"], err.getvalue()
-
-    def test_tracing_key_is_used_without_warning(self):
-        cmd, err = self._run({"tracing": "on"})
-        self.assertIn("--tracing=on", cmd)
-        self.assertNotIn("warning", err)
-
-    def test_legacy_trace_key_works_with_deprecation_warning(self):
-        cmd, err = self._run({"trace": "retain-on-failure"})
-        self.assertIn("--tracing=retain-on-failure", cmd)
-        self.assertIn("warning", err)
-        self.assertIn("runner.options.tracing", err, "提示要写清新的键名")
 
 
 class ForbidPatternsTest(unittest.TestCase):

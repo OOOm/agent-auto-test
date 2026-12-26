@@ -240,11 +240,6 @@ class FingerprintTest(unittest.TestCase):
         self.assertEqual(python_version({}), "-")
         self.assertEqual(python_version({"fingerprint": {"python": None, "node": "3.11.9"}}), "3.11.9")
 
-    def test_runner_fingerprint_writes_python_only(self):
-        fp = core_runner.fingerprint({})
-        self.assertIn("python", fp)
-        self.assertNotIn("node", fp, "新结果不写 node（不双写）")
-        self.assertEqual(fp["python"], sys.version.split()[0])
 
     def test_markdown_shows_python_and_legacy_node(self):
         self.assertIn("Python 3.12.14", render_markdown(RUN, triage(), PLAN))

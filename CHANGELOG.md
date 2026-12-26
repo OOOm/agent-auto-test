@@ -2,6 +2,13 @@
 
 本项目按 [SemVer](https://semver.org/lang/zh-CN/) 打 tag：`0.x` 阶段 **次版本号**用于新能力，**修订号**用于修 bug。
 
+## 未发布 · 移除 pytest 执行器栈（Node-only）
+
+- **彻底移除 pytest 执行器栈**：`runner.kind=pytest` / `browser.driver=pytest` 不再支持（gen/run/recon 给出 `content.config-bad`；doctor 给出阻塞探针）。删除 pytest 生成器 `plan_files`/pytest render 路径、pytest 执行器（`runner.build_command`/`parse_report` 等）、`aatpy/templates/evidence.py`、`requirements-pytest.txt`；`gen` 固定走 Node 生成器，`run` 固定走 `run_node`。
+- **CLI/配置 surface 收敛**：移除 `run --driver` / `recon --driver`（flags 87→85）；移除 doctor 的 pytest/playwright-python 探针；init/session 脚手架不再写 pytest.ini/conftest.py/tests/test_example.py/support/evidence.py，只写 Node 栈配置与 example。
+- **离线包**：不再随带 Python 栈 wheels / install-python.cmd；`check_dist`/`check_install`/`build-offline-bundle.py` 去掉 Python 栈资产与校验。旧 pytest 项目请固定 0.10.x；新能力只面向 Node 栈。
+- **验证**：pytest 专用旧测试删除/改写；`check.py` 1066 tests OK（本地 Node 动态库损坏的 4 个真实 Node 子进程用例除外，CI 验证）；check_docs / check_labels / check_drift 全绿（Windows + ubuntu CI 以本轮 PR 结果为准）。
+
 ## 未发布（#194）· recon facts `matchCount`
 
 - **anchor additive `matchCount`（#194）**：`recon` facts 的每个 anchor 新增 `matchCount` = dedupe 前同 `locator` 候选 anchor 数（1..N）；帮助 plan 作者选择 `steps[].nth`。计在 `_anchors_with_filter`（CLI/批量/pytest 共用），`--only-text` 过滤后保留；不进 `anchor.id`/`anchorDigest`/lock/plan_hash；旧 facts 无字段照常。无新命令/flag/错误码/依赖；测试 1303→1308（31 文件）。

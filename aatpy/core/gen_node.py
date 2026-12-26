@@ -7,14 +7,15 @@ TS 版走 @playwright/test（Node），没有原生扩展依赖，是受限环�
 import json
 from pathlib import Path
 
-from aatpy.core.gen import (INPUT_VALUE_TIMEOUT_MS, MIN_ROWS_SELECTOR, SHOT_AFTER_LABEL,
-                            UnsupportedAssert, assert_nth, case_timeout_ms, is_smoke, slug,
-                            step_force, step_nth, step_options)
+from aatpy.core.errors import UnsupportedAssert
+from aatpy.core.gen import SHOT_AFTER_LABEL, assert_nth, is_smoke, slug, step_nth
 from aatpy.core.plan import (STORAGE_KINDS, case_asserts, custom_language, normalize_origin,
                              storage_violations)
-from aatpy.core.queries import check_from_assert, render_check_node
+from aatpy.core.queries import (INPUT_VALUE_TIMEOUT_MS, MIN_ROWS_SELECTOR, check_from_assert,
+                                render_check_node)
 from aatpy.core.targets import render_node, target_from_anchor, with_nth
 from aatpy.core.vocab import ACTIONS, SHOT_STEP_AFTER, SHOT_STEP_BEFORE, SHOT_STEP_FAILURE
+from aatpy.core.wait import case_timeout_ms, step_force, step_options
 
 GenError = UnsupportedAssert
 
@@ -59,9 +60,7 @@ def assert_code(assertion: dict, anchors: dict, case_id: str) -> str:
         if lang != "js":
             raise GenError(
                 f"用例 {case_id} 的 custom 断言是 Python 代码，Node 执行器不支持",
-                fix='给 custom 断言加 language: "js" 并改写为 JS 片段；或把 runner.kind 改成 pytest '
-                    "并安装 requirements-pytest.txt（pip install -r requirements-pytest.txt；离线包默认 Node 栈；"
-                    "离线包随带 wheels，可运行 install-python.cmd）")
+                fix='给 custom 断言加 language: "js" 并改写为 JS 片段（pytest 执行器栈已移除）')
         snippet = str(assertion.get("snippet") or "").strip("\n")
         if not snippet.strip():
             raise GenError(f"用例 {case_id} 的 custom 断言没有 snippet",

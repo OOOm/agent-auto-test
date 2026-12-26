@@ -79,24 +79,7 @@ class CompatibilityTest(unittest.TestCase):
         self.assertEqual(plan_hash(old_plan()), OLD_HASH, "旧 plan 的 plan_hash 必须逐字节不变")
         self.assertEqual(plan_hash(old_plan()), plan_hash(copy.deepcopy(old_plan())))
 
-    def test_old_plan_lints_and_renders_python_but_node_rejects_with_fix(self):
-        plan = old_plan()
-        self.assertEqual(lint(plan, FACTS), [])
-        files = {f["path"]: f["content"] for f in gen.plan_files(plan, FACTS)}
-        spec = files["tests/test_演示.py"]
-        self.assertIn("expect(page.locator('#a')).to_be_visible()", spec)
-        self.assertIn("shot(page, \"CASE-01\", 99, \"断言前：custom\")", spec)
-        with self.assertRaises(gen_node.GenError) as caught:
-            gen_node.plan_files(plan, FACTS, "// ev")
-        self.assertIn("Python 代码，Node 执行器不支持", str(caught.exception))
-        self.assertIn('language: "js"', caught.exception.fix)
-        self.assertIn("requirements-pytest.txt", caught.exception.fix)
 
-    def test_single_object_render_is_unchanged(self):
-        plan = base_plan({"type": "text", "anchorId": "anchor-1", "expected": "欢迎"})
-        spec = {f["path"]: f["content"] for f in gen.plan_files(plan, FACTS)}["tests/test_演示.py"]
-        self.assertIn('shot(page, "CASE-01", 99, "断言前：text")', spec)
-        self.assertIn('expect(page.get_by_role("button", name="查询")).to_have_text("欢迎")', spec)
 
 
 class SchemaTest(unittest.TestCase):
@@ -231,42 +214,6 @@ class LintTest(unittest.TestCase):
             self.assertEqual("assert.custom" in rules, want, f"{assertion} reviewed={reviewed}")
 
 
-class PythonRenderTest(unittest.TestCase):
-    def spec(self, plan):
-        return {f["path"]: f["content"] for f in gen.plan_files(plan, FACTS)}["tests/test_演示.py"]
-
-    def test_array_renders_in_order_with_one_pre_assert_shot(self):
-        plan = base_plan([
-            {"type": "url", "pattern": "**/list.html"},
-            {"type": "contains", "expected": "订单列表"},
-            {"type": "notContains", "expected": "无权限"},
-            {"type": "visible", "anchorId": "anchor-1"},
-        ])
-        spec = self.spec(plan)
-        self.assertEqual(spec.count('shot(page, "CASE-01", 99'), 1)
-        self.assertIn('断言前：url+contains+notContains+visible', spec)
-        self.assertIn('    expect(page).to_have_url(re.compile("^[a-z][a-z0-9+.-]*://[^/]+.*/list\\\\.html$"))', spec)
-        self.assertIn('    expect(page.locator("body")).to_contain_text("订单列表")', spec)
-        self.assertIn('    expect(page.locator("body")).not_to_contain_text("无权限")', spec)
-        order = [spec.index("to_have_url"), spec.index("to_contain_text"), spec.index("not_to_contain_text"),
-                 spec.index(".to_be_visible()")]
-        self.assertEqual(order, sorted(order), "断言必须按数组顺序渲染")
-
-    def test_js_custom_is_rejected_by_python_with_actionable_fix(self):
-        plan = base_plan({"type": "custom", "snippet": "await expect(page).toHaveURL(/x/);",
-                          "language": "js"}, needsHumanReview=True)
-        with self.assertRaises(gen.UnsupportedAssert) as caught:
-            plan_files_or_raise(plan)
-        self.assertIn("JS 代码，Python 执行器不支持", str(caught.exception))
-        self.assertIn("playwright-node", caught.exception.fix)
-        self.assertIn("language 改为 python", caught.exception.fix)
-
-    def test_array_with_js_custom_rejected(self):
-        plan = base_plan([{"type": "url", "pattern": "/list"},
-                          {"type": "custom", "snippet": "await expect(page).toBeTruthy();",
-                           "language": "js"}], needsHumanReview=True)
-        with self.assertRaises(gen.UnsupportedAssert):
-            plan_files_or_raise(plan)
 
 
 def plan_files_or_raise(plan):
@@ -316,7 +263,7 @@ class NodeRenderTest(unittest.TestCase):
                     self.spec(base_plan(assertion, needsHumanReview=True))
                 self.assertIn("Python 代码，Node 执行器不支持", str(caught.exception))
                 self.assertIn('language: "js"', caught.exception.fix)
-                self.assertIn("runner.kind 改成 pytest", caught.exception.fix)
+                self.assertIn("pytest 执行器栈已移除", caught.exception.fix)
 
     def test_js_custom_empty_snippet_rejected(self):
         for snippet in ("", "   \n"):
@@ -352,15 +299,6 @@ class CommandAndGateTest(unittest.TestCase):
             gen_cmd.run({"root": root, "flags": {}, "sub": None})
         self.assertEqual(caught.exception.code, "content.facts-missing")
 
-    def test_gen_anchorless_array_plan_needs_no_facts(self):
-        plan = base_plan([{"type": "url", "pattern": "/list"},
-                          {"type": "contains", "expected": "订单"}])
-        tmp, root = self._project(plan, with_facts=False)
-        self.addCleanup(tmp.cleanup)
-        result = gen_cmd.run({"root": root, "flags": {}, "sub": None})
-        self.assertEqual(result["exitCode"], 0)
-        spec = (root / "tests" / "test_演示.py").read_text(encoding="utf-8")
-        self.assertIn('to_contain_text("订单")', spec)
 
     def test_verify_checks_array_custom_snippets(self):
         plan = base_plan([{"type": "url", "pattern": "/list"},
@@ -424,24 +362,7 @@ class MinRowsAssertTest(unittest.TestCase):
                 self.assertIn("assert.expected", rules)
                 self.assertIn("≥1", rules["assert.expected"]["message"])
 
-    def test_min_rows_renders_both(self):
-        plan = base_plan({"type": "minRows", "expected": 1})
-        py = {f["path"]: f["content"] for f in gen.plan_files(plan, FACTS)}["tests/test_演示.py"]
-        ts = {f["path"]: f["content"] for f in gen_node.plan_files(plan, FACTS, "")}["tests/演示.spec.ts"]
-        self.assertIn(f'    expect(page.locator("{gen.MIN_ROWS_SELECTOR}").nth(0)).to_be_visible()', py)
-        self.assertIn(f"await expect(page.locator('{gen.MIN_ROWS_SELECTOR}').nth(0)).toBeVisible();", ts)
-        self.assertIn("断言前：minRows", py)
-        self.assertIn("断言前：minRows", ts)
-        self.assertIn("断言后：全部断言通过", py)
-        self.assertIn("断言后：全部断言通过", ts)
 
-    def test_min_rows_n_before_not_contains_order(self):
-        """等待型断言排在 notContains 前（R4）：数组顺序就是执行顺序。"""
-        plan = base_plan([{"type": "minRows", "expected": 1},
-                          {"type": "notContains", "expected": "暂无数据"}])
-        py = {f["path"]: f["content"] for f in gen.plan_files(plan, FACTS)}["tests/test_演示.py"]
-        self.assertLess(py.index("minRows"), py.index("not_to_contain_text"))
-        self.assertLess(py.index("nth(0)"), py.index("not_to_contain_text"))
 
 
 class ShotStepConstantsTest(unittest.TestCase):
@@ -455,16 +376,6 @@ class ShotStepConstantsTest(unittest.TestCase):
         self.assertEqual(vocab.SHOT_STEP_AFTER, 101)
         self.assertEqual(SHOT_AFTER_LABEL, "断言后：全部断言通过")
 
-    def test_generators_and_reports_share_the_constants(self):
-        from aatpy.core import report, report_html, vocab
-        self.assertEqual(gen.SHOT_STEP_BEFORE, vocab.SHOT_STEP_BEFORE)
-        self.assertEqual(gen.SHOT_STEP_FAILURE, vocab.SHOT_STEP_FAILURE)
-        self.assertEqual(gen.SHOT_STEP_AFTER, vocab.SHOT_STEP_AFTER)
-        self.assertEqual(gen_node.SHOT_STEP_AFTER, vocab.SHOT_STEP_AFTER)
-        self.assertEqual(gen_node.SHOT_AFTER_LABEL, gen.SHOT_AFTER_LABEL)
-        self.assertEqual(gen_node.MIN_ROWS_SELECTOR, gen.MIN_ROWS_SELECTOR)
-        self.assertEqual(report.SHOT_STEP_AFTER, vocab.SHOT_STEP_AFTER)
-        self.assertIs(report_html.shot_step_label, report.shot_step_label)
 
 
 class MinRowsSelectorTest(unittest.TestCase):
@@ -484,53 +395,9 @@ class MinRowsSelectorTest(unittest.TestCase):
         ts = {f["path"]: f["content"] for f in gen_node.plan_files(plan, FACTS, "")}["tests/演示.spec.ts"]
         return py, ts
 
-    def test_min_rows_selector_shared_by_both_renderers(self):
-        sel = gen.MIN_ROWS_SELECTOR
-        self.assertTrue(sel.startswith("table tbody tr"), sel)
-        for part in self.EXCLUDES:
-            self.assertIn(part, sel)
-        py, ts = self._specs({"type": "minRows", "expected": 1})
-        self.assertIn(f'"{sel}"', py)
-        self.assertIn(f"'{sel}'", ts)
-        self.assertEqual(gen_node.MIN_ROWS_SELECTOR, sel)
-        # 从生成物里回读选择器：两处逐字同一字符串
-        py_sel = re.search(r'expect\(page\.locator\("([^"]+)"\)\.nth\(0\)\)\.to_be_visible\(\)', py)
-        ts_sel = re.search(r"expect\(page\.locator\('([^']+)'\)\.nth\(0\)\)\.toBeVisible\(\)", ts)
-        self.assertIsNotNone(py_sel, py)
-        self.assertIsNotNone(ts_sel, ts)
-        self.assertEqual(py_sel.group(1), sel)
-        self.assertEqual(ts_sel.group(1), sel)
 
-    def test_min_rows_nth_uses_data_row_index(self):
-        py, ts = self._specs({"type": "minRows", "expected": 2})
-        self.assertIn(".nth(1)).to_be_visible()", py)
-        self.assertIn(".nth(1)).toBeVisible();", ts)
-        self.assertNotIn(".nth(0)", py)
-        self.assertNotIn(".nth(0)", ts)
-        self.assertIn(gen.MIN_ROWS_SELECTOR + '").nth(1)', py)
-        self.assertIn(gen.MIN_ROWS_SELECTOR + "').nth(1)", ts)
 
-    def test_row_count_renderer_unchanged(self):
-        py, ts = self._specs({"type": "rowCount", "anchorId": "anchor-1", "expected": 3})
-        self.assertIn('expect(page.get_by_role("button", name="查询")).to_have_count(3)', py)
-        self.assertIn("await expect(page.getByRole('row')).toHaveCount(3);", ts)
-        self.assertNotIn(gen.MIN_ROWS_SELECTOR, py)
-        self.assertNotIn(gen.MIN_ROWS_SELECTOR, ts)
-        self.assertIn("getByRole('row')", ts)
 
-    def test_min_rows_lint_and_errors_unchanged(self):
-        for bad in (0, -1, "1", 1.5, True):
-            with self.subTest(bad=bad):
-                rules = {v["rule"]: v for v in lint(base_plan({"type": "minRows", "expected": bad}), FACTS)}
-                self.assertIn("assert.expected", rules)
-                self.assertIn("≥1", rules["assert.expected"]["message"])
-        with self.assertRaises(gen.UnsupportedAssert) as caught:
-            gen.assert_code({"type": "minRows", "expected": 0}, {}, "CASE-01")
-        self.assertIn("minRows 断言的 expected 必须是 ≥1 的整数", str(caught.exception))
-        with self.assertRaises(gen_node.GenError):
-            gen_node.assert_code({"type": "minRows", "expected": 0}, {}, "CASE-01")
-        # 不新增断言类型
-        self.assertEqual(len(ASSERTS), 12)
 
 
 class MinRowsSelectorBrowserTest(unittest.TestCase):
@@ -709,36 +576,3 @@ class InputValueContainsTest(unittest.TestCase):
         self.assertIn("document.querySelectorAll('input, textarea, select')", spec)
         self.assertIn(".value", spec)
         self.assertIn("timeout: 5000", spec)
-
-    def test_python_renders_wait_for_function(self):
-        files = gen.plan_files(self._plan({"type": "inputValueContains",
-                                           "expected": "京AA5599"}), FACTS)
-        spec = files[0]["content"]
-        self.assertIn("wait_for_function(", spec)
-        self.assertIn('arg="京AA5599"', spec)
-        self.assertIn("timeout=5000", spec)
-        self.assertNotIn("expect.poll", spec)
-        compile(spec, "gen_input_value.py", "exec")
-
-    def test_failure_message_and_timeout(self):
-        assertion = {"type": "inputValueContains", "expected": "京AA5599"}
-        for spec in (gen.plan_files(self._plan(assertion), FACTS)[0]["content"],
-                     gen_node.plan_files(self._plan(assertion), FACTS, "// ev")[0]["content"]):
-            self.assertIn("inputValueContains 失败：5s 内页面没有任何 input/textarea/select "
-                          "的 value 包含", spec)
-            self.assertIn("京AA5599", spec)
-            self.assertIn("5000", spec)
-            self.assertNotIn("wait_for_timeout", spec)
-            self.assertNotIn(".catch(", spec)
-
-    def test_contains_semantics_unchanged(self):
-        plan = self._plan([{"type": "contains", "expected": "订单列表"},
-                           {"type": "notContains", "expected": "无权限"}])
-        py = gen.plan_files(plan, FACTS)[0]["content"]
-        self.assertIn('expect(page.locator("body")).to_contain_text("订单列表")', py)
-        self.assertIn('expect(page.locator("body")).not_to_contain_text("无权限")', py)
-        self.assertNotIn("querySelectorAll", py)
-        node = gen_node.plan_files(plan, FACTS, "// ev")[0]["content"]
-        self.assertIn("await expect(page.locator('body')).toContainText(\"订单列表\");", node)
-        self.assertIn("await expect(page.locator('body')).not.toContainText(\"无权限\");", node)
-        self.assertNotIn("querySelectorAll", node)

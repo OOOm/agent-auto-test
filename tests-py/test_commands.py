@@ -128,18 +128,19 @@ class InitInstallTest(unittest.TestCase):
     def tearDown(self):
         self.tmp.cleanup()
 
-    def test_init_writes_python_scaffold(self):
+    def test_init_writes_node_scaffold(self):
         target = self.root / "proj"
         r = init_cmd.run(ctx(self.root, flags={"dir": str(target)}))
-        self.assertTrue((target / "pytest.ini").exists())
-        self.assertTrue((target / "conftest.py").exists())
-        self.assertTrue((target / "support/evidence.py").exists())
         self.assertTrue((target / ".aat/config.json").exists())
         self.assertTrue((target / "scope.example.json").exists(), "init 要给开工 6 问的模板")
-        self.assertIn("pytest.ini", r["data"]["written"])
+        self.assertFalse((target / "pytest.ini").exists(), "pytest 栈已移除，不再写 pytest 脚手架")
+        self.assertFalse((target / "conftest.py").exists())
+        self.assertFalse((target / "support/evidence.py").exists())
+        self.assertIn(".aat/config.json", r["data"]["written"])
 
     def test_init_refuses_existing(self):
-        (self.root / "pytest.ini").write_text("[pytest]\n", encoding="utf-8")
+        (self.root / ".aat").mkdir()
+        (self.root / ".aat" / "config.json").write_text("{}", encoding="utf-8")
         with self.assertRaises(Exception) as e:
             init_cmd.run(ctx(self.root, flags={}))
         self.assertEqual(getattr(e.exception, "code", ""), "content.already-initialized")
@@ -164,14 +165,13 @@ class InitInstallTest(unittest.TestCase):
         r = install_cmd.run(ctx(self.root, flags={"to": str(skills)}))
         dest = skills / "aatpy"
         for target, source in (("requirements.txt", ROOT / "requirements.txt"),
-                               ("requirements-pytest.txt", ROOT / "requirements-pytest.txt"),
                                ("USAGE.md", ROOT / "docs/09-USAGE.md")):
             got = dest / target
             self.assertTrue(got.is_file(), f"install 没复制 {target}")
             self.assertEqual(got.read_text(encoding="utf-8"), source.read_text(encoding="utf-8"))
         self.assertEqual(sorted(r["data"]["assets"]),
                          ["CLI-CONTRACT.md", "DATA-MODEL.md", "USAGE.md", "aatpy-mode.cmd",
-                          "aatpy.cmd", "aatpy.sh", "requirements-pytest.txt", "requirements.txt",
+                          "aatpy.cmd", "aatpy.sh", "requirements.txt",
                           "source-explore/SKILL.md"])
         # 启动器要能直接跑，不用用户记 python 路径（v0.3.1 在公司机上就卡在这）
         self.assertIn("PYTHONPATH", (dest / "aatpy.sh").read_text(encoding="utf-8"))
@@ -179,36 +179,21 @@ class InitInstallTest(unittest.TestCase):
 
         skill = (dest / "SKILL.md").read_text(encoding="utf-8")
         self.assertIn("requirements.txt", skill, "SKILL.md 要告诉用户怎么装依赖")
-        self.assertIn("requirements-pytest.txt", skill, "SKILL.md 声称随包的清单必须真被复制")
+        self.assertNotIn("requirements-pytest.txt", skill, "pytest 栈已移除，不再引用其依赖清单")
         self.assertIn("USAGE.md", skill, "SKILL.md 要指向实际复制进来的说明")
         self.assertNotIn("docs/09-USAGE.md", skill, "目标目录没有 docs/，不能写仓库内的相对路径")
         self.assertNotIn("docs/02-CLI-CONTRACT.md", skill, "docs/ 没有随包复制")
 
-    def test_install_render_explains_node_stack_and_python_stack(self):
+    def test_install_render_explains_node_stack(self):
         skills = self.root / "skills"
         r = install_cmd.run(ctx(self.root, flags={"to": str(skills)}))
         text = install_cmd.render(r["data"])
-        self.assertIn("requirements-pytest.txt", text)
         self.assertIn("Node 栈", text, "install.render 不能再说旧 requirements.txt 提示")
-        self.assertIn("install-python.cmd", text)
-        self.assertIn("13 个 win_amd64 wheels", text)
+        self.assertIn("pytest 执行器栈已移除", text)
+        self.assertNotIn("requirements-pytest.txt", text)
+        self.assertNotIn("install-python.cmd", text)
         self.assertNotIn("需联网或自备 wheels", text)
         self.assertNotIn("需先 pip install -r requirements.txt", text)
-
-    def test_asset_sources_requires_requirements_pytest(self):
-        """R3：缺少 requirements-pytest.txt 时 install 在写盘前报 content.source-missing。"""
-        import shutil as _shutil
-        src = self.root / "src"
-        src.mkdir()
-        _shutil.copy(ROOT / "requirements.txt", src / "requirements.txt")
-        _shutil.copytree(ROOT / "docs", src / "docs")
-        with self.assertRaises(Exception) as e:
-            install_cmd._asset_sources(src)
-        self.assertEqual(getattr(e.exception, "code", ""), "content.source-missing")
-        self.assertIn("requirements-pytest.txt", getattr(e.exception, "fix", ""))
-        _shutil.copy(ROOT / "requirements-pytest.txt", src / "requirements-pytest.txt")
-        names = [dst for _, dst in install_cmd._asset_sources(src)]
-        self.assertIn("requirements-pytest.txt", names)
 
     def test_install_copies_source_explore_skill(self):
         """源码辅助 skill：用户同意源码探索后才读的辅助 SKILL 随包复制。"""
@@ -231,52 +216,11 @@ class InitInstallTest(unittest.TestCase):
         self.assertFalse((dest / "wheels").exists())
         self.assertEqual(sorted(r["data"]["assets"]),
                          ["CLI-CONTRACT.md", "DATA-MODEL.md", "USAGE.md", "aatpy-mode.cmd",
-                          "aatpy.cmd", "aatpy.sh", "requirements-pytest.txt", "requirements.txt",
+                          "aatpy.cmd", "aatpy.sh", "requirements.txt",
                           "source-explore/SKILL.md"])
         self.assertNotIn("install-python.cmd", r["data"]["assets"])
 
-    def test_install_python_script_static_flow(self):
-        """install-python.cmd：解释器探测/.venv 优先/.deps 回退/离线 pip/doctor/mode 重写/刷新注册/失败码。"""
-        import importlib.util
-        script = ROOT / "tools" / "build-offline-bundle.py"
-        spec = importlib.util.spec_from_file_location("build_install_python_r3b", script)
-        mod = importlib.util.module_from_spec(spec)
-        spec.loader.exec_module(mod)
-        text = mod.INSTALL_PYTHON_CMD
-        for token in ("where python", "where py", ".venv\\Scripts\\python.exe", ".deps",
-                      "--no-index", "--find-links wheels", "-r requirements-pytest.txt",
-                      "--target .deps", ".python-doctor", "doctor --json",
-                      "> aatpy-mode.cmd", "AATPY_PY", "AATPY_DEPS", "AATPY_NODE",
-                      "aatpy.cmd install --codebuddy", "aatpy.cmd install --dsh",
-                      "--force", "--with-venv", "exit /b 1", "exit /b 3"):
-            self.assertIn(token, text, token)
-        # 失败语义：pip 失败在 doctor/mode 之前退出 1；doctor 失败在写 mode 之前退出 3
-        self.assertLess(text.index("exit /b 1"), text.index(".python-doctor"))
-        self.assertLess(text.index("exit /b 3"), text.index("> aatpy-mode.cmd"))
-        # 不联网、不自动调用 install.cmd
-        self.assertNotIn("pip download", text)
-        self.assertNotIn("call install.cmd", text)
-        # 默认 install.cmd 仍不自动装 Python 栈（只做提示；不调用 install-python.cmd）
-        self.assertNotIn("call install-python.cmd", mod.INSTALL_CMD)
-        self.assertNotIn("--find-links wheels -r requirements-pytest.txt", mod.INSTALL_CMD)
-        self.assertNotIn("--target .deps -r requirements-pytest.txt", mod.INSTALL_CMD)
-        for token in ("AATPY_DEPS", "AATPY_NODE", "--codebuddy", "--with-venv"):
-            self.assertIn(token, mod.INSTALL_CMD)
-        self.assertIn("13 个 win_amd64 wheels", mod.INSTALL_CMD)
-        self.assertIn("install-python.cmd", mod.INSTALL_CMD)
-        self.assertNotIn("本包不含", mod.INSTALL_CMD)
 
-    def test_skill_has_no_install_python_claim(self):
-        from aatpy.cli.commands.install import SKILL_MD
-        import sys as _sys
-        _sys.path.insert(0, str(ROOT / "tools"))
-        import check_drift
-        claims = check_drift._skill_claim(SKILL_MD)
-        self.assertNotIn("install-python.cmd", claims, "SKILL 随包文件声称不得含 install-python.cmd")
-        self.assertEqual(claims, check_drift._expected_assets("skill_claim"))
-        self.assertIn("install-python.cmd", SKILL_MD, "SKILL 需说明 install-python.cmd 留在离线包根、不进 skill")
-        self.assertIn("wheels/", SKILL_MD)  # 说明边界：wheels 不进 skill
-        self.assertIn("13 个 win_amd64 wheels", SKILL_MD)
 
     def test_install_keeps_existing_venv(self):
         dest = self.root / "skills" / "aatpy"
@@ -308,8 +252,9 @@ class InitCliTest(unittest.TestCase):
         with tempfile.TemporaryDirectory() as d:
             r = run_cli(["init", "--dir", "my-e2e"], d)
             self.assertEqual(r.returncode, 0, r.stderr)
-            self.assertTrue((Path(d) / "my-e2e" / "pytest.ini").exists())
-            self.assertFalse((Path(d) / "pytest.ini").exists(), "只有 --dir 的目标目录该被初始化")
+            self.assertTrue((Path(d) / "my-e2e" / ".aat" / "config.json").exists())
+            self.assertFalse((Path(d) / ".aat" / "config.json").exists(),
+                             "只有 --dir 的目标目录该被初始化")
 
 
 class AnchorTest(unittest.TestCase):
@@ -336,20 +281,6 @@ class AnchorTest(unittest.TestCase):
         e = to_anchor({"tag": "input", "nameAttr": "loginName", "id": "x y"}, 5, "login")
         self.assertEqual(e["css"], '[id="x y"]')
 
-    def test_role_name_defaults_to_exact(self):
-        """v0.9.10（0.9.6 反馈 2.1）：role+name 默认 exact: true —— 隐藏/未入锚点的同名子串也挡得住。
-
-        「查询」⊂「诉讼查询」（隐藏菜单项，不在锚点里）：0.9.8 只比锚点 name → 漏；现在直接 exact。
-        """
-        from aatpy.core.gen import anchor_expr, js_locator_to_py
-        a = to_anchor({"tag": "button", "text": "查询派工人员信息"}, 1, "p")
-        b = to_anchor({"tag": "button", "text": "查询"}, 2, "p")
-        self.assertEqual(a["locator"], "getByRole('button', { name: '查询派工人员信息', exact: true })")
-        self.assertEqual(b["locator"], "getByRole('button', { name: '查询', exact: true })")
-        self.assertTrue(b["exact"])
-        self.assertEqual(js_locator_to_py(b["locator"]),
-                         'page.get_by_role("button", name="查询", exact=True)')
-        self.assertIn("exact=True", anchor_expr(b))
 
     def test_long_name_keeps_substring_match(self):
         """name 超过 40 字被截断 → 不能 exact（对不上全文），保持子串匹配。"""
@@ -1202,7 +1133,7 @@ class AssetsReviewFixTest(unittest.TestCase):
         """B1：sources.columns.* 子树合法 → export 不误报、verify/import/from-assets/gen 全通。"""
         root = make_asset_project(Path(self.tmp.name) / "cols", config={
             "baseUrl": "http://h/", "browser": {"driver": "cli"},
-            "runner": {"kind": "pytest"},
+            "runner": {"kind": "playwright-node"},
             "sources": {"columns": {"expected": ["实际结果"], "steps": ["复现步骤"]}}})
         rc, out, err = _asset_invoke(["assets", "export", "--to", "cols.assets", "--json", "--no-log"], root)
         self.assertEqual(rc, 0, err)
@@ -1214,7 +1145,7 @@ class AssetsReviewFixTest(unittest.TestCase):
         self.assertEqual(rc, 0, err)
         rc, out, err = _asset_invoke(["assets", "import", "--from", "cols.assets", "--into", "imp", "--json", "--no-log"], root)
         self.assertEqual(rc, 0, err)
-        # import 后 gen（pytest 栈）
+        # import 后 gen（Node 栈）
         rc, out, err = _asset_invoke(["gen", "--json", "--no-log"], root / "imp")
         self.assertEqual(rc, 0, err)
         # session new --from-assets → gen；资产未被改动
@@ -1370,8 +1301,7 @@ class SelfInstallTest(unittest.TestCase):
             skill.mkdir()
             shutil.copytree(ROOT / "aatpy", skill / "aatpy",
                             ignore=shutil.ignore_patterns("__pycache__", "*.pyc"))
-            for name in ("requirements.txt", "requirements-pytest.txt"):
-                shutil.copy2(ROOT / name, skill / name)
+            shutil.copy2(ROOT / "requirements.txt", skill / "requirements.txt")
             for src, dst in (("docs/09-USAGE.md", "USAGE.md"),
                              ("docs/03-DATA-MODEL.md", "DATA-MODEL.md"),
                              ("docs/02-CLI-CONTRACT.md", "CLI-CONTRACT.md")):
@@ -1448,8 +1378,8 @@ class FromAssetsFreshnessTest(unittest.TestCase):
         plan["notCovered"] = [{"what": "search paging boundary validation permission flow",
                                "reason": "本轮不测"}]
         make_asset_project(self.src, plan=plan, sources=False,
-                           config={"baseUrl": "http://h/", "browser": {"driver": "pytest"},
-                                   "runner": {"kind": "pytest"}})
+                           config={"baseUrl": "http://h/", "browser": {"driver": "cli"},
+                                   "runner": {"kind": "playwright-node"}})
         (self.src / "cases").mkdir()
         shutil.copy(FIXTURE_XLSX, self.src / "cases" / "订单.xlsx")
         self.xlsx_rel = "cases/订单.xlsx"
