@@ -11,6 +11,8 @@ import shutil
 import subprocess
 import sys
 import tempfile
+import threading
+import time
 import types
 import unittest
 from contextlib import nullcontext, redirect_stderr, redirect_stdout
@@ -5969,3 +5971,278 @@ class ReconMatchCountE2ETest(FakeCliBase):
         from aatpy.core.anchors import anchor_digest
         stripped = [{k: v for k, v in a.items() if k != "matchCount"} for a in facts["anchors"]]
         self.assertEqual(facts["anchorDigest"], anchor_digest(stripped))
+
+
+REAL_CLI_DEFAULT = (Path(__file__).resolve().parents[1] / ".cache" / "node" / "node_modules"
+                    / "@playwright" / "cli" / "playwright-cli.js")
+
+
+def _real_chrome_available() -> bool:
+    if sys.platform == "darwin":
+        return Path("/Applications/Google Chrome.app/Contents/MacOS/Google Chrome").is_file()
+    return bool(shutil.which("google-chrome") or shutil.which("google-chrome-stable")
+                or shutil.which("chromium"))
+
+
+@unittest.skipUnless(os.environ.get("AAT_REAL_CHROME_SMOKE") == "1",
+                     "真实 Chrome 冒烟为 opt-in：设置 AAT_REAL_CHROME_SMOKE=1（需 Chrome + @playwright/cli）")
+class RealChromeReconSmokeTest(unittest.TestCase):
+    """ATO-2026-029 R7/T14：真实 @playwright/cli + Chrome 的并行/鉴权/unchanged/失败隔离（opt-in）。
+
+    CI 默认 skip；本机运行：
+      AAT_REAL_CHROME_SMOKE=1 PATH="$HOME/.nvm/versions/node/v20.20.2/bin:$PATH" \
+        python3 -m unittest tests-py.test_browser_commands.RealChromeReconSmokeTest -v
+    """
+
+    HANG_SECONDS = 20
+
+    def setUp(self):
+        raw = os.environ.get("AAT_REAL_CLI") or ""
+        self.cli_js = Path(raw) if raw else REAL_CLI_DEFAULT
+        if not self.cli_js.is_file():
+            self.skipTest("找不到 @playwright/cli（AAT_REAL_CLI 或 .cache/node/.../playwright-cli.js）")
+        self.node = shutil.which("node")
+        if not self.node:
+            self.skipTest("找不到 node（真实 CLI 需要 Node >= 20）")
+        try:
+            ver = subprocess.run([self.node, "--version"], capture_output=True, text=True,
+                                 timeout=10).stdout.strip()
+            major = int(ver.lstrip("v").split(".")[0])
+        except Exception:
+            major = 0
+            ver = "?"
+        if major < 20:
+            self.skipTest(f"node 版本过低：{ver}（需要 >=20）")
+        if not _real_chrome_available():
+            self.skipTest("找不到系统 Chrome/Chromium")
+        # 真实 Chrome 在本机对 /var/folders/... 私有临时目录里的 profile/HOME 会 Target crashed；
+        # 放 /tmp 下（POSIX 存在时）与手工真跑一致；Windows 用默认临时目录。
+        self._tmp = tempfile.TemporaryDirectory(
+            dir="/tmp" if Path("/tmp").is_dir() else None)
+        self.addCleanup(self._tmp.cleanup)
+        self.root = Path(self._tmp.name)
+        self.home = self.root / ".home"
+        self.home.mkdir()
+        self.env_patch = patch.dict(os.environ, {
+            "HOME": str(self.home),
+            "PWTEST_DAEMON_SESSION_DIR": str(self.root / ".pwdaemon"),
+            "PLAYWRIGHT_BROWSERS_PATH": str(self.root / ".pwbrowsers"),
+            "NO_UPDATE_NOTIFIER": "1",
+        })
+        self.env_patch.start()
+        self.addCleanup(self.env_patch.stop)
+        self.addCleanup(self._close_sessions)
+        self.server = self._start_server()
+        self.addCleanup(self._stop_server)
+        self.base_url = f"http://127.0.0.1:{self.port}"
+        self.write_json(self.root / ".aat" / "config.json", {
+            "baseUrl": self.base_url,
+            "browser": {"driver": "cli", "channel": "chrome",
+                        "cli": f'node "{self.cli_js}"', "timeout": 10},
+            "runner": {"kind": "playwright-node"},
+        })
+        (self.root / ".playwright").mkdir()
+        (self.root / ".playwright" / "cli.config.json").write_text(json.dumps({
+            "browser": {"launchOptions": {
+                "channel": "chrome", "headless": True, "chromiumSandbox": False,
+                "args": ["--no-sandbox", "--disable-gpu"]}}}, indent=2), encoding="utf-8")
+        self.write_json(self.root / "auth.json", self._auth_doc("LSVAL"))
+        self.write_pages([
+            {"name": "page1", "url": f"{self.base_url}/page1.html"},
+            {"name": "page2", "url": f"{self.base_url}/page2.html"},
+            {"name": "page3", "url": f"{self.base_url}/page3.html"},
+        ])
+
+    @staticmethod
+    def write_json(path, doc):
+        path = Path(path)
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text(json.dumps(doc, ensure_ascii=False), encoding="utf-8")
+
+    def write_pages(self, rows, name="pages.json"):
+        self.write_json(self.root / name, {"pages": rows})
+
+    @staticmethod
+    def _jwt(exp):
+        import base64
+        def seg(obj):
+            return base64.urlsafe_b64encode(json.dumps(obj).encode()).decode().rstrip("=")
+        return f"{seg({'alg': 'none'})}.{seg({'exp': exp})}.sig"
+
+    def _auth_doc(self, ls, token=None):
+        local = [{"name": "aat_ls", "value": ls}]
+        if token is not None:
+            local.append({"name": "aat_tok", "value": token})
+        return {"cookies": [], "origins": [{
+            "origin": self.base_url, "localStorage": local,
+            "sessionStorage": [{"name": "aat_ss", "value": "SSVAL"}]}]}
+
+    def _start_server(self):
+        from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+        outer = self
+
+        class Handler(BaseHTTPRequestHandler):
+            def log_message(self, *args):
+                pass
+
+            def do_GET(self):
+                path = self.path.split("?", 1)[0]
+                if path == "/hang":
+                    time.sleep(outer.HANG_SECONDS)
+                    try:
+                        body = b"<html><body>late</body></html>"
+                        self.send_response(200)
+                        self.send_header("Content-Type", "text/html")
+                        self.send_header("Content-Length", str(len(body)))
+                        self.end_headers()
+                        self.wfile.write(body)
+                    except Exception:
+                        pass
+                    return
+                m = re.fullmatch(r"/page(\d+)\.html", path)
+                if not m:
+                    self.send_response(404)
+                    self.end_headers()
+                    self.wfile.write(b"not found")
+                    return
+                n = m.group(1)
+                body = (
+                    "<!doctype html><html><head><meta charset='utf-8'>"
+                    f"<title>Real Page {n}</title></head><body>"
+                    "<nav><a href='/page1.html'>p1</a><a href='/page2.html'>p2</a>"
+                    "<a href='/page3.html'>p3</a></nav>"
+                    f"<h1>Real Page {n}</h1><table><tr><td>data</td></tr></table>"
+                    "<button id='auth'>auth:none</button>"
+                    "<script>document.getElementById('auth').textContent="
+                    "'LS:'+(localStorage.getItem('aat_ls')||'')+' SS:'+(sessionStorage.getItem('aat_ss')||'');"
+                    "</script></body></html>").encode("utf-8")
+                self.send_response(200)
+                self.send_header("Content-Type", "text/html; charset=utf-8")
+                self.send_header("Content-Length", str(len(body)))
+                self.end_headers()
+                self.wfile.write(body)
+
+        server = ThreadingHTTPServer(("127.0.0.1", 0), Handler)
+        server.daemon_threads = True
+        self.port = server.server_address[1]
+        threading.Thread(target=server.serve_forever, daemon=True).start()
+        return server
+
+    def _stop_server(self):
+        try:
+            self.server.shutdown()
+            self.server.server_close()
+        except Exception:
+            pass
+
+    def _close_sessions(self):
+        try:
+            subprocess.run([self.node, str(self.cli_js), "close-all"], cwd=str(self.root),
+                           capture_output=True, text=True, timeout=30)
+        except Exception:
+            pass
+
+    def _log_files(self):
+        log_dir = self.root / ".aat" / "logs"
+        return sorted(log_dir.glob("*.jsonl")) if log_dir.is_dir() else []
+
+    def _invoke(self, *args):
+        before = set(self._log_files())
+        rc, out, err = run_cli([*args, "--cwd", str(self.root)])
+        new = set(self._log_files()) - before
+        self.last_run_id = next(iter(new)).stem if new else None
+        return rc, out, err
+
+    def _events(self, run_id):
+        path = self.root / ".aat" / "logs" / f"{run_id}.jsonl"
+        return [json.loads(line) for line in
+                path.read_text(encoding="utf-8").splitlines() if line.strip()]
+
+    def _facts(self, name):
+        return read_json(self.root / ".aat" / "facts" / f"{name}.json")
+
+    def _fact_auth_names(self, name):
+        return [a.get("name") or "" for a in self._facts(name).get("anchors") or []]
+
+    def test_real_workers_two_auth_unchanged_and_auth_expiry(self):
+        rc, out, err = self._invoke("recon", "--from-pages", "pages.json", "--workers", "2",
+                                    "--auth-state", "auth.json", "--json")
+        self.assertEqual(rc, 0, out + err)
+        data = json.loads(out)
+        self.assertEqual([p["status"] for p in data["pages"]], ["ok", "ok", "ok"], out + err)
+        for name in ("page1", "page2", "page3"):
+            names = self._fact_auth_names(name)
+            self.assertTrue(any("LS:LSVAL SS:SSVAL" in n for n in names),
+                            f"{name} 未带 auth 值：{names}")
+        sessions = {self._facts(n)["browserSession"] for n in ("page1", "page2", "page3")}
+        self.assertEqual(sessions, {"default", "default-aat-w2"},
+                         "两个真实 worker 使用独立命名会话")
+        actions = [e for e in self._events(self.last_run_id)
+                   if e.get("event") == "browser.action"]
+        collects = {}
+        for action in actions:
+            if action.get("action") == "collect":
+                collects.setdefault(action["browserSession"], []).append(action["target"])
+        self.assertEqual(collects["default"],
+                         [f"{self.base_url}/page1.html", f"{self.base_url}/page3.html"])
+        self.assertEqual(collects["default-aat-w2"], [f"{self.base_url}/page2.html"])
+        events = self._events(self.last_run_id)
+        self.assertEqual([e["seq"] for e in events], list(range(1, len(events) + 1)))
+        # 项目清单第二次运行：相同 auth → 全 unchanged，不启浏览器 / 无 browser.session
+        rc, out, err = self._invoke("recon", "--from-pages", ".aat/pages.json", "--workers", "2",
+                                    "--auth-state", "auth.json", "--json")
+        self.assertEqual(rc, 0, out + err)
+        data = json.loads(out)
+        self.assertEqual([p["reason"] for p in data["pages"]], ["unchanged"] * 3, out)
+        self.assertEqual([e["event"] for e in self._events(self.last_run_id)],
+                         ["command.start", "command.end"],
+                         "真实 unchanged 全跳过：无 browser.session / 无页面动作")
+        # auth 内容变化 → 必须重探并读到新值
+        self.write_json(self.root / "auth.json", self._auth_doc("LSVAL2"))
+        rc, out, err = self._invoke("recon", "--from-pages", ".aat/pages.json", "--workers", "2",
+                                    "--auth-state", "auth.json", "--json")
+        self.assertEqual(rc, 0, out + err)
+        self.assertEqual([p["status"] for p in json.loads(out)["pages"]], ["ok"] * 3,
+                         "auth 内容变化必须重探")
+        for name in ("page1", "page2", "page3"):
+            names = self._fact_auth_names(name)
+            self.assertTrue(any("LS:LSVAL2 SS:SSVAL" in n for n in names),
+                            f"{name} 未读到新 auth：{names}")
+        # 过期 JWT → 永不复用（每次重探）
+        token = self._jwt(int(time.time()) - 60)
+        self.write_json(self.root / "auth.json", self._auth_doc("LSVAL3", token))
+        rc, out, err = self._invoke("recon", "--from-pages", ".aat/pages.json", "--workers", "2",
+                                    "--auth-state", "auth.json", "--json")
+        self.assertEqual(rc, 0, out + err)
+        self.assertEqual([p["status"] for p in json.loads(out)["pages"]], ["ok"] * 3)
+        rc, out, err = self._invoke("recon", "--from-pages", ".aat/pages.json", "--workers", "2",
+                                    "--auth-state", "auth.json", "--json")
+        self.assertEqual(rc, 0, out + err)
+        self.assertEqual([p["status"] for p in json.loads(out)["pages"]], ["ok"] * 3,
+                         "过期 auth 的 facts 不得复用")
+
+    def test_real_failure_isolation_with_hanging_page(self):
+        self.write_pages([
+            {"name": "good1", "url": f"{self.base_url}/page1.html"},
+            {"name": "hang", "url": f"{self.base_url}/hang"},
+            {"name": "good2", "url": f"{self.base_url}/page2.html"},
+        ], name="fail-pages.json")
+        rc, out, err = self._invoke("recon", "--from-pages", "fail-pages.json", "--workers", "2",
+                                    "--json")
+        self.assertEqual(rc, 3, out + err)
+        data = json.loads(out)
+        self.assertEqual([p["page"] for p in data["pages"]], ["good1", "hang", "good2"])
+        self.assertEqual([p["status"] for p in data["pages"]], ["ok", "failed", "ok"], out)
+        self.assertEqual([e["page"] for e in data["errors"]], ["hang"])
+        self.assertIn(data["pages"][1]["error"]["code"],
+                      ("env.cli-timeout", "env.cli-failed"))
+        self.assertTrue((self.root / ".aat/facts/good1.json").is_file())
+        self.assertTrue((self.root / ".aat/facts/good2.json").is_file())
+        self.assertFalse((self.root / ".aat/facts/hang.json").exists())
+        self.assertEqual(self._facts("good1")["browserSession"], "default")
+        self.assertEqual(self._facts("good2")["browserSession"], "default")
+        failed_actions = [e for e in self._events(self.last_run_id)
+                          if e.get("event") == "browser.action" and e.get("ok") is False]
+        self.assertEqual({a["browserSession"] for a in failed_actions}, {"default-aat-w2"})
+        self.assertEqual(data["summary"]["ok"], 2)
+        self.assertEqual(data["summary"]["failed"], 1)

@@ -352,8 +352,8 @@ meta = {"name": "do", "summary": "探索动作（goto/attach/click/fill/press/sh
                  "[--session <名>] [--headed] [--url <url>] [--timeout <秒>] [--json]"}
 
 
-def _client(browser: dict, session: str) -> CliDriver:
-    return CliDriver(browser.get("cli") or None, session=session)
+def _client(root, browser: dict, session: str) -> CliDriver:
+    return CliDriver(browser.get("cli") or None, session=session, cwd=root)
 
 
 def run(ctx):
@@ -422,7 +422,7 @@ def run(ctx):
                 fields.setdefault(key, value)
         return audit.action(name, ok=ok, **fields)
 
-    cli = _client(browser, session_name)
+    cli = _client(root, browser, session_name)
     out_dir = root / ".aat" / "explore" / time.strftime("%Y%m%d-%H%M%S")
     out_dir.mkdir(parents=True, exist_ok=True)
     explore_file = out_dir / "actions.jsonl"

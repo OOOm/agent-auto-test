@@ -703,7 +703,8 @@ def run(ctx):
         return env(f"等了 {timeout} 秒没检测到登录完成", code="human.login-timeout",
                    fix="在打开的窗口里完成登录后重跑；或调大 --timeout")
 
-    cli = CliDriver(browser.get("cli") or None, timeout=120, session=session_name)
+    cli = CliDriver(browser.get("cli") or None, timeout=120, session=session_name,
+                    cwd=root)
     try:
         if save_only:
             before = _probe_session(cli, audit, session_name, secret_values)

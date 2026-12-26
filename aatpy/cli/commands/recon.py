@@ -957,7 +957,7 @@ def _recon_cli(root: Path, url: str, page_name: str, browser_cfg: dict, *, heade
     from aatpy.core.clidriver import CliDriver, CliError
 
     cli = CliDriver(browser_cfg.get("cli") or None, timeout=int(browser_cfg.get("timeout") or 120),
-                    session=session_name)
+                    session=session_name, cwd=root)
     shot_rel = f".aat/facts/{page_name}.png"
     shot_abs = root / shot_rel
     shot_abs.parent.mkdir(parents=True, exist_ok=True)

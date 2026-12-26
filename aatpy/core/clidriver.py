@@ -152,10 +152,14 @@ class CliError(Exception):
 
 class CliDriver:
     def __init__(self, command: str | list[str] | None = None, timeout: int = 120,
-                 node_root: str | None = None, session: str | None = None):
+                 node_root: str | None = None, session: str | None = None,
+                 cwd: str | Path | None = None):
         self.argv = (_with_session(list(command), session) if isinstance(command, list)
                      else resolve_command(command, node_root, session))
         self.timeout = timeout
+        # 真实 @playwright/cli 以进程 cwd 作为项目根查找 `.playwright/cli.config.json`、
+        # 派生 daemon workspace hash / 会话身份；传项目 root，`--cwd` 与真实 CLI 行为对齐。
+        self.cwd = str(cwd) if cwd is not None else None
 
     def _run(self, *args: str, timeout: int | None = None) -> str:
         argv = list(self.argv) + list(args)
@@ -164,7 +168,7 @@ class CliDriver:
             cmd = _windows_batch_cmdline(argv)
         try:
             proc = subprocess.run(cmd, capture_output=True, text=True, encoding="utf-8", errors="replace",
-                                  timeout=timeout or self.timeout)
+                                  timeout=timeout or self.timeout, cwd=self.cwd)
         except FileNotFoundError as e:
             if _cli_arg_too_long(e):
                 raise env("CLI 调用参数过长（超过 Windows 命令行长度上限）", code="env.cli-too-long",
