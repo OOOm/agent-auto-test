@@ -120,9 +120,9 @@ python3 tools/bench/vehclaim-8591/replay/run_replay.py
 ```
 
 - 本地 `http.server` 起 `replay/fixtures/` → 临时工程 `aatpy session new` → 真 `aatpy recon`（本地 CLI + Chrome）→ 用 recon anchor 写**声明式** plan → `plan lint` → `plan lock` → `gen` → `verify` → `run`（playwright-node）→ 默认再跑一个 `contains` 负基线（期望失败）。
-- stdout 是机器可读的 metrics JSON（`summary`、`cases`、`durationMs`、`customAssertions`、`capabilitiesVerified`、`fixtureChecks`、`negativeControl`、`steps`）；exit 0 仅当 4/4 case passed 且负基线按预期失败。进度写 stderr。临时工程默认成功即清，失败/`--keep` 时保留。
+- stdout 是机器可读的 metrics JSON（`summary`、`cases`、`durationMs`、`customAssertions`、`capabilitiesVerified`、`fixtureChecks`、`negativeControl`、`steps`）；exit 0 仅当 5/5 case passed 且负基线按预期失败。进度写 stderr。临时工程默认成功即清，失败/`--keep` 时保留。
 - 本轮已覆盖：`steps[].nth`（5 个带入 + 3 个一键带入中的第 2/第 3 个）、`asserts[].nth`、`inputValueContains`（body 文本 baseline 用 `contains` 实测失败）、`cases[].timeoutMs` 的声明入口、默认安全档（`tracing off`, `workers 1`）；0 个 custom 断言（7 条断言全部内置）。实跑证据见 `.analysis/architecture-review-20261223/PHASE0-REPLAY-EVIDENCE.md`。
-- **未覆盖**：safe-delete / Windows teardown、Element UI 动画、深链 localStorage、接口层/慢接口、登录态/报告；`fixtures/whitespace-close.html` 只记录「关 闭」gap、不跑。完整清单与 bench 细节见 [`replay/README.md`](replay/README.md)。
+- **未覆盖**：safe-delete / Windows teardown、Element UI 动画、接口层/慢接口、登录态/报告；`fixtures/whitespace-close.html` 的「关 闭」文本：do click 空白兜底已 #193 修（本 replay 不跑 do click，不要求通过）。完整清单与 bench 细节见 [`replay/README.md`](replay/README.md)。
 
 原计划的 fixture 清单（保留为后续 backlog；状态以 `replay/README.md` 为准）：
 
@@ -130,14 +130,14 @@ python3 tools/bench/vehclaim-8591/replay/run_replay.py
 |---|---|---|
 | 同名按钮页 | 5 个【带入】+ 3 个【一键带入】同名 | CASE-02..05，R2-P0-2 / R1-P1-1（**已实现并跑**） |
 | input value 页 | OCR 值只在 `<input>.value`，body 文本没有 | CASE-01/06/09/10，R2-P0-3（**已实现并跑**） |
-| Element UI 动画页 / 「关 闭」空白 | 动画中点击、DOM 文本「关 闭」带空白 | CASE-07/08/10，R2-P1-6 / P1-7（whitespace fixture 已落、未跑；动画未做） |
+| Element UI 动画页 / 「关 闭」空白 | 动画中点击、DOM 文本「关 闭」带空白 | CASE-07/08/10，R2-P1-6 / P1-7（do click 空白兜底 #193 已修，本 replay 不跑；动画未做） |
 | 深链 storage 页 | 直接 goto 深链依赖上一路由写的 localStorage | CASE-06/07/08，#191（离线等价 fixture 已覆盖；真站未复测） |
 | 慢接口页 | 串行多次接口超过 30s，需要 per-case timeout | CASE-13，R2-P1-4（**未覆盖**） |
 | safe-delete / teardown | Windows 清理钩子（离线难仿真，保留真机专属） | CASE-05/09/11/13，R2-P0-1（**未覆盖/真机专属**） |
 
 ## 下一步（按顺序）
 
-1. 离线 replay 已实现（`replay/`，同名按钮 + input-value 两类 DOM，0 custom；whitespace-close fixture 只记录 gap）。剩余 DOM 类（动画 / 深链 storage / 慢接口）待补；safe-delete 留真机。
+1. 离线 replay 已实现（`replay/`，同名按钮 + input-value + 深链 storage，0 custom；whitespace-close 的 do click 空白兜底已 #193 修，本 replay 不跑 do）。剩余 DOM 类（动画 / 慢接口）待补；safe-delete 留真机。
 2. 在目标 Windows 机用默认配置重跑 13 条，把 0.9.19 之后的 runId/结果写回本目录的基线（目前仍是 0.9.17 基线）。
 3. 给 CI 加可选真浏览器 lane，并让每轮发布前固定跑这个 benchmark。
 4. 每类 P0/P1 关闭时引用 ledger id + case id；复发率按 `ledger.json.recurrenceSummary` 更新。

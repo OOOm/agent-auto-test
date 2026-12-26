@@ -2,6 +2,11 @@
 
 本项目按 [SemVer](https://semver.org/lang/zh-CN/) 打 tag：`0.x` 阶段 **次版本号**用于新能力，**修订号**用于修 bug。
 
+## 未发布（#193）· do click 文字空白归一
+
+- **空白宽松兜底（#193）**：`do click <文字>` 在既有 4 级优先级（exact+visible → exact → 包含+visible → 包含）全不中后，追加「忽略字符间空白」的 anchored JS RegExp 兜底（visible → 全体）：去空白后的文字逐字用 `\s*` 连接、`^…$` 锚定并转义 regex 特殊字符（`_whitespace_regex_source`）；`do click 关闭` 能点到 DOM 文本 `关 闭` 的按钮。旧成功路径优先；`--nth`/`--selector` 不变；不做大小写/同音/模糊匹配；空 compact 不生成兜底。无新命令/flag/动作/断言/事件/错误码/依赖；测试 1272→1279（31 文件）。
+- **验证**：单测（4 级顺序、转义/锚定、空安全、node RegExp 语义）；真实 Chromium DOM 矩阵（关 闭/多空白换行/特殊字符可点；normal 仍 exact；关 闭中/关-闭 不误点）；docs/09·13 与 bench 旧 gap 备注同步。
+
 ## 未发布（#191）· 深链上下文 `preSteps` / `storage`（Node-only）
 
 > Owner 显式指定的冻结令例外（见 `docs/06`）；分支 `feat/191-plan-presteps`，PR 关联 `Closes #191`，**未 merge / 未发版**。

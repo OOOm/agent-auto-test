@@ -85,7 +85,7 @@ python3 tools/bench/vehclaim-8591/replay/run_replay.py --verbose
 | `fixtures/duplicate-buttons.html` | 5 个「带入」+ 3 个「一键带入」同名按钮，点击后更新显示结果（`data-testid=result` / `click-count`、`body.dataset.clicked`）；3 个同名 `data-testid=slot` 槽位 | 已实现，已被 3 条 case 覆盖 |
 | `fixtures/input-value.html` | `<input>` 的 value 由 JS 设成 `京AA5599`（HTML/可见正文没有该字面量）；body 文本不含值 | 已实现，已被 `inputValueContains` 覆盖；`contains` 负基线按预期失败 |
 | `fixtures/deep-link-storage.html` | 深链弹窗只读 `localStorage.getItem('aatTransferData')`（离线等价 `getTransferData`），无上下文时显示「弹窗为空」 | 已实现，已被 CASE-05 单步 goto 覆盖 |
-| `fixtures/whitespace-close.html` | DOM 文本「关 闭」带空白的已知 gap（R2-P1-7） | 只落 fixture，**未跑、不要求过**（当前匹配不做空白归一） |
+| `fixtures/whitespace-close.html` | DOM 文本「关 闭」带空白（R2-P1-7）；do click 空白兜底 #193 已修 | 只落 fixture，**未跑、不要求过**（本 replay 不跑 do click；contains/plan 文字匹配仍不做空白归一） |
 
 ### 未覆盖（明确不在本轮）
 
@@ -93,5 +93,5 @@ python3 tools/bench/vehclaim-8591/replay/run_replay.py --verbose
 - **Element UI 动画 / 点击稳定（element is not stable）**：未做 fixture，未覆盖。
 - **真站深链依赖 localStorage / 前置路由写入（CASE-06/07/08）**：已用离线合成 fixture 等价覆盖（CASE-05）；真站未复测。
 - **接口层（page.request）/ 慢接口 / 真实 `timeoutMs` 行为 / 登录态 / 报告**：未覆盖。
-- **`whitespace-close.html` 的白空间归一**：只记录 gap，不修复、不要求通过。
+- **`whitespace-close.html` 的空白归一**：do click 的空白宽松兜底已 #193 修（`do` 不在本 replay 里）；contains/plan 文字匹配仍不做空白归一，本 fixture 不要求通过。
 - 本轮只是离线 benchmark，**不等于** 0.9.19 之后 13 条真机基线已重跑。
