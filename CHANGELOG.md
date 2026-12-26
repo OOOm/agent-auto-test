@@ -5,7 +5,7 @@
 ## 未发布（#192）· plan click `force` 稳定性逃生口
 
 - **`steps[].force`（#192，仅 click，opt-in）**：boolean，默认 false；true → Node `.click({ force: true })` / 有 timeout `{ timeout: N, force: true }`，pytest `.click(force=True)` / `timeout=N, force=True`；跳过 Playwright 全部 actionability，可能误点，先看 #187 的遮挡诊断再用。lint 新规则 `step.force`（非 bool/非 click 违规）。**不提供 `steps[].waitStable`**（Playwright 无只跳 stable 的 API；lint `step.waitStable` 拒绝并指引 force）。无字段旧输出逐字节不变、force 进 plan_hash。无新命令/flag/动作/断言/事件/错误码/依赖；测试 1291→1303（31 文件）。
-- **验证**：#192 单测：lint `step.force` / `step.waitStable`（5）、pytest force/timeout 渲染（3）、Node force/timeout 渲染（3）；无字段 golden 不变；check / check_docs / check_drift 全绿。
+- **验证**：#192 单测：lint `step.force` / `step.waitStable`（6）、pytest force/timeout 渲染（3）、Node force/timeout 渲染（3）；无字段 golden 不变；check / check_docs / check_drift 全绿。
 
 ## 未发布（#187）· do click/fill 遮挡快速诊断
 
