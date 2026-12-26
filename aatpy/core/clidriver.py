@@ -104,9 +104,50 @@ def vendored_cli(node_root: str | None = None) -> list[str] | None:
     return ["node", str(js)] if js.is_file() else None
 
 
+_SCRIPT_INTERPRETERS = frozenset({"node", "node.exe", "python", "python.exe",
+                                  "bash", "sh", "zsh", "cmd", "cmd.exe"})
+
+
+def _is_script_interpreter(arg: str) -> bool:
+    base = Path(str(arg)).name.lower()
+    if base in _SCRIPT_INTERPRETERS:
+        return True
+    stem = base[:-4] if base.endswith(".exe") else base
+    return stem == "python" or stem.startswith("python3") or stem.startswith("python.")
+
+
+def _has_session_flag(args: list[str]) -> bool:
+    """配置命令里是否已经显式带了会话参数（`-s=…` / `-s …` / `--session=…` / `--session …`）。"""
+    return any(arg in ("-s", "--session") or arg.startswith("-s=") or arg.startswith("--session=")
+               for arg in args)
+
+
+def _with_session(argv: list[str], session: str | None) -> list[str]:
+    """把 `-s=<name>` 插到子命令之前（node/npx/python 脚本等识别脚本位置）。
+
+    若配置命令已显式含 `-s=`/`-s`/`--session`，以配置为准、不再注入（避免重复的 `-s`；
+    `browser.cli` 里硬编码 `-s=` 会让并行 worker 共用该会话，隔离请用 `--session`/
+    `browser.cliSession`）。
+    """
+    argv = list(argv)
+    if not session or not argv:
+        return argv
+    first = Path(str(argv[0])).name.lower()
+    if len(argv) >= 3 and first in ("npx", "npx.cmd") and argv[1] == "-y":
+        head = 3
+    elif len(argv) >= 2 and _is_script_interpreter(argv[0]):
+        head = 2
+    else:
+        head = 1
+    if _has_session_flag(argv[head:]):
+        return argv
+    flag = f"-s={session}"
+    return argv[:head] + [flag] + argv[head:]
+
+
 def resolve_command(configured: str | None = None, node_root: str | None = None,
                     session: str | None = None) -> list[str]:
-    """解析 CLI 命令；`session` 会作为 `-s=<name>` 插到子命令之前。"""
+    """解析 CLI 命令；`session` 会作为 `-s=<name>` 插到子命令之前（已有 `-s`/`--session` 不重复注入）。"""
     # On Windows `shlex.split(..., posix=True)` treats the backslashes in a path
     # like C:\Users\... as quote escapes and strips them, so every configured
     # CLI path becomes unusable. Keep Windows path separators intact.
@@ -115,17 +156,7 @@ def resolve_command(configured: str | None = None, node_root: str | None = None,
         [part.strip('"') for part in shlex.split(raw, posix=False)]
         if os.name == "nt" else shlex.split(raw)
     )
-    if not session:
-        return argv
-    flag = f"-s={session}"
-    # `node <cli.js>` → 插在脚本之后；`npx -y <pkg>` → 插在包名之后
-    if len(argv) >= 2 and argv[0] == "node":
-        head = 2
-    elif argv[:2] == ["npx", "-y"] and len(argv) >= 3:
-        head = 3
-    else:
-        head = 1
-    return argv[:head] + [flag] + argv[head:]
+    return _with_session(argv, session)
 
 
 class CliError(Exception):
@@ -134,10 +165,14 @@ class CliError(Exception):
 
 class CliDriver:
     def __init__(self, command: str | list[str] | None = None, timeout: int = 120,
-                 node_root: str | None = None, session: str | None = None):
-        self.argv = (list(command) if isinstance(command, list)
+                 node_root: str | None = None, session: str | None = None,
+                 cwd: str | Path | None = None):
+        self.argv = (_with_session(list(command), session) if isinstance(command, list)
                      else resolve_command(command, node_root, session))
         self.timeout = timeout
+        # 真实 @playwright/cli 以进程 cwd 作为项目根查找 `.playwright/cli.config.json`、
+        # 派生 daemon workspace hash / 会话身份；传项目 root，`--cwd` 与真实 CLI 行为对齐。
+        self.cwd = str(cwd) if cwd is not None else None
 
     def _run(self, *args: str, timeout: int | None = None) -> str:
         argv = list(self.argv) + list(args)
@@ -146,7 +181,7 @@ class CliDriver:
             cmd = _windows_batch_cmdline(argv)
         try:
             proc = subprocess.run(cmd, capture_output=True, text=True, encoding="utf-8", errors="replace",
-                                  timeout=timeout or self.timeout)
+                                  timeout=timeout or self.timeout, cwd=self.cwd)
         except FileNotFoundError as e:
             if _cli_arg_too_long(e):
                 raise env("CLI 调用参数过长（超过 Windows 命令行长度上限）", code="env.cli-too-long",

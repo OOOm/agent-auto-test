@@ -33,6 +33,8 @@
 │   │   ├── <page>.json
 │   │   └── <page>.png
 │   ├── pages.json              项目级探索清单（#238 A/B：页面/targets/needsRecon + lastRecon）
+│   ├── pages.key               项目密钥（HMAC-SHA256 指纹；0600，不写清单/不进资产）
+│   ├── pages.lock              项目清单跨进程锁（0600；POSIX flock/Windows msvcrt）
 │   ├── questions/              plan fill 的问人清单
 │   │   ├── questions.json
 │   │   └── <CASE>-<nn>.png     （候选框标注图，能画才画）
@@ -210,17 +212,20 @@
     {"name": "order-list", "url": "/#/order/list", "targets": ["查询", "新增"],
      "title": "订单列表",
      "lastRecon": {"at": "2026-12-26T19:00:00+08:00", "facts": ".aat/facts/order-list.json",
-                   "anchors": 5, "anchorDigest": "sha256:…", "fingerprint": "sha256:…",
+                   "anchors": 5, "anchorDigest": "sha256:…", "fingerprint": "hmac-sha256:…",
                    "runId": "20261226-190000-ab12"}},
     {"name": "home", "url": "http://site/#/home", "needsRecon": true}
   ]
 }
 ```
 
-- **行字段**：`name`（解析后的页名，显式写入以稳定复用；重名仍 fail-fast）、`url`（输入里生效的 `url`/`href` 原文；相对 URL 保持相对，复用按当前 `baseUrl` 解析）、`targets`（页行自带，原样保留；空/全空白视为不过滤）、`needsRecon`（布尔；`false` 永不探查、`true` 每次强制重探、缺失=可增量）、用户额外字段（如 `title`，原样保留）；`lastRecon` 由工具维护。CLI `--only-text` 原文不写入清单（只影响当次运行/指纹）。
-- **upsert / 稀疏更新（A）**：任意 `recon --from-pages <file>` 在通过预检后把本次行写入（全跳过在短路前；其余在 auth 文件加载成功后、逐页前；auth 文件缺失/坏不写回）；普通/稀疏文件以已有项目清单为底，按 `name` upsert：已有行原位更新、新行追加、未列出行保留；只运行本次输入列出的页。项目清单作为输入时按输入顺序归一/保序：只要旧 `lastRecon.fingerprint` 仍匹配就保留（`title`/额外字段/`needsRecon` 变化不丢；url/targets/source/aria 变化则丢）。普通/稀疏文件运行时，只有更新行内容未变且旧指纹匹配才保留旧 `lastRecon`，否则丢弃。坏/不可读/非普通文件 `.aat/pages.json` → `content.pages-missing` 且不覆盖，空 → `content.no-pages`。
-- **增量复用（B，仅输入路径解析为 `.aat/pages.json`）**：页面返回 `status:"skipped", reason:"unchanged"` 并带 `reusedFrom:".aat/facts/<page>.json"`、`anchors`、`anchorDigest`、`collectedAt`；不启浏览器/不访问该页/无 `browser.session`。复用前校验：`lastRecon.fingerprint`（page/解析后 URL/有效 targets+source/aria 脚本/采集器摘要）一致；facts 存在、合法、`schemaVersion:1`、`page`/脱敏 `url` 匹配；有 `collectedAt`；`facts.anchorDigest`、`lastRecon.anchorDigest` 与现算 `anchor_digest(anchors)` 三方一致。任一项不符即重探；旧 facts 缺 `collectedAt`/`anchorDigest` 也重探。成功后刷新 `lastRecon`（含 `at`/`facts`/`anchors`/`anchorDigest`/`fingerprint`/`runId`）；失败/跳过不写/不覆盖 facts。
-- **边界**：`unchanged` 只是本地清单 + facts 摘要自洽，**不检测线上 DOM 是否改版**；要强制重探，把该行 `needsRecon` 设为 `true`（`false`=跳过；删掉或改回缺失=恢复增量）。不新增 `filtered` 跳过原因。`summary.anchors` 计入 `unchanged` 复用锚点（`needsRecon=false` 不计）。项目清单镜像用户页面 URL/targets 原文；不含 auth-state 值/CLI `--only-text`；不要把凭据写进页面清单。不改 `plan_hash`/lock/`anchorDigest` 算法。
+- **行字段**：`name`（解析后的页名，显式写入以稳定复用；重名仍 fail-fast）、`url`（输入里生效的 `url`/`href` 原文；相对 URL 保持相对，复用按当前 `baseUrl` 解析）、`targets`（页行自带，原样保留；空/全空白视为不过滤）、`needsRecon`（布尔；`false` 永不探查、`true` 每次强制重探、缺失=可增量）、用户额外字段（如 `title`，原样保留）；`lastRecon` 由工具维护（`at`/`facts`/`anchors`/`anchorDigest`/`fingerprint`/`runId`）。CLI `--only-text` 原文不写入清单（只影响当次运行/指纹）。
+- **文件/并发（ATO-2026-029 R3）**：`.aat/pages.json`、`.aat/pages.key`、`.aat/pages.lock` 为普通文件（新文件 0600；既有更严且 owner 可读的权限如 0400 写回时保留；更宽或 owner 不可读（0000/0200/0100）收紧到 0600；Windows 的 0600 不映射 ACL，仅 POSIX 权限位）；`.aat` 目录本身或上述文件为符号链接、`.aat/pages.lock` 不是普通文件 → `content.pages-missing`，不跟随/不覆盖/不写到项目根外（仅 `--from-pages` 批量流程的 pages 状态文件；默认 `.aat/logs/` 与单 `--url` recon / `do` / `login` 仍沿用既有行为）；清单写回为原子写（同目录 `.pages-*.tmp` → fsync → `os.replace`；成功写回后清理残留 `.pages-*.tmp`）；`recon --from-pages` 的清单事务（**读取**→合并→写回）持有 `.aat/pages.lock`（POSIX `flock` / Windows `msvcrt` 1 字节轮询）：普通/稀疏 pages 文件在取锁前预检，**项目清单输入在锁内读取/校验**；并发 recon 命令串行化（不丢行/不坏 JSON；命令内 `--workers` 并行共享该进程单锁；锁覆盖整个批量运行）。`.aat/pages.key` 为 32 字节随机 HMAC 密钥（64 hex；无效/缺失视为新密钥并重写；不进清单/不被 assets export 携带）。
+- **upsert / 稀疏更新（A）**：任意 `recon --from-pages <file>` 在通过预检后把本次行写入（全跳过在短路前；其余在 auth 文件加载成功后、逐页前；auth 文件缺失/坏不写回）；普通/稀疏文件以已有项目清单为底，按 `name` upsert：已有行原位更新、新行追加、未列出行保留；只运行本次输入列出的页。项目清单作为输入时按输入顺序归一/保序：只要旧 `lastRecon.fingerprint` 仍匹配就保留（`title`/额外字段/`needsRecon` 变化不丢；url/targets/source/aria/auth/过期状态/session 变化则丢）。普通/稀疏文件运行时，只有更新行内容未变且旧指纹匹配才保留旧 `lastRecon`，否则丢弃。坏/不可读/非普通文件/符号链接 `.aat/pages.json` → `content.pages-missing` 且不覆盖，空 → `content.no-pages`。
+- **疑似凭据行（ATO-2026-029 R4）**：解析后 URL 经 `redact_url` 会改写，或原始 `targets` 任一项经 `redact_text` 会改写 → 该页不写入 `.aat/pages.json`（写回时移除同名旧行；全部行都如此则不留下清单文件），stderr 固定 warning（只含页名、不回显值）；仍可运行/写 facts；按**最终生效行**判定（当前输入的同名行覆盖旧 base 行时只看当前行：旧凭据行被新的干净同名行替换 → 新行正常落盘且不误警告）；项目清单输入中的疑似凭据行不参与 unchanged 复用（**强制运行**，即使 `needsRecon:false`；写回时移除）。普通行继续可读复用（0600）。
+- **增量复用（B，仅输入路径解析为 `.aat/pages.json`）**：页面返回 `status:"skipped", reason:"unchanged"` 并带 `reusedFrom:".aat/facts/<page>.json"`、`anchors`、`anchorDigest`、`collectedAt`；不启浏览器/不访问该页/无 `browser.session`。复用前校验：`lastRecon.fingerprint` 一致；facts 存在、合法、`schemaVersion:1`、`page`/脱敏 `url` 匹配；有 `collectedAt`；`facts.anchorDigest`、`lastRecon.anchorDigest` 与现算 `anchor_digest(anchors)` 三方一致。任一项不符即重探；旧 facts 缺 `collectedAt`/`anchorDigest` 也重探。成功后刷新 `lastRecon`（含 `at`/`facts`/`anchors`/`anchorDigest`/`fingerprint`/`runId`）；失败/跳过不写/不覆盖 facts。
+- **指纹（ATO-2026-029 R2/R1）**：`lastRecon.fingerprint` = `hmac-sha256:<hex>`（项目密钥 `.aat/pages.key`，HMAC-SHA256 over 规范 JSON）：page、解析后 URL、有效 targets/source、aria 脚本、采集器摘要、`auth`（`none` / `unreadable` / `sha256:<auth-state 文件内容>:<ok|expiring|expired>`）与 base `session` 名。旧 `sha256:` 指纹/旧密钥/缺 key 元数据不匹配 → 一次重探后刷新。`expired`/`unreadable` auth token 永不复用；`expiring`（24h 内临期未过期）指纹一致可复用；auth 内容变化/增删 auth/session 名变化 → 重探。全跳过短路不建 `browser.session`/不注入 auth；但 auth 配置/状态变化会先重探（auth 文件缺失/坏按既有 `env.auth-state-*` 失败）。预登录会话登录/登出/换账号在浏览器外不可观测 → 仅 session 名入指纹（文档化边界）。
+- **边界**：`unchanged` 只是本地清单 + facts 摘要自洽，**不检测线上 DOM/JS 是否改版**；要强制重探，把该行 `needsRecon` 设为 `true`（`false`=跳过；删掉或改回缺失=恢复增量；项目清单凭据行例外：强制运行）。不新增 `filtered` 跳过原因。`summary.anchors` 计入 `unchanged` 复用锚点（`needsRecon=false` 不计）。普通行镜像用户页面 URL/targets 原文（0600；含疑似凭据的行不落清单；不含 auth-state 值/CLI `--only-text`/密钥）；不要把凭据写进页面清单。不改 `plan_hash`/lock/`anchorDigest` 算法。
 
 **`filter` / `warnings`（additive，O2 / v0.9.13 / #140 起）**：只有 `--only-text` 或页面 `targets` 过滤生效时，facts 顶层才出现 `filter: {targets, before, kept, dropped, source}`（`source`=`cli`|`page`；`targets` 脱敏后的文案列表、`before`=dedupe 后锚点数、`kept`=保留数、`dropped`=丢弃数）与（仅非空时）`warnings`（`filter-no-match`：保留 0；`filter-over-target`：保留 >10，不截断）；`stats.nodes` 仍为收集节点数、`stats.anchors`=保留锚点数；未过滤 facts 不含这两个键（旧形状/字节不变）。过滤后保留锚点原 `id`/顺序/空号不变（如 `anchor-idx-1`、`anchor-idx-3`）；旧 plan 若引用被过滤掉的锚点会报 `anchor.unknown`。过滤后 0 锚点仍写 facts（`anchors: []`、`stats.anchors: 0`、`warnings: ["filter-no-match"]`）+ PNG，exit 0，不触发 0 节点重试。
 
@@ -676,7 +681,7 @@ test-report/
 - **键名修正（`fingerprint.node` → `fingerprint.python`）**：值语义不变（都是 Python 版本），读取端兼容旧 `node`；**不升 `schemaVersion`**（`results.json` / `plan` 仍为 1）、不双写、不迁移旧 run；外部消费者优先 `python`、缺省回退旧 `node`（仅当未来改值语义/结构时才评估升版）
 - **没有 `migrate` 命令**，也没有证据格式迁移逻辑：升级工具后重跑 `aatpy gen` 刷新 `support/evidence.py` 即可
 
-> 最后核对：v0.10.2 · 2026-12-26 · 对应 aatpy 22 命令 / 1104 测试
+> 最后核对：v0.10.2 · 2026-12-26 · 对应 aatpy 22 命令 / 1132 测试
 
 ## 覆盖类别（`category`）与 `notCovered`
 
@@ -705,4 +710,4 @@ test-report/
 没有 `render` 用例就连 `render` 一起写。这只是文档建议，不改 lint 规则；
 `plan lint` 的 `coverage.category` fix 也会提示“探查型/单条 plan 也要写齐”。
 
-> 最后核对：v0.10.2 · 2026-12-26 · 对应 aatpy 22 命令 / 1104 测试
+> 最后核对：v0.10.2 · 2026-12-26 · 对应 aatpy 22 命令 / 1132 测试

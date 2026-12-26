@@ -9,6 +9,7 @@ addInitScript + goto）；成功与失败都**不关闭**会话（收尾用 `aat
 `env.auth-state-bad`（exit 3）；flag/config 语法错误在 browser.session 之前拦下。
 """
 import json
+import hashlib
 import re
 import sys
 import time
@@ -27,7 +28,8 @@ from aatpy.core.browser_session import SESSION_MAX_LEN, browser_session_id, reso
 from aatpy.core.config import ensure_node_only_stack, load_config
 from aatpy.core.errors import EXIT, AatError, content, env, usage
 from aatpy.core.pages_manifest import (build_last_recon, canonical_row, check_reusable,
-                                       is_project_pages, page_fingerprint, read_project_pages,
+                                       ensure_pages_key, is_project_pages, page_fingerprint,
+                                       project_pages_lock, project_pages_path, read_project_pages,
                                        row_content, write_project_pages)
 from aatpy.core.redact import (auth_state_secrets, redact_text, redact_url, scrub_exception,
                                scrub_text, url_secrets)
@@ -467,16 +469,73 @@ def _page_targets(page: dict, cli_targets: list[str] | None) -> tuple[list[str],
     return [], None
 
 
-def _page_fingerprint(page: dict, cli_targets: list[str] | None, aria_script) -> str:
+def _auth_fingerprint_token(root: Path, auth_target: str | None) -> str:
+    """auth-state 对增量复用的身份：内容 sha256 + 过期状态（none/unreadable/ok/expiring/expired）。"""
+    if not auth_target:
+        return "none"
+    path = Path(auth_target)
+    if not path.is_absolute():
+        path = root / path
+    try:
+        raw = path.read_bytes()
+    except OSError:
+        return "unreadable"
+    digest = hashlib.sha256(raw).hexdigest()
+    warn = warning_for(expiry_from_file(path))
+    state = {"auth-state-expired": "expired",
+             "auth-state-expiring": "expiring"}.get((warn or {}).get("code"), "ok")
+    return f"sha256:{digest}:{state}"
+
+
+def _page_fingerprint(page: dict, cli_targets: list[str] | None, aria_script, *,
+                      key: bytes, auth_token: str, session_name: str) -> str:
     targets, target_source = _page_targets(page, cli_targets)
     return page_fingerprint(page=page["page"], url=page["url"], targets=targets,
-                            target_source=target_source, aria_script=aria_script)
+                            target_source=target_source, aria_script=aria_script,
+                            key=key, auth=auth_token, session=session_name)
+
+
+def _page_has_credentials(page: dict) -> bool:
+    """URL 或页面原始 targets 经脱敏会被改写 → 视为含疑似凭据（不落项目清单）。"""
+    if redact_url(page["url"]) != page["url"]:
+        return True
+    raw = page.get("raw") or {}
+    targets = raw.get("targets")
+    if isinstance(targets, list):
+        for item in targets:
+            if isinstance(item, str) and redact_text(item) != item:
+                return True
+    return False
+
+
+def _warn_unsafe_pages(names: set[str]) -> None:
+    for name in sorted(names):
+        print(f"warning: 页面 {name} 的 URL/targets 含疑似凭据，不写入 .aat/pages.json"
+              "（写回时移除同名旧行；普通 pages 输入文件原样保留；建议改用 auth-state 或脱敏）",
+              file=sys.stderr)
+
+
+def _write_project_rows(root: Path, merged_rows: list, unsafe_names: set[str], *,
+                        key: bytes) -> None:
+    """写回可持久化行（过滤疑似凭据行）；无安全行时不留下含凭据的清单。"""
+    rows = [row for row in merged_rows
+            if isinstance(row, dict) and row.get("name") not in unsafe_names]
+    if rows:
+        write_project_pages(root, rows, key=key)
+        return
+    path = project_pages_path(root)
+    if path.exists():
+        try:
+            path.unlink()
+        except OSError:
+            pass
 
 
 def _merge_project_rows(selected_pages: list[dict], base_rows: list, base_pages: list[dict],
                         *, is_project_input: bool,
                         cli_targets: list[str] | None = None,
-                        aria_script=None) -> tuple[list, dict[str, int]]:
+                        aria_script=None, key: bytes, auth_token: str,
+                        session_name: str) -> tuple[list, dict[str, int]]:
     """把本次选中的页面行 upsert 进项目级清单（#238 A）。
 
     - 项目清单作为输入（is_project_input）：输入行就是清单行，按输入顺序归一；
@@ -489,7 +548,8 @@ def _merge_project_rows(selected_pages: list[dict], base_rows: list, base_pages:
         for page in selected_pages:
             raw = page["raw"]
             old_meta = raw.get("lastRecon")
-            fp = _page_fingerprint(page, cli_targets, aria_script)
+            fp = _page_fingerprint(page, cli_targets, aria_script, key=key,
+                                   auth_token=auth_token, session_name=session_name)
             keep = (old_meta if isinstance(old_meta, dict)
                     and old_meta.get("fingerprint") == fp else None)
             merged.append(canonical_row(raw, page=page["page"], raw_url=page["raw_url"],
@@ -501,7 +561,8 @@ def _merge_project_rows(selected_pages: list[dict], base_rows: list, base_pages:
     for page in selected_pages:
         raw = page["raw"]
         new_row = canonical_row(raw, page=page["page"], raw_url=page["raw_url"], keep_meta=None)
-        fp = _page_fingerprint(page, cli_targets, aria_script)
+        fp = _page_fingerprint(page, cli_targets, aria_script, key=key,
+                               auth_token=auth_token, session_name=session_name)
         idx = index_by_name.get(page["page"])
         if idx is not None and 0 <= idx < len(merged):
             old_row = merged[idx]
@@ -559,10 +620,11 @@ def _parse_workers_flag(flags: dict) -> int:
 
 
 def _worker_session_names(base_name: str, count: int) -> list[str]:
-    """并行 worker 的独立 CLI 会话名：worker 0 复用 base（保住已登录 session），其余派生 `-wN`。"""
+    """并行 worker 的独立 CLI 会话名：worker 0 复用 base（保住已登录 session），
+    其余派生 `-aat-wN`（命名空间降低与用户自建会话误撞；N 从 2 起）。"""
     names = [base_name]
     for index in range(1, count):
-        names.append(f"{base_name}-w{index + 1}")
+        names.append(f"{base_name}-aat-w{index + 1}")
     return names
 
 
@@ -599,42 +661,22 @@ def _run_batch_page(root: Path, page: dict, *, flags: dict, browser_cfg: dict, a
         return {**base, "status": "failed", "error": error}, None
 
 
-def _run_from_pages(ctx) -> dict:
-    """批量 recon：--from-pages（恒批量形状）；逐页串行、失败隔离、共享一次 session/auth 加载。
-
-    #238 A：把页面行沉淀进 `.aat/pages.json`（稀疏文件按 name upsert，只运行列出行）。
-    #238 B：仅当输入就是 `.aat/pages.json` 时默认增量：行指纹 + facts 摘要校验通过 → unchanged
-    跳过（不启浏览器/不访问该页，带 reusedFrom/anchorDigest/collectedAt）；`needsRecon:true`
-    强制重探；任何校验不符都重探。
-    #238 C：`--workers n`（默认 1）；n>1 时有效 worker = min(n, 可执行页数)，按输入顺序轮询
-    分页，每 worker 独立 CLI 会话/page 状态与独立 BrowserAudit session；pages/errors 仍按输入
-    顺序汇总；n=1（或只有 1 个可执行页）走既有串行路径。
-    """
-    root = Path(ctx["root"])
-    flags = ctx["flags"]
-    raw_from = flags.get("from-pages")
-    if isinstance(raw_from, bool) or not isinstance(raw_from, str) or not raw_from.strip():
-        raise usage("--from-pages 需要一个页面清单文件路径", code="usage.bad-value", fix=_PAGES_FIX)
-    if "name" in flags:
-        raise usage("--name 仅用于单 URL 探查；批量页请用页面对象的 name 字段",
-                    code="usage.bad-value", fix="去掉 --name，改页面清单里的 name")
-    cli_targets = _parse_only_text_flag(flags)
-    workers = _parse_workers_flag(flags)
-    config = load_config(root)
-    ensure_node_only_stack(config)
-    aria_script = aria_init_script(config)
-    browser_cfg = config.get("browser") or {}
-    rows = _load_pages_file(root, raw_from)
-    pages = _prepare_batch_pages(rows, config.get("baseUrl"))
-    # 预检顺序：页文件/URL/名/targets → session 解析 → auth 目标语法 → 全跳过短路
-    session_name, session_id, source = resolve_session(flags, config)
-    auth_target = _resolve_auth_state(flags, browser_cfg)
-    _warn_auth_expiry(root, auth_target)
+def _run_batch_locked(*, root: Path, flags: dict, raw_from: str, cli_targets,
+                      workers: int, config: dict, aria_script, browser_cfg: dict,
+                      pages: list[dict], session_name: str, session_id: str,
+                      source: str, auth_target, log) -> dict:
+    """持有跨进程项目清单锁后执行：读取/合并/决策/写回/逐页（串行或 slot 并行）。"""
+    pages_key = ensure_pages_key(root)
+    auth_token = _auth_fingerprint_token(root, auth_target)
     # #238 A：项目级探索清单 `.aat/pages.json`；稀疏/普通 pages 文件按 name upsert 进去。
     input_path = Path(raw_from)
     if not input_path.is_absolute():
         input_path = root / input_path
     is_project_input = is_project_pages(root, input_path)
+    if is_project_input and input_path.is_symlink():
+        raise content("项目级页面清单不能是符号链接：.aat/pages.json",
+                      code="content.pages-missing",
+                      fix="把 .aat/pages.json 换成普通文件，或删除后重跑 recon 重建")
     base_rows: list = []
     base_pages: list[dict] = []
     if not is_project_input:
@@ -643,22 +685,33 @@ def _run_from_pages(ctx) -> dict:
             base_pages = _prepare_batch_pages(base_rows, config.get("baseUrl"))
     merged_rows, row_index = _merge_project_rows(
         pages, base_rows, base_pages, is_project_input=is_project_input,
-        cli_targets=cli_targets, aria_script=aria_script)
+        cli_targets=cli_targets, aria_script=aria_script, key=pages_key,
+        auth_token=auth_token, session_name=session_name)
+    # R4：按「最终生效的行」判定——本次输入行覆盖同名 base 行时只看当前行；未被覆盖的
+    # 旧 base 行才按旧内容判定（否则「旧凭据行 → 新干净同名行」会被误删/误警告一轮）。
+    current_names = {p["page"] for p in pages}
+    unsafe_names = {p["page"] for p in pages if _page_has_credentials(p)}
+    unsafe_names |= {p["page"] for p in base_pages
+                     if p["page"] not in current_names and _page_has_credentials(p)}
+    _warn_unsafe_pages(unsafe_names)
 
     # #238 B：先决定每页是 run / needsRecon=false / unchanged，再决定是否短路/起浏览器。
     decisions: list[tuple[str, dict | None]] = []
     for page in pages:
         base = {"page": page["page"], "url": redact_url(page["url"])}
-        if page["skip"]:
+        # R4：项目清单里的凭据行强制重探（即使行内 needsRecon:false），写回时移除。
+        if page["skip"] and not (is_project_input and page["page"] in unsafe_names):
             decisions.append(("skip", {**base, "status": "skipped",
                                        "reason": "needsRecon=false"}))
             continue
-        if is_project_input and page["raw"].get("needsRecon") is not True:
+        if (is_project_input and page["page"] not in unsafe_names
+                and page["raw"].get("needsRecon") is not True):
             row = merged_rows[row_index[page["page"]]]
             targets, target_source = _page_targets(page, cli_targets)
             trace = check_reusable(root, row=row, page=page["page"], url=page["url"],
                                    targets=targets, target_source=target_source,
-                                   aria_script=aria_script)
+                                   aria_script=aria_script, key=pages_key,
+                                   auth=auth_token, session=session_name)
             if trace is not None:
                 decisions.append(("unchanged", {**base, "status": "skipped",
                                                 "reason": "unchanged", **trace}))
@@ -667,13 +720,15 @@ def _run_from_pages(ctx) -> dict:
 
     executable = [i for i, (kind, _entry) in enumerate(decisions) if kind == "run"]
     effective_workers = min(workers, len(executable))
-    if effective_workers > 1 and len(session_name) + len(f"-w{effective_workers}") > SESSION_MAX_LEN:
+    suffix = f"-aat-w{effective_workers}"
+    if effective_workers > 1 and len(session_name) + len(suffix) > SESSION_MAX_LEN:
+        where = "browser.cliSession" if source == "config" else "--session"
         raise usage(
-            f"派生并行 worker 会话名过长：--session 最长 {SESSION_MAX_LEN} 字符（当前 {len(session_name)}，"
-            f"需要追加 -w{effective_workers}）", code="usage.bad-value",
-            fix="缩短 --session 名或减少 --workers（并行 worker 0 用 base，其余用 <base>-wN）")
+            f"派生并行 worker 会话名过长：base 会话名最长 {SESSION_MAX_LEN} 字符（当前 {len(session_name)}，"
+            f"需要追加 {suffix}）", code="usage.bad-value",
+            fix=f"缩短 {where} 或减少 --workers（并行 worker 0 用 base，其余用 <base>-aat-wN）")
     if all(kind != "run" for kind, _entry in decisions):
-        write_project_pages(root, merged_rows)
+        _write_project_rows(root, merged_rows, unsafe_names, key=pages_key)
         out_pages = [entry for _kind, entry in decisions]
         print("warning: 所有页面均被跳过（all-pages-skipped）；未启动浏览器/未加载登录态",
               file=sys.stderr)
@@ -688,13 +743,13 @@ def _run_from_pages(ctx) -> dict:
         worker_sessions = []
         for name in _worker_session_names(session_name, effective_workers):
             wsid = browser_session_id(name)
-            waudit = BrowserAudit(ctx.get("log"), browser_session=name,
+            waudit = BrowserAudit(log, browser_session=name,
                                   browser_session_id=wsid, driver="cli")
             waudit.session(source)
             worker_sessions.append((name, wsid, waudit))
         audit = worker_sessions[0][2]
     else:
-        audit = BrowserAudit(ctx.get("log"), browser_session=session_name,
+        audit = BrowserAudit(log, browser_session=session_name,
                              browser_session_id=session_id, driver="cli")
         audit.session(source)
         worker_sessions = [(session_name, session_id, audit)]
@@ -707,7 +762,7 @@ def _run_from_pages(ctx) -> dict:
             audit.action("state-apply", ok=False, target=auth_target, error=e.message)
             raise
     # 通过预检 + auth 文件加载后再落盘页面行；全跳过在上面已写回。
-    write_project_pages(root, merged_rows)
+    _write_project_rows(root, merged_rows, unsafe_names, key=pages_key)
 
     out_pages: list[dict | None] = [None] * len(pages)
     errors_by_index: dict[int, dict] = {}
@@ -728,7 +783,9 @@ def _run_from_pages(ctx) -> dict:
             out_pages[index] = entry
             if data is not None:
                 _record_page_success(merged_rows, row_index, page["page"], data,
-                                     _page_fingerprint(page, cli_targets, aria_script))
+                                     _page_fingerprint(page, cli_targets, aria_script,
+                                                       key=pages_key, auth_token=auth_token,
+                                                       session_name=session_name))
             else:
                 errors_by_index[index] = {"page": entry["page"], "url": entry["url"],
                                           "error": entry["error"]}
@@ -764,13 +821,16 @@ def _run_from_pages(ctx) -> dict:
                     out_pages[page_index] = entry
                     if data is not None:
                         _record_page_success(merged_rows, row_index, page["page"], data,
-                                             _page_fingerprint(page, cli_targets, aria_script))
+                                             _page_fingerprint(page, cli_targets, aria_script,
+                                                               key=pages_key,
+                                                               auth_token=auth_token,
+                                                               session_name=session_name))
                     else:
                         errors_by_index[page_index] = {"page": entry["page"],
                                                        "url": entry["url"],
                                                        "error": entry["error"]}
 
-    write_project_pages(root, merged_rows)
+    _write_project_rows(root, merged_rows, unsafe_names, key=pages_key)
     final_pages = [p for p in out_pages if p is not None]
     errors = [errors_by_index[i] for i in sorted(errors_by_index)]
     failed_n = sum(1 for p in final_pages if p["status"] == "failed")
@@ -780,6 +840,74 @@ def _run_from_pages(ctx) -> dict:
         "errors": errors,
     }
     return {"data": data, "exitCode": EXIT["ENV"] if failed_n else EXIT["OK"]}
+
+
+
+def _run_from_pages(ctx) -> dict:
+    """批量 recon：--from-pages（恒批量形状）；逐页串行、失败隔离、共享一次 session/auth 加载。
+
+    #238 A：把页面行沉淀进 `.aat/pages.json`（稀疏文件按 name upsert，只运行列出行）。
+    #238 B：仅当输入就是 `.aat/pages.json` 时默认增量：行指纹 + facts 摘要校验通过 → unchanged
+    跳过（不启浏览器/不访问该页，带 reusedFrom/anchorDigest/collectedAt）；`needsRecon:true`
+    强制重探；任何校验不符都重探。
+    #238 C：`--workers n`（默认 1）；n>1 时有效 worker = min(n, 可执行页数)，按输入顺序轮询
+    分页，每 worker 独立 CLI 会话/page 状态与独立 BrowserAudit session；pages/errors 仍按输入
+    顺序汇总；n=1（或只有 1 个可执行页）走既有串行路径。
+    """
+    root = Path(ctx["root"])
+    flags = ctx["flags"]
+    raw_from = flags.get("from-pages")
+    if isinstance(raw_from, bool) or not isinstance(raw_from, str) or not raw_from.strip():
+        raise usage("--from-pages 需要一个页面清单文件路径", code="usage.bad-value", fix=_PAGES_FIX)
+    if "name" in flags:
+        raise usage("--name 仅用于单 URL 探查；批量页请用页面对象的 name 字段",
+                    code="usage.bad-value", fix="去掉 --name，改页面清单里的 name")
+    cli_targets = _parse_only_text_flag(flags)
+    workers = _parse_workers_flag(flags)
+    config = load_config(root)
+    ensure_node_only_stack(config)
+    aria_script = aria_init_script(config)
+    browser_cfg = config.get("browser") or {}
+
+    def _preflight_pages():
+        rows = _load_pages_file(root, raw_from)
+        return _prepare_batch_pages(rows, config.get("baseUrl"))
+
+    def _preflight_session():
+        session = resolve_session(flags, config)
+        target = _resolve_auth_state(flags, browser_cfg)
+        _warn_auth_expiry(root, target)
+        return session, target
+
+    def _run_locked(pages, session, auth_target):
+        session_name, session_id, source = session
+        return _run_batch_locked(
+            root=root, flags=flags, raw_from=raw_from, cli_targets=cli_targets,
+            workers=workers, config=config, aria_script=aria_script,
+            browser_cfg=browser_cfg, pages=pages, session_name=session_name,
+            session_id=session_id, source=source, auth_target=auth_target,
+            log=ctx.get("log"))
+
+    input_path = Path(raw_from)
+    if not input_path.is_absolute():
+        input_path = root / input_path
+    # 预检顺序不变：页文件/URL/名/targets → session 解析 → auth 目标语法 → 全跳过短路。
+    if is_project_pages(root, input_path):
+        # 项目清单输入：**读取本身也必须在锁内**（REV-29 M1）——否则锁外读到的旧快照
+        # 会在写回时覆盖并发进程在锁内追加的行。普通/稀疏 pages 文件的预检仍在取锁前，
+        # 坏输入不产生 `.aat` 锁副作用。
+        if input_path.is_symlink():
+            raise content("项目级页面清单不能是符号链接：.aat/pages.json",
+                          code="content.pages-missing",
+                          fix="把 .aat/pages.json 换成普通文件，或删除后重跑 recon 重建")
+        with project_pages_lock(root):
+            pages = _preflight_pages()
+            session, auth_target = _preflight_session()
+            return _run_locked(pages, session, auth_target)
+    pages = _preflight_pages()
+    session, auth_target = _preflight_session()
+    with project_pages_lock(root):
+        return _run_locked(pages, session, auth_target)
 
 
 def run(ctx):
@@ -862,7 +990,7 @@ def _recon_cli(root: Path, url: str, page_name: str, browser_cfg: dict, *, heade
     from aatpy.core.clidriver import CliDriver, CliError
 
     cli = CliDriver(browser_cfg.get("cli") or None, timeout=int(browser_cfg.get("timeout") or 120),
-                    session=session_name)
+                    session=session_name, cwd=root)
     shot_rel = f".aat/facts/{page_name}.png"
     shot_abs = root / shot_rel
     shot_abs.parent.mkdir(parents=True, exist_ok=True)
