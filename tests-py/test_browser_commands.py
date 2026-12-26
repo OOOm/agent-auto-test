@@ -4250,6 +4250,46 @@ class ReconResidualsTest(FakeCliBase):
             for bad in ("alice", "secret", "TOK"):
                 self.assertNotIn(bad, text)
 
+    def test_project_manifest_credential_row_with_needsrecon_false_still_forced_run(self):
+        """REV-29 m1：项目清单凭据行即使 needsRecon:false 也强制运行并写回移除。"""
+        self.patch_state(open=False, nodes=FILTER_NODES)
+        self.write_manifest({"schemaVersion": 1, "pages": [
+            {"name": "safe", "url": "http://fake/#/safe", "needsRecon": False},
+            {"name": "u1", "url": "https://alice:secret@fake/#/u?token=TOK",
+             "needsRecon": False}]})
+        calls_before = len(self.calls())
+        rc, out, err = self.invoke("recon", "--from-pages", ".aat/pages.json", "--json")
+        self.assertEqual(rc, 0, err)
+        by = {p["page"]: p for p in json.loads(out)["pages"]}
+        self.assertEqual(by["safe"]["reason"], "needsRecon=false")
+        self.assertEqual(by["u1"]["status"], "ok",
+                         "项目清单凭据行优先强制运行（即使 needsRecon:false）")
+        self.assertGreater(len(self.calls()), calls_before)
+        self.assertEqual([r["name"] for r in self.manifest()["pages"]], ["safe"])
+        self.assertIn("u1", err)
+        for text in (out, err, (self.root / ".aat/pages.json").read_text(encoding="utf-8")):
+            for bad in ("alice", "secret", "TOK"):
+                self.assertNotIn(bad, text)
+
+    def test_clean_row_replacing_old_credential_row_is_persisted(self):
+        """REV-29 m2：旧凭据行被同名干净行覆盖时，按最终生效行判定——不误删/不误警告。"""
+        self.patch_state(open=False, nodes=FILTER_NODES)
+        self.write_manifest({"schemaVersion": 1, "pages": [
+            {"name": "safe", "url": "http://fake/#/safe"},
+            {"name": "u1", "url": "https://alice:secret@fake/#/u?token=TOK"}]})
+        self.write_pages([{"name": "u1", "url": "http://fake/#/clean"},
+                          {"name": "new", "url": "http://fake/#/new"}], name="fix.json")
+        rc, out, err = self.invoke("recon", "--from-pages", "fix.json", "--json")
+        self.assertEqual(rc, 0, err)
+        rows = self.manifest()["pages"]
+        self.assertEqual([r["name"] for r in rows], ["safe", "u1", "new"])
+        self.assertEqual(rows[1]["url"], "http://fake/#/clean",
+                         "新的干净同名行必须落盘")
+        self.assertNotIn("疑似凭据", err, "旧凭据行已被干净行覆盖，不应再警告")
+        for text in (out, err, (self.root / ".aat/pages.json").read_text(encoding="utf-8")):
+            for bad in ("alice", "secret", "TOK"):
+                self.assertNotIn(bad, text)
+
 
 class ReconManifestHardeningTest(FakeCliBase):
     """ATO-2026-029 R3/R4：清单锁/原子写/符号链接/0600/临时文件清理/凭据行。"""
@@ -4355,6 +4395,125 @@ class ReconManifestHardeningTest(FakeCliBase):
         rows = self.read_json(self.root / ".aat/pages.json")["pages"]
         self.assertEqual([r["name"] for r in rows], ["parent", "child"],
                          "父进程写的行与子进程合并的行都在（无丢失/无坏 JSON）")
+
+    def test_cross_process_lock_covers_project_manifest_read(self):
+        """REV-29 M1 回归：输入就是 .aat/pages.json 时，读取也必须在锁内（不得覆盖并发追加行）。"""
+        import time as _time
+        from aatpy.core.pages_manifest import (ensure_pages_key, project_pages_lock,
+                                               write_project_pages)
+        self.patch_state(open=False, nodes=FILTER_NODES)
+        self.seed([{"name": "a", "url": "http://fake/#/a", "needsRecon": False}])
+        repo_root = Path(__file__).resolve().parents[1]
+        env = dict(os.environ)
+        env["PYTHONPATH"] = str(repo_root) + (
+            os.pathsep + env["PYTHONPATH"] if env.get("PYTHONPATH") else "")
+        key = ensure_pages_key(self.root)
+        with project_pages_lock(self.root):
+            child = subprocess.Popen(
+                [sys.executable, "-m", "aatpy", "recon", "--from-pages",
+                 ".aat/pages.json", "--json", "--no-log", "--cwd", str(self.root)],
+                cwd=str(repo_root), env=env, stdout=subprocess.PIPE,
+                stderr=subprocess.PIPE, text=True)
+            try:
+                _time.sleep(0.8)
+                self.assertIsNone(child.poll(), "子进程应被项目清单锁阻塞")
+                # 持锁者像并发 sparse recon 一样追加一行；子进程必须在取锁后重读，而不是
+                # 用取锁前的旧快照把 parent 行覆盖掉。
+                write_project_pages(
+                    self.root, [{"name": "a", "url": "http://fake/#/a", "needsRecon": False},
+                                {"name": "parent", "url": "http://fake/#/parent",
+                                 "needsRecon": False}], key=key)
+            finally:
+                pass
+        try:
+            out, err = child.communicate(timeout=30)
+        finally:
+            if child.poll() is None:
+                child.kill()
+        self.assertEqual(child.returncode, 0, err)
+        self.assertEqual(json.loads(out)["warnings"], ["all-pages-skipped"])
+        rows = self.read_json(self.root / ".aat/pages.json")["pages"]
+        self.assertEqual([r["name"] for r in rows], ["a", "parent"],
+                         "项目清单输入的 recon 不得丢失持锁期间追加的行")
+
+    def test_aat_dir_symlink_rejected_without_writing_outside(self):
+        """REV-29 m4：.aat 目录本身是符号链接时拒绝，不把清单/密钥/锁写到项目根外。"""
+        import shutil as _shutil
+        self.patch_state(open=False, nodes=FILTER_NODES)
+        external = self.root / "external-aat"
+        external.mkdir()
+        cfg = self.root / ".aat" / "config.json"
+        (external / "config.json").write_text(cfg.read_text(encoding="utf-8"), encoding="utf-8")
+        _shutil.rmtree(self.root / ".aat")
+        try:
+            os.symlink(external, self.root / ".aat")
+        except (OSError, NotImplementedError):
+            self.skipTest("当前平台/权限不支持 symlink")
+        self.write_pages([{"name": "a", "url": "http://fake/#/a"}])
+        rc, out, err = self.invoke("recon", "--from-pages", "pages.json", "--json", "--no-log")
+        self.assertEqual(rc, 1, err)
+        self.assertEqual(json.loads(out)["error"]["code"], "content.pages-missing")
+        self.assertIn(".aat", json.loads(out)["error"]["message"])
+        for name in ("pages.json", "pages.key", "pages.lock"):
+            self.assertFalse((external / name).exists(),
+                             f".aat 符号链接不得被写入外部 {name}")
+        self.assertEqual(self.calls(), [])
+
+    def test_lock_non_regular_file_rejected(self):
+        """REV-29 m5：.aat/pages.lock 不是普通文件（目录）→ content.pages-missing，非 internal。"""
+        self.write_pages([{"name": "a", "url": "http://fake/#/a"}])
+        (self.root / ".aat" / "pages.lock").mkdir(parents=True, exist_ok=True)
+        rc, out, err = self.invoke("recon", "--from-pages", "pages.json", "--json", "--no-log")
+        self.assertEqual(rc, 1, err)
+        self.assertEqual(json.loads(out)["error"]["code"], "content.pages-missing")
+        self.assertIn("pages.lock", json.loads(out)["error"]["message"])
+        self.assertEqual(self.calls(), [])
+
+    def test_stricter_mode_preserved_on_writeback(self):
+        """REV-29 m3：既有清单/密钥的更严权限（0400）在写回后保留，不放宽为 0600。"""
+        import stat as _stat
+        if os.name == "nt":
+            self.skipTest("Windows 不映射 POSIX 0600/0400 权限位")
+        self.seed([{"name": "a", "url": "http://fake/#/a"}])
+        manifest = self.root / ".aat" / "pages.json"
+        key = self.root / ".aat" / "pages.key"
+        manifest.chmod(0o400)
+        key.chmod(0o400)
+        self.write_pages([{"name": "b", "url": "http://fake/#/b", "needsRecon": False}])
+        rc, out, err = self.invoke("recon", "--from-pages", "pages.json",
+                                   "--json", "--no-log")
+        self.assertEqual(rc, 0, err)
+        self.assertEqual(_stat.S_IMODE(manifest.stat().st_mode), 0o400,
+                         "既有更严的清单 mode 应保留")
+        self.assertEqual(_stat.S_IMODE(key.stat().st_mode), 0o400,
+                         "既有更严的密钥 mode 应保留")
+        # 再次以项目清单输入（只读 0400 仍可读）也能正常 all-skip 写回并保留 mode
+        rc, out, err = self.invoke("recon", "--from-pages", ".aat/pages.json",
+                                   "--json", "--no-log")
+        self.assertEqual(rc, 0, err)
+        self.assertEqual(_stat.S_IMODE(manifest.stat().st_mode), 0o400)
+        self.assertEqual(_stat.S_IMODE(key.stat().st_mode), 0o400)
+
+    def test_all_unsafe_rows_remove_manifest_entirely(self):
+        """R4：写回后没有任何安全行时删除清单（不留下含凭据行）。"""
+        self.patch_state(open=False, nodes=FILTER_NODES)
+        self.write_json(self.root / ".aat" / "pages.json", {"schemaVersion": 1, "pages": [
+            {"name": "u1", "url": "https://alice:secret@fake/#/u?token=TOK"}]})
+        rc, out, err = self.invoke("recon", "--from-pages", ".aat/pages.json", "--json")
+        self.assertEqual(rc, 0, err)
+        self.assertEqual([p["status"] for p in json.loads(out)["pages"]], ["ok"])
+        self.assertFalse((self.root / ".aat" / "pages.json").exists(),
+                         "无安全行时删除清单，不保留凭据行")
+        for text in (out, err):
+            for bad in ("alice", "secret", "TOK"):
+                self.assertNotIn(bad, text)
+
+    def test_clidriver_cwd_wired_for_do_client(self):
+        """R12：do._client 构造 CliDriver 时传项目根 cwd。"""
+        from aatpy.cli.commands.do import _client
+        drv = _client(self.root, {"cli": ["fake-cli"]}, "s")
+        self.assertEqual(drv.cwd, str(self.root))
+        self.assertEqual(drv.argv, ["fake-cli", "-s=s"])
 
 
 class ParallelReconTest(FakeCliBase):
@@ -4492,6 +4651,25 @@ class ParallelReconTest(FakeCliBase):
         for name, sess in (("a", "default"), ("b", "default-aat-w2"), ("c", "default")):
             facts = self.read_json(self.root / f".aat/facts/{name}.json")
             self.assertEqual(facts["browserSession"], sess)
+
+    def test_workers_57_char_base_name_succeeds_at_64_boundary(self):
+        """R5：base 57 字符 + `-aat-w2`（7）= 64 恰好成功（边界内）。"""
+        base = "s" * 57
+        self.write_pages([{"name": "a", "url": "http://fake/#/a"},
+                          {"name": "b", "url": "http://fake/#/b"}])
+        self.per_session_state(base)
+        self.per_session_state(base + "-aat-w2")
+        rc, out, err = self.invoke_parallel("recon", "--from-pages", "pages.json",
+                                            "--workers", "2", "--session", base, "--json",
+                                            "--no-log")
+        self.assertEqual(rc, 0, err)
+        self.assertEqual([p["status"] for p in json.loads(out)["pages"]], ["ok", "ok"])
+        self.assertEqual(set(self.call_sessions(self.calls())),
+                         {base, base + "-aat-w2"})
+        self.assertEqual(len(base + "-aat-w2"), 64)
+        self.assertEqual(self.read_json(self.root / ".aat/facts/a.json")["browserSession"], base)
+        self.assertEqual(self.read_json(self.root / ".aat/facts/b.json")["browserSession"],
+                         base + "-aat-w2")
 
     def test_workers_slot_pages_are_sequential_no_same_session_overlap(self):
         """REV-28-B1 回归：同一 worker slot 的页面必须串行复用同一会话，不得并发。"""
@@ -5989,9 +6167,12 @@ def _real_chrome_available() -> bool:
 class RealChromeReconSmokeTest(unittest.TestCase):
     """ATO-2026-029 R7/T14：真实 @playwright/cli + Chrome 的并行/鉴权/unchanged/失败隔离（opt-in）。
 
-    CI 默认 skip；本机运行：
-      AAT_REAL_CHROME_SMOKE=1 PATH="$HOME/.nvm/versions/node/v20.20.2/bin:$PATH" \
-        python3 -m unittest tests-py.test_browser_commands.RealChromeReconSmokeTest -v
+    CI 默认 skip；本机运行（输出须为 `Ran 2 tests … OK`，skipped=0；若 skipped=2 说明环境不满足）：
+      AAT_REAL_CHROME_SMOKE=1 \
+      AAT_REAL_CLI="$PWD/.cache/node/node_modules/@playwright/cli/playwright-cli.js" \
+      PATH="$HOME/.nvm/versions/node/v20.20.2/bin:$PATH" \
+        python3 -m unittest -v tests-py.test_browser_commands.RealChromeReconSmokeTest
+    （AAT_REAL_CLI 省略时用仓库根 `.cache/node/.../playwright-cli.js`；worktree 无 .cache 时须显式给）
     """
 
     HANG_SECONDS = 20
@@ -6171,12 +6352,23 @@ class RealChromeReconSmokeTest(unittest.TestCase):
         data = json.loads(out)
         self.assertEqual([p["status"] for p in data["pages"]], ["ok", "ok", "ok"], out + err)
         for name in ("page1", "page2", "page3"):
+            # 逐页真实内容（标题来自真实页面）——不是只看 aatpy 自己写的标签
+            self.assertEqual(self._facts(name)["title"], f"Real Page {name[-1]}",
+                             f"{name} 的标题必须来自真实页面")
             names = self._fact_auth_names(name)
             self.assertTrue(any("LS:LSVAL SS:SSVAL" in n for n in names),
                             f"{name} 未带 auth 值：{names}")
         sessions = {self._facts(n)["browserSession"] for n in ("page1", "page2", "page3")}
         self.assertEqual(sessions, {"default", "default-aat-w2"},
                          "两个真实 worker 使用独立命名会话")
+        # 真实 CLI（@playwright/cli）daemon 侧确有两条独立 session 记录（不只是 aatpy 标签）
+        daemon_files = sorted((self.root / ".pwdaemon").rglob("*.session"))
+        daemon_names = {p.stem for p in daemon_files}
+        self.assertTrue({"default", "default-aat-w2"} <= daemon_names,
+                        f"真实 CLI 未创建两个独立会话文件：{sorted(daemon_names)}")
+        for path in daemon_files:
+            info = json.loads(path.read_text(encoding="utf-8"))
+            self.assertEqual(info.get("name", path.stem), path.stem)
         actions = [e for e in self._events(self.last_run_id)
                    if e.get("event") == "browser.action"]
         collects = {}
@@ -6234,8 +6426,8 @@ class RealChromeReconSmokeTest(unittest.TestCase):
         self.assertEqual([p["page"] for p in data["pages"]], ["good1", "hang", "good2"])
         self.assertEqual([p["status"] for p in data["pages"]], ["ok", "failed", "ok"], out)
         self.assertEqual([e["page"] for e in data["errors"]], ["hang"])
-        self.assertIn(data["pages"][1]["error"]["code"],
-                      ("env.cli-timeout", "env.cli-failed"))
+        self.assertEqual(data["pages"][1]["error"]["code"], "env.cli-timeout",
+                         "挂起页必须按真实超时隔离（不是任意快速失败）")
         self.assertTrue((self.root / ".aat/facts/good1.json").is_file())
         self.assertTrue((self.root / ".aat/facts/good2.json").is_file())
         self.assertFalse((self.root / ".aat/facts/hang.json").exists())

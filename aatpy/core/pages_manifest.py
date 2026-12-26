@@ -43,11 +43,31 @@ def project_lock_path(root) -> Path:
     return Path(root) / ".aat" / "pages.lock"
 
 
+def _reject_aat_symlink(root) -> None:
+    """项目状态目录 `.aat` 本身是符号链接时拒绝（防清单/密钥/锁被重定向到项目根外）。"""
+    aat = Path(root) / ".aat"
+    if aat.is_symlink():
+        raise content("项目状态目录 .aat 不能是符号链接（拒绝跟随/写入）",
+                      code="content.pages-missing",
+                      fix="把 .aat 换成普通目录（或删除该符号链接后重跑 recon 重建）")
+
+
 def _reject_symlink(path: Path, label: str) -> None:
     if path.is_symlink():
         raise content(f"{label} 不能是符号链接：{path.name}（拒绝跟随/覆盖）",
                       code="content.pages-missing",
                       fix="把该符号链接换成普通文件，或删除后重跑 recon 重建")
+
+
+def _stricter_mode(path: Path, default: int = PROJECT_FILE_MODE) -> int:
+    """既有普通文件的权限若比 `default` 更严（位是 default 的子集）则保留，否则收紧到 default。"""
+    try:
+        if path.is_symlink() or not path.is_file():
+            return default
+        old = os.stat(path).st_mode & 0o777
+    except OSError:
+        return default
+    return old if (old & ~default) == 0 else default
 
 
 @contextlib.contextmanager
@@ -56,17 +76,32 @@ def project_pages_lock(root):
 
     POSIX 用 `fcntl.flock`；Windows 用 `msvcrt.locking`（1 字节非阻塞轮询）。
     锁在命令结束时释放（OS 也会在进程退出时释放）；同进程内并行 worker 只共用一把锁。
-    符号链接锁文件拒绝（`content.pages-missing`）。
+    `.aat` 目录/锁文件为符号链接、锁文件不是普通文件 → `content.pages-missing`。
+    既有更严权限保留（如 0400）；新文件 0600（Windows 的 0600 不映射 ACL，仅 POSIX 位）。
     """
     path = project_lock_path(root)
+    _reject_aat_symlink(root)
     _reject_symlink(path, "项目级页面锁")
     path.parent.mkdir(parents=True, exist_ok=True)
-    fh = open(path, "a+b")
+    if path.exists() and not path.is_file():
+        raise content("项目级页面锁不是普通文件：.aat/pages.lock",
+                      code="content.pages-missing",
+                      fix="删除 .aat/pages.lock 后重跑 recon（不要把它建成目录/设备）")
+    existed = path.exists()
+    mode = _stricter_mode(path) if existed else PROJECT_FILE_MODE
     try:
-        try:
-            os.chmod(path, PROJECT_FILE_MODE)
-        except OSError:
-            pass
+        fh = open(path, "a+b")
+    except PermissionError:
+        if os.name == "nt" or not existed:
+            raise
+        # 既有锁文件被收紧为只读（如 0400）：POSIX flock 在只读 fd 上也能加锁。
+        fh = open(path, "rb")
+    try:
+        if not existed or (os.stat(path).st_mode & 0o777) & ~mode:
+            try:
+                os.chmod(path, PROJECT_FILE_MODE if not existed else mode)
+            except OSError:
+                pass
         if os.name == "nt":
             import msvcrt
             fh.seek(0, os.SEEK_END)
@@ -141,6 +176,7 @@ def _atomic_write_text(path: Path, payload: str, *, mode: int = PROJECT_FILE_MOD
 
 def read_pages_key(root) -> bytes | None:
     """读项目 HMAC 密钥（`.aat/pages.key`，64 hex）；不存在/无效 → None；符号链接/非普通文件拒绝。"""
+    _reject_aat_symlink(root)
     path = project_key_path(root)
     if not path.exists() and not path.is_symlink():
         return None
@@ -165,16 +201,18 @@ def ensure_pages_key(root) -> bytes:
 
 
 def write_pages_key(root, key: bytes) -> Path:
-    """原子写入项目密钥（新文件 0600；已有相同内容不重写；符号链接拒绝）。"""
+    """原子写入项目密钥（新文件 0600；已有相同内容不重写；符号链接拒绝；保留更严 mode）。"""
+    _reject_aat_symlink(root)
     path = project_key_path(root)
     _reject_symlink(path, "项目级页面密钥")
     if path.exists() and read_pages_key(root) == key:
+        mode = _stricter_mode(path)
         try:
-            os.chmod(path, PROJECT_FILE_MODE)
+            os.chmod(path, mode)
         except OSError:
             pass
         return path
-    _atomic_write_text(path, key.hex() + "\n", mode=PROJECT_FILE_MODE)
+    _atomic_write_text(path, key.hex() + "\n", mode=_stricter_mode(path))
     return path
 
 
@@ -188,6 +226,7 @@ def is_project_pages(root, path) -> bool:
 
 def read_project_pages(root) -> list:
     """读项目级清单；不存在 → []；坏文件/形状错 → content.pages-missing；空 → content.no-pages。"""
+    _reject_aat_symlink(root)
     path = project_pages_path(root)
     if not path.exists() and not path.is_symlink():
         return []
@@ -222,14 +261,15 @@ def read_project_pages(root) -> list:
 
 
 def write_project_pages(root, rows: list, *, key: bytes | None = None) -> Path:
-    """规范写回项目清单（deterministic JSON；临时文件 + os.replace；0600；清理残留 .pages-*.tmp）。"""
+    """规范写回项目清单（deterministic JSON；临时文件 + os.replace；0600/保留更严；清理残留 .pages-*.tmp）。"""
+    _reject_aat_symlink(root)
     path = project_pages_path(root)
     _reject_symlink(path, "项目级页面清单")
     if key is not None:
         write_pages_key(root, key)
     doc = {"schemaVersion": 1, "pages": rows}
     payload = json.dumps(doc, ensure_ascii=False, indent=2) + "\n"
-    _atomic_write_text(path, payload, mode=PROJECT_FILE_MODE)
+    _atomic_write_text(path, payload, mode=_stricter_mode(path))
     _cleanup_temp_files(path.parent)
     return path
 

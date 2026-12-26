@@ -511,7 +511,8 @@ def _page_has_credentials(page: dict) -> bool:
 def _warn_unsafe_pages(names: set[str]) -> None:
     for name in sorted(names):
         print(f"warning: 页面 {name} 的 URL/targets 含疑似凭据，不写入 .aat/pages.json"
-              "（保留源文件；建议改用 auth-state 或脱敏）", file=sys.stderr)
+              "（写回时移除同名旧行；普通 pages 输入文件原样保留；建议改用 auth-state 或脱敏）",
+              file=sys.stderr)
 
 
 def _write_project_rows(root: Path, merged_rows: list, unsafe_names: set[str], *,
@@ -686,15 +687,20 @@ def _run_batch_locked(*, root: Path, flags: dict, raw_from: str, cli_targets,
         pages, base_rows, base_pages, is_project_input=is_project_input,
         cli_targets=cli_targets, aria_script=aria_script, key=pages_key,
         auth_token=auth_token, session_name=session_name)
-    unsafe_names = {p["page"] for p in (list(base_pages) + list(pages))
-                    if _page_has_credentials(p)}
+    # R4：按「最终生效的行」判定——本次输入行覆盖同名 base 行时只看当前行；未被覆盖的
+    # 旧 base 行才按旧内容判定（否则「旧凭据行 → 新干净同名行」会被误删/误警告一轮）。
+    current_names = {p["page"] for p in pages}
+    unsafe_names = {p["page"] for p in pages if _page_has_credentials(p)}
+    unsafe_names |= {p["page"] for p in base_pages
+                     if p["page"] not in current_names and _page_has_credentials(p)}
     _warn_unsafe_pages(unsafe_names)
 
     # #238 B：先决定每页是 run / needsRecon=false / unchanged，再决定是否短路/起浏览器。
     decisions: list[tuple[str, dict | None]] = []
     for page in pages:
         base = {"page": page["page"], "url": redact_url(page["url"])}
-        if page["skip"]:
+        # R4：项目清单里的凭据行强制重探（即使行内 needsRecon:false），写回时移除。
+        if page["skip"] and not (is_project_input and page["page"] in unsafe_names):
             decisions.append(("skip", {**base, "status": "skipped",
                                        "reason": "needsRecon=false"}))
             continue
@@ -862,19 +868,46 @@ def _run_from_pages(ctx) -> dict:
     ensure_node_only_stack(config)
     aria_script = aria_init_script(config)
     browser_cfg = config.get("browser") or {}
-    rows = _load_pages_file(root, raw_from)
-    pages = _prepare_batch_pages(rows, config.get("baseUrl"))
-    # 预检顺序：页文件/URL/名/targets → session 解析 → auth 目标语法 → 全跳过短路
-    session_name, session_id, source = resolve_session(flags, config)
-    auth_target = _resolve_auth_state(flags, browser_cfg)
-    _warn_auth_expiry(root, auth_target)
-    with project_pages_lock(root):
+
+    def _preflight_pages():
+        rows = _load_pages_file(root, raw_from)
+        return _prepare_batch_pages(rows, config.get("baseUrl"))
+
+    def _preflight_session():
+        session = resolve_session(flags, config)
+        target = _resolve_auth_state(flags, browser_cfg)
+        _warn_auth_expiry(root, target)
+        return session, target
+
+    def _run_locked(pages, session, auth_target):
+        session_name, session_id, source = session
         return _run_batch_locked(
             root=root, flags=flags, raw_from=raw_from, cli_targets=cli_targets,
             workers=workers, config=config, aria_script=aria_script,
             browser_cfg=browser_cfg, pages=pages, session_name=session_name,
             session_id=session_id, source=source, auth_target=auth_target,
             log=ctx.get("log"))
+
+    input_path = Path(raw_from)
+    if not input_path.is_absolute():
+        input_path = root / input_path
+    # 预检顺序不变：页文件/URL/名/targets → session 解析 → auth 目标语法 → 全跳过短路。
+    if is_project_pages(root, input_path):
+        # 项目清单输入：**读取本身也必须在锁内**（REV-29 M1）——否则锁外读到的旧快照
+        # 会在写回时覆盖并发进程在锁内追加的行。普通/稀疏 pages 文件的预检仍在取锁前，
+        # 坏输入不产生 `.aat` 锁副作用。
+        if input_path.is_symlink():
+            raise content("项目级页面清单不能是符号链接：.aat/pages.json",
+                          code="content.pages-missing",
+                          fix="把 .aat/pages.json 换成普通文件，或删除后重跑 recon 重建")
+        with project_pages_lock(root):
+            pages = _preflight_pages()
+            session, auth_target = _preflight_session()
+            return _run_locked(pages, session, auth_target)
+    pages = _preflight_pages()
+    session, auth_target = _preflight_session()
+    with project_pages_lock(root):
+        return _run_locked(pages, session, auth_target)
 
 
 def run(ctx):

@@ -255,6 +255,28 @@ class CliDriverSessionTest(unittest.TestCase):
         self.assertEqual(CliDriver(["npx", "-y", "@playwright/cli"], session="s").argv,
                          ["npx", "-y", "@playwright/cli", "-s=s"])
         self.assertEqual(CliDriver("fake-cli", session="s").argv, ["fake-cli", "-s=s"])
+        # 配置命令已显式含 -s=/--session：以配置为准、不重复注入（REV-29 m6）
+        for argv in (["fake", "-s=login"], ["fake", "--session=login"],
+                     ["fake", "-s", "login"], ["fake", "--session", "login"],
+                     ["node", "/x/playwright-cli.js", "-s=login"],
+                     ["npx", "-y", "@playwright/cli", "--session", "login"]):
+            with self.subTest(argv=argv):
+                self.assertEqual(CliDriver(argv, session="default").argv, argv)
+        self.assertEqual(CliDriver("fake-cli -s=login", session="default").argv,
+                         ["fake-cli", "-s=login"])
+
+    def test_cwd_is_passed_to_subprocess_and_defaults_to_none(self):
+        """ATO-2026-029 R12：CliDriver cwd 透传 subprocess（缺省 None 保持旧行为）。"""
+        with tempfile.TemporaryDirectory() as d:
+            drv = CliDriver(["fake"], cwd=d)
+            self.assertEqual(drv.cwd, d)
+            with mock.patch("subprocess.run", return_value=fake_run(stdout="ok")) as run:
+                drv._run("open", "http://x")
+            self.assertEqual(run.call_args.kwargs.get("cwd"), d)
+        self.assertIsNone(CliDriver(["fake"]).cwd)
+        with mock.patch("subprocess.run", return_value=fake_run(stdout="ok")) as run:
+            CliDriver(["fake"])._run("open", "http://x")
+        self.assertIsNone(run.call_args.kwargs.get("cwd"))
 
     def test_current_url_returns_url_when_open(self):
         d = CliDriver(["fake"])

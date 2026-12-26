@@ -116,12 +116,22 @@ def _is_script_interpreter(arg: str) -> bool:
     return stem == "python" or stem.startswith("python3") or stem.startswith("python.")
 
 
+def _has_session_flag(args: list[str]) -> bool:
+    """配置命令里是否已经显式带了会话参数（`-s=…` / `-s …` / `--session=…` / `--session …`）。"""
+    return any(arg in ("-s", "--session") or arg.startswith("-s=") or arg.startswith("--session=")
+               for arg in args)
+
+
 def _with_session(argv: list[str], session: str | None) -> list[str]:
-    """把 `-s=<name>` 插到子命令之前（node/npx/python 脚本等识别脚本位置）。"""
+    """把 `-s=<name>` 插到子命令之前（node/npx/python 脚本等识别脚本位置）。
+
+    若配置命令已显式含 `-s=`/`-s`/`--session`，以配置为准、不再注入（避免重复的 `-s`；
+    `browser.cli` 里硬编码 `-s=` 会让并行 worker 共用该会话，隔离请用 `--session`/
+    `browser.cliSession`）。
+    """
     argv = list(argv)
     if not session or not argv:
         return argv
-    flag = f"-s={session}"
     first = Path(str(argv[0])).name.lower()
     if len(argv) >= 3 and first in ("npx", "npx.cmd") and argv[1] == "-y":
         head = 3
@@ -129,12 +139,15 @@ def _with_session(argv: list[str], session: str | None) -> list[str]:
         head = 2
     else:
         head = 1
+    if _has_session_flag(argv[head:]):
+        return argv
+    flag = f"-s={session}"
     return argv[:head] + [flag] + argv[head:]
 
 
 def resolve_command(configured: str | None = None, node_root: str | None = None,
                     session: str | None = None) -> list[str]:
-    """解析 CLI 命令；`session` 会作为 `-s=<name>` 插到子命令之前。"""
+    """解析 CLI 命令；`session` 会作为 `-s=<name>` 插到子命令之前（已有 `-s`/`--session` 不重复注入）。"""
     # On Windows `shlex.split(..., posix=True)` treats the backslashes in a path
     # like C:\Users\... as quote escapes and strips them, so every configured
     # CLI path becomes unusable. Keep Windows path separators intact.
