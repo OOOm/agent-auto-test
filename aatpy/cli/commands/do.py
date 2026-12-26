@@ -109,7 +109,17 @@ def _preflight_js(timeout_ms: int | None) -> str:
             top = deeper;
           }
         }
-        const blocked = !!(top && top !== el && !el.contains(top));
+        let blocked = false;
+        if (top) {
+          let owner = top;
+          let ours = false;
+          while (owner) {
+            if (owner === el) { ours = true; break; }
+            owner = owner.parentNode || null;
+            if (owner && owner.host) owner = owner.host;
+          }
+          blocked = !(ours || el.contains(top));
+        }
         let blockedBy = null;
         if (blocked) blockedBy = {tag: String(top.tagName || '').toLowerCase(), id: top.id || '',
                                   className: String(top.getAttribute('class') || '').slice(0, 200)};

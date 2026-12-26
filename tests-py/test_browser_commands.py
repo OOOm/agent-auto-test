@@ -5386,6 +5386,7 @@ const CLICK_BOTTOM = __CLICK_BOTTOM__;
 const CLICK_NORMAL = __CLICK_NORMAL__;
 const CLICK_DISABLED = __CLICK_DISABLED__;
 const CLICK_SHADOW = __CLICK_SHADOW__;
+const CLICK_HOST = __CLICK_HOST__;
 const FILL_OVERLAY = __FILL_OVERLAY__;
 const FILL_NORMAL = __FILL_NORMAL__;
 const clickOverlay = eval('(' + CLICK_OVERLAY + ')');
@@ -5394,6 +5395,7 @@ const clickBottom = eval('(' + CLICK_BOTTOM + ')');
 const clickNormal = eval('(' + CLICK_NORMAL + ')');
 const clickDisabled = eval('(' + CLICK_DISABLED + ')');
 const clickShadow = eval('(' + CLICK_SHADOW + ')');
+const clickHost = eval('(' + CLICK_HOST + ')');
 const fillOverlay = eval('(' + FILL_OVERLAY + ')');
 const fillNormal = eval('(' + FILL_NORMAL + ')');
 let browser = null;
@@ -5430,6 +5432,15 @@ if (skip) {
       `<button onclick="window.__hits.push('normal')">正常按钮</button>`);
     out['click-disabled'] = await scenario(clickDisabled,
       `<button disabled onclick="window.__hits.push('disabled')">禁用按钮</button>`);
+    out['click-host'] = await scenario(clickHost,
+      `<div id="host" style="width:200px;height:50px"></div><script>
+        const hr = document.getElementById('host').attachShadow({mode: 'open'});
+        const hb = document.createElement('button');
+        hb.textContent = '宿主内按钮';
+        hb.style.width = '100%'; hb.style.height = '100%';
+        hb.onclick = () => window.__hits.push('hostbtn');
+        hr.appendChild(hb);
+      </script>`);
     out['click-shadow'] = await scenario(clickShadow,
       `<div id="host"></div><script>
         const sr = document.getElementById('host').attachShadow({mode: 'open'});
@@ -5468,7 +5479,7 @@ class DoOcclusionDiagBrowserTest(unittest.TestCase):
             raise unittest.SkipTest("没有 node，跳过 #187 遮挡诊断 DOM 矩阵（CI 可接受）")
         if not (root / "node_modules" / "playwright").exists():
             raise unittest.SkipTest("没有 node_modules/playwright，跳过 #187 遮挡诊断 DOM 矩阵（CI 可接受）")
-        from aatpy.cli.commands.do import _click_js, _fill_js
+        from aatpy.cli.commands.do import _click_js, _click_selector_js, _fill_js
         script = (_OCCLUSION_NODE_MATRIX
                   .replace("__CLICK_OVERLAY__", json.dumps(_click_js("被遮按钮", 1500)))
                   .replace("__CLICK_HIDDEN__", json.dumps(_click_js("隐形按钮", 1500)))
@@ -5476,6 +5487,7 @@ class DoOcclusionDiagBrowserTest(unittest.TestCase):
                   .replace("__CLICK_NORMAL__", json.dumps(_click_js("正常按钮")))
                   .replace("__CLICK_DISABLED__", json.dumps(_click_js("禁用按钮", 1500)))
                   .replace("__CLICK_SHADOW__", json.dumps(_click_js("影子按钮")))
+                  .replace("__CLICK_HOST__", json.dumps(_click_selector_js("#host", None, 1500)))
                   .replace("__FILL_OVERLAY__", json.dumps(_fill_js("请输入", "abc", 1500)))
                   .replace("__FILL_NORMAL__", json.dumps(_fill_js("请输入", "abc"))))
         try:
@@ -5536,6 +5548,11 @@ class DoOcclusionDiagBrowserTest(unittest.TestCase):
         self.assertEqual(m["click-normal"]["hits"], ["normal"])
         self.assertEqual(m["fill-normal"]["error"], "")
         self.assertEqual(m["fill-normal"]["result"]["actual"], "abc")
+
+    def test_shadow_host_click_is_not_false_blocked(self):
+        m = self.matrix()["click-host"]
+        self.assertEqual(m["error"], "")
+        self.assertEqual(m["hits"], ["hostbtn"])
 
     def test_shadow_dom_target_is_not_false_blocked(self):
         m = self.matrix()["click-shadow"]
