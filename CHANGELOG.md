@@ -2,43 +2,47 @@
 
 本项目按 [SemVer](https://semver.org/lang/zh-CN/) 打 tag：`0.x` 阶段 **次版本号**用于新能力，**修订号**用于修 bug。
 
-## 未发布（#186，Node-only）· plan 变量 / custom step / 凭据 warning
+## v0.10.2（2026-12-26，已发布）· Node-only：移除 pytest 栈 + #186 plan 变量 / custom step / 凭据 warning
+
+> **发布资产**：tag `v0.10.2` + GitHub Release + 离线包 `agent-auto-test-v0.10.2-python-3.12-win_amd64.zip`（**8,946,678 bytes / 8.5 MB / sha256 `9e404f13f31f9fc5bb397c76d7a2c03d171d1479760c78338d75a60525b699c1`**；check_dist OK + check_install OK；只带 Node 依赖，不再带 Python wheels）。
+
+### （#186，Node-only）· plan 变量 / custom step / 凭据 warning
 
 - **plan 变量**：`steps[].value` 与 text/value/contains/notContains 断言的 `expected` 支持 `${env:NAME}`（`^[A-Z_][A-Z0-9_]*$`）与 `${workspace}`；Node 运行期取值（`process.env.NAME` / `AAT_WORKSPACE || process.cwd()`），生成物**不写 env 值**，未定义 env 显式 throw；旧 plan 无变量输出逐字节不变。其他 `${...}` / 不支持字段 → `plan.variable`。
 - **step 级 custom**：`steps[].action:"custom"`（`language:"js"` + `snippet` + `needsHumanReview:true`）两处必填；gen 原样插入 snippet，失败含「第 N 步（custom）失败」，前后截图照常；`ACTIONS` 9→10；lint 规则 `step.custom.language/snippet/needsHumanReview`。
 - **凭据 warning**：`plan lint` 新增 `data.warnings`（rule `plan.credential`）扫描 `steps[].value` 与 snippet 中的明文 token/password/Authorization；**非阻断**、不回显值、不改 plan_hash/lock；`token=${env:NAME}` 与 tokenCount/passwordPolicy/account 不误报。
 - **测试**：新增 `test_186_plan_nodes.py` 13 条；全量 1066→1079 tests（30 文件）；docs/03、SKILL_MD、README status 同步；check_docs / check_drift 全绿。
 
-## 未发布 · 移除 pytest 执行器栈（Node-only）
+### · 移除 pytest 执行器栈（Node-only）
 
 - **彻底移除 pytest 执行器栈**：`runner.kind=pytest` / `browser.driver=pytest` 不再支持（gen/run/recon 给出 `content.config-bad`；doctor 给出阻塞探针）。删除 pytest 生成器 `plan_files`/pytest render 路径、pytest 执行器（`runner.build_command`/`parse_report` 等）、`aatpy/templates/evidence.py`、`requirements-pytest.txt`；`gen` 固定走 Node 生成器，`run` 固定走 `run_node`。
 - **CLI/配置 surface 收敛**：移除 `run --driver` / `recon --driver`（flags 87→85）；移除 doctor 的 pytest/playwright-python 探针；init/session 脚手架不再写 pytest.ini/conftest.py/tests/test_example.py/support/evidence.py，只写 Node 栈配置与 example。
 - **离线包**：不再随带 Python 栈 wheels / install-python.cmd；`check_dist`/`check_install`/`build-offline-bundle.py` 去掉 Python 栈资产与校验。旧 pytest 项目请固定 0.10.x；新能力只面向 Node 栈。
 - **验证**：pytest 专用旧测试删除/改写；`check.py` 1066 tests OK（本地 Node 动态库损坏的 4 个真实 Node 子进程用例除外，CI 验证）；check_docs / check_labels / check_drift 全绿（Windows + ubuntu CI 以本轮 PR 结果为准）。
 
-## 未发布（#194）· recon facts `matchCount`
+### （#194）· recon facts `matchCount`
 
 - **anchor additive `matchCount`（#194）**：`recon` facts 的每个 anchor 新增 `matchCount` = dedupe 前同 `locator` 候选 anchor 数（1..N）；帮助 plan 作者选择 `steps[].nth`。计在 `_anchors_with_filter`（CLI/批量/pytest 共用），`--only-text` 过滤后保留；不进 `anchor.id`/`anchorDigest`/lock/plan_hash；旧 facts 无字段照常。无新命令/flag/错误码/依赖；测试 1303→1308（31 文件）。
 - **验证**：`ReconMatchCountTest` 4 + `ReconMatchCountE2ETest` 1（重复→N、单个→1、only-text 过滤保留、anchorDigest 忽略 matchCount、fake CLI recon e2e）；check / check_docs / check_drift 全绿。
 
-## 未发布（#192）· plan click `force` 稳定性逃生口
+### （#192）· plan click `force` 稳定性逃生口
 
 - **`steps[].force`（#192，仅 click，opt-in）**：boolean，默认 false；true → Node `.click({ force: true })` / 有 timeout `{ timeout: N, force: true }`，pytest `.click(force=True)` / `timeout=N, force=True`；跳过 Playwright 全部 actionability，可能误点，先看 #187 的遮挡诊断再用。lint 新规则 `step.force`（非 bool/非 click 违规）。**不提供 `steps[].waitStable`**（Playwright 无只跳 stable 的 API；lint `step.waitStable` 拒绝并指引 force）。无字段旧输出逐字节不变、force 进 plan_hash。无新命令/flag/动作/断言/事件/错误码/依赖；测试 1291→1303（31 文件）。
 - **验证**：#192 单测：lint `step.force` / `step.waitStable`（6）、pytest force/timeout 渲染（3）、Node force/timeout 渲染（3）；无字段 golden 不变；check / check_docs / check_drift 全绿。
 
-## 未发布（#187）· do click/fill 遮挡快速诊断
+### （#187）· do click/fill 遮挡快速诊断
 
 - **可操作预检（#187）**：do click（文字 / `--selector` / `--nth`）与 do fill（placeholder / `--selector` / `--nth`）选中目标后：`scrollIntoViewIfNeeded` → rect 中心 `document.elementFromPoint`（`el.getRootNode().elementFromPoint` 支持 open shadow root）→ 不满足则先宽限约 1.5s（`--timeout` 更小时跟随）后抛 `do click|fill 目标不可操作：{...}`：`blockedBy{tag,id,className}`、`visible`、`enabled`、`stable`、`inView`、`matchCount`（不新增错误码/flag）。**click 要求 visible/enabled/stable/无遮挡；fill 只要求 visible/enabled**（fill 不要求 pointer events / stable，遮罩或动画下仍可填）。正常/无命中路径与 `--selector`/`--nth`/`--timeout` 语义不变。无新命令/flag/动作/断言/事件/错误码/依赖；测试 1280→1291（31 文件）。
 - **验证**：真实 Chromium DOM 矩阵（overlay → blockedBy；display:none → visible:false；disabled → enabled:false；不在视口 scroll 后成功；normal click/fill；overlay/animated fill 仍成功不误报；open shadow root 目标可点）；六条路径 JS 字段 + Node 语法检查；check / check_docs / check_drift 全绿。
 
-## 未发布（#193）· do click 文字空白归一
+### （#193）· do click 文字空白归一
 
 - **空白宽松兜底（#193）**：`do click <文字>` 在既有 4 级优先级（exact+visible → exact → 包含+visible → 包含）全不中后，追加「忽略字符间空白」的 anchored JS RegExp 兜底（visible → 全体）：去空白后的文字逐字用 `\s*` 连接、`^\s*…\s*$` 锚定（含两端空白）并转义 regex 特殊字符（`_whitespace_regex_source`）；`do click 关闭` 能点到 DOM 文本 `关 闭` 的按钮。旧成功路径优先；`--nth`/`--selector` 不变；不做大小写/同音/模糊匹配；空 compact 不生成兜底。无新命令/flag/动作/断言/事件/错误码/依赖；测试 1272→1280（31 文件）。
 - **验证**：单测（4 级顺序、转义/锚定、空安全、node RegExp 语义）；真实 Chromium DOM 矩阵（关 闭/首尾空白/多空白换行/特殊字符可点；normal 仍 exact；关 闭中/关-闭 不误点）；docs/02·09·13 与 bench 旧 gap 备注同步。
 
-## 未发布（#191）· 深链上下文 `preSteps` / `storage`（Node-only）
+### （#191）· 深链上下文 `preSteps` / `storage`（Node-only）
 
-> Owner 显式指定的冻结令例外（见 `docs/06`）；分支 `feat/191-plan-presteps`，PR 关联 `Closes #191`，**未 merge / 未发版**。
+> Owner 显式指定的冻结令例外（见 `docs/06`）；分支 `feat/191-plan-presteps`，PR 关联 `Closes #191`，**随 v0.10.2 发布**。
 
 - **additive plan 字段**：`cases[].preSteps`（step 对象数组，复用 `ACTIONS` 与 `step.waitUntil`/`timeout`/`nth` 规则；不插 shot；`anchorId` 纳入 `anchorDigest`/lock 引用）与 `cases[].storage`（`{"localStorage"|"sessionStorage": {"<键>":{"env":"VAR"}}}` + 可选 `origin`，值禁字面量以免 secret 落盘）。`schemaVersion` 仍 1；`plan_hash`/lock/`anchorDigest` 算法不变；旧 plan 字节不变。
 - **Node 生成**：`gen_node` 在 `try` 内、正常 steps 前生成 `page.addInitScript`（origin 限定，Node 侧 `process.env[VAR]` 缺失显式抛错，不吞失败）→ `preSteps` → 正常 `steps`。pytest 栈按 `cases[].timeoutMs` 先例在 gen 报 `content.assert-unsupported`。
