@@ -50,10 +50,29 @@ def _aria_ok_js() -> str:
     return "const ok = (e) => !!(e.offsetWidth || e.offsetHeight || e.getClientRects().length);"
 
 
+_JS_REGEX_SPECIAL = frozenset("\\.^$*+?()[]{}|")
+
+
+def _whitespace_regex_source(text: str) -> str | None:
+    """#193：do click 的空白宽松兜底 —— 忽略字符间空白的 anchored JS regex 源。
+
+    把 `关 闭` / `关闭` 都归一成「关」「闭」两字，中间允许任意 `\\s*`，两端也允许
+    `\\s*`（Playwright 的文本正则定位不做空白归一，带缩进的 DOM 文本会漏），
+    并用 `^…$` 锚定（不变成子串/模糊匹配）。去空白后为空 → None（不生成兜底，避免匹配一切）。
+    """
+    compact = re.sub(r"\s+", "", str(text or ""))
+    if not compact:
+        return None
+    return "^\\s*" + "\\s*".join(
+        ("\\" + ch) if ch in _JS_REGEX_SPECIAL else ch for ch in compact) + "\\s*$"
+
+
 def _click_js(text: str, timeout_ms: int | None = None) -> str:
-    """do click 的 run-code JS（v0.9.10）：精确+可见优先 → 精确 → 可见 → 任一；找不到 → 带候选报错。
+    """do click 的 run-code JS（v0.9.10）：精确+可见优先 → 精确 → 可见 → 任一 → 空白宽松兜底；找不到 → 带候选报错。
 
     旧写法只取文字的第一个匹配再 click，会点到隐藏菜单项（「诉讼查询」）并空耗 30 s。
+    #193：前 4 级全不中后才用忽略字符间空白的 anchored regex（visible → 全体），
+    所以旧成功路径与 --selector/--nth 都不受影响。
     """
     call = ".click(" + (f"{{ timeout: {timeout_ms} }}" if timeout_ms else "") + ");"
     exact_visible = render_do(Target(kind="text", value=text, exact=True),
@@ -61,6 +80,11 @@ def _click_js(text: str, timeout_ms: int | None = None) -> str:
     exact = render_do(Target(kind="text", value=text, exact=True), var="want")
     any_visible = render_do(Target(kind="text", value=text), var="want", visible=True)
     any_loc = render_do(Target(kind="text", value=text), var="want")
+    loose = _whitespace_regex_source(text)
+    loose_expr = f"new RegExp({json.dumps(loose, ensure_ascii=False)})" if loose else "null"
+    loose_base = Target(kind="text", value="")
+    loose_visible = render_do(loose_base, var="loose", visible=True)
+    loose_any = render_do(loose_base, var="loose")
     return (
         "async page => {"
         f" const want = {json.dumps(text, ensure_ascii=False)};"
@@ -73,6 +97,9 @@ def _click_js(text: str, timeout_ms: int | None = None) -> str:
         " if (!hit) hit = await pick(" + exact + ");"
         " if (!hit) hit = await pick(" + any_visible + ");"
         " if (!hit) hit = await pick(" + any_loc + ");"
+        f" const loose = {loose_expr};"
+        " if (!hit && loose) hit = await pick(" + loose_visible + ");"
+        " if (!hit && loose) hit = await pick(" + loose_any + ");"
         " if (!hit) {"
         "   const near = await " + any_loc +
         ".evaluateAll(els => els.slice(0, 8).map(e => ({text: (e.innerText || '').trim().replace(/\\s+/g, ' ').slice(0, 40), visible: !!(e.offsetWidth || e.offsetHeight || e.getClientRects().length)})));"

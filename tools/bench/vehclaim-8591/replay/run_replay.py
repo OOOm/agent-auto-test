@@ -444,7 +444,7 @@ def main(argv=None) -> int:
         "negativeControl": None,
         "boundaries": [
             "safe-delete / Windows teardown：未覆盖（真机专属，见父 README runbook）",
-            "Element UI 动画与等待稳定性：未覆盖（whitespace-close.html 只记录已知 gap）",
+            "Element UI 动画与等待稳定性：未覆盖（whitespace-close.html 的 do click 空白兜底 #193 已修，本 replay 不跑 do）",
             "真站深链依赖 localStorage：仅离线合成 fixture 覆盖（deep-link-storage.html + CASE-05），真站未复测",
             "接口层 / 慢接口 / cases[].timeoutMs 的慢步骤行为：timeoutMs 字段只做了声明解析验证，不覆盖真实慢接口",
         ],
@@ -583,7 +583,7 @@ def main(argv=None) -> int:
             "whitespace-close": {
                 "fixturePresent": (FIXTURES / "whitespace-close.html").is_file(),
                 "covered": False,
-                "note": "DOM 文本是「关 闭」，当前 contains/文字匹配不做空白归一（已知 gap，不要求通过）",
+                "note": "DOM 文本是「关 闭」；do click 空白宽松兜底 #193 已修（本 replay 不跑 do）；contains/plan 文字匹配仍不做空白归一（已知 gap，不要求通过）",
             },
         }
         if bring_count < 5 or all_count < 3:

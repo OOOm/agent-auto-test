@@ -406,7 +406,7 @@ Node 执行器会把它写进 `playwright.config.ts` 的 `trace: "off"`；**写�
 
 ## `do click` / `do fill` 的定位规则（v0.9.10）
 
-- **`do click <文字>`**：精确文本+可见 → 精确文本 → 包含文本+可见 → 包含文本；**不再盲点第一个**（以前 `getByText().first()` 会点到隐藏菜单项、空等 30 s）。找不到 → 立刻报错并列出候选（`text` / `visible`）。
+- **`do click <文字>`**：精确文本+可见 → 精确文本 → 包含文本+可见 → 包含文本 → **空白宽松兜底（#193）**（仅前 4 级全不中后才试）：把文字去空白后逐字用 `\s*` 连接、`^\s*…\s*$` 锚定（含两端空白）成 JS RegExp，`getByText(regex)` 先 visible 再全体 —— 所以 `do click 关闭` 能点到 DOM 文本为 `关 闭` 的按钮；旧成功路径优先、`--nth`/`--selector` 不走这条兜底；不做大小写/同音/模糊匹配（`关 闭中` 不会命中）。**不再盲点第一个**（以前 `getByText().first()` 会点到隐藏菜单项、空等 30 s）。找不到 → 立刻报错并列出候选（`text` / `visible`）。
 - **`do fill <placeholder> <值>`**：只按 placeholder 找；可见的命中必须恰好 1 个（多个 → 报错 + 候选清单）；控件是 `readonly` → 明确提示改用 `do click` 点它再选选项。
 - **`--selector <css>` / `--nth <n>`（v0.9.18）**：`do click --selector ".toolbar .search"` 直接 `page.locator(css)`（无 nth `.first()`，有 nth `.nth(n-1)`）；`do click "查询" --nth 2` 只走 `getByText(text,{exact:true}).nth(1)`；`do fill --selector "#accidentNo" "905…"` 的 positional 只剩 `<值>`；`do fill "请输入" "值" --nth 2` 用 `getByPlaceholder(label).nth(1)` 仍校验可见/readonly。越界/0 匹配报可读错误并建议 `--selector`/`do snapshot`。
 - **`--timeout <秒>`**：click / fill 的动作超时（默认 Playwright 30 s）；探索失败不再干等。

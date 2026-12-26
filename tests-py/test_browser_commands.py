@@ -594,6 +594,63 @@ class DoCommandTest(FakeCliBase):
         self.assertIn("没找到可点的元素", js)
         self.assertNotIn('getByText("查询").first()', js)
 
+    def test_click_js_has_whitespace_loose_fallback_after_four_levels(self):
+        """#193：4 级 exact/visible 都不中时，才用忽略字符间空白的 anchored regex 兜底。"""
+        from aatpy.cli.commands.do import _click_js
+        js = _click_js("关闭")
+        self.assertIn("new RegExp", js, "缺少空白宽松 anchored regex 兜底（#193）")
+        ordered = [
+            "let hit = await pick(page.getByText(want, { exact: true }).filter({ visible: true }));",
+            "if (!hit) hit = await pick(page.getByText(want, { exact: true }));",
+            "if (!hit) hit = await pick(page.getByText(want).filter({ visible: true }));",
+            "if (!hit) hit = await pick(page.getByText(want));",
+            "if (!hit && loose) hit = await pick(page.getByText(loose).filter({ visible: true }));",
+            "if (!hit && loose) hit = await pick(page.getByText(loose));",
+            "if (!hit) {",
+        ]
+        last = -1
+        for part in ordered:
+            at = js.find(part)
+            self.assertGreater(at, last, part)
+            last = at
+
+    def test_whitespace_regex_source_is_anchored_escaped_and_blank_safe(self):
+        from aatpy.cli.commands.do import _whitespace_regex_source
+        self.assertEqual(_whitespace_regex_source("关 闭"), "^\\s*关\\s*闭\\s*$")
+        self.assertEqual(_whitespace_regex_source(" 关闭\t"), "^\\s*关\\s*闭\\s*$")
+        self.assertEqual(_whitespace_regex_source("a.b+(x)[y]"),
+                         "^\\s*a\\s*\\.\\s*b\\s*\\+\\s*\\(\\s*x\\s*\\)\\s*\\[\\s*y\\s*\\]\\s*$")
+        self.assertEqual(_whitespace_regex_source("a\\b{c}|d?e"),
+                         "^\\s*a\\s*\\\\\\s*b\\s*\\{\\s*c\\s*\\}\\s*\\|\\s*d\\s*\\?\\s*e\\s*$")
+        self.assertIsNone(_whitespace_regex_source("  \t\n"))
+        self.assertIsNone(_whitespace_regex_source(""))
+
+    def test_click_js_blank_want_has_no_loose_regex(self):
+        from aatpy.cli.commands.do import _click_js
+        js = _click_js("   ")
+        self.assertIn("const loose = null", js)
+        self.assertNotIn("new RegExp", js)
+
+    def test_click_nth_and_selector_do_not_get_whitespace_fallback(self):
+        from aatpy.cli.commands.do import _click_nth_js, _click_selector_js
+        self.assertNotIn("new RegExp", _click_nth_js("关闭", 1))
+        self.assertNotIn("new RegExp", _click_selector_js("button", None))
+
+    def test_whitespace_regex_matches_only_ignoring_whitespace(self):
+        """用 node 验证 JS RegExp：字间/两端空白变体可匹配；带尾巴/换符号的文本不匹配。"""
+        from aatpy.cli.commands.do import _whitespace_regex_source
+        node = shutil.which("node")
+        if not node:
+            self.skipTest("本机没有 node，跳过 JS RegExp 语义验证")
+        src = _whitespace_regex_source("关闭")
+        script = ("const r = new RegExp(process.argv[1]);"
+                  "const out = ['关闭','关 闭','关  闭','关\\n闭','  关 闭  ','\\n关 闭\\n','关 闭中','关-闭']"
+                  ".map(s => r.test(s)); console.log(JSON.stringify(out));")
+        proc = subprocess.run([node, "-e", script, src], capture_output=True, text=True)
+        self.assertEqual(proc.returncode, 0, proc.stderr)
+        self.assertEqual(json.loads(proc.stdout),
+                         [True, True, True, True, True, True, False, False])
+
     def test_fill_js_candidates_and_readonly_hint(self):
         """2.3：placeholder 多命中给候选、readonly 给明确提示（不再裸 strict mode）。"""
         from aatpy.cli.commands.do import _fill_js
@@ -5192,3 +5249,109 @@ class DoSnapshotFillTest(FakeCliBase):
         rc, out, err = self.invoke("do", "fill", "请输入", "B" * 30, "--json")
         rc, out, err = self.invoke("do", "fill", "请输入", "B" * 30)
         self.assertNotIn("B" * 30, out, "默认 render 不回显 actual")
+
+
+_WS_CLICK_NODE_MATRIX = r"""
+import { createRequire } from 'node:module';
+const require = createRequire(process.cwd() + '/package.json');
+const { chromium } = require('playwright');
+const CLICK_CLOSE = __CLICK_CLOSE__;
+const CLICK_SPECIAL = __CLICK_SPECIAL__;
+const clickClose = eval('(' + CLICK_CLOSE + ')');
+const clickSpecial = eval('(' + CLICK_SPECIAL + ')');
+let browser = null;
+let skip = '';
+try { browser = await chromium.launch({ headless: true, channel: 'chrome' }); }
+catch (e1) {
+  try { browser = await chromium.launch({ headless: true }); }
+  catch (e2) { skip = String((e2 && e2.message) || e2).split('\n')[0]; }
+}
+if (skip) {
+  console.log('SKIP: 浏览器无法启动（' + skip + '）');
+} else {
+  try {
+    const page = await browser.newPage();
+    const wrap = (body) => '<!doctype html><html><head><meta charset="utf-8"></head><body><script>window.__hits=[]</script>' + body + '</body></html>';
+    const scenario = async (click, body) => {
+      await page.setContent(wrap(body));
+      let error = '';
+      try { await click(page); } catch (e) { error = String((e && e.message) || e); }
+      const hits = await page.evaluate(() => window.__hits || []);
+      return { error, hits };
+    };
+    const out = {};
+    out['ws-only'] = await scenario(clickClose,
+      `<button onclick="window.__hits.push('ws')">关 闭</button>`);
+    out['ws-padded'] = await scenario(clickClose,
+      `<button onclick="window.__hits.push('padded')">
+         关 闭
+      </button>`);
+    out['normal-wins'] = await scenario(clickClose,
+      `<button onclick="window.__hits.push('normal')">关闭</button><button onclick="window.__hits.push('ws')">关 闭</button>`);
+    out['ws-visible-preferred'] = await scenario(clickClose,
+      `<button style="display:none" onclick="window.__hits.push('hidden')">关 闭</button><button onclick="window.__hits.push('visible')">关 闭</button>`);
+    out['ws-multispace-newline'] = await scenario(clickClose,
+      `<button onclick="window.__hits.push('multi')">关\n\n 闭</button>`);
+    out['ws-special'] = await scenario(clickSpecial,
+      `<button onclick="window.__hits.push('special')">[关 闭] (测试)</button>`);
+    out['ws-negative-tail'] = await scenario(clickClose,
+      `<button onclick="window.__hits.push('tail')">关 闭中</button>`);
+    out['ws-negative-dash'] = await scenario(clickClose,
+      `<button onclick="window.__hits.push('dash')">关-闭</button>`);
+    console.log(JSON.stringify(out));
+  } finally {
+    await browser.close();
+  }
+}
+"""
+
+
+class DoClickWhitespaceBrowserTest(unittest.TestCase):
+    """#193：真实 Chromium DOM 矩阵（缺 node / node_modules/playwright / Chrome → skip，CI 可接受）。"""
+
+    _cache = None
+
+    @classmethod
+    def matrix(cls):
+        if cls._cache is not None:
+            return cls._cache
+        root = Path(__file__).resolve().parents[1]
+        if not shutil.which("node"):
+            raise unittest.SkipTest("没有 node，跳过 do click 空白 DOM 矩阵（CI 可接受）")
+        if not (root / "node_modules" / "playwright").exists():
+            raise unittest.SkipTest("没有 node_modules/playwright，跳过 do click 空白 DOM 矩阵（CI 可接受）")
+        from aatpy.cli.commands.do import _click_js
+        script = (_WS_CLICK_NODE_MATRIX
+                  .replace("__CLICK_CLOSE__", json.dumps(_click_js("关闭")))
+                  .replace("__CLICK_SPECIAL__", json.dumps(_click_js("[关闭] (测试)"))))
+        try:
+            proc = subprocess.run(["node", "--input-type=module", "-e", script], cwd=str(root),
+                                  capture_output=True, text=True, timeout=180)
+        except (OSError, subprocess.TimeoutExpired) as e:
+            raise unittest.SkipTest(f"node 浏览器矩阵跑不起来（{e}），跳过")
+        if proc.returncode != 0:
+            raise AssertionError("do click 空白 DOM 矩阵失败：\n" + (proc.stderr or "")[-3000:])
+        out = (proc.stdout or "").strip()
+        if out.startswith("SKIP:"):
+            raise unittest.SkipTest(out[5:].strip() or "浏览器不可启动")
+        cls._cache = json.loads(out)
+        return cls._cache
+
+    def test_click_ignores_whitespace_between_chars(self):
+        m = self.matrix()
+        for key in ("ws-only", "ws-padded", "ws-visible-preferred", "ws-multispace-newline", "ws-special"):
+            with self.subTest(key=key):
+                self.assertEqual(m[key]["error"], "")
+                self.assertEqual(len(m[key]["hits"]), 1)
+
+    def test_old_exact_path_still_wins(self):
+        m = self.matrix()
+        self.assertEqual(m["normal-wins"]["error"], "")
+        self.assertEqual(m["normal-wins"]["hits"], ["normal"])
+
+    def test_anchored_fallback_does_not_click_partial_text(self):
+        m = self.matrix()
+        for key in ("ws-negative-tail", "ws-negative-dash"):
+            with self.subTest(key=key):
+                self.assertEqual(m[key]["hits"], [])
+                self.assertIn("没找到可点的元素", m[key]["error"])
