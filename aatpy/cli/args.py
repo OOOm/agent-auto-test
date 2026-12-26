@@ -34,7 +34,7 @@ COMMAND_FLAGS = {
     "do": frozenset({"session", "headed", "url", "timeout", "all", "selector", "nth"}),
     "smoke": frozenset({"pages", "from-facts", "name", "smoke", "headed"}),
     "recon": frozenset({"url", "name", "headed", "auth-state", "session",
-                        "from-pages", "only-text"}),
+                        "from-pages", "only-text", "workers"}),
     "assets": frozenset({"to", "from", "into"}),
 }
 

@@ -6,11 +6,11 @@
 |---|---|
 | 版本 | v0.10.2 |
 | 命令 | 22 |
-| flags | 85 |
+| flags | 86 |
 | 断言 | 12 |
 | 动作 | 10 |
 | 事件 | 6 |
-| 测试 | 1079 |
+| 测试 | 1104 |
 | 测试文件 | 30 |
 | docs | 7 |
 <!-- AAT:STATUS:END -->
@@ -23,7 +23,7 @@
 ```
 
 - 当前版本 **v0.10.2**（`python3 -m aatpy version`；**已发布**，含 v0.10.1 已发布全部内容），变更见 [`CHANGELOG.md`](CHANGELOG.md)
-- 唯一实现是 **`aatpy/`**（Python 3.10+）；22 个命令全部已实现，1079 项 unittest 全绿，30 个测试文件
+- 唯一实现是 **`aatpy/`**（Python 3.10+）；22 个命令全部已实现，1104 项 unittest 全绿，30 个测试文件
 - 第一次用看 [`docs/09-USAGE.md`](docs/09-USAGE.md)；要改工具看 [`docs/archive/08-IMPLEMENTATION.md`](docs/archive/08-IMPLEMENTATION.md)
 
 ## 是什么
@@ -93,13 +93,20 @@ python3 -m aatpy pipeline --check    # gen → verify → run → [triage] → r
 自检：
 
 ```bash
-python3 tools/check.py           # 语法编译 + 全部 unittest（1126 项）
+python3 tools/check.py           # 语法编译 + 全部 unittest（1104 项）
 python3 tools/check_docs.py      # 文档编号/链接/过时说法 + 漂移检查（命令/参数/词表/事件/SKILL/版本）
 python3 tools/check_drift.py     # 只跑漂移检查（代码 vs 契约文档/README/SKILL）
 python3 tools/check_install.py   # 离线包自检（无 dist/ 时跳过）
 python3 tools/check_labels.py    # 标签自检（gh 未登录时跳过）
-python3 -m aatpy version         # 0.9.19 / 22 个命令
+python3 -m aatpy version         # 0.10.2 / 22 个命令
 ```
+
+## 探索提速 v2（#238，未发布）：项目清单复用 + 增量 recon + 并行 workers
+
+- **A · 项目级探索清单 `.aat/pages.json`**：任意 `recon --from-pages <file>` 把页面行（`name`/`url`/`targets`/`needsRecon` + 用户额外字段）按 `name` upsert 进 `.aat/pages.json`（已有行保序、新行追加、稀疏文件只更新/只运行列出的行）；下次直接 `--from-pages .aat/pages.json` 复用。CLI `--only-text` 原文/auth-state 不进清单；普通 pages 文件的既有输出/facts/审计不变；坏/空/非普通文件清单沿既有 `content.pages-missing`/`content.no-pages` 且不覆盖。
+- **B · 增量 recon（仅输入是 `.aat/pages.json` 时默认）**：未变页且行指纹（解析后 URL/有效 targets+source/aria/采集器）+ facts 的 `collectedAt`/脱敏 URL/`anchorDigest` 一致 → `status:"skipped", reason:"unchanged"` + `reusedFrom`/`anchors`/`anchorDigest`/`collectedAt`，不启浏览器/不校验或注入 auth/无 `browser.session`（既有 auth 过期预警仍可能读取现有文件）；url/targets/CLI `--only-text`/aria 变化、facts 缺失/旧字段/摘要不符、`needsRecon:true` 必重探；`needsRecon:false` 仍跳过。**边界**：`unchanged` 是本地清单 + facts 摘要自洽，不是线上 DOM 改版检测；强制重探把行 `needsRecon` 设为 `true`。无 `filtered` 跳过原因。
+- **C · 并行 workers**：`recon --from-pages <file> --workers <n>`（默认 1；仅 `--from-pages`；非法值/单 `--url` 配 workers/派生会话名超 64 字符 → `usage.bad-value`）。`workers=1`（或只有 1 个可执行页）与既有串行路径输出/facts/CLI 调用一致；`n>1` 有效 worker = min(n, 可执行页数)，按输入顺序轮询分配 slot，**同一 slot 的页面串行驱动同一会话、不同 slot 并行**；worker 0 复用 base 会话、其余 `base-w2`…，独立 CLI 会话/page 状态与 `browser.session`、`browserSession`，单页失败隔离，`pages[]`/`errors[]` 按输入顺序、exit/summary 同义，Logger 加锁 seq 连续；auth 整批加载一次、每 worker 注入（并行推荐 `--auth-state`）。
+- **不做 / 边界**：不改 `plan_hash`/lock/`anchorDigest` 语义；不自动改 plan/lock；不新增 LLM/依赖/命令/动作/断言/事件/错误码；并行不扩到 login/do/smoke/run；#141/O4/线上页面指纹仍延后。详见 [`docs/09-USAGE.md`](docs/09-USAGE.md)「探索提速 v2」。
 
 ## 0.9.13 实测三坑修复（v0.9.14 / #163）
 
@@ -176,7 +183,7 @@ Mission ATO-2026-019（issue #180 **只做 R1**；R2–R5 / #141 不做）。老
 - **锚点按文案过滤（O2）**：`--only-text`（`,`/`，`；空白归一、拉丁 casefold、CJK 原样、OR）或页面 `targets`（CLI 显式覆盖）；dedupe 后按 anchor `name`（截 40 字）子串匹配，保留原 ID/顺序/空号；facts 增加 `filter{targets,before,kept,dropped,source}` 与必要 `warnings`（0 匹配写 0 锚点 facts + `filter-no-match` + exit 0；>10 只 warning 不截断）；**没有 `--targets` CLI**；targets 脱敏入库、不进 audit/log（`--only-text` argv 打码）。
 - **无锚点快路径（O3）**：`url`/`contains`/`notContains`/`minRows`/`custom` 与 `goto`/`waitForResponse` 不需要锚点；只有 case 全部步骤/断言都无锚点时才能 0 次 recon 直接 `plan lint → lock → gen → run`；其余仍需 recon（不会自动跳过；`plan draft` 仍 `draft:true`）；`smoke --pages` 适合无 plan 批量冒烟。
 - **pytest `--headed`（O5）**：`run --headed` / `runner.options.headed` / `smoke --headed` 在 `runner.kind=pytest` 下真正传 `--headed`（追加末尾；`--no-ask` 优先）；非 headed pytest 命令逐字节不变；Node/`--workers`/`--trace` 不变；真桌面窗口属 T14。
-- **residual**：O4（snapshot 与 recon 合并）/探索默认不开窗、#141 prepare-lite、#146 assets 目录另行排期；不做并行/多页 JS/worker；不改 plan/results/facts 既有契约；详见 [`docs/06-ROADMAP.md`](docs/06-ROADMAP.md)。
+- **residual**：O4（snapshot 与 recon 合并）/探索默认不开窗、#141 prepare-lite、#146 assets 目录另行排期；不做多页 JS/单次跨页 collect；并行 worker 已由 #238 交付；不改 plan/results/facts 既有契约；详见 [`docs/06-ROADMAP.md`](docs/06-ROADMAP.md)。
 
 ## 命令一览（22 个）
 
@@ -193,7 +200,7 @@ Mission ATO-2026-019（issue #180 **只做 R1**；R2–R5 / #141 不做）。老
 | `decide` | 落一条决策（唯一写入口） | `--kind` `--file` `--run` | 2 = 决策字段不合法 |
 | `report` | 渲染报告 + 交付闸门 + 独立运行对比 | `--html` `--xlsx` `--standalone` `--check` `--run <run-id>` `--compare <baseRunId>` | 1 = `--check` 不过 / compare 缺或坏 run（content 1）；2 = 用法 |
 | `pipeline` | 一条命令跑完 gen → verify → run → [triage] → report | `--smoke` `--check` | 1 = 有失败或闸门不过 |
-| `recon` | 探查页面，产出锚点事实卡（单 URL 或 `--from-pages` 批量；`--from-pages` 推荐带 `--session <已登录会话>`；CLI 弹窗自动 dismiss 一次+重试一次；`--only-text`/页面 `targets` 按文案过滤；支持 `--auth-state` / `browser.authState`） | `--url <url>` `--name <page>` `--from-pages <file>` `--only-text <文案,...>` `--session <名>` `--driver` `--auth-state <文件>` `--headed` | 3 = 缺驱动 / 打不开页面 / 登录态缺失 / 批量有失败页；2 = 用法/重名/URL/清单/`--only-text` |
+| `recon` | 探查页面，产出锚点事实卡（单 URL 或 `--from-pages` 批量；#238 `.aat/pages.json` 项目清单增量复用 + `--workers` 并行；推荐 `--session <已登录会话>`；CLI 弹窗自动 dismiss+重试；`--only-text`/页面 `targets` 按文案过滤；支持 `--auth-state` / `browser.authState`） | `--url <url>` `--name <page>` `--from-pages <file>` `--only-text <文案,...>` `--workers <n>` `--session <名>` `--auth-state <文件>` `--headed` | 3 = 缺驱动 / 打不开页面 / 登录态缺失 / 批量有失败页；2 = 用法/重名/URL/清单/`--only-text`/`--workers` |
 | `log` | 查审计日志 | `list [--session <名\|id>]` / `show <run-id>` / `decisions [--kind k]` | 1 = run-id 不存在 |
 | `replay` | 回放某次运行的 trace | `[run-id]` `--case` `--list` `--print` | 1 = 没有 trace |
 | `init` | 初始化测试工程 | `--dir <目录>` `--force` `--profile batch-smoke` | 1 = 已有工程；2 = 位置参数 / `--profile` 非法 |
@@ -236,7 +243,7 @@ agent-auto-test/
 │   │                         anchors/clidriver/browser_session/setup_refs/triage…
 │   ├── ingest/               xlsx/docx 零依赖解析（zip + XML）
 │   └── templates/            evidence.py / evidence.ts（拷进项目的证据层模板）；aria/core.js + aria/presets/gwt.js
-├── tests-py/                 28 个测试文件、1126 项 unittest（离线可跑，不需要浏览器）
+├── tests-py/                 30 个测试文件、1104 项 unittest（离线可跑，不需要浏览器）
 ├── docs/                     00–12 文档（本文末有地图）
 ├── scaffold/                 可跑的测试工程样例（demo 站点）
 ├── tools/                    check.py · check_docs.py · check_drift.py · check_labels.py · build_doc.py …
@@ -309,4 +316,4 @@ agent-auto-test/
 | [`CHANGELOG.md`](CHANGELOG.md) | 版本变更（历史与新栈相关的记录都在这里） |
 | [`DELIVERY-PROFILE.md`](DELIVERY-PROFILE.md) | 交付/CI 事实与规则 |
 
-> 最后核对：v0.10.2 · 2026-12-26 · 对应 aatpy 22 命令 / 1079 测试
+> 最后核对：v0.10.2 · 2026-12-26 · 对应 aatpy 22 命令 / 1104 测试

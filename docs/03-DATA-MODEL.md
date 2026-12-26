@@ -32,6 +32,7 @@
 │   ├── facts/                  recon 产物
 │   │   ├── <page>.json
 │   │   └── <page>.png
+│   ├── pages.json              项目级探索清单（#238 A/B：页面/targets/needsRecon + lastRecon）
 │   ├── questions/              plan fill 的问人清单
 │   │   ├── questions.json
 │   │   └── <CASE>-<nn>.png     （候选框标注图，能画才画）
@@ -188,7 +189,7 @@
 }
 ```
 
-**`collectedAt` / `anchorDigest`（additive，v0.9.15 / #168，B）**：所有 facts 写入口（CLI 单页 / `--from-pages` 批量 / pytest 驱动）都汇聚到 `recon` 的 `_write_facts`：成功写盘时追加 `collectedAt`（ISO8601 **带本地时区偏移**、秒精度，如 `2026-12-17T09:30:12+08:00`；与 `lockedAt`/`startedAt`/`createdAt` 同格式，CI 在 UTC 时为 `+00:00`）与 `anchorDigest`（**写入的** `anchors` 的 `{id: locator}` 规范 JSON sha256，与 `_meta.pages[].anchorDigest` / `plan.lock.anchorDigest` 同一 `anchor_digest` 算法；`anchors: []` 时 = `anchor_digest([])` = sha256(`{}`)）。`--only-text` 过滤后按**保留的** anchors 算（`stats.anchors` 同源）；`--no-log`（`runId:null`）也写；失败/跳过页仍不写 facts（不覆盖旧 facts）；`schemaVersion` 仍为 1；旧 facts 无两字段照常（读取方不要求）。**`anchorDigest` 只是采集时的信息字段，不是判据**：`plan lint`/`gen`/`assets export` 一律按 `anchors` 现算（不读存储值）；`collectedAt` 不参与任何 pass/fail 判定（没有「多久算过期」规则）；`_meta.pages`/README 不加 `collectedAt`；`--from-pages` 的 `pages[]` 条目形状不变（仍 `{page,url,status,path,anchors,stats[,filter][,warnings]}`）；单页 `recon --json` 的 data 因 `{**facts, path}` 自然带两字段（additive）。
+**`collectedAt` / `anchorDigest`（additive，v0.9.15 / #168，B）**：所有 facts 写入口（CLI 单页 / `--from-pages` 批量 / pytest 驱动）都汇聚到 `recon` 的 `_write_facts`：成功写盘时追加 `collectedAt`（ISO8601 **带本地时区偏移**、秒精度，如 `2026-12-17T09:30:12+08:00`；与 `lockedAt`/`startedAt`/`createdAt` 同格式，CI 在 UTC 时为 `+00:00`）与 `anchorDigest`（**写入的** `anchors` 的 `{id: locator}` 规范 JSON sha256，与 `_meta.pages[].anchorDigest` / `plan.lock.anchorDigest` 同一 `anchor_digest` 算法；`anchors: []` 时 = `anchor_digest([])` = sha256(`{}`)）。`--only-text` 过滤后按**保留的** anchors 算（`stats.anchors` 同源）；`--no-log`（`runId:null`）也写；失败/跳过页仍不写 facts（不覆盖旧 facts）；`schemaVersion` 仍为 1；旧 facts 无两字段照常（读取方不要求）。**`anchorDigest` 只是采集时的信息字段，不是判据**：`plan lint`/`gen`/`assets export` 一律按 `anchors` 现算（不读存储值）；`collectedAt` 不参与任何 pass/fail 判定（没有「多久算过期」规则）；`_meta.pages`/README 不加 `collectedAt`；普通 pages 文件运行的 `--from-pages` `pages[]` 条目形状不变（仍 `{page,url,status,path,anchors,stats[,filter][,warnings]}`），只有项目清单模式的 `unchanged` 跳过条目 additive 带 `reusedFrom`/`anchors`/`anchorDigest`/`collectedAt`（见下节）；单页 `recon --json` 的 data 因 `{**facts, path}` 自然带两字段（additive）。
 
 **`matchCount`（additive，v0.10.x / #194；仅 recon 写 facts）**：dedupe **之前**同一页 `to_anchor()` 候选里，与这个 anchor 的 `locator` 字符串完全相同的候选 anchor 数（整数 ≥1）。例：5 个「带入」被 dedupe 成 1 个 anchor → 它的 `matchCount: 5`；作者据此用 `steps[].nth` / `asserts[].nth` 取第 N 个。`--only-text` / 页面 targets 过滤不重算（计数用过滤前的全页候选，filter 保留的 anchor 仍带原 matchCount）。`matchCount` 不进 `anchor.id`/`locator`/`anchorDigest`/lock/plan_hash；旧 facts 无该字段照常（读取方不要求）。口径是「recon 采到的候选节点」的数量（不是任意 Playwright locator 在 DOM 上的全量 count）。
 
@@ -197,6 +198,29 @@
 `driver`（`cli`|`pytest`）、`runId`（对应 `.aat/logs/<runId>.jsonl`，`--no-log` 时为 `null`）、`browserSessionId` / `browserSession`（Python 驱动为 `null`）是 additive 字段：用来把事实卡与那一次 `recon`、那一个浏览器会话串起来。
 
 `recon --auth-state` / `browser.authState` 在**两个驱动**都生效：CLI 用 `apply_storage_state`（cookies + localStorage + sessionStorage）；pytest 用 `new_context(storage_state=<归一化 cookies+localStorage>)` + `add_init_script(<按 origin 恢复 sessionStorage>)`，自开自闭、`browserSessionId`/`browserSession` 仍为 `null`、`driver="pytest"`。注入成功会写浏览器审计 `state-apply`（`target` = 原样路径，不记内容）；缺失/坏文件/注入失败/`collect`/`shot` 失败**不写/不覆盖**事实卡（`.json`）；`shot` 已成功后 `close` 失败可能留下/覆盖 `<page>.png`，但无 `.json`。事实卡（`.json`）不新增字段、不写 auth-state 路径/值/JS；`url` 仍按 URL 凭据规则脱敏。
+
+## 项目级探索清单（`.aat/pages.json`，v0.10.x / #238 A/B）
+
+项目级页面清单，供下一次 `recon --from-pages .aat/pages.json` 直接复用；由 `recon` 自动维护（不是 `plan`/`lock` 的输入，也不被 `plan lint`/`gen` 读取）。格式复用 `--from-pages` 的 `{"pages":[...]}`（也接受根数组）：
+
+```json
+{
+  "schemaVersion": 1,
+  "pages": [
+    {"name": "order-list", "url": "/#/order/list", "targets": ["查询", "新增"],
+     "title": "订单列表",
+     "lastRecon": {"at": "2026-12-26T19:00:00+08:00", "facts": ".aat/facts/order-list.json",
+                   "anchors": 5, "anchorDigest": "sha256:…", "fingerprint": "sha256:…",
+                   "runId": "20261226-190000-ab12"}},
+    {"name": "home", "url": "http://site/#/home", "needsRecon": true}
+  ]
+}
+```
+
+- **行字段**：`name`（解析后的页名，显式写入以稳定复用；重名仍 fail-fast）、`url`（输入里生效的 `url`/`href` 原文；相对 URL 保持相对，复用按当前 `baseUrl` 解析）、`targets`（页行自带，原样保留；空/全空白视为不过滤）、`needsRecon`（布尔；`false` 永不探查、`true` 每次强制重探、缺失=可增量）、用户额外字段（如 `title`，原样保留）；`lastRecon` 由工具维护。CLI `--only-text` 原文不写入清单（只影响当次运行/指纹）。
+- **upsert / 稀疏更新（A）**：任意 `recon --from-pages <file>` 在通过预检后把本次行写入（全跳过在短路前；其余在 auth 文件加载成功后、逐页前；auth 文件缺失/坏不写回）；普通/稀疏文件以已有项目清单为底，按 `name` upsert：已有行原位更新、新行追加、未列出行保留；只运行本次输入列出的页。项目清单作为输入时按输入顺序归一/保序：只要旧 `lastRecon.fingerprint` 仍匹配就保留（`title`/额外字段/`needsRecon` 变化不丢；url/targets/source/aria 变化则丢）。普通/稀疏文件运行时，只有更新行内容未变且旧指纹匹配才保留旧 `lastRecon`，否则丢弃。坏/不可读/非普通文件 `.aat/pages.json` → `content.pages-missing` 且不覆盖，空 → `content.no-pages`。
+- **增量复用（B，仅输入路径解析为 `.aat/pages.json`）**：页面返回 `status:"skipped", reason:"unchanged"` 并带 `reusedFrom:".aat/facts/<page>.json"`、`anchors`、`anchorDigest`、`collectedAt`；不启浏览器/不访问该页/无 `browser.session`。复用前校验：`lastRecon.fingerprint`（page/解析后 URL/有效 targets+source/aria 脚本/采集器摘要）一致；facts 存在、合法、`schemaVersion:1`、`page`/脱敏 `url` 匹配；有 `collectedAt`；`facts.anchorDigest`、`lastRecon.anchorDigest` 与现算 `anchor_digest(anchors)` 三方一致。任一项不符即重探；旧 facts 缺 `collectedAt`/`anchorDigest` 也重探。成功后刷新 `lastRecon`（含 `at`/`facts`/`anchors`/`anchorDigest`/`fingerprint`/`runId`）；失败/跳过不写/不覆盖 facts。
+- **边界**：`unchanged` 只是本地清单 + facts 摘要自洽，**不检测线上 DOM 是否改版**；要强制重探，把该行 `needsRecon` 设为 `true`（`false`=跳过；删掉或改回缺失=恢复增量）。不新增 `filtered` 跳过原因。`summary.anchors` 计入 `unchanged` 复用锚点（`needsRecon=false` 不计）。项目清单镜像用户页面 URL/targets 原文；不含 auth-state 值/CLI `--only-text`；不要把凭据写进页面清单。不改 `plan_hash`/lock/`anchorDigest` 算法。
 
 **`filter` / `warnings`（additive，O2 / v0.9.13 / #140 起）**：只有 `--only-text` 或页面 `targets` 过滤生效时，facts 顶层才出现 `filter: {targets, before, kept, dropped, source}`（`source`=`cli`|`page`；`targets` 脱敏后的文案列表、`before`=dedupe 后锚点数、`kept`=保留数、`dropped`=丢弃数）与（仅非空时）`warnings`（`filter-no-match`：保留 0；`filter-over-target`：保留 >10，不截断）；`stats.nodes` 仍为收集节点数、`stats.anchors`=保留锚点数；未过滤 facts 不含这两个键（旧形状/字节不变）。过滤后保留锚点原 `id`/顺序/空号不变（如 `anchor-idx-1`、`anchor-idx-3`）；旧 plan 若引用被过滤掉的锚点会报 `anchor.unknown`。过滤后 0 锚点仍写 facts（`anchors: []`、`stats.anchors: 0`、`warnings: ["filter-no-match"]`）+ PNG，exit 0，不触发 0 节点重试。
 
@@ -652,7 +676,7 @@ test-report/
 - **键名修正（`fingerprint.node` → `fingerprint.python`）**：值语义不变（都是 Python 版本），读取端兼容旧 `node`；**不升 `schemaVersion`**（`results.json` / `plan` 仍为 1）、不双写、不迁移旧 run；外部消费者优先 `python`、缺省回退旧 `node`（仅当未来改值语义/结构时才评估升版）
 - **没有 `migrate` 命令**，也没有证据格式迁移逻辑：升级工具后重跑 `aatpy gen` 刷新 `support/evidence.py` 即可
 
-> 最后核对：v0.10.2 · 2026-12-26 · 对应 aatpy 22 命令 / 1079 测试
+> 最后核对：v0.10.2 · 2026-12-26 · 对应 aatpy 22 命令 / 1104 测试
 
 ## 覆盖类别（`category`）与 `notCovered`
 
@@ -681,4 +705,4 @@ test-report/
 没有 `render` 用例就连 `render` 一起写。这只是文档建议，不改 lint 规则；
 `plan lint` 的 `coverage.category` fix 也会提示“探查型/单条 plan 也要写齐”。
 
-> 最后核对：v0.10.2 · 2026-12-26 · 对应 aatpy 22 命令 / 1079 测试
+> 最后核对：v0.10.2 · 2026-12-26 · 对应 aatpy 22 命令 / 1104 测试

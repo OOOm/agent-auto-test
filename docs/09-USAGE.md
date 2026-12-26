@@ -228,7 +228,44 @@ cd sessions\20261214-101530-订单冒烟
 - **只留要用的锚点（O2）**：`--only-text "查询,新增"`（逗号/中文逗号；空白归一、拉丁不区分大小写、CJK 原样、OR）或页面 `targets`（只读；CLI 显式覆盖页面 targets，不并集）。在 dedupe 后按锚点 `name`（截 40 字）子串匹配，保留原 ID/顺序/空号；`stats.anchors`=保留数、`stats.nodes` 不变；facts 增加 `filter{targets,before,kept,dropped,source}` 与必要 `warnings`。无匹配时写 0 锚点 facts + `filter-no-match` 警告 + exit 0（不重跑 0 节点）；保留 >10 只 `filter-over-target` 警告不截断。**没有 `--targets` 参数**；targets 脱敏后入库、不进日志（argv `--only-text` 打码）。
 - **无锚点快路径（O3）**：`contains`/`notContains`/`url`/`minRows`/`custom` 断言与 `goto`/`waitForResponse` 动作**不需要锚点**；只有 case 的全部步骤与断言都无锚点时才可以 0 次 recon 直接 `plan lint → lock → gen → run`。需要 `visible`/`text`/`click`/`fill` 等锚点动作或断言的用例仍必须先 `recon`（工具不会自动跳过 recon；`plan draft` 仍是 `draft:true`，要人确认）。`smoke --pages pages.json` 适合无 plan 的批量页面冒烟；要批量取锚点用 `recon --from-pages`。
 - **pytest `--headed`（O5）**：`runner.kind=pytest` / `--driver pytest` 下 `run --headed`、`runner.options.headed: true` 与 `smoke --headed` 现在都真正把 `--headed` 传给 pytest（追加在命令末尾）；`--no-ask` 优先于 `runner.options.headed`；非 headed 的 pytest 命令逐字节不变，Node 执行器/`--workers`/`--trace`/login/do/recon 不变。真桌面窗口仍属 T14 手工项（无桌面/远程会起不来）。
-- **本轮未做（residual）**：O4（snapshot 与 recon 合并）/探索默认不开窗、#141（prepare-lite）、#146（assets 目录）另行排期；单 URL/默认行为/契约不变；`--from-pages` 不做并行/多页 JS/worker，不读 plan/prepared。详见 [`docs/06-ROADMAP.md`](06-ROADMAP.md)。
+- **本轮未做（residual）**：O4（snapshot 与 recon 合并）/探索默认不开窗、#141（prepare-lite）、#146（assets 目录）另行排期；单 URL/默认行为/契约不变；`--from-pages` 只做串行批量、不做多页 JS/worker（并行 worker 见下一节 #238）；不读 plan/prepared。详见 [`docs/06-ROADMAP.md`](06-ROADMAP.md)。
+
+## 探索提速 v2（#238）：项目清单复用 + 增量 recon + 并行 workers
+
+目标：下一次探索复用上一次的「页面清单 + 目标文案 + facts」，少 recon、少等待、少手拼 `pages.json`；**`plan` 仍是唯一必须人确认的关**（不会自动改 plan/lock）。不新增 LLM/依赖，不改 `plan_hash`/lock/`anchorDigest` 语义。
+
+**一份可直接照抄的 `pages.json`**（相对 URL 需要 `.aat/config.json` 的 `baseUrl`；`needsRecon:false` = 这页先不探）：
+
+```json
+{
+  "pages": [
+    {"name": "order-list", "url": "/#/order/list", "targets": ["查询", "新增"], "title": "订单列表"},
+    {"name": "home", "url": "/#/home", "targets": ["查询"]},
+    {"name": "help", "url": "/#/help", "needsRecon": false, "title": "暂不探查"}
+  ]
+}
+```
+
+第一次跑完项目里就有项目级清单 `.aat/pages.json`（行字段 `name`/`url`/`targets`/`needsRecon` 已沉淀，`lastRecon` 记录采集摘要）：
+
+```bash
+# 1) 第一次：普通 pages 文件；跑完自动 upsert 进 .aat/pages.json
+aatpy recon --from-pages pages.json --session login --json
+# 2) 下一次任务：直接复用项目清单（未变页 unchanged 跳过，不启浏览器、不访问该页）
+aatpy recon --from-pages .aat/pages.json --session login --json
+# 3) 只改动一页？写一个只含该行的稀疏文件；只更新并只运行列出的行
+cat > update.json <<'EOF'
+[{"name": "order-list", "url": "/#/order/list", "targets": ["查询", "导出"]}]
+EOF
+aatpy recon --from-pages update.json --session login --json
+# 4) 并行：>=2 个可执行页时按输入顺序轮询分给独立 worker；默认 1 = 串行
+aatpy recon --from-pages .aat/pages.json --workers 2 --auth-state auth-state.json --json
+```
+
+- **A · 项目清单复用**：`.aat/pages.json`（`{"schemaVersion":1,"pages":[...]}`，也接受根数组）把「页面 → targets → needsRecon」沉淀下来；任意 `--from-pages <file>` 在成功/部分失败/全跳过时按 `name` upsert：已有行原位更新、新行追加、未列出的行保留（稀疏文件 = 只更新/只运行列出的行）。下一次直接 `--from-pages .aat/pages.json`；相对 URL 保持原文、按当前 `baseUrl` 解析。`--only-text` 原文**不**写入项目清单（页行自带 `targets` 才沉淀）；`auth-state` 不进清单。普通 pages 文件的既有 stdout/`pages[]`/facts/审计顺序不变。
+- **B · 增量 recon（仅输入是 `.aat/pages.json` 时默认启用）**：未变页返回 `status:"skipped", reason:"unchanged"` + `reusedFrom`/`anchors`/`anchorDigest`/`collectedAt`（可追溯），整批不启浏览器/不校验或注入 auth/无 `browser.session`（既有 auth 过期预警仍可能读取现有 auth 文件打 stderr warning）；`render` 显示 `[SKIP] <page> unchanged（复用 .aat/facts/<page>.json，锚点 N）`。复用前要求：行指纹（解析后 URL、有效 targets/source、aria 脚本、采集器摘要）与 `lastRecon.fingerprint` 一致，facts 合法、`page`/脱敏 `url` 匹配、有 `collectedAt`，`anchorDigest` 与 `lastRecon` 及现算一致。**以下必重探**：url/targets/CLI `--only-text`/aria 变化；facts 缺失、旧 facts 缺 `collectedAt`/`anchorDigest`、摘要不符/被改；行内 `needsRecon:true`。`needsRecon:false` 仍跳过。`summary.anchors` 计入 unchanged 复用锚点（`needsRecon:false` 不计）。**边界**：`unchanged` 是「项目清单行 + facts 摘要自洽」的**本地复用**，不是线上 DOM 改版检测——线上页面改版而清单未改时可能复用旧锚点；要强制重探把该行 `needsRecon` 设为 `true`（可长期保留；删掉/改回 `false` 恢复）。没有 `filtered` 跳过原因（本切片没有页面选择过滤器）。
+- **C · 并行 workers**：`--workers <n>` 仅用于 `--from-pages`（默认 1；无值/非十进制正整数/0/单 `--url` 配 workers → `usage.bad-value`，浏览器动作前失败；派生 worker 会话名超过 `--session` 64 字符上限也 `usage.bad-value`，写清单/浏览器前失败）。`workers=1`（或只有 1 个可执行页）走既有串行路径，输出/facts/CLI 调用顺序不变；`n>1` 时有效 worker 数 = min(n, 可执行页数)，按输入顺序轮询分配 slot：**同一 slot 的页面严格串行驱动同一会话，不同 slot 并行且各有独立会话**；worker 0 复用 base 会话（如 `--session login`），其余用 `base-w2`/`base-w3`…，各 worker 独立 CLI 会话/page 状态与独立 `browser.session`/`browserSession` 审计；单页 `AatError` 隔离，`pages[]`/`errors[]` 仍按输入顺序，任一失败 exit 3，summary 同义；`Logger` 写序加锁保证 seq 连续。并行鉴权：`--auth-state`/`browser.authState` 整批只加载一次、每 worker 各自注入；已有登录会话只有 base worker 复用（**并行请带 `--auth-state`**，或为每个 worker 单独登录）。并行结束保持 keep-open：按需 `aatpy do close --session <base>` 与 `-w2`… 收尾。
+- **不做 / 边界**：不改 `plan_hash`/lock/`anchorDigest`/facts 既有字段/锚点算法；不自动改 plan/lock；不新增 LLM/依赖/命令/动作/断言/事件/错误码；不把并行扩到 login/do/smoke/run；#141 prepare-lite、O4、线上页面指纹另排期。项目清单镜像用户 pages 文件里的 URL/targets 原文，别把凭据写进清单。
 
 ## 资产复用与运行对比（v0.9.13 / #146）
 
@@ -571,4 +608,4 @@ aatpy.cmd pipeline --check                :: 一条命令：gen → verify → r
 
 退出码：`0` 通过 · `1` 内容不达标 · `2` 用法错 · `3` 环境问题 · `4` 需要人工（`login` 的待验证码 `human.captcha-required` / 登录超时 `human.login-timeout`）。
 
-> 最后核对：v0.10.2 · 2026-12-26 · 对应 aatpy 22 命令 / 1079 测试
+> 最后核对：v0.10.2 · 2026-12-26 · 对应 aatpy 22 命令 / 1104 测试

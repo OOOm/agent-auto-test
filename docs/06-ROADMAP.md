@@ -2,7 +2,7 @@
 
 文档先行，实现分级。每一级都写**可执行的验收命令**，验收不过就不算完成——避免"看起来做完了"。
 
-当前版本 **v0.10.2**（已发布；含 v0.10.1 已发布全部内容）：22 个命令全部已实现，1079 项 unittest 全绿（30 个测试文件），唯一实现是 `aatpy/`（Python 3.10+）。
+当前版本 **v0.10.2**（已发布；含 v0.10.1 已发布全部内容）：22 个命令全部已实现，1104 项 unittest 全绿（30 个测试文件），唯一实现是 `aatpy/`（Python 3.10+）。
 本文件只写**现在真实的状态**；历史演进（含旧栈时期）看 [`CHANGELOG.md`](../CHANGELOG.md)。
 
 ## 0.10.0 架构收敛 · 阶段 0（冻结，2026-12-23 起 90 天）
@@ -12,6 +12,7 @@ Owner 已批准按独立架构师评审（issue #196）执行阶段 0「止血�
 - 90 天内**不新增**命令 / flag / 动作 / 断言类型 / 事件 / 错误码；只允许现有维度的组合、删减、别名、bugfix 与安全修复。新增 surface 的改在评审环节拒绝。
 - #186、#187、#191–#194 不进实现队列，统一归入 **`Target / Wait / Lifecycle` 主题 backlog**，等 0.10.0 出口后按主题评审；**不单独实现**（#191–#194 不拆成四个 Mission）。
 - **Owner 显式例外（#191，2026-12-25）**：Owner 在 #191 单独指定下一项实现；按冻结令零新增 surface 的口径，仅加 additive Node-only plan 字段 `cases[].preSteps` / `cases[].storage`（不改命令/flag/动作/断言/事件/错误码/schemaVersion/plan_hash 算法，pytest 栈明确报错），PR 关联 #191 交人 review；#186/#187/#192–#194 仍留 backlog。
+- **Owner 显式例外（#238，2026-12-26）**：Owner 批准 ATO-2026-028 Contract（A+B+C 全部），允许 `recon` 新增 `--workers <n>`（flags 85→86）与项目级探索清单 `.aat/pages.json`；不改命令/动作/断言/事件/错误码/依赖/`plan_hash`/lock/`anchorDigest` 语义；其余冻结令继续有效。
 - 0.10.0 后续方向：**Target / Query / Wait IR**、**单解析器**（`do` 与 plan 共用一套 Target）、**Node 唯一主栈（pytest 已移除）**、**docs 15 → 7**（已收敛：7 篇受控 + 9 篇历史档案）、**timeout 入口 6 → 3**。
 - **执行器支持矩阵**：只有 Node 栈（`runner.kind=playwright-node` + `browser.driver=cli`）。pytest 执行器栈已彻底移除，不再支持；`runner.kind=pytest` / `browser.driver=pytest` 会被拒绝。
 - 阶段 1 的模型 ADR 见 [`docs/archive/15-ADR-010-CORE-MODEL.md`](archive/15-ADR-010-CORE-MODEL.md)（Target / Query·Op / Wait + 单解析器契约；Accepted）。
@@ -28,7 +29,7 @@ Owner 已批准按独立架构师评审（issue #196）执行阶段 0「止血�
 | **M1 事实层** | `recon`（锚点事实卡，跨命令会话/登录态）、`login`（验证码续跑/密码安全/--save-only）、`decide`（唯一写入口） | 已实现 | `python3 -m aatpy recon --url <url>`（需要浏览器；默认 CLI 驱动） |
 | **M2 生成与执行** | `plan draft/fill/lint/lock`、`gen`（pytest / Node 双渲染器）、`verify`、`run`（pytest / Node 执行器） | 已实现 | `python3 -m aatpy plan lint` → `gen` → `verify` → `run --smoke` |
 | **M3 归因与交付** | `triage`、`report`（`--html` / `--check` / 准备步骤 setup） | 已实现 | `python3 -m aatpy report --html --check` |
-| **M4 运维** | `session`、`pipeline`、`replay`、`install`、`do`、`smoke`、`status`、`log`、`assets`、漂移检查、1126 项测试 | 已实现（见"不做"） | `python3 tools/check.py` / `python3 -m aatpy pipeline --check` / `python3 tools/check_drift.py` |
+| **M4 运维** | `session`、`pipeline`、`replay`、`install`、`do`、`smoke`、`status`、`log`、`assets`、漂移检查、1104 项测试 | 已实现（见"不做"） | `python3 tools/check.py` / `python3 -m aatpy pipeline --check` / `python3 tools/check_drift.py` |
 
 ## M0 · 骨架
 
@@ -135,12 +136,12 @@ python3 -m aatpy report --html --check --json   # problems 为空才 exit 0
 - `aatpy/cli/commands/replay.py`：`python -m playwright show-trace`
 - `aatpy/cli/commands/install.py`：装到 `~/.dsh/skills` / `~/.codebuddy/skills` / `--to <目录>`，复制 requirements / requirements-pytest / USAGE / DATA-MODEL / CLI-CONTRACT 与内嵌技能说明（**不复制 `install-python.cmd`/`wheels/`**；skill 通过 `--with-venv` 或 `.deps` 获得 Python 环境）
 - `aatpy/cli/commands/status.py`：当前进度 + 下一步 + 跑偏警告
-- `tests-py/`：28 个测试文件，1126 项 unittest（离线可跑，不需要浏览器/Node）
+- `tests-py/`：30 个测试文件，1104 项 unittest（离线可跑，不需要浏览器/Node）
 
 验收：
 
 ```bash
-python3 tools/check.py                    # Ran 1126 tests … OK
+python3 tools/check.py                    # Ran 1104 tests … OK
 python3 tools/check_docs.py               # 文档 + 漂移检查 0 问题
 python3 -m aatpy session new --name 冒烟  # sessions/<时间戳>-冒烟/
 python3 -m aatpy pipeline --check         # 有失败或闸门问题 → exit 1
@@ -164,8 +165,8 @@ python3 -m aatpy pipeline --check         # 有失败或闸门问题 → exit 1
 
 | ID | 项 | 现状 | Owner | Trigger |
 |---|---|---|---|---|
-| O4 / 默认不开窗 | 探索加速剩余项（#140 明确不做） | snapshot 与 recon 合并（O4）、探索默认不开窗不纳入 #140；recon 默认仍按原行为使用/复用浏览器（`--headed` 只影响窗口显示）；`--from-pages` 只做串行批量，不做并行/多页 JS/worker | DEV-01 + ORCH-01 | 另行排期（单独 issue/评审） |
-| #141 | prepare-lite | 本次不做 `prepared` 文件/自动 `needsRecon`；`--from-pages` 仅把 `title`/`targets`/`needsRecon` 当只读字段（仅显式 `needsRecon:false` 跳过），不读 plan/prepared、不计算/不写 needsRecon | DEV-01 + ORCH-01 | 另行排期（#141） |
+| O4 / 默认不开窗 | 探索加速剩余项（#140 明确不做） | snapshot 与 recon 合并（O4）、探索默认不开窗不纳入 #140；recon 默认仍按原行为使用/复用浏览器（`--headed` 只影响窗口显示）；并行 workers 已由 #238 交付（`--from-pages --workers`，默认 1 串行；>1 独立 session/page、失败隔离、顺序稳定、`--workers` 为冻结令中 Owner 批准的例外）；仍不做多页 JS/单次跨页 collect 与 O4 | DEV-01 + ORCH-01 | 另行排期（单独 issue/评审） |
+| #141 | prepare-lite | 本次不做 `prepared` 文件/基于 Excel 自动计算 `needsRecon`；#238 已加项目级清单 `.aat/pages.json` 与增量（`needsRecon:false` 跳过 / `true` 强制重探 / 缺失时 unchanged 本地复用）；`--from-pages` 仍不读 plan/prepared、不自动写 prepared | DEV-01 + ORCH-01 | 另行排期（#141） |
 | #146-P1a | 多环境 `--env` | 资产/会话按环境区分延后；当前一个项目/资产一套 `baseUrl`/config；跨环境复用需导出多份或导入后改 config | DEV-01 + ORCH-01 | 另行排期（P1；需 Owner 确认范围） |
 | #146-P1b | 页面指纹/稳定派生 anchor ID | 当前 anchor `{id: locator}` 摘要绑定（不自动重绑）；页面指纹、稳定派生 anchor ID 延后 | DEV-01 + ORCH-01 | 另行排期（P1/P2） |
 | #146-P1c | ingest/gen 过期提示 / 来源过期检测 | **部分关闭（#168 / 0.9.15）**：已做 plan lock 绑被引用锚点摘要（`anchor.stale` / `content.anchor-stale`）、facts `collectedAt` / `anchorDigest`、Excel sha 非阻断过期提示（`ingest` 旧 index vs 当前源文件 → `Excel 已变更，请重新 ingest` / `staleInputs`；`gen` 当前 index vs `.aat/assets-meta.json` sources → `sources-stale` warning）、assets verify 自洽文案 + `freshness:"not-checked"`；**仍未做**：D `--require-fresh` 阻断闸门、页面指纹/稳定锚点（#146-P1b）、读线上页面/源 Excel 判过期（`assets verify` 不读源文件、不判过期） | DEV-01 + ORCH-01 | 部分关闭；剩 D 与 P1b 另行排期（P1） |
@@ -182,6 +183,7 @@ python3 -m aatpy pipeline --check         # 有失败或闸门问题 → exit 1
 
 | ID | 项 | 完成记录 |
 |---|---|---|
+| #238 | 探索提速 v2：项目级探索清单复用 + 增量 recon + 并行 workers（不改 plan 确认门） | 2026-12-26 ATO-2026-028（#238）A+B+C 全部：**A** `.aat/pages.json` 沉淀 `name/url/targets/needsRecon` + 用户额外字段；任意 `--from-pages <file>` 按 name upsert（已有行保序、新行追加、稀疏文件只更新/运行列出行）；下次直接 `--from-pages .aat/pages.json`；CLI `--only-text`/auth 不进清单；普通 pages 文件输出/facts/审计不变；坏/目录/空清单沿既有 content.pages-missing/no-pages 且不覆盖。**B** 仅项目清单输入默认增量：行指纹（解析后 URL/有效 targets+source/aria/采集器）+ facts `collectedAt`/脱敏 URL/`anchorDigest` 三方校验通过 → `status:skipped, reason:"unchanged"` + `reusedFrom/anchors/anchorDigest/collectedAt`，不启浏览器/不校验或注入 auth/无 browser.session（既有 auth 过期预警仍可能读取现有文件）；url/targets/CLI only-text/aria 变化、facts 缺失/旧字段/篡改摘要、`needsRecon:true` 必重探；`needsRecon:false` 跳过；`summary.anchors` 计入 unchanged 复用锚点；边界=本地清单+摘要自洽（非线上 DOM 改版检测），`needsRecon:true` 强制重探；无 `filtered` 原因。**C** `recon --from-pages --workers <n>`（默认 1；仅 `--from-pages`，非法/单 URL 配 workers → usage.bad-value）：workers=1 与串行输出/facts/CLI 调用一致；>1 有效 worker=min(n,可执行页)，轮询分页，worker0 复用 base、其余 base-wN，独立 CLI session/page 与 BrowserAudit，失败隔离，pages/errors 按输入顺序，exit/summary 同义，Logger 加锁 seq 连续；auth 整批加载一次、每 worker 注入；项目清单增量+并行组合通过；单可执行页退回 base 串行。**验证**：新测试 25（ReconPagesManifestTest 8 + ReconIncrementalTest 7 + ParallelReconTest 10；含 REV-28-B1 同 slot 串行回归、workers=3、长 session 名、空清单、auth 失败不写回）；check.py Ran 1104 tests OK（skipped=20）；check_docs 0；check_drift/flags 86；check_labels OK（20 标签）；docs 01/02/03/06/09 + README + CHANGELOG + SKILL_MD + DOC-SYNC；单 PR；无新依赖/命令/动作/断言/事件/错误码；不改 plan_hash/lock/anchorDigest；未发版。residual：并行真实 Chrome/多登录态未真跑（fake CLI/离线单测）；本地 homebrew node simdjson 动态库损坏，用 nvm node20 跑 check；不改 login/do/smoke/run 并行；`.aat/pages.json` 镜像用户页面 URL/targets 原文，不含 auth/CLI only-text，别把凭据写进清单（外发前自审）。详见 `missions/ATO-2026-028/evidence/EVIDENCE-001.md` |
 | #180 R1 | 语义适配层（ARIA 补丁 opt-in）：`browser.aria` + 最小 gwt preset + recon/gen 双栈同注入 + `semanticSource` | 2026-12-17 ATO-2026-019（**#180 仅 R1**）完成（**v0.9.17 已发布**）：`browser.aria` 精确形状 `{"enabled":true,"presets":["gwt"]}`（缺省/`null`/`enabled:false`=关；对象即严格校验，非法 `content.config-bad`；不进 DEFAULTS、无新 CLI flag）；核心 `aatpy/templates/aria/core.js`（只加 role + `data-aat-aria-patched="1"`，不写 aria-label、不改文字/class/style/事件/结构；共享守卫 + 通用伪按钮 + MutationObserver childList 重扫；核心零站点类名）+ `presets/gwt.js` 仅 3 条 selector（`.gwt-FilterPopupPanel`→listbox、其 `.gwt-Label`→option、`.gwt-StackPanelItem`→button；来源/许可边界写 docs/14）。recon 以 `aria_init_script(config)` 单一组合脚本（preset(s) 前 core 后，一次 addInitScript、全帧）：CLI 在既有 open/auth 成功后注册并再 goto 一次（已有 page 也重载）；pytest 无 auth 在 `new_page` 后 / 有 auth 在 context init 后、`goto` 前注入（与 auth 脚本无先后依赖）；gen 的 Node `support/aria.ts`（auto fixture + spec import）与 pytest `support/aria.py`（autouse fixture + 测试 import）内嵌同一字符串。`COLLECT_JS` 节点多内存 `ariaPatched`、仍收 `[role]`（选择器不扩）；仅 recon 启用时 anchor 在 stability 后写 `semanticSource: native|patched`；`anchor.id`/`anchorDigest`/lock 算法不变，locator 变 `anchor.stale`/`content.anchor-stale` 照常。默认关：旧 config/facts/生成物/import/行为逐字节不变。assets config 白名单仅放行 `browser.aria` 两个子键；docs 01/02/03/06/09/13/14 + SKILL_MD/README/CHANGELOG + 版本 0.9.17 + docs/assets 重生成；命令 22 / flags 83 / 断言 11 / 动作 9 / 事件 6 不变、无新错误码/依赖；测试 943 → 990 项（当时 27 个文件）。**只做 R1**：R2（证据前移）/R3（vue/jsp preset/playbook）/R4（frame anchor/frameLocator）/R5（retries/flaky）/#141 均不做。边界/residual：启发式可能误伤/漏检、无 name 不转正、不监属性变化/不刷新文案、不补 label（规则 A/C）；全帧注入但 COLLECT_JS 仍只主文档；CLI 启用多一次导航且 init script 对该会话持续生效（`do close` 清）；页面自带 marker 可能误判 patched；真实 GWT 站点未验收（离线 GWT-style fixture + 合成 DOM 真 Chromium 矩阵）；v0.9.17 已于 2026-12-22 发布（tag/Release/离线包） |
 | #176 | 截图证据与判定一致：成功用例断言后截图 + minRows 排除空态占位行 + draft 默认空态防护 + 文档 | 2026-12-17 ATO-2026-018（#176）完成（**v0.9.16 已并入 v0.9.17 发布**）：**A** 两渲染器在全部断言通过后补 `shot(..., 101, "断言后：全部断言通过")`（`try` 内、断言后；99=断言前 / 100=失败不变；通过用例恰一次；失败无 101；动作抛错只有 100）；`vocab.SHOT_STEP_{BEFORE,FAILURE,AFTER}=99/100/101`、`gen.SHOT_AFTER_LABEL` 单一来源；`report.shot_step_label`（99→断言前、101→断言后、100 仍第 100 步）+ md/html/standalone 共用、xlsx 仍 step+label、按 `shotIndex` 顺序；`report --check` 不加规则（旧 run 兼容）；旧生成物重跑 `gen` 即得 101（不改 plan/不重 lock）；`shot()`/results/shotIndex 形状不变。**B** `MIN_ROWS_SELECTOR` 两渲染器共用：`table tbody tr:not(.ant-table-placeholder):not(.ant-table-measure-row):not(.el-table__empty-row):not(.v-data-table__empty-wrapper):not(:has(td[colspan]:only-child))`；`.nth(N-1)` 作用于过滤后数据行；`rowCount` 不变；真实 Chromium 合成 DOM 矩阵 + 静态测试。**C** 仅 `draft.py`：抽到 `minRows` 且原文没提「暂无数据」→ 紧跟补 `notContains "暂无数据"`（原文提到不补/不重复；`至少 0 条` 不补；仍 `draft:true`）；不做 lint warnings、不改 `plan fill`、`plan.py`/命令层未改。**D** docs/01/02/03/06/09/13 + README/CHANGELOG/SKILL_MD + 0.9.16 + 页脚 16 处/计数 + `docs/assets` 重生成（两次 sha 相等）+ `DELIVERY-PROFILE` + WORK-INDEX；命令 22 / flags 83 / 断言 11 / 动作 9 / 事件 6 不变；无新 lint 规则/错误码/warning/依赖；测试 908 → 943（26 文件，+35）；已合并 PR #177 → ee1c267，并随 v0.9.17 发布；residual：不判定 CASE-03/13 最终态、不重跑真实环境、旧 run 不补 101、未知组件多格空态、单格 colspan 合法行、`rowCount` 不改、`plan fill` 不改、`report --check` 不要求 101。 |
 | #168 | 测试资源新鲜度：plan lock 绑 facts 锚点摘要 + facts collectedAt/anchorDigest + Excel sha 提示 + assets verify 自洽文案 | 2026-12-17 ATO-2026-017（#168）完成（v0.9.15 已发布）：**A** `plan lock` 增 `anchorDigest`/`anchorCount`（被引用锚点 `{id:locator}` 去重摘要，同 `anchor_digest` 算法；`hash` 仍只算 plan）；`plan lint` 新 plan 级规则 `anchor.stale`（`caseId=null`；`anchor.unknown` 优先、`lock.hash!=plan_hash` 不判、旧/畸形 lock 跳过、旧 facts 照常现算）；`gen` 新错误 `content.anchor-stale`（写生成物前拦、`--dry-run` 同样、不写 `tests/` 与 `.aat/gen.json`）；`plan lock` 可重新 lock 刷新摘要（不被这条卡死）；`assert_lock_matches` 返回 lock dict。**B** facts 唯一写入口 `_write_facts` 增 `collectedAt`（ISO8601 带本地偏移、秒精度）+ `anchorDigest`（写入 anchors 的摘要，过滤/0 锚点也写；`--no-log` 也写；旧 facts 可缺）；A 不读 `facts.anchorDigest`。**C** `ingest` 非 probe 覆盖旧 index 前对比旧 `inputs[].sha256` 与当前磁盘源文件（相对 root 解析、含 `..`；缺文件/坏 index 静默）→ stderr `Excel 已变更，请重新 ingest` + JSON `staleInputs` + render 一行（非阻断）；`gen` 对比当前 index 与 `.aat/assets-meta.json` 的 `sources` → stderr/render + JSON `warnings:[{code:"sources-stale",paths}]`（非阻断、`--dry-run` 同样、无 meta 不提示）。**E** `assets verify` JSON additive `freshness:"not-checked"` + 文本「仅自洽校验…不对比线上页面、不读取源 Excel、不检测过期」+ README 边界；export/import 不加。新增 lint 规则 `anchor.stale` / 错误码 `content.anchor-stale` / warning `sources-stale`、additive `anchorDigest`/`anchorCount`/`collectedAt`/`staleInputs`/`freshness`；命令 22 / flags 83 / 断言 11 / 动作 9 / 事件 6 不变；测试 871 → 908（26 文件，+37）；无新依赖；不发版/无 tag/Release/dist；D `--require-fresh` 不做；residual：旧 lock 不迁移、页面指纹/稳定锚点不做、`anchor.stale` 为 plan 级不定位 case、C2 只在有 assets-meta 的会话提示、`collectedAt` 不参与判定。 |
@@ -210,4 +212,4 @@ python3 -m aatpy pipeline --check         # 有失败或闸门问题 → exit 1
 
 `python3 -m aatpy version` 输出的 `implemented` 列表是"当前真正可用的命令"的唯一来源——文档里写了、这里没有，就是文档错了。
 
-> 最后核对：v0.10.2 · 2026-12-26 · 对应 aatpy 22 命令 / 1079 测试
+> 最后核对：v0.10.2 · 2026-12-26 · 对应 aatpy 22 命令 / 1104 测试

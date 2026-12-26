@@ -67,7 +67,8 @@ def _go_home(state: dict) -> None:
     state["logged_in"] = True
 
 
-def _run_code(state: dict, js: str) -> None:
+def _run_code(state: dict, js: str, state_path: Path | None = None) -> None:
+    save_path = state_path or _state_path()
     if not state.get("open"):
         _fail("Error: browser is not open. Run open first.")
     if state.get("dialog_open"):
@@ -99,13 +100,13 @@ def _run_code(state: dict, js: str) -> None:
             triggered.append(hit)
             state["alert_collect_triggered"] = triggered
             state["dialog_open"] = True
-            _save(_state_path(), state)
+            _save(save_path, state)
             _fail(ALERT_BLOCKED)      # 模拟弹窗挡 collect（每 URL 只触发一次）
         repeat = state.get("alert_collect_times")
         if isinstance(repeat, int) and repeat > 0:
             state["alert_collect_times"] = repeat - 1
             state["dialog_open"] = True
-            _save(_state_path(), state)
+            _save(save_path, state)
             _fail(ALERT_BLOCKED)      # 模拟加载数据后连续/再次弹窗（每次 dismiss 后再弹）
         fail_urls = state.get("fail_collect_urls") or []
         if any(u and u in str(state.get("url") or "") for u in fail_urls):
@@ -119,7 +120,7 @@ def _run_code(state: dict, js: str) -> None:
             # 测试用：每次 collect 依次弹出一份 nodes（模拟慢首屏：第一次 0 节点，重试后才有）
             nodes = seq.pop(0)
             state["nodes_sequence"] = seq
-            _save(_state_path(), state)
+            _save(save_path, state)
             _emit(nodes)
             return
         _emit(state.get("nodes") or [])
@@ -205,11 +206,34 @@ def main(argv) -> int:
         session = argv[0][3:]
         argv = argv[1:]
     state_path = _state_path()
+    if session and os.environ.get("AAT_FAKE_CLI_PER_SESSION"):
+        # #238 C：并行测试用——每个 CLI 会话一份独立状态文件，模拟真实独立 page/session。
+        safe = re.sub(r"[^A-Za-z0-9._-]+", "_", session)
+        state_path = state_path.with_name(f"{state_path.stem}.{safe}{state_path.suffix}")
     state = _load(state_path)
     ledger = os.environ.get("AAT_FAKE_CLI_ARGV")
     if ledger:
-        with open(ledger, "a", encoding="utf-8") as fh:
-            fh.write(json.dumps({"argv": raw_argv, "session": session}, ensure_ascii=False) + "\n")
+        record = json.dumps({"argv": raw_argv, "session": session}, ensure_ascii=False)
+        ledger_dir = os.environ.get("AAT_FAKE_CLI_LEDGER_DIR")
+        if ledger_dir:
+            # #238 C：并行 worker 多进程同时写；Windows 追加同一文件会交错损坏 JSON。
+            # 测试可给 ledger 目录：每次调用写一个唯一文件，读取端按名字排序（时间序）。
+            target_dir = Path(ledger_dir)
+            target_dir.mkdir(parents=True, exist_ok=True)
+            base = f"{time.time_ns():020d}-{os.getpid()}"
+            target = target_dir / f"{base}.json"
+            n = 0
+            while True:
+                try:
+                    with open(target, "x", encoding="utf-8") as fh:
+                        fh.write(record)
+                    break
+                except FileExistsError:
+                    n += 1
+                    target = target_dir / f"{base}-{n}.json"
+        else:
+            with open(ledger, "a", encoding="utf-8") as fh:
+                fh.write(record + "\n")
     if not argv:
         _fail("fake-cli: missing subcommand", 2)
     cmd, rest = argv[0], argv[1:]
@@ -299,7 +323,7 @@ def main(argv) -> int:
                 record["filename"] = filename
             with open(runcode_log, "a", encoding="utf-8") as fh:
                 fh.write(json.dumps(record, ensure_ascii=False) + "\n")
-        _run_code(state, js)
+        _run_code(state, js, state_path)
         _save(state_path, state)
         return 0
     if cmd == "screenshot":

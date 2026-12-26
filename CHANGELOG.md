@@ -2,6 +2,28 @@
 
 本项目按 [SemVer](https://semver.org/lang/zh-CN/) 打 tag：`0.x` 阶段 **次版本号**用于新能力，**修订号**用于修 bug。
 
+## 未发布（#238，ATO-2026-028）· 探索提速 v2：项目清单复用 + 增量 recon + 并行 workers
+
+> Mission ATO-2026-028（issue #238；A+B+C 全部；Owner 批准 0.10.0 冻结令例外：仅新增 `recon --workers` 与 `.aat/pages.json`）。**未发版**（版本仍 v0.10.2）；命令 22 / flags **86** / 断言 12 / 动作 10（含 custom）/ 事件 6；测试 **1079 → 1104**（30 个测试文件，+25）；无新依赖/命令/动作/断言/事件/错误码；不改 `plan_hash`/lock/`anchorDigest` 语义；不自动改 plan/lock；`plan` 仍是唯一必须人确认的关。
+
+### A · 项目级探索清单（`.aat/pages.json`）
+
+- **`recon --from-pages <file>` 沉淀项目清单**：通过预检后把本次页面行按 `name` upsert 进 `.aat/pages.json`（`{"schemaVersion":1,"pages":[...]}`；行保留 `name`/`url`/`targets`/`needsRecon` + 用户额外字段，`url` 统一为输入里生效的 `url`/`href` 原文、相对 URL 保持相对；`lastRecon` 由工具维护）；全跳过在短路前写回，其余在 auth 文件加载成功后、逐页前写回（auth 文件缺失/坏不写回），成功页再刷新 `lastRecon`；清单写盘用同目录临时文件 + `os.replace` 避免半写。已有行原位更新、新行追加、未列出的行保留——**稀疏/普通 pages 文件只更新并只运行列出的行**；下一次直接 `--from-pages .aat/pages.json` 复用。CLI `--only-text` 原文/auth-state 不进清单；普通 pages 文件运行的既有 stdout/`pages[]`/facts/审计顺序不变。坏 JSON/不可读/不是普通文件/根形状错 → `content.pages-missing` 且不覆盖；空 → `content.no-pages`；新增 `aatpy/core/pages_manifest.py`。
+
+### B · 增量 recon（仅输入是 `.aat/pages.json` 时默认）
+
+- **unchanged 本地复用**：`needsRecon:false` 仍跳过；`needsRecon:true` 强制重探；否则行指纹（page、解析后 URL、有效 targets+source、aria 脚本、采集器摘要）+ facts `collectedAt`/脱敏 URL/`anchorDigest`（与 `lastRecon` 及现算 `anchor_digest(anchors)` 三方一致）全部通过 → `status:"skipped", reason:"unchanged"` + `reusedFrom`/`anchors`/`anchorDigest`/`collectedAt`，**不建 `browser.session`/不校验或注入 auth/不启浏览器/不访问该页**（既有 auth 过期预警仍可能读取现有文件）；全 unchanged 也短路（exit 0，`warnings:["all-pages-skipped"]`）。url/targets/CLI `--only-text`/aria 变化、facts 缺失/旧字段/摘要不符、`needsRecon:true` 必重探；成功后刷新 `lastRecon`，失败/跳过不写不覆盖 facts。`summary.anchors` 计入 unchanged 复用锚点（`needsRecon=false` 不计）；`render` 显示 `[SKIP] <page> unchanged（复用 .aat/facts/<page>.json，锚点 N）`。**边界**：`unchanged` 是本地清单 + facts 摘要自洽，**不是**线上 DOM 改版检测；强制重探设行 `needsRecon:true`；无 `filtered` 跳过原因。
+
+### C · 并行 recon（`--from-pages --workers <n>`）
+
+- **`--workers <n>`**：仅 `--from-pages`；默认 1；无值/非十进制正整数/0/单 `--url` 配 workers/派生 worker 会话名超 `--session` 64 字符上限 → `usage.bad-value`（浏览器动作前，且不写项目清单）。`workers=1`（或只有 1 个可执行页）走既有串行路径，输出/facts/CLI 调用顺序不变；`n>1` 时有效 worker 数 = min(n, 可执行页数)，按输入顺序轮询分配 slot，**每个 slot 是顺序单元**：同一 slot 的页面严格串行驱动同一会话，不同 slot 并行且各有独立会话（修复 REV-28-B1 的共享队列/同会话并发风险；`test_workers_slot_pages_are_sequential_no_same_session_overlap` 回归）；worker 0 复用 base 会话、其余 `base-w2`/`base-w3`…，各 worker 独立 CLI 会话/page 状态与独立 `browser.session`/`browserSession` 审计；单页 `AatError` 隔离，`pages[]`/`errors[]` 仍按输入顺序，exit 3/summary 同义；`Logger._write` 加锁保证并行审计 seq 连续。auth 整批只加载一次、每 worker 各自注入；已有登录会话仅 base worker 复用（并行推荐 `--auth-state`）；并行保持 keep-open（`do close --session <名>` 收尾）。`tests-py/fake_cli.py` 支持 `AAT_FAKE_CLI_PER_SESSION` 独立会话状态 + `AAT_FAKE_CLI_LEDGER_DIR` 按调用独立文件（仅测试用；修 Windows 并行追加 ledger 损坏）。
+
+### 文档 / 验证 / 边界
+
+- **文档**：docs/01、02、03、06、09、13 + README（新节 + 命令表 + 状态块 1104/flags 86）+ 内嵌 `SKILL_MD` + 本 CHANGELOG + DOC-SYNC 矩阵；docs/06 记录 #238 完成与 O4/#141 边界更新。
+- **测试**：`ReconPagesManifestTest` 8 + `ReconIncrementalTest` 7 + `ParallelReconTest` 10 = +25（1104 tests / 30 文件）；`test_drift` flags 85→86。新增覆盖：同 slot 串行/无同会话并发回归（REV-28-B1）、workers=3（base-w2/w3）、长 session 名拒绝、空项目清单输入/sidecar 不覆盖、auth 文件失败不写回清单。`python3 tools/check.py`（CI PATH 用 Node 20；本机 homebrew node 的 simdjson 动态库损坏时需换 nvm node）Ran 1104 tests OK；check_docs 0；check_drift OK；check_labels OK。Windows CI 首轮暴露测试辅助并发写 ledger/随机临时文件名问题 → `5f5f16a` 测试基础设施修复（`aatpy/**` 未改）。
+- **边界 / residual**：并行用 fake CLI 离线单测（真实 Chrome/多登录态未真跑，T14）；`unchanged` 不检测线上 DOM 改版；`.aat/pages.json` 镜像用户页面 URL/targets 原文（不含 auth/CLI `--only-text`），不要把凭据写进页面清单；不做多页 JS/单次跨页 collect、#141、O4、并行扩到 login/do/smoke/run；不改 facts 既有字段/锚点算法。
+
 ## v0.10.2（2026-12-26，已发布）· Node-only：移除 pytest 栈 + #186 plan 变量 / custom step / 凭据 warning
 
 > **发布资产**：tag `v0.10.2` + GitHub Release + 离线包 `agent-auto-test-v0.10.2-python-3.12-win_amd64.zip`（**8,946,678 bytes / 8.5 MB / sha256 `9e404f13f31f9fc5bb397c76d7a2c03d171d1479760c78338d75a60525b699c1`**；check_dist OK + check_install OK；只带 Node 依赖，不再带 Python wheels）。
