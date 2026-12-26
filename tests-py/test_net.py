@@ -14,7 +14,9 @@ class ReachTest(unittest.TestCase):
     def test_closed_port_is_unreachable(self):
         ok, why = reachable("http://127.0.0.1:59999/", timeout=2)
         self.assertFalse(ok)
-        self.assertIn("拒绝", why)
+        # Windows(GitHub runner)对 closed loopback port 可能被静默丢弃而报超时，
+        # 不是 ConnectionRefusedError；两种都算不可达。
+        self.assertTrue("拒绝" in why or "超时" in why, why)
 
     def test_live_server_is_reachable_even_if_4xx(self):
         with tempfile.TemporaryDirectory() as d:

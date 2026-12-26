@@ -24,6 +24,20 @@ def fake_run(stdout="", returncode=0, stderr=""):
     return mock.Mock(returncode=returncode, stdout=stdout, stderr=stderr)
 
 
+def run_code_js(args):
+    """mock CliDriver._run 时把 run-code 的 --filename 参数换成文件内容（调用时文件还在）。
+
+    Windows 上 run-code 的 JS 一律走 --filename（cmd.exe 会拆含元字符的 inline JS），
+    其它平台小 JS 仍是 inline；断言统一用这个函数取 JS。
+    """
+    if args and args[0] == "run-code" and len(args) > 1 and str(args[1]).startswith("--filename="):
+        try:
+            return (args[0], Path(args[1].split("=", 1)[1]).read_text(encoding="utf-8")) + tuple(args[2:])
+        except OSError:
+            return args
+    return args
+
+
 class CliDriverTest(unittest.TestCase):
     def test_run_code_parses_json_string(self):
         d = CliDriver("fake-cli")
@@ -57,11 +71,15 @@ class CliDriverTest(unittest.TestCase):
         self.assertEqual(seen["content"], js)
         self.assertFalse(Path(seen["path"]).exists(), "临时文件用完即删")
 
-    def test_small_run_code_still_inline(self):
+    def test_small_run_code_inline_except_windows(self):
         d = CliDriver("fake-cli")
         with mock.patch("subprocess.run", return_value=fake_run(stdout=json.dumps(1) + "\n")) as m:
             self.assertEqual(d.run_code("async page => 1"), 1)
-        self.assertNotIn("--filename", " ".join(m.call_args[0][0]))
+        cmdline = " ".join(m.call_args[0][0])
+        if sys.platform == "win32":
+            self.assertIn("--filename", cmdline, "Windows 上 JS 永远走 --filename，避开 cmd.exe 拆解")
+        else:
+            self.assertNotIn("--filename", cmdline)
 
     def test_winerror_206_maps_to_cli_too_long_not_missing_cli(self):
         d = CliDriver("fake-cli")
@@ -483,9 +501,13 @@ class DialogBlockedTest(unittest.TestCase):
             p.write_text(json.dumps(state, ensure_ascii=False), encoding="utf-8")
             drv = CliDriver(["fake"])
             calls = []
+
+            def fake(*a, **k):
+                calls.append(run_code_js(a))
+                return ""
+
             with mock.patch.object(drv, "is_open", return_value=True), \
-                 mock.patch.object(drv, "_run",
-                                   side_effect=lambda *a, **k: calls.append(a) or ""):
+                 mock.patch.object(drv, "_run", side_effect=fake):
                 drv.apply_storage_state(p, "http://h/page")
         names = [c[0] for c in calls]
         self.assertEqual(names, ["run-code", "goto", "dialog-dismiss", "run-code", "dialog-dismiss"])
@@ -504,6 +526,7 @@ class DialogBlockedTest(unittest.TestCase):
             blocked = {"done": False}
 
             def fake(*args, **kw):
+                args = run_code_js(args)
                 calls.append(args)
                 if (args[0] == "run-code" and "page.reload()" in args[1]
                         and not blocked["done"]):
@@ -530,6 +553,7 @@ class DialogBlockedTest(unittest.TestCase):
             blocked = {"done": False}
 
             def fake(*args, **kw):
+                args = run_code_js(args)
                 calls.append(args)
                 if args[0] == "run-code" and "addInitScript" in args[1] and not blocked["done"]:
                     blocked["done"] = True

@@ -10,6 +10,7 @@ CLI 的 `run-code` 能在它的 Node 环境里跑任意 Playwright JS，
 import json
 import os
 import shlex
+import shutil
 import subprocess
 import tempfile
 import time
@@ -54,6 +55,31 @@ def _parse_run_code_output(out: str):
 def _cli_arg_too_long(exc: BaseException) -> bool:
     """Windows 命令行过长（WinError 206）会被 Python 映射成 FileNotFoundError/OSError。"""
     return getattr(exc, "winerror", None) == 206 or "too long" in str(exc).lower() or "太长" in str(exc)
+
+
+def _is_batch_command(executable: str) -> bool:
+    """Windows 上这个命令是不是 .cmd/.bat（经 cmd.exe 执行，元字符有特殊含义）。"""
+    if executable.lower().endswith((".cmd", ".bat")):
+        return True
+    # 默认命令是 `npx`（无扩展名）；Windows 经 PATHEXT 会落到 npx.cmd
+    return (shutil.which(executable) or "").lower().endswith((".cmd", ".bat"))
+
+
+def _windows_batch_cmdline(argv: list[str]) -> str:
+    """给 .cmd 拼 cmd.exe 安全的命令行：参数里的 & | < > ^ ( ) 必须包在双引号里。
+
+    subprocess.list2cmdline 只按 C runtime 规则给含空格的参数加引号；像
+    `...?token=x&phone=y` 这种没空格但带 cmd 元字符的参数会被 cmd.exe 当命令
+    分隔符拆开（Windows CI 实测 `'phone' is not recognized...`）。run-code 的 JS
+    在 Windows 一律走 --filename 文件，因此这里不需要处理嵌套引号的 JS。
+    """
+    parts = []
+    for arg in argv:
+        if any(ch in arg for ch in "&|<>^()") and '"' not in arg:
+            parts.append(f'"{arg}"')
+        else:
+            parts.append(subprocess.list2cmdline([arg]))
+    return " ".join(parts)
 
 
 def dialog_blocked(exc: BaseException) -> bool:
@@ -114,7 +140,10 @@ class CliDriver:
         self.timeout = timeout
 
     def _run(self, *args: str, timeout: int | None = None) -> str:
-        cmd = list(self.argv) + list(args)
+        argv = list(self.argv) + list(args)
+        cmd: list[str] | str = argv
+        if os.name == "nt" and _is_batch_command(argv[0]):
+            cmd = _windows_batch_cmdline(argv)
         try:
             proc = subprocess.run(cmd, capture_output=True, text=True, encoding="utf-8", errors="replace",
                                   timeout=timeout or self.timeout)
@@ -122,7 +151,7 @@ class CliDriver:
             if _cli_arg_too_long(e):
                 raise env("CLI 调用参数过长（超过 Windows 命令行长度上限）", code="env.cli-too-long",
                           fix="run-code 的大段 JS 会自动改走 --filename；仍报这个错请附 .aat/logs/ 日志提 issue")
-            raise env(f"找不到 CLI 命令：{cmd[0]}", code="env.cli-missing",
+            raise env(f"找不到 CLI 命令：{argv[0]}", code="env.cli-missing",
                       fix="确认装了 Node（或随包 node/ 目录完整），也可在 .aat/config.json 写 browser.cli")
         except OSError as e:
             if _cli_arg_too_long(e):

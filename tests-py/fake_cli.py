@@ -283,12 +283,22 @@ def main(argv) -> int:
         return 0
     if cmd == "run-code":
         js = rest[0] if rest else ""
+        filename = None
         if js.startswith("--filename="):
             # 真 CLI：从文件读 run-code 的 JS（长 JS 走文件，避开 Windows 命令行上限）
+            filename = js.split("=", 1)[1]
             try:
-                js = Path(js.split("=", 1)[1]).read_text(encoding="utf-8")
+                js = Path(filename).read_text(encoding="utf-8")
             except OSError as e:
                 _fail(f"Error: cannot read run-code filename: {e}", 2)
+        runcode_log = os.environ.get("AAT_FAKE_CLI_RUNCODE")
+        if runcode_log:
+            # 测试用：argv 只留下 --filename= 路径时，断言仍要能看到 JS 内容。
+            record = {"js": js}
+            if filename:
+                record["filename"] = filename
+            with open(runcode_log, "a", encoding="utf-8") as fh:
+                fh.write(json.dumps(record, ensure_ascii=False) + "\n")
         _run_code(state, js)
         _save(state_path, state)
         return 0

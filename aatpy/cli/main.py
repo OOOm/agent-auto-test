@@ -133,10 +133,6 @@ def main(argv=None) -> int:
                               "exitCode": e.exit_code}, ensure_ascii=False))
         return e.exit_code
     except Exception as e:  # 意料外：按 internal.unexpected 收口，不让 traceback 裸奔
-        import os
-        import traceback
-        if os.environ.get("AATPY_TRACEBACK"):
-            traceback.print_exc()
         code, msg = "internal.unexpected", _safe_output(f"{type(e).__name__}: {e}")
         if logger:
             logger.end(EXIT["CONTENT"], {"durationMs": _elapsed_ms(started), "error": code})

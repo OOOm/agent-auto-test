@@ -36,7 +36,6 @@ jobs:
     env:
       PYTHONUTF8: '1'
       PYTHONIOENCODING: utf-8
-      AATPY_TRACEBACK: '1'
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
