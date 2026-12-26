@@ -4,7 +4,7 @@
 
 ## 未发布（#238 残差，ATO-2026-029）· 探索提速 v2 安全/并发/真实 Chrome 收口
 
-> Mission ATO-2026-029（issue #240；Owner 批准「全部 R1–R9 收口」；前序 ATO-2026-028 / #238）。**零新增 surface**：无新命令/flag/动作/断言/事件/错误码/依赖（命令 22 / flags **86** / 断言 12 / 动作 10（含 custom）/ 事件 6 不变）；不改 `plan_hash`/lock/`anchorDigest`/facts 既有字段/锚点算法；不自动改 plan/lock；**未发版**（版本仍 v0.10.2）；测试 **1104 → 1130**（30 个测试文件，+26；含 REV-29 复审返工新增 10 条）。
+> Mission ATO-2026-029（issue #240；Owner 批准「全部 R1–R9 收口」；前序 ATO-2026-028 / #238）。**零新增 surface**：无新命令/flag/动作/断言/事件/错误码/依赖（命令 22 / flags **86** / 断言 12 / 动作 10（含 custom）/ 事件 6 不变）；不改 `plan_hash`/lock/`anchorDigest`/facts 既有字段/锚点算法；不自动改 plan/lock；**未发版**（版本仍 v0.10.2）；测试 **1104 → 1132**（30 个测试文件，+28；含 REV-29 复审返工 +10 与二轮收尾 +2）。
 
 ### R1/R2/R4 · 复用安全与凭据行（`aatpy/core/pages_manifest.py`、`aatpy/cli/commands/recon.py`）
 
@@ -14,16 +14,16 @@
 
 ### R3/R5/R6 · 清单加固与并行会话（`pages_manifest.py`、`recon.py`、`aatpy/core/clidriver.py`）
 
-- **R3 清单并发/原子/符号链接**：`.aat/pages.json` 原子写（同目录 `.pages-*.tmp` + fsync + `os.replace`）、残留 `.pages-*.tmp` 清理；`.aat/pages.lock` 跨进程锁（POSIX `fcntl.flock` / Windows `msvcrt.locking`，0600）串行化清单**读取**→合并→决策→写回（并发两进程不丢行/不坏 JSON）；**项目清单输入在锁内读取/校验**（REV-29 M1：锁外旧快照不再覆盖并发追加行；普通/稀疏 pages 文件仍在取锁前预检，坏输入不产生锁副作用）；`.aat` 目录本身、`.aat/pages.json`/`pages.key`/`pages.lock` 为符号链接 → `content.pages-missing`（拒绝跟随/覆盖/写到项目根外）；`.aat/pages.lock` 不是普通文件（如目录）→ `content.pages-missing`；既有更严权限（如 0400）写回保留、更宽收紧到 0600（POSIX；Windows 不映射 ACL）。
+- **R3 清单并发/原子/符号链接**：`.aat/pages.json` 原子写（同目录 `.pages-*.tmp` + fsync + `os.replace`）、残留 `.pages-*.tmp` 清理；`.aat/pages.lock` 跨进程锁（POSIX `fcntl.flock` / Windows `msvcrt.locking`，0600）串行化清单**读取**→合并→决策→写回（并发两进程不丢行/不坏 JSON）；**项目清单输入在锁内读取/校验**（REV-29 M1：锁外旧快照不再覆盖并发追加行；普通/稀疏 pages 文件仍在取锁前预检，坏输入不产生锁副作用）；`.aat` 目录本身、`.aat/pages.json`/`pages.key`/`pages.lock` 为符号链接 → `content.pages-missing`（拒绝跟随/覆盖/写到项目根外；**仅覆盖 `--from-pages` 批量流程的 pages 状态文件**——默认 `.aat/logs/` 与单 `--url` recon / `do` / `login` 仍沿用既有 `.aat` 行为）；`.aat/pages.lock` 不是普通文件（如目录）→ `content.pages-missing`；只读 `.aat`/无法写锁 → `content.pages-missing`（不落 `internal.unexpected`）；既有更严权限（如 0400）写回保留、更宽收紧到 0600（POSIX；Windows 不映射 ACL；owner 不可读的 0000 不保留）。
 - **R5 worker 会话命名**：worker 0 仍复用 base，其余由 `<base>-wN` 改为 **`<base>-aat-wN`**（降低与用户自建会话误撞）；派生长度校验随新后缀（base 57 字符 + `-aat-w2` = 64 边界，e2e 覆盖 57 成功/64 拒绝）；超长 `usage.bad-value` fix 按来源提示 `--session` 或 `browser.cliSession`。
 - **R6 `browser.cli` 参数数组注入会话**：`CliDriver` 收到 list 命令时此前静默丢弃 `-s=<session>` → 现同样注入（`node`/`python`/`npx -y`/通用脚本位置识别；字符串命令行为不变）；**配置命令已显式含 `-s=`/`-s <name>`/`--session[=]<name>` 时以配置为准、不再重复注入**（硬编码会让并行 worker 共用会话；隔离用 `--session`/`browser.cliSession`）；e2e 覆盖 `browser.cli` 数组 + `--workers 2` 独立会话。
 
 ### R7/R8/R12 · 真实 Chrome 验证与 cwd 对齐
 
 - **R7 opt-in 真实冒烟**：新增 `RealChromeReconSmokeTest`（`AAT_REAL_CHROME_SMOKE=1`；默认/CI skip，本机手动跑）。覆盖：`--workers 2` 真实独立会话/顺序（**真实 CLI daemon 目录出现 `default.session` 与 `default-aat-w2.session` 两条会话记录**，且逐页 `title` 来自真实页面）；`--auth-state` 双 worker 都读到注入的 localStorage/sessionStorage；项目清单第二次全 unchanged（仅 `command.start`/`command.end`，无 `browser.session`/页面动作）；auth 内容变化与过期 JWT 必重探；挂起页真实超时隔离（断言错误码 `env.cli-timeout`、其他页 ok、errors 顺序、exit 3）。
-- **本机真跑证据**：macOS + 系统 Chrome + `@playwright/cli 0.1.26` + 本地演示站，`AAT_REAL_CHROME_SMOKE=1 AAT_REAL_CLI="<repo>/.cache/node/node_modules/@playwright/cli/playwright-cli.js" ... RealChromeReconSmokeTest` → **Ran 2 tests in 44.387s OK**（skipped=0；日志存 `missions/ATO-2026-029/evidence/real-chrome-smoke.log`）。
+- **本机真跑证据**：macOS + 系统 Chrome + `@playwright/cli 0.1.26` + 本地演示站，`AAT_REAL_CHROME_SMOKE=1 AAT_REAL_CLI="<repo>/.cache/node/node_modules/@playwright/cli/playwright-cli.js" ... RealChromeReconSmokeTest` → **Ran 2 tests in 43.818s OK**（skipped=0；macOS 27.2.1 / Chrome 159.0.8154.113 / Node v20.20.2 / @playwright/cli 0.1.26；完整命令与环境记录在 `missions/ATO-2026-029/evidence/real-chrome-smoke.log` 头部）。
 - **R12 真跑发现并修复**：`CliDriver` 起真实 CLI 子进程时未传 `cwd=项目根`，`--cwd`/项目外调用时真实 CLI 按调用者 cwd 找 `.playwright/cli.config.json`/派生 workspace hash/daemon 会话 → 实测 `Target crashed`/会话串 workspace。修复：`CliDriver(..., cwd=...)`，`recon`/`do`/`login` 构造均传 `cwd=root`（`cwd=None` 保持旧默认，fake CLI 测试不变）。
-- **R8 测试缺口**：新测试 +26 = `ReconResidualsTest` 10 + `ReconManifestHardeningTest` 9（symlink 清单/密钥、0600+锁+tmp 清理、跨进程锁 sparse 合并不丢行、`.aat` 目录 symlink、锁非普通文件、更严 mode、全 unsafe 删清单、`do._client` cwd、项目清单输入并发读锁）+ `ParallelReconTest` +3（`-aat-wN` 命名与长名 config 提示、`browser.cli` 数组注入会话、57 字符边界成功）+ `CliDriverSessionTest` +2（list/字符串注入与已有 `-s=` 不重复、cwd 透传）+ `RealChromeReconSmokeTest` 2。
+- **R8 测试缺口**：新测试 +28 = `ReconResidualsTest` 10 + `ReconManifestHardeningTest` 11（symlink 清单/密钥、0600+锁+tmp 清理、跨进程锁 sparse 合并不丢行、`.aat` 目录 symlink、锁非普通文件、更严 mode、全 unsafe 删清单、`do._client` cwd、项目清单输入并发读锁、只读 `.aat` 缺清单、owner 不可读 key mode）+ `ParallelReconTest` +3（`-aat-wN` 命名与长名 config 提示、`browser.cli` 数组注入会话、57 字符边界成功）+ `CliDriverSessionTest` +2（list/字符串注入与已有 `-s=` 不重复、cwd 透传）+ `RealChromeReconSmokeTest` 2。
 
 ### REV-29 复审修复（Loop 4 返工，仍本 PR）
 
@@ -36,13 +36,14 @@ REV-29 首轮 **REVISE**（自动化门禁全绿，但发现 R3 并发读锁缺�
 - **m4** `.aat` 目录 symlink 被跟随 → `_reject_aat_symlink()` 在清单/密钥/锁读写入口拒绝；新增回归。
 - **m5** `.aat/pages.lock` 为目录时走 `internal.unexpected` → 现 `content.pages-missing`；新增回归。
 - **m6** 配置命令已含 `-s=` 时重复注入 → `_has_session_flag()` 检测后不再注入；新增单测。
-- **m7** 真实 Chrome 测试证明力弱/超时断言过宽 → 增加 daemon 双 session 文件断言、逐页真实 `title` 断言、错误码严格 `env.cli-timeout`；重跑 2 tests 44.387s OK（skipped=0）。
+- **m7** 真实 Chrome 测试证明力弱/超时断言过宽 → 增加 daemon 双 session 文件断言、逐页真实 `title` 断言、错误码严格 `env.cli-timeout`；重跑 2 tests 43.818s OK（skipped=0）。
 - **n1/n3/n4** 证据记录完整命令与 Chrome/Node/CLI 版本、`skipped=0`；修正 docs/02 符号链接/警告措辞（普通 pages 文件 symlink 既有行为跟随读取；警告改为「写回时移除同名旧行；普通 pages 输入文件原样保留」）；补充 POSIX 0600 与 Windows 语义、`msvcrt` 锁属 T14；契约 R1「expiring」措辞归档统一（`.aat/pages.json` 普通行 0600）；**n2** 测试补充 57 边界/更严 mode/`.aat` symlink/锁目录/全 unsafe 删清单/旧凭据→干净同名行/`do._client` cwd/项目清单并发读锁。
+- **二轮 APPROVE 后收尾（仍本 PR）**：按 REV-29 非阻塞意见收窄文档口径（`.aat` symlink 拒绝仅 `--from-pages` pages 状态文件；默认日志/单 URL 沿用既有行为）、只读 `.aat`/锁不可写映射 `content.pages-missing`（不再 `internal.unexpected`）、`_stricter_mode` 不保留 owner 不可读的 0000（+2 测试：只读 `.aat` 缺清单、0000 密钥收紧；测试 1132）；REV-29 复查见 CODE-REVIEW-001 Round 3。
 
 ### 文档 / 验证 / 边界
 
 - **R9 文档**：docs/00、01、02、03、06、09、13 + README（#238 节、状态块 1130）+ 内嵌 `SKILL_MD` + 本 CHANGELOG + `DELIVERY-PROFILE.md` + DOC-SYNC 矩阵；docs/06 新增「#238 残差（ATO-2026-029）」关闭行并更新 T14/已知欠账口径。
-- **验证**：`python3 tools/check.py` Ran **1130** tests OK（skipped=22）；`check_docs` 0 error；`check_drift` OK（flags 86）；`check_labels` OK；真实 Chrome 冒烟 2/2（skipped=0）。单 PR + REV-29 复审 APPROVE + DOC-SYNC + PR/main CI 绿 + main 回归 + MISSION-EVIDENCE。
+- **验证**：`python3 tools/check.py` Ran **1132** tests OK（skipped=22）；`check_docs` 0 error；`check_drift` OK（flags 86）；`check_labels` OK；真实 Chrome 冒烟 2/2（skipped=0）。单 PR + REV-29 复审 APPROVE + DOC-SYNC + PR/main CI 绿 + main 回归 + MISSION-EVIDENCE。
 - **边界 / residual**：**R10 不修**——`unchanged` 只是本地清单 + facts 摘要自洽，**不检测线上 DOM/JS 改版**（强制重探用行内 `needsRecon:true`）；预登录会话登录/登出不可观测（仅 session 名入指纹）；`.aat/pages.json` 普通行仍镜像用户页面 URL/targets 原文（0600/POSIX；含凭据的行不落清单，但不要把凭据写进页面清单）；**T14 仍余**：Windows/Edge、真实公司站点/SSO/验证码、真实多账号权限差异、真桌面 `--headed`、`run`/`smoke`/`do`/`login` 真实端到端（Windows 0600 ACL/`msvcrt` 锁/`npx.cmd` 注入未真机验证）；**R11 未发版**（不发 tag/Release/离线包）。
 
 ## 未发布（#238，ATO-2026-028）· 探索提速 v2：项目清单复用 + 增量 recon + 并行 workers

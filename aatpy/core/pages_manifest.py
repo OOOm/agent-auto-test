@@ -60,14 +60,17 @@ def _reject_symlink(path: Path, label: str) -> None:
 
 
 def _stricter_mode(path: Path, default: int = PROJECT_FILE_MODE) -> int:
-    """既有普通文件的权限若比 `default` 更严（位是 default 的子集）则保留，否则收紧到 default。"""
+    """既有普通文件的权限若比 `default` 更严（位是 default 的子集且 owner 可读）则保留，否则收紧到 default。
+
+    owner 不可读的病理 mode（0000/0200/0100 等）不保留——否则密钥/清单会读不出来，导致每次重探。
+    """
     try:
         if path.is_symlink() or not path.is_file():
             return default
         old = os.stat(path).st_mode & 0o777
     except OSError:
         return default
-    return old if (old & ~default) == 0 else default
+    return old if (old & ~default) == 0 and (old & 0o400) else default
 
 
 @contextlib.contextmanager
@@ -82,7 +85,12 @@ def project_pages_lock(root):
     path = project_lock_path(root)
     _reject_aat_symlink(root)
     _reject_symlink(path, "项目级页面锁")
-    path.parent.mkdir(parents=True, exist_ok=True)
+    try:
+        path.parent.mkdir(parents=True, exist_ok=True)
+    except OSError:
+        raise content("无法创建项目状态目录 .aat（项目只读或无权限）",
+                      code="content.pages-missing",
+                      fix="确认项目目录可写；或把 .aat 建成可写普通目录") from None
     if path.exists() and not path.is_file():
         raise content("项目级页面锁不是普通文件：.aat/pages.lock",
                       code="content.pages-missing",
@@ -93,9 +101,16 @@ def project_pages_lock(root):
         fh = open(path, "a+b")
     except PermissionError:
         if os.name == "nt" or not existed:
-            raise
+            raise content("无法写入项目级页面锁 .aat/pages.lock（项目只读或无权限）",
+                          code="content.pages-missing",
+                          fix="确认项目目录/.aat 可写；或删除只读的 .aat/pages.lock 后重跑 recon") from None
         # 既有锁文件被收紧为只读（如 0400）：POSIX flock 在只读 fd 上也能加锁。
-        fh = open(path, "rb")
+        try:
+            fh = open(path, "rb")
+        except OSError:
+            raise content("项目级页面锁不可读：.aat/pages.lock",
+                          code="content.pages-missing",
+                          fix="把 .aat/pages.lock 换成可读普通文件（0600）后重跑 recon") from None
     try:
         if not existed or (os.stat(path).st_mode & 0o777) & ~mode:
             try:

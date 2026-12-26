@@ -4469,6 +4469,38 @@ class ReconManifestHardeningTest(FakeCliBase):
         self.assertIn("pages.lock", json.loads(out)["error"]["message"])
         self.assertEqual(self.calls(), [])
 
+    def test_readonly_aat_project_manifest_missing_is_content_error(self):
+        """REV-29 Minor-2：只读 .aat 下项目清单缺失 → content.pages-missing（非 internal.unexpected）。"""
+        if os.name == "nt":
+            self.skipTest("Windows 只读目录语义不同")
+        self.write_pages([{"name": "a", "url": "http://fake/#/a"}])
+        aat = self.root / ".aat"
+        aat.chmod(0o555)
+        try:
+            rc, out, err = self.invoke("recon", "--from-pages", ".aat/pages.json",
+                                       "--json", "--no-log")
+        finally:
+            aat.chmod(0o755)
+        self.assertEqual(rc, 1, err)
+        self.assertEqual(json.loads(out)["error"]["code"], "content.pages-missing")
+        self.assertEqual(self.calls(), [])
+
+    def test_owner_unreadable_key_mode_is_tightened(self):
+        """REV-29 Nit-2：owner 不可读的病态 mode（0000）不保留，密钥重写为 0600。"""
+        import stat as _stat
+        if os.name == "nt":
+            self.skipTest("Windows 不映射 POSIX 权限位")
+        self.seed([{"name": "a", "url": "http://fake/#/a"}])
+        key = self.root / ".aat" / "pages.key"
+        key.chmod(0o000)
+        self.write_pages([{"name": "b", "url": "http://fake/#/b"}])
+        rc, out, err = self.invoke("recon", "--from-pages", "pages.json",
+                                   "--json", "--no-log")
+        self.assertEqual(rc, 0, err)
+        self.assertEqual(_stat.S_IMODE(key.stat().st_mode), 0o600,
+                         "0000 不应被保留；密钥应重写为 0600")
+        self.assertRegex(key.read_text(encoding="utf-8").strip(), r"^[0-9a-f]{64}$")
+
     def test_stricter_mode_preserved_on_writeback(self):
         """REV-29 m3：既有清单/密钥的更严权限（0400）在写回后保留，不放宽为 0600。"""
         import stat as _stat

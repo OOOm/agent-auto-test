@@ -10,7 +10,7 @@
 | 断言 | 12 |
 | 动作 | 10 |
 | 事件 | 6 |
-| 测试 | 1130 |
+| 测试 | 1132 |
 | 测试文件 | 30 |
 | docs | 7 |
 <!-- AAT:STATUS:END -->
@@ -23,7 +23,7 @@
 ```
 
 - 当前版本 **v0.10.2**（`python3 -m aatpy version`；**已发布**，含 v0.10.1 已发布全部内容），变更见 [`CHANGELOG.md`](CHANGELOG.md)
-- 唯一实现是 **`aatpy/`**（Python 3.10+）；22 个命令全部已实现，1130 项 unittest 全绿，30 个测试文件
+- 唯一实现是 **`aatpy/`**（Python 3.10+）；22 个命令全部已实现，1132 项 unittest 全绿，30 个测试文件
 - 第一次用看 [`docs/09-USAGE.md`](docs/09-USAGE.md)；要改工具看 [`docs/archive/08-IMPLEMENTATION.md`](docs/archive/08-IMPLEMENTATION.md)
 
 ## 是什么
@@ -93,7 +93,7 @@ python3 -m aatpy pipeline --check    # gen → verify → run → [triage] → r
 自检：
 
 ```bash
-python3 tools/check.py           # 语法编译 + 全部 unittest（1130 项）
+python3 tools/check.py           # 语法编译 + 全部 unittest（1132 项）
 python3 tools/check_docs.py      # 文档编号/链接/过时说法 + 漂移检查（命令/参数/词表/事件/SKILL/版本）
 python3 tools/check_drift.py     # 只跑漂移检查（代码 vs 契约文档/README/SKILL）
 python3 tools/check_install.py   # 离线包自检（无 dist/ 时跳过）
@@ -103,10 +103,10 @@ python3 -m aatpy version         # 0.10.2 / 22 个命令
 
 ## 探索提速 v2（#238，未发布）：项目清单复用 + 增量 recon + 并行 workers（含残差收口 ATO-2026-029）
 
-- **A · 项目级探索清单 `.aat/pages.json`**：任意 `recon --from-pages <file>` 把页面行（`name`/`url`/`targets`/`needsRecon` + 用户额外字段）按 `name` upsert 进 `.aat/pages.json`（已有行保序、新行追加、稀疏文件只更新/只运行列出的行）；下次直接 `--from-pages .aat/pages.json` 复用。CLI `--only-text` 原文/auth-state 不进清单；普通 pages 文件的既有输出/facts/审计不变；坏/空/非普通文件/符号链接清单沿既有 `content.pages-missing`/`content.no-pages` 且不覆盖。**残差收口**：`.aat/pages.json`/`.aat/pages.key`/`.aat/pages.lock` 0600（POSIX；既有更严如 0400 保留）、原子写（临时文件+`os.replace`+清理 `.pages-*.tmp`）、`.aat` 目录/清单/密钥/锁符号链接拒绝、`.aat/pages.lock` 跨进程锁串行化清单读取→合并→写回（**项目清单输入的读取也在锁内**；并发 recon 不丢行/不坏 JSON）；含疑似凭据（`redact_url`/`redact_text` 会改写）的 URL/targets 行**不落清单**（仍运行；stderr 警告不回显值；按最终生效行判定，旧凭据行被同名干净行替换不误删；写回移除同名旧行；项目清单凭据行强制运行——即使 `needsRecon:false`——并移除）。
+- **A · 项目级探索清单 `.aat/pages.json`**：任意 `recon --from-pages <file>` 把页面行（`name`/`url`/`targets`/`needsRecon` + 用户额外字段）按 `name` upsert 进 `.aat/pages.json`（已有行保序、新行追加、稀疏文件只更新/只运行列出的行）；下次直接 `--from-pages .aat/pages.json` 复用。CLI `--only-text` 原文/auth-state 不进清单；普通 pages 文件的既有输出/facts/审计不变；坏/空/非普通文件/符号链接清单沿既有 `content.pages-missing`/`content.no-pages` 且不覆盖。**残差收口**：`.aat/pages.json`/`.aat/pages.key`/`.aat/pages.lock` 0600（POSIX；既有更严如 0400 保留）、原子写（临时文件+`os.replace`+清理 `.pages-*.tmp`）、`.aat` 目录/清单/密钥/锁符号链接拒绝（限 `--from-pages` pages 状态文件；默认日志/单 URL 不在内）、`.aat/pages.lock` 跨进程锁串行化清单读取→合并→写回（**项目清单输入的读取也在锁内**；并发 recon 不丢行/不坏 JSON）；含疑似凭据（`redact_url`/`redact_text` 会改写）的 URL/targets 行**不落清单**（仍运行；stderr 警告不回显值；按最终生效行判定，旧凭据行被同名干净行替换不误删；写回移除同名旧行；项目清单凭据行强制运行——即使 `needsRecon:false`——并移除）。
 - **B · 增量 recon（仅输入是 `.aat/pages.json` 时默认）**：未变页且行指纹 + facts 的 `collectedAt`/脱敏 URL/`anchorDigest` 一致 → `status:"skipped", reason:"unchanged"` + `reusedFrom`/`anchors`/`anchorDigest`/`collectedAt`，不启浏览器/不校验或注入 auth/无 `browser.session`（既有 auth 过期预警仍可能读取现有文件）；url/targets/CLI `--only-text`/aria 变化、facts 缺失/旧字段/摘要不符、`needsRecon:true` 必重探；`needsRecon:false` 仍跳过。**指纹升级（ATO-2026-029）**：项目密钥 HMAC-SHA256（`.aat/pages.key` 32 字节/0600，不写清单/不进资产；旧 `sha256:` 指纹/旧或缺失 key 一次重探）+ **auth-state 文件内容摘要 + 过期状态（ok/expiring/expired/unreadable）+ base session 名**：auth 内容变化/增删 auth/session 名变化必重探；`expired`/`unreadable` **永不复用**；`expiring`（24h 内未过期）指纹一致可复用；全跳过短路不注入 auth，但 auth 配置/状态变化会先重探（auth 文件缺失/坏按既有 `env.auth-state-*` 失败，不再静默 all-skip）。**边界**：`unchanged` 是本地清单 + facts 摘要自洽，不是线上 DOM/JS 改版检测；强制重探把行 `needsRecon` 设为 `true`；预登录会话登录/登出在浏览器外不可观测（仅 session 名入指纹）。无 `filtered` 跳过原因。
 - **C · 并行 workers**：`recon --from-pages <file> --workers <n>`（默认 1；仅 `--from-pages`；非法值/单 `--url` 配 workers/派生会话名超 64 字符 → `usage.bad-value`，fix 按来源提示 `--session` 或 `browser.cliSession`）。`workers=1`（或只有 1 个可执行页）与既有串行路径输出/facts/CLI 调用一致；`n>1` 有效 worker = min(n, 可执行页数)，按输入顺序轮询分配 slot，**同一 slot 的页面串行驱动同一会话、不同 slot 并行**；worker 0 复用 base 会话、其余 **`base-aat-w2`/`base-aat-w3`…**，独立 CLI 会话/page 状态与 `browser.session`、`browserSession`，单页失败隔离，`pages[]`/`errors[]` 按输入顺序、exit/summary 同义，Logger 加锁 seq 连续；auth 整批加载一次、每 worker 注入（并行推荐 `--auth-state`）。`browser.cli` 字符串或参数数组都注入 `-s=<session>`（配置里已显式含 `-s=`/`--session` 则以配置为准、不重复注入；硬编码会令并行 worker 共用会话）；CLI 子进程 cwd=项目根（`.playwright/cli.config.json`/workspace/session 与 `--cwd` 对齐）。
-- **真实 Chrome 验证（ATO-2026-029）**：macOS 本机 + 系统 Chrome + `@playwright/cli 0.1.26` + 本地演示站真跑通过（最近一次 `Ran 2 tests in 44.387s OK`：workers=2 真实独立会话/顺序——真实 daemon 出现 `default.session` 与 `default-aat-w2.session` 且逐页标题来自真实页面、`--auth-state` 双 worker 注入、unchanged 第二次无 `browser.session`/页面动作、auth 变化/过期重探、挂起页 `env.cli-timeout` 隔离 exit 3）；opt-in 测试 `AAT_REAL_CHROME_SMOKE=1 AAT_REAL_CLI=... RealChromeReconSmokeTest`（默认/CI skip）。Windows/Edge/真实公司站点/SSO 仍 T14；线上 DOM 改版检测仍不是本机制的能力。
+- **真实 Chrome 验证（ATO-2026-029）**：macOS 本机 + 系统 Chrome + `@playwright/cli 0.1.26` + 本地演示站真跑通过（最近一次 `Ran 2 tests in 43.818s OK`：workers=2 真实独立会话/顺序——真实 daemon 出现 `default.session` 与 `default-aat-w2.session` 且逐页标题来自真实页面、`--auth-state` 双 worker 注入、unchanged 第二次无 `browser.session`/页面动作、auth 变化/过期重探、挂起页 `env.cli-timeout` 隔离 exit 3）；opt-in 测试 `AAT_REAL_CHROME_SMOKE=1 AAT_REAL_CLI=... RealChromeReconSmokeTest`（默认/CI skip）。Windows/Edge/真实公司站点/SSO 仍 T14；线上 DOM 改版检测仍不是本机制的能力。
 - **不做 / 边界**：不改 `plan_hash`/lock/`anchorDigest` 语义；不自动改 plan/lock；不新增 LLM/依赖/命令/动作/断言/事件/错误码；并行不扩到 login/do/smoke/run；#141/O4/线上页面指纹仍延后。详见 [`docs/09-USAGE.md`](docs/09-USAGE.md)「探索提速 v2」与 [`docs/06-ROADMAP.md`](docs/06-ROADMAP.md)。
 
 ## 0.9.13 实测三坑修复（v0.9.14 / #163）
@@ -244,7 +244,7 @@ agent-auto-test/
 │   │                         anchors/clidriver/browser_session/setup_refs/triage…
 │   ├── ingest/               xlsx/docx 零依赖解析（zip + XML）
 │   └── templates/            evidence.py / evidence.ts（拷进项目的证据层模板）；aria/core.js + aria/presets/gwt.js
-├── tests-py/                 30 个测试文件、1130 项 unittest（离线可跑，不需要浏览器）
+├── tests-py/                 30 个测试文件、1132 项 unittest（离线可跑，不需要浏览器）
 ├── docs/                     00–12 文档（本文末有地图）
 ├── scaffold/                 可跑的测试工程样例（demo 站点）
 ├── tools/                    check.py · check_docs.py · check_drift.py · check_labels.py · build_doc.py …
@@ -317,4 +317,4 @@ agent-auto-test/
 | [`CHANGELOG.md`](CHANGELOG.md) | 版本变更（历史与新栈相关的记录都在这里） |
 | [`DELIVERY-PROFILE.md`](DELIVERY-PROFILE.md) | 交付/CI 事实与规则 |
 
-> 最后核对：v0.10.2 · 2026-12-26 · 对应 aatpy 22 命令 / 1130 测试
+> 最后核对：v0.10.2 · 2026-12-26 · 对应 aatpy 22 命令 / 1132 测试
