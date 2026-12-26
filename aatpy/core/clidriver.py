@@ -202,7 +202,9 @@ class CliDriver:
         不改 `do` 的显式 dialog 语义）。
         """
         def once():
-            if len(js) > RUN_CODE_ARGV_MAX:
+            # Windows .cmd wrappers go through cmd.exe, which splits arguments on
+            # & | < > and mangles JS snippets. Always use the --filename form there.
+            if os.name == "nt" or len(js) > RUN_CODE_ARGV_MAX:
                 return self._run_code_from_file(js, timeout=timeout)
             return _parse_run_code_output(self._run("run-code", js, timeout=timeout))
         if dialog_retry:
