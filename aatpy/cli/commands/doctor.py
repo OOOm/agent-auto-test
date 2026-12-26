@@ -1,18 +1,12 @@
-"""doctor —— 环境自检：按 `runner.kind` × `browser.driver` 校验依赖；缺件 = exit 3。
-
-修 #92 一-2：旧版只查 pytest 且把 `@playwright/test` 当成“警告”，
-结果「doctor 全绿但一跑必挂」。现在探针按矩阵组装：
+"""doctor —— 环境自检：只支持 Node 执行器（playwright-node + CLI 驱动）；缺件 = exit 3。
 
 - 公共：`python`、`browser`（阻塞）、`target`（非阻塞）
-- `browser-driver`：`cli` → 探 `@playwright/cli`；`pytest` → 探 Playwright Python；未知 driver 阻塞
+- `browser-driver`：只支持 `cli` → 探 `@playwright/cli`
 - `runner.kind=playwright-node`：`node`、`playwright-test`（阻塞）
-- `runner.kind=pytest`：`pytest`、`pytest-json-report`、`pytest-playwright`；
-  `browser.driver=cli` 时再加 `playwright-python`（Python 执行器仍需要）
-- 未知 `runner.kind`：追加阻塞探针 `runner`
+- `runner.kind=pytest`（已移除）或未知：追加阻塞探针 `runner`
 
 任一阻塞探针失败 → `ok:false`、`blocking` 列名字、exit 3；`fix` 必须可执行。
 """
-import importlib.metadata
 import os
 import shutil
 import subprocess
@@ -24,12 +18,7 @@ from aatpy.core.errors import EXIT
 
 meta = {"name": "doctor", "summary": "环境自检", "usage": "aatpy doctor [--json]"}
 
-PYTEST_FIX = ("pip install -r requirements-pytest.txt（Python 栈依赖；离线包默认 Node 栈；"
-              "离线包随带 13 个 win_amd64 wheels，需离线 Python 栈时运行包根 install-python.cmd）；"
-              "或把 runner.kind 改成 playwright-node（默认）")
-NODE_FIX = ("装 Node.js（有网装 Node.js，或用离线包随包 node/）；也可以把 runner.kind 改成 pytest "
-            "并安装 requirements-pytest.txt（pip install -r requirements-pytest.txt；离线包默认 Node 栈；"
-            "离线包随带 wheels，可运行 install-python.cmd）")
+NODE_FIX = "装 Node.js（有网装 Node.js，或用离线包随包 node/）"
 
 # 优先用系统 Chrome（公司机标配），Edge 作为兜底；两个都没有才报阻塞
 CHROME_PATHS_WIN = [
@@ -65,45 +54,11 @@ def _candidates():
     return out
 
 
-def _pkg_version(name: str) -> str | None:
-    try:
-        return importlib.metadata.version(name)
-    except Exception:
-        return None
-
-
 def probe_python():
     v = sys.version_info
     ok = (v.major, v.minor) >= (3, 10)
     return {"name": "python", "ok": ok, "blocking": True,
             "detail": f"{v.major}.{v.minor}.{v.micro}", "fix": "" if ok else "需要 Python 3.10+"}
-
-
-def probe_playwright_py(cfg=None, name: str = "browser-driver"):
-    """Playwright Python 检查（阻塞语义按矩阵走，不再因 CLI 可用就放行）。"""
-    try:
-        import playwright  # noqa: F401
-        from playwright.sync_api import sync_playwright  # noqa: F401
-        from importlib.metadata import version
-        return {"name": name, "ok": True, "blocking": True,
-                "detail": version("playwright"), "fix": ""}
-    except Exception as e:
-        msg = f"{type(e).__name__}: {e}"
-        first = msg.splitlines()[0]
-        # 公司机常见：Device Guard / 应用控制拦新写入的原生扩展（greenlet 的 .pyd）
-        if "greenlet" in msg.lower() or "device guard" in msg.lower() or "4551" in msg:
-            return {"name": name, "ok": False, "blocking": True,
-                    "detail": f"原生扩展被应用控制策略拦截（{first[:80]}）",
-                    "fix": ("这台机器的 Device Guard 不允许加载新写入的 greenlet 原生扩展。"
-                            "三条路：①把包根的 IT-WHITELIST.md 给 IT 申请按哈希放行 "
-                            "greenlet/_greenlet.cp312-win_amd64.pyd；"
-                            "②让 IT 信任整条 Python 目录；③改走 Node 栈"
-                            "（browser.driver=cli、runner.kind=playwright-node，新建工程默认）")}
-        return {"name": name, "ok": False, "blocking": True,
-                "detail": f"导入失败：{first[:100]}",
-                "fix": ("pip install -r requirements-pytest.txt（离线包默认 Node 栈；"
-                        "离线包随带 13 个 win_amd64 wheels，需离线 Python 栈时运行包根 install-python.cmd）；"
-                        "只想探查/登录/出报告时可改走 CLI 驱动（browser.driver=cli）")}
 
 
 def probe_cli(cfg):
@@ -130,16 +85,14 @@ def probe_cli(cfg):
 
 
 def probe_browser_driver(cfg):
-    """按 browser.driver 选探测方式；未知 driver 阻塞并指向 cli/pytest。"""
+    """只支持 browser.driver=cli（@playwright/cli）；pytest 驱动已移除。"""
     driver = (cfg.get("browser") or {}).get("driver") or "cli"
     if driver == "cli":
         return probe_cli(cfg)
-    if driver == "pytest":
-        return probe_playwright_py(cfg, name="browser-driver")
     return {"name": "browser-driver", "ok": False, "blocking": True,
-            "detail": f"未知 browser.driver：{driver}",
-            "fix": "只支持 cli（@playwright/cli）或 pytest（Playwright Python）："
-                   "改 .aat/config.json 的 browser.driver"}
+            "detail": f"不支持的 browser.driver：{driver}（pytest 驱动已移除）"
+                      if driver == "pytest" else f"未知 browser.driver：{driver}",
+            "fix": "只支持 cli（@playwright/cli）：改 .aat/config.json 的 browser.driver=cli"}
 
 
 def probe_browser():
@@ -184,36 +137,7 @@ def probe_playwright_test(root):
                     "detail": str(path), "fix": ""}
     return {"name": "playwright-test", "ok": False, "blocking": True,
             "detail": "没找到 @playwright/test（项目 node_modules 与随包 AATPY_NODE 都没有）",
-            "fix": "有网时在项目里 npm i -D @playwright/test；或用离线包随包 node/node_modules；"
-                   "也可把 runner.kind 改成 pytest 并安装 requirements-pytest.txt"
-                   "（pip install -r requirements-pytest.txt；离线包随带 wheels，可运行 install-python.cmd）"}
-
-
-def probe_pytest():
-    v = _pkg_version("pytest")
-    return {"name": "pytest", "ok": v is not None, "blocking": True,
-            "detail": v or "未安装",
-            "fix": "" if v else ("pip install -r requirements-pytest.txt（Python 执行器需要 pytest；"
-                                 "离线包默认 Node 栈；离线包随带 13 个 win_amd64 wheels，"
-                                 "需离线 Python 栈时运行包根 install-python.cmd）")}
-
-
-def probe_pytest_json_report():
-    v = _pkg_version("pytest-json-report")
-    return {"name": "pytest-json-report", "ok": v is not None, "blocking": True,
-            "detail": v or "未安装",
-            "fix": "" if v else ("pip install -r requirements-pytest.txt（run 需要 pytest-json-report "
-                                 "才能把 pytest 结果归一成 results.json；离线包默认 Node 栈；"
-                                 "离线包随带 13 个 win_amd64 wheels，需离线 Python 栈时运行包根 install-python.cmd）")}
-
-
-def probe_pytest_playwright():
-    v = _pkg_version("pytest-playwright")
-    return {"name": "pytest-playwright", "ok": v is not None, "blocking": True,
-            "detail": v or "未安装",
-            "fix": "" if v else ("pip install -r requirements-pytest.txt（用例的 page fixture 来自 "
-                                 "pytest-playwright；离线包默认 Node 栈；离线包随带 13 个 win_amd64 wheels，"
-                                 "需离线 Python 栈时运行包根 install-python.cmd）")}
+            "fix": "有网时在项目里 npm i -D @playwright/test；或用离线包随包 node/node_modules"}
 
 
 def probe_target(ctx):
@@ -242,14 +166,12 @@ def _build_probes(ctx, cfg: dict) -> list[dict]:
     probes = [probe_python(), probe_browser(), probe_browser_driver(cfg)]
     if kind == "playwright-node":
         probes += [probe_node(), probe_playwright_test(ctx["root"])]
-    elif kind == "pytest":
-        probes += [probe_pytest(), probe_pytest_json_report(), probe_pytest_playwright()]
-        if driver == "cli":
-            probes.append(probe_playwright_py(cfg, name="playwright-python"))
     else:
+        detail = (f"runner.kind={kind!r} 不受支持：pytest 执行器栈已移除"
+                  if kind == "pytest" else f"未知 runner.kind：{kind}")
         probes.append({"name": "runner", "ok": False, "blocking": True,
-                       "detail": f"未知 runner.kind：{kind}",
-                       "fix": "只支持 playwright-node（默认）或 pytest：改 .aat/config.json 的 runner.kind"})
+                       "detail": detail,
+                       "fix": "只支持 playwright-node（Node 栈）：改 .aat/config.json 的 runner.kind"})
     probes.append(probe_target(ctx))
     return probes
 

@@ -207,7 +207,7 @@ def run_node(root: Path, run_dir: Path, config: dict, timeout: int = 1800,
         proc = subprocess.run(cmd, cwd=root, env=env_vars, capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=timeout)
     except FileNotFoundError:
         raise env("找不到 npx：Node 执行器需要 Node.js", code="env.node-missing",
-                  fix="装 Node（公司机通常已有），或把 runner.kind 改回 pytest")
+                  fix="装 Node（公司机通常已有）；pytest 执行器栈已移除")
     except subprocess.TimeoutExpired:
         raise env(f"Node 执行器超时（>{timeout}s）", code="env.node-timeout", fix="缩小用例集或用 --smoke")
 

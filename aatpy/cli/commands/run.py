@@ -1,16 +1,12 @@
-"""run —— 调 pytest 执行，产出 .aat/runs/<run-id>/results.json。"""
+"""run —— 调 Node 执行器，产出 .aat/runs/<run-id>/results.json。"""
 import json
-import os
 import random
 import string
-import subprocess
 import sys
-import time
 from datetime import datetime
 from pathlib import Path
 
-from aatpy.core import runner
-from aatpy.core.config import load_config, shot_env
+from aatpy.core.config import ensure_node_only_stack, load_config
 from aatpy.core.decide import latest_scope_decision
 from aatpy.core.errors import EXIT, content, env, usage
 from aatpy.core.assets import compute_provenance
@@ -104,61 +100,6 @@ def _scrub_run_doc(doc: dict, secrets: list[str]) -> dict:
     return doc
 
 
-PYTEST_EXIT_WHY = {2: "被中断", 3: "内部错误", 4: "用法错误", 5: "没有收集到用例"}
-
-
-def _collect_error(rc: int, smoke: bool, stderr: str) -> dict | None:
-    """pytest 退出码 != 0/1（0 正常、1 有用例失败）都是"这一轮没跑成"。"""
-    if rc in (0, 1):
-        return None
-    why = PYTEST_EXIT_WHY.get(rc, "非预期退出码")
-    message = f"pytest 退出码 {rc}（{why}）"
-    if rc == 5 and smoke:
-        message += "：-m smoke 没有匹配到用例，先确认 plan 的 tags 含 @smoke 并重跑 aatpy gen"
-    return {"exitCode": rc, "message": message, "stderr": (stderr or "")[-800:]}
-
-
-def _no_tests_error(rc: int, smoke: bool, stderr: str) -> dict:
-    """退出码 0/1 但收集到 0 条用例：同样是空跑，不能算成功。"""
-    message = "pytest 收集到 0 条用例（一条都没跑）"
-    if smoke:
-        message += "：-m smoke 没有匹配到用例，先确认 plan 的 tags 含 @smoke 并重跑 aatpy gen"
-    return {"exitCode": rc, "message": message, "stderr": (stderr or "")[-800:]}
-
-
-def _case_key(name: str) -> str:
-    """events/shots 里的名字统一成 CASE-01（老 run 里可能写成 test_case_01）。"""
-    m = runner.CASE_RE.search(str(name or ""))
-    return f"CASE-{m.group(1)}" if m else str(name)
-
-
-def _evidence(run_dir: Path) -> dict:
-    """读 shots/index.jsonl 与 events/*.jsonl，按用例聚合。"""
-    by_case: dict[str, dict] = {}
-    idx = run_dir / "shots" / "index.jsonl"
-    if idx.exists():
-        for line in idx.read_text(encoding="utf-8").splitlines():
-            if not line.strip():
-                continue
-            try:
-                rec = json.loads(line)
-            except json.JSONDecodeError:
-                continue
-            entry = by_case.setdefault(_case_key(rec.get("caseId", "?")), {"shots": []})
-            shot = {"step": rec.get("step"), "label": rec.get("label"),
-                    "file": rec.get("file"), "schemaVersion": rec.get("schemaVersion", 1)}
-            for key in ("url", "title", "textLength", "visibleElements", "blank", "warnings"):
-                if key in rec:
-                    shot[key] = rec[key]
-            entry["shots"].append(shot)
-    events_dir = run_dir / "events"
-    if events_dir.is_dir():
-        for f in sorted(events_dir.glob("*.jsonl")):
-            entry = by_case.setdefault(_case_key(f.stem), {"shots": []})
-            entry["events"] = str(f)
-    return {"enabled": bool(by_case), "byCase": by_case}
-
-
 def _ask_headed(flags: dict, config: dict, root: Path | None = None) -> bool:
     """开跑前问一次"要不要看过程"。
 
@@ -196,6 +137,7 @@ def run(ctx):
     root = Path(ctx["root"])
     flags = ctx["flags"]
     config = load_config(root)
+    ensure_node_only_stack(config)
     _warn_auth_expiry(root, config)
     try:
         plan = load_plan(root)
@@ -207,12 +149,6 @@ def run(ctx):
     if requested is not None and (not isinstance(requested, str) or not requested.strip()):
         raise usage("--run 需要一个运行 id 字符串", code="usage.bad-value",
                     fix="省略 --run 让工具自动生成；确要指定就写 aatpy run --run 20261214-101010-abcd")
-    # `--driver` 显式覆盖 runner.kind：pytest 走 Python 执行器、node 强制 Node、省略按 runner.kind
-    driver_flag = flags.get("driver")
-    if driver_flag is not None and driver_flag not in ("node", "pytest"):
-        raise usage(f"--driver 只支持 node 或 pytest，实际 {driver_flag!r}", code="usage.bad-value",
-                    fix="aatpy run --driver node（Node 执行器）或 --driver pytest（Python 执行器）；"
-                        "省略则按 .aat/config.json 的 runner.kind")
     # v0.9.10（0.9.6 反馈 1.1）：--workers / --trace 覆盖本轮执行参数（不改 config / 生成物）
     workers_flag = flags.get("workers")
     workers = None
@@ -241,16 +177,6 @@ def run(ctx):
         raise usage(str(e), code="usage.bad-value", fix=e.fix) from None
     # 资产来源（additive provenance）：先算并校验；meta 坏/缺/不一致 → content 1，不跑/不写结果
     provenance = compute_provenance(root)
-    early_node = (driver_flag == "node" or (
-        driver_flag is None and (config.get("runner") or {}).get("kind", "playwright-node") == "playwright-node"))
-    if workers is not None and not early_node:
-        raise usage("--workers 只对 Node 执行器生效（pytest 栈没装 pytest-xdist）", code="usage.bad-value",
-                    fix="去掉 --workers，或改用 Node 执行器（runner.kind=playwright-node / --driver node）")
-    if test_timeout is not None and not early_node:
-        raise usage("--timeout 只对 Node 执行器生效（pytest 栈用 steps[].timeout，step 级）",
-                    code="usage.bad-value",
-                    fix="去掉 --timeout 改用 plan 的 steps[].timeout；或改用 Node 执行器"
-                        "（runner.kind=playwright-node / --driver node）")
 
     # 0.10.1 / #215：开跑前校验 lock 与生成物新鲜度（--smoke 同样拦；失败不建 run 目录、不启动执行器）。
     # lock / gen.json 都不存在时 no-op，保持旧 fixture 直接 run 的兼容行为。
@@ -276,9 +202,6 @@ def run(ctx):
             run_id = (logger_run_id.strip() + "-" + _run_id()[-4:]
                       if isinstance(logger_run_id, str) and logger_run_id.strip() else _run_id())
             run_dir = root / ".aat" / "runs" / run_id
-    raw = run_dir / "raw"
-    raw.mkdir(parents=True, exist_ok=True)
-
     base_url = config.get("baseUrl")
     base_secrets = url_secrets(base_url) if isinstance(base_url, str) else []
     if base_url:
@@ -294,127 +217,27 @@ def run(ctx):
         raise env(f"没有测试目录 {tests_dir}", code="env.tests-missing", fix="先跑 aat gen")
 
     headed = _ask_headed(flags, config, root)
-    # 执行器选择：--driver 显式覆盖 runner.kind（docs/02 的承诺）；省略时按 runner.kind。
-    # Node 执行器不依赖 greenlet（公司机被应用控制拦时用）。
-    runner_kind = (config.get("runner") or {}).get("kind", "playwright-node")
-    if driver_flag == "pytest":
-        use_node = False
-    elif driver_flag == "node":
-        use_node = True
-    else:
-        use_node = runner_kind == "playwright-node"
-    if use_node:
-        trace = _storage_safe_trace(plan, trace)
-        from aatpy.core.node_runner import run_node
-        results, code = run_node(root, run_dir, config, headed=headed, workers=workers, trace=trace,
-                                 test_timeout=test_timeout)
-        results = _scrub_run_doc(results, base_secrets)
-        results = _with_provenance(results, provenance)
-        setup = collect_setup(root, plan)
-        if setup:
-            results["setup"] = setup
-        hint = safe_delete_hint(results)
-        if hint is not None:
-            results["hints"] = [hint]
-        (run_dir / "results.json").write_text(json.dumps(results, ensure_ascii=False, indent=2) + "\n",
-                                              encoding="utf-8")
-        summary = results["summary"]
-        data = {"runId": run_id, "results": str((run_dir / "results.json").relative_to(root).as_posix()),
-                "summary": summary, "runner": "playwright-node"}
-        if hint is not None:
-            data["hints"] = [hint]
-        return {"data": data, "exitCode": code}
-
-    report_path = raw / "report.json"
-    opts = (config.get("runner") or {}).get("options") or {}
-    # 统一读 runner.options.tracing；旧键 trace（docs/02 曾这么写）仍生效，但提醒迁移
-    tracing = opts.get("tracing")
-    if "tracing" not in opts and "trace" in opts:
-        tracing = opts.get("trace")
-        print("warning: runner.options.trace 已弃用，请改用 runner.options.tracing"
-              "（本次已按旧键执行）", file=sys.stderr)
-    if trace is not None:
-        tracing = trace
-    artifacts = run_dir / "test-results"
-    cmd = runner.build_command(tests_dir, report_path, smoke=bool(flags.get("smoke")),
-                               output_dir=artifacts, tracing=tracing,
-                               channel=(config.get("browser") or {}).get("channel", "chrome"),
-                               base_url=config.get("baseUrl"), headed=headed)
-    started = time.time()
-    proc = subprocess.run(cmd, cwd=root, capture_output=True, text=True, encoding="utf-8", errors="replace",
-                          env={**os.environ,
-                               "AAT_SHOTS_DIR": str(run_dir / "shots"),
-                               "AAT_EVIDENCE_DIR": str(run_dir / "events"),
-                               **shot_env(config)})
-    duration_ms = int((time.time() - started) * 1000)
-    # R7：pytest 的 stderr 可能回显 URL/凭据片段；先清洗，再写 results / detail / 报错
-    safe_stderr = scrub_text(proc.stderr or "", base_secrets)
-
-    collect_error = _collect_error(proc.returncode, bool(flags.get("smoke")), safe_stderr)
-    if not report_path.exists():
-        if collect_error is None:
-            raise env("pytest 没有产出 JSON 报告（没装 pytest-json-report？）",
-                      code="env.run-report-missing",
-                      fix="Python 执行器需要 pytest-json-report：pip install -r requirements-pytest.txt"
-                          "（离线包默认 Node 栈（runner.kind=playwright-node）；离线包随带 13 个 win_amd64 wheels，"
-                          "需离线 Python 栈时运行包根 install-python.cmd；联网环境也可 pip install），"
-                          "确认 pytest 参数没被 conftest 改掉",
-                      detail={"exitCode": proc.returncode, "stderr": safe_stderr[-800:]})
-        parts = {"cases": [], "summary": {"total": 0, "passed": 0, "failed": 0, "skipped": 0, "flaky": 0}}
-    else:
-        parts = runner.parse_parts(report_path, plan)
-    if collect_error is None and parts["summary"]["total"] == 0:
-        collect_error = _no_tests_error(proc.returncode, bool(flags.get("smoke")), safe_stderr)
-    runner.collect_traces(artifacts, parts["cases"])
-    evidence = _evidence(run_dir)
-    for c in parts["cases"]:
-        ev = evidence["byCase"].get(c["id"])
-        arts = c.setdefault("artifacts", {})
-        if ev:
-            arts["shots"] = [f".aat/runs/{run_id}/shots/{s['file']}" for s in ev["shots"]]
-            if "events" in ev:
-                # 记真实文件名（老 run 的 events 可能叫 test_case_01.jsonl）
-                arts["events"] = Path(ev["events"]).resolve().relative_to(Path(root).resolve()).as_posix()
-            c["shotIndex"] = ev["shots"]
-        if arts.get("trace"):
-            arts["trace"] = str(Path(arts["trace"]).resolve().relative_to(root).as_posix())
-
-    doc = {
-        "schemaVersion": 1,
-        "runId": run_id,
-        "startedAt": datetime.now().astimezone().isoformat(timespec="seconds"),
-        "durationMs": duration_ms,
-        "command": f"aatpy run{' --smoke' if flags.get('smoke') else ''}",
-        "fingerprint": runner.fingerprint(config),
-        "evidence": {"enabled": evidence["enabled"], "source": "runner"},
-        "summary": parts["summary"],
-        "provenance": provenance,
-        "cases": parts["cases"],
-    }
-    if collect_error is not None:
-        doc["collectError"] = collect_error
-    _scrub_run_doc(doc, base_secrets)
+    trace = _storage_safe_trace(plan, trace)
+    run_dir.mkdir(parents=True, exist_ok=True)
+    from aatpy.core.node_runner import run_node
+    results, code = run_node(root, run_dir, config, headed=headed, workers=workers, trace=trace,
+                             test_timeout=test_timeout)
+    results = _scrub_run_doc(results, base_secrets)
+    results = _with_provenance(results, provenance)
     setup = collect_setup(root, plan)
     if setup:
-        doc["setup"] = setup
-    hint = safe_delete_hint(doc)
+        results["setup"] = setup
+    hint = safe_delete_hint(results)
     if hint is not None:
-        doc["hints"] = [hint]
-    (run_dir / "results.json").write_text(json.dumps(doc, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
-
-    if collect_error is not None:
-        raise content(f"pytest 没有跑出结果：{collect_error['message']}", code="content.run-failed",
-                      fix="检查 tests/ 下是否有用例；用 --smoke 时确认 plan 的 tags 含 @smoke 且已重跑 aatpy gen",
-                      detail={"runId": run_id, "exitCode": proc.returncode,
-                              "results": f".aat/runs/{run_id}/results.json"})
-
-    failed = doc["summary"]["failed"]
-    data = {"runId": run_id, "summary": doc["summary"],
-            "results": f".aat/runs/{run_id}/results.json",
-            "exitCode": 1 if failed else 0}
+        results["hints"] = [hint]
+    (run_dir / "results.json").write_text(json.dumps(results, ensure_ascii=False, indent=2) + "\n",
+                                          encoding="utf-8")
+    summary = results["summary"]
+    data = {"runId": run_id, "results": str((run_dir / "results.json").relative_to(root).as_posix()),
+            "summary": summary, "runner": "playwright-node"}
     if hint is not None:
         data["hints"] = [hint]
-    return {"data": data, "exitCode": EXIT["CONTENT"] if failed else EXIT["OK"]}
+    return {"data": data, "exitCode": code}
 
 
 def render(d):

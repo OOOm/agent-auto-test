@@ -3,7 +3,7 @@
 为什么要有它：v0.3.2–v0.3.5 的四个补丁版全是"装机时才暴露"的问题，
 每次都是用户先踩到。这里把能自动化的部分固化下来：
 
-1. 包内必备文件（SKILL.md / USAGE.md / requirements.txt / requirements-pytest.txt / 启动器 / wheels / IT 申请单）
+1. 包内必备文件（SKILL.md / USAGE.md / requirements.txt / 启动器 / IT 申请单）
 2. SKILL.md 的 frontmatter 能被客户端识别
 3. 解包后 `python -m aatpy version` 真能跑（包布局与 import 路径）
 4. 启动器逻辑：venv 模式、.deps 模式、都缺时的兜底
@@ -26,13 +26,9 @@ sys.path.insert(0, str(ROOT))
 sys.path.insert(0, str(TOOLS))
 
 # 复用 check_dist 的单一事实源（不复制 13 包清单 / 资产清单）
-from check_dist import REQUIRED, REQUIRED_WHEELS, win32_deps_from_wheels  # noqa: E402
+from check_dist import REQUIRED  # noqa: E402
 
 INSTALL_CMD_MUST = ("AATPY_DEPS", "AATPY_NODE", "--codebuddy", "--with-venv")
-INSTALL_PYTHON_CMD_MUST = ("--no-index", "--find-links wheels", "requirements-pytest.txt",
-                           "--target .deps", "AATPY_DEPS", "AATPY_PY", "aatpy-mode.cmd",
-                           "AATPY_NODE", "doctor", "--with-venv", "aatpy.cmd install",
-                           "--codebuddy", "--dsh", "--force")
 NODE_REQUIRED = ("node/node_modules/@playwright/test/cli.js",
                  "node/node_modules/@playwright/cli/playwright-cli.js")
 
@@ -54,20 +50,6 @@ def check_zip(zip_path: Path, workdir: Path) -> list[str]:
     for rel in NODE_REQUIRED:
         if rel not in names:
             problems.append(f"缺 Node 依赖：{rel}（离线跑不了用例）")
-    # Python 栈 13 包闭包（复用 check_dist.REQUIRED_WHEELS；离线安装不需要联网）
-    wheel_names = [n.rsplit("/", 1)[-1].lower() for n in names if n.startswith("wheels/")]
-
-    def has_wheel(pkg: str) -> bool:
-        norm = pkg.lower().replace("_", "-")
-        return any(w.replace("_", "-").startswith(norm + "-") for w in wheel_names)
-
-    for pkg in REQUIRED_WHEELS:
-        if not has_wheel(pkg):
-            problems.append(f"wheels/ 缺依赖：{pkg}")
-    for pkg in sorted(win32_deps_from_wheels(zip_path)):
-        if not has_wheel(pkg):
-            problems.append(f"wheels/ 缺 win32 依赖：{pkg}")
-
     skill = workdir / "SKILL.md"
     if skill.is_file():
         head = skill.read_text(encoding="utf-8")[:600]
@@ -83,13 +65,6 @@ def check_zip(zip_path: Path, workdir: Path) -> list[str]:
         for token in INSTALL_CMD_MUST:
             if token not in body:
                 problems.append(f"install.cmd 缺关键步骤：{token}")
-    install_python = workdir / "install-python.cmd"
-    if install_python.is_file():
-        body = install_python.read_text(encoding="utf-8", errors="ignore")
-        for token in INSTALL_PYTHON_CMD_MUST:
-            if token not in body:
-                problems.append(f"install-python.cmd 缺关键步骤：{token}")
-
     # 包内版本必须与当前实现一致
     init_py = workdir / "aatpy" / "__init__.py"
     if init_py.is_file():
@@ -111,7 +86,7 @@ def check_skill_install(workdir: Path) -> list[str]:
         return [f"install 自检失败：{(proc.stderr or proc.stdout).strip()[:150]}"]
     dest = skills / "aat"
     for rel in ("SKILL.md", "aatpy.cmd", "aatpy.sh", "aatpy-mode.cmd",
-                "requirements.txt", "requirements-pytest.txt", "USAGE.md"):
+                "requirements.txt", "USAGE.md"):
         if not (dest / rel).exists():
             problems.append(f"技能目录缺 {rel}")
     mode = dest / "aatpy-mode.cmd"

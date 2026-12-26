@@ -12,10 +12,6 @@ from aatpy.cli.commands import doctor as doctor_cmd
 from aatpy.cli.main import main
 
 DEFAULT_NAMES = ["python", "browser", "browser-driver", "node", "playwright-test", "target"]
-PYTEST_NAMES = ["python", "browser", "browser-driver", "pytest", "pytest-json-report",
-                "pytest-playwright", "target"]
-PYTEST_CLI_NAMES = ["python", "browser", "browser-driver", "pytest", "pytest-json-report",
-                    "pytest-playwright", "playwright-python", "target"]
 
 
 def probe(name, ok=True, blocking=True, detail="ok", fix=""):
@@ -29,10 +25,6 @@ def green_probes():
         "browser-driver": probe("browser-driver", True, True, "cli 0.1.26"),
         "node": probe("node", True, True, "v20.11.0"),
         "playwright-test": probe("playwright-test", True, True, "node_modules/@playwright/test/cli.js"),
-        "pytest": probe("pytest", True, True, "8.0.0"),
-        "pytest-json-report": probe("pytest-json-report", True, True, "1.5.0"),
-        "pytest-playwright": probe("pytest-playwright", True, True, "0.5.0"),
-        "playwright-python": probe("playwright-python", True, True, "1.66.0"),
         "target": probe("target", True, False, "没配 baseUrl（跳过连通性检查）"),
     }
 
@@ -46,15 +38,8 @@ def patched(overrides=None):
         patch.object(doctor_cmd, "probe_python", side_effect=lambda: by["python"]),
         patch.object(doctor_cmd, "probe_browser", side_effect=lambda: by["browser"]),
         patch.object(doctor_cmd, "probe_cli", side_effect=lambda cfg=None: by["browser-driver"]),
-        patch.object(doctor_cmd, "probe_playwright_py",
-                     side_effect=lambda cfg=None, name="browser-driver": by[name]),
         patch.object(doctor_cmd, "probe_node", side_effect=lambda: by["node"]),
         patch.object(doctor_cmd, "probe_playwright_test", side_effect=lambda root: by["playwright-test"]),
-        patch.object(doctor_cmd, "probe_pytest", side_effect=lambda: by["pytest"]),
-        patch.object(doctor_cmd, "probe_pytest_json_report",
-                     side_effect=lambda: by["pytest-json-report"]),
-        patch.object(doctor_cmd, "probe_pytest_playwright",
-                     side_effect=lambda: by["pytest-playwright"]),
         patch.object(doctor_cmd, "probe_target", side_effect=lambda ctx: by["target"]),
     ]
     for p in patches:
@@ -93,26 +78,8 @@ class MatrixCompositionTest(unittest.TestCase):
         self.assertEqual(rc, 0, out + err)
         self.assertEqual([p["name"] for p in json.loads(out)["probes"]], DEFAULT_NAMES)
 
-    def test_playwright_node_x_pytest_driver(self):
-        rc, out, err = run_doctor({"browser": {"driver": "pytest"}}, extra=("--json",))
-        self.assertEqual(rc, 0, out + err)
-        names = [p["name"] for p in json.loads(out)["probes"]]
-        self.assertEqual(names, DEFAULT_NAMES, "pytest 驱动仍需要 Node 执行器依赖，不再探测 Playwright Python")
 
-    def test_pytest_x_pytest(self):
-        cfg = {"runner": {"kind": "pytest"}, "browser": {"driver": "pytest"}}
-        rc, out, err = run_doctor(cfg, extra=("--json",))
-        self.assertEqual(rc, 0, out + err)
-        names = [p["name"] for p in json.loads(out)["probes"]]
-        self.assertEqual(names, PYTEST_NAMES, "driver=pytest 时由 browser-driver 覆盖 Playwright Python，不重复")
-        self.assertNotIn("playwright-python", names)
 
-    def test_pytest_x_cli(self):
-        cfg = {"runner": {"kind": "pytest"}, "browser": {"driver": "cli"}}
-        rc, out, err = run_doctor(cfg, extra=("--json",))
-        self.assertEqual(rc, 0, out + err)
-        names = [p["name"] for p in json.loads(out)["probes"]]
-        self.assertEqual(names, PYTEST_CLI_NAMES, "cli 驱动 + pytest 执行器还要探测 playwright-python")
 
     def test_session_hint_does_not_change_exit_or_probe_count(self):
         with tempfile.TemporaryDirectory() as d:
@@ -151,29 +118,10 @@ class MissingDependencyTest(unittest.TestCase):
         self.assertIn("[阻塞] playwright-test", out)
         self.assertIn("修复：npm i -D @playwright/test", out)
 
-    def test_missing_pytest_stack_blocks_with_executable_fix(self):
-        cfg = {"runner": {"kind": "pytest"}, "browser": {"driver": "pytest"}}
-        for name, fix in [
-            ("pytest", "pip install -r requirements-pytest.txt"),
-            ("pytest-json-report", "pip install -r requirements-pytest.txt（run 需要 pytest-json-report"),
-            ("pytest-playwright", "pip install -r requirements-pytest.txt（用例的 page fixture"),
-        ]:
-            with self.subTest(name=name):
-                rc, out, err = run_doctor(cfg, {name: probe(name, False, True, "未安装", fix)})
-                self.assertEqual(rc, 3, out + err)
-                self.assertIn(f"[阻塞] {name}", out)
-                self.assertIn("pip install -r requirements-pytest.txt", out)
 
-    def test_missing_playwright_python_blocks_when_pytest_runner_with_cli_driver(self):
-        cfg = {"runner": {"kind": "pytest"}, "browser": {"driver": "cli"}}
-        rc, out, err = run_doctor(cfg, {"playwright-python": probe(
-            "playwright-python", False, True, "导入失败：ModuleNotFoundError",
-            "pip install -r requirements-pytest.txt")}, extra=("--json",))
-        self.assertEqual(rc, 3, out + err)
-        self.assertEqual(json.loads(out)["blocking"], ["playwright-python"])
 
-    def test_missing_browser_driver_blocks_both_drivers(self):
-        for cfg in ({}, {"runner": {"kind": "pytest"}, "browser": {"driver": "pytest"}}):
+    def test_missing_browser_driver_blocks(self):
+        for cfg in ({},):
             with self.subTest(cfg=cfg):
                 rc, out, err = run_doctor(cfg, {"browser-driver": probe(
                     "browser-driver", False, True, "CLI 不可用：boom", "手动跑一次 ... --version")})
@@ -191,7 +139,6 @@ class MissingDependencyTest(unittest.TestCase):
         runner = data["probes"][3]
         self.assertIn("mystery", runner["detail"])
         self.assertIn("playwright-node", runner["fix"])
-        self.assertIn("pytest", runner["fix"])
 
     def test_unknown_browser_driver_blocks(self):
         rc, out, err = run_doctor({"browser": {"driver": "selenium"}}, extra=("--json",))
@@ -201,7 +148,22 @@ class MissingDependencyTest(unittest.TestCase):
         driver_probe = next(p for p in data["probes"] if p["name"] == "browser-driver")
         self.assertIn("selenium", driver_probe["detail"])
         self.assertIn("cli", driver_probe["fix"])
-        self.assertIn("pytest", driver_probe["fix"])
+
+    def test_pytest_runner_stack_removed_is_blocking(self):
+        cfg = {"runner": {"kind": "pytest"}, "browser": {"driver": "cli"}}
+        rc, out, err = run_doctor(cfg, extra=("--json",))
+        self.assertEqual(rc, 3, out + err)
+        data = json.loads(out)
+        runner = next(p for p in data["probes"] if p["name"] == "runner")
+        self.assertFalse(runner["ok"])
+        self.assertIn("已移除", runner["detail"])
+        self.assertIn("playwright-node", runner["fix"])
+
+    def test_pytest_browser_driver_removed_is_blocking(self):
+        rc, out, err = run_doctor({"browser": {"driver": "pytest"}}, extra=("--json",))
+        self.assertEqual(rc, 3, out + err)
+        data = json.loads(out)
+        self.assertIn("browser-driver", data["blocking"])
 
     def test_target_is_non_blocking(self):
         rc, out, err = run_doctor({}, {"target": probe("target", False, False, "站点连不上", "检查服务")},
@@ -294,7 +256,6 @@ class RealProbeTest(unittest.TestCase):
         self.assertFalse(p["ok"])
         self.assertTrue(p["blocking"])
         self.assertIn("Node", p["fix"])
-        self.assertIn("runner.kind", p["fix"])
 
         with patch.object(doctor_cmd.shutil, "which", return_value="/usr/bin/node"), \
              patch.object(doctor_cmd.subprocess, "run",
@@ -331,49 +292,8 @@ class RealProbeTest(unittest.TestCase):
                 self.assertTrue(p["ok"])
                 self.assertEqual(p["detail"], str(vendored))
 
-    def test_probe_pytest_stack_reports_versions_and_missing(self):
-        for fn, pkg, name in [
-            (doctor_cmd.probe_pytest, "pytest", "pytest"),
-            (doctor_cmd.probe_pytest_json_report, "pytest-json-report", "pytest-json-report"),
-            (doctor_cmd.probe_pytest_playwright, "pytest-playwright", "pytest-playwright"),
-        ]:
-            with self.subTest(name=name):
-                with patch.object(doctor_cmd.importlib.metadata, "version", return_value="9.9"):
-                    p = fn()
-                    self.assertEqual((p["name"], p["ok"], p["blocking"], p["detail"]),
-                                     (name, True, True, "9.9"))
-                with patch.object(doctor_cmd.importlib.metadata, "version",
-                                  side_effect=doctor_cmd.importlib.metadata.PackageNotFoundError(name)):
-                    p = fn()
-                    self.assertEqual((p["name"], p["ok"], p["blocking"]), (name, False, True))
-                    self.assertIn("requirements-pytest.txt", p["fix"])
-                    self.assertIn("离线包默认 Node 栈", p["fix"],
-                                  "R3：fix 不能暗示离线包装了 Python 栈依赖")
 
-    def test_probe_playwright_py_missing_is_blocking(self):
-        with patch.dict("sys.modules", {"playwright": None, "playwright.sync_api": None}):
-            p = doctor_cmd.probe_playwright_py(name="playwright-python")
-        self.assertEqual((p["name"], p["ok"], p["blocking"]), ("playwright-python", False, True))
-        self.assertIn("导入失败", p["detail"])
-        self.assertIn("requirements-pytest.txt", p["fix"])
-        self.assertIn("离线包默认 Node 栈", p["fix"])
-        self.assertIn("browser.driver=cli", p["fix"])
 
-    def test_probe_playwright_py_greenlet_device_guard_hint(self):
-        import builtins
-        real_import = builtins.__import__
-
-        def fake_import(name, *args, **kwargs):
-            if name.startswith("playwright"):
-                raise RuntimeError("DLL load failed: greenlet (Device Guard 4551)")
-            return real_import(name, *args, **kwargs)
-
-        with patch("builtins.__import__", side_effect=fake_import):
-            p = doctor_cmd.probe_playwright_py()
-        self.assertEqual((p["name"], p["ok"], p["blocking"]), ("browser-driver", False, True))
-        self.assertIn("应用控制", p["detail"])
-        self.assertIn("IT-WHITELIST.md", p["fix"])
-        self.assertIn("greenlet", p["fix"])
 
     def test_probe_cli_names_and_maps_errors(self):
         with patch.object(doctor_cmd.subprocess, "run",
@@ -399,12 +319,9 @@ class RealProbeTest(unittest.TestCase):
             p = doctor_cmd.probe_browser_driver({"browser": {"driver": "cli"}})
             self.assertTrue(p["ok"])
             cli.assert_called_once()
-        with patch.object(doctor_cmd, "probe_playwright_py",
-                          return_value=probe("browser-driver")) as py:
-            p = doctor_cmd.probe_browser_driver({"browser": {"driver": "pytest"}})
-            self.assertTrue(p["ok"])
-            py.assert_called_once()
-            self.assertEqual(py.call_args.kwargs.get("name"), "browser-driver")
+        p = doctor_cmd.probe_browser_driver({"browser": {"driver": "pytest"}})
+        self.assertFalse(p["ok"])
+        self.assertIn("已移除", p["detail"])
 
 
 if __name__ == "__main__":

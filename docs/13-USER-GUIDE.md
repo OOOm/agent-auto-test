@@ -3,7 +3,7 @@
 > **给用户看的一份手册**。不用懂代码，也不用记命令：你告诉 AI 要测什么，它调工具跑完，把报告交给你。
 >
 > 适用版本：**v0.10.1**（已发布；含 v0.10.0 已发布全部内容；断言后截图与空态占位行排除自 v0.9.16 起）。
-> 执行器说明（0.10.0 起）：默认的 Node 执行方式是唯一主推方案；旧的 Python 执行方式（pytest）冻结保留——老项目还能跑，但不再加新功能。新项目按默认安装走即可。
+**执行器支持矩阵**：只有 Node 栈（`runner.kind=playwright-node` + `browser.driver=cli`）。pytest 执行器栈已彻底移除，不再支持；`runner.kind=pytest` / `browser.driver=pytest` 会被拒绝。
 > 读完你会：装好离线包 → 用一份 Excel 跑出一份可交付的测试报告 → 看懂报告、做判断 → 知道产出的测试资源什么时候会过期。
 >
 > 想看 AI 怎么操作、字段与报错含义：见 [09-USAGE.md](09-USAGE.md)、[02-CLI-CONTRACT.md](02-CLI-CONTRACT.md)；输入表怎么写见 [docs/archive/07-INPUTS.md](archive/07-INPUTS.md)。

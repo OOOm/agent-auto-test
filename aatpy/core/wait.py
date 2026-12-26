@@ -4,10 +4,10 @@
 
 | 层 | 入口（现有字段 / flag） | 单位 | 范围 | 说明 |
 |---|---|---|---|---|
-| **step** | `steps[].timeout`（动作级） | 毫秒 | 1–600000 | 只覆盖该 action；8 个动作；两栈都生效 |
-| **case** | `cases[].timeoutMs` | 毫秒 | 1–3600000 | Node-only：pytest 的 `gen` 直接报错（不再 warning） |
-| **global** | `runner.options.timeout`（配置, 秒） | 秒 | 0 < 秒 ≤ 86400 | Node-only；缺省不写 config（Playwright 默认 30s） |
-| **global** | `run --timeout`（CLI, 秒） | 秒 | 0 < 秒 ≤ 86400 | Node-only；本轮覆盖 test 级；不改 config/生成物 |
+| **step** | `steps[].timeout`（动作级） | 毫秒 | 1–600000 | 只覆盖该 action；8 个动作；Node 生效 |
+| **case** | `cases[].timeoutMs` | 毫秒 | 1–3600000 | Node：`test.setTimeout(ms)` |
+| **global** | `runner.options.timeout`（配置, 秒） | 秒 | 0 < 秒 ≤ 86400 | 缺省不写 config（Playwright 默认 30s） |
+| **global** | `run --timeout`（CLI, 秒） | 秒 | 0 < 秒 ≤ 86400 | 本轮覆盖 test 级；不改 config/生成物 |
 | **global** | Playwright 默认 30s | — | — | 以上都没有时的最后兜底（`DEFAULT_TEST_TIMEOUT_MS`） |
 | **外部硬限** | `env.node-timeout`（子进程, 1800s） | 秒 | — | **不是测试超时**；多用例 × 长 timeout 可能先撞它 |
 
@@ -23,8 +23,6 @@
   `content.assert-unsupported`）
 - `runner_timeout_ms` 非法 → `content.config-bad`
 - `parse_run_timeout_flag` 非法 → 调用方 `usage.bad-value`
-- `pytest` + `cases[].timeoutMs` → `UnsupportedAssert`（gen 命令层映射
-  `content.assert-unsupported`）
 
 `gen.case_timeout_ms` / `gen.step_options` / `config.runner_timeout_ms` 保留为
 兼容 wrapper（直接 re-export 本模块同名函数），旧 import 不受影响。
@@ -197,22 +195,3 @@ def resolve_test_timeout_ms(case_ms: int | None = None, run_ms: int | None = Non
         if value is not None:
             return value
     return default
-
-
-def validate_pytest_case_timeouts(plan: dict) -> None:
-    """pytest 栈不支持 `cases[].timeoutMs`：合法值直接报错（不再 warning 后忽略）。
-
-    先逐例走 `case_timeout_ms` 校验，保证绕过 lint 的非法值仍报旧文案；只有合法值才
-    以「pytest 不支持」拒绝。`gen` 命令层把它映射成 `content.assert-unsupported`。
-    """
-    for case in (plan or {}).get("cases") or []:
-        if not isinstance(case, dict):
-            continue
-        cid = case.get("id")
-        timeout_ms = case_timeout_ms(case, cid)
-        if timeout_ms is not None:
-            raise UnsupportedAssert(
-                f"用例 {cid} 的 timeoutMs 只在 Node 执行器生效，pytest 栈不支持"
-                "（慢步骤可用 steps[].timeout）",
-                fix="删掉 cases[].timeoutMs（改用 steps[].timeout），"
-                    "或把 runner.kind 改成 playwright-node")

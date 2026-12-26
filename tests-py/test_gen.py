@@ -12,8 +12,7 @@ from aatpy.cli.commands import gen as gen_cmd
 from aatpy.cli.commands import verify as verify_cmd
 from aatpy.cli.main import main
 from aatpy.core.errors import AatError
-from aatpy.core.gen import (UnsupportedAssert, js_locator_to_py, plan_files, write_files, sha256, plan_hash)
-from aatpy.core.gen import glob_to_regex
+from aatpy.core.gen import UnsupportedAssert, write_files, sha256, plan_hash
 
 FACTS = [{
     "page": "index", "url": "http://x/index.html",
@@ -48,188 +47,14 @@ def gen_ctx(root):
     return {"root": Path(root), "flags": {}, "sub": None, "positional": ["gen"], "command": "gen"}
 
 
-class LocatorTest(unittest.TestCase):
-    def test_role_with_name(self):
-        self.assertEqual(js_locator_to_py("getByRole('button', { name: '登录' })"),
-                         'page.get_by_role("button", name="登录")')
-
-    def test_label_and_css(self):
-        self.assertEqual(js_locator_to_py("getByLabel('用户名')"), 'page.get_by_label("用户名")')
-        self.assertEqual(js_locator_to_py("locator('#submit')"), 'page.locator("#submit")')
-
-    def test_unknown_raises(self):
-        with self.assertRaises(ValueError):
-            js_locator_to_py("frameLocator('iframe')")
-
-    def test_glob_relative_keeps_origin_open(self):
-        rx = glob_to_regex("**/index.html")
-        import re
-        self.assertTrue(re.match(rx, "http://host/a/index.html"))
-        self.assertFalse(re.match(glob_to_regex("/admin/"), "http://host/"))
 
 
-class FilesTest(unittest.TestCase):
-    def test_plan_files_shape(self):
-        files = {f["path"]: f for f in plan_files(PLAN, FACTS)}
-        spec = files["tests/test_登录与任务列表.py"]["content"]
-        self.assertIn('page.get_by_role("button", name="登录").click()', spec)
-        self.assertIn('expect(page.get_by_label("用户名")).to_have_text("用户名")', spec)
-        self.assertIn('shot(page, "CASE-01", 1', spec)
-        self.assertIn("support/evidence.py", files)
-
-    def test_failure_path_takes_screenshot_before_raise(self):
-        """v0.9.9 T2：动作/断言抛错时先 shot(..., 100, "失败") 再 raise（goto 抛错也能留证据）。"""
-        spec = {f["path"]: f["content"] for f in plan_files(PLAN, FACTS)}["tests/test_登录与任务列表.py"]
-        self.assertIn("    try:", spec)
-        self.assertIn("    except Exception:", spec)
-        self.assertIn('shot(page, "CASE-01", 100, "失败")', spec)
-        self.assertIn("        raise", spec)
-        compile(spec, "gen.py", "exec")  # 包了 try 之后语法仍必须合法
-        self.assertLess(spec.index("to_have_text"), spec.index('shot(page, "CASE-01", 100, "失败")'))
-        self.assertLess(spec.index('shot(page, "CASE-01", 100, "失败")'), spec.index("        raise"))
-
-    def test_smoke_tag_gets_one_marker(self):
-        import copy
-        plan = copy.deepcopy(PLAN)
-        plan["cases"][0]["tags"] = ["@smoke", "@smoke"]  # 重复 tag 也只打一次
-        plan["cases"].append({
-            "id": "CASE-02", "title": "非冒烟", "priority": "P1", "tags": ["@regression"],
-            "steps": [{"action": "click", "anchorId": "anchor-1"}],
-            "assert": {"type": "visible", "anchorId": "anchor-2"},
-        })
-        spec = {f["path"]: f["content"] for f in plan_files(plan, FACTS)}["tests/test_登录与任务列表.py"]
-        self.assertEqual(spec.count("@pytest.mark.smoke"), 1, spec)
-        lines = spec.splitlines()
-        idx = next(i for i, line in enumerate(lines) if line == "@pytest.mark.smoke")
-        self.assertTrue(lines[idx + 1].startswith("def test_case_01"), lines[idx:idx + 2])
-        case2 = next(i for i, line in enumerate(lines) if line.startswith("def test_case_02"))
-        self.assertEqual(lines[case2 - 1], "", "非 @smoke 用例不应带 smoke 标记")
-
-    def test_write_files_refreshes_own_output_but_not_hand_edits(self):
-        with tempfile.TemporaryDirectory() as d:
-            force_pytest(d)
-            root = Path(d)
-            files = [{"path": "tests/a.py", "content": "NEW\n"}]
-            (root / "tests").mkdir()
-            (root / "tests/a.py").write_text("OLD\n", encoding="utf-8")
-
-            r1 = write_files(root, files, previous={"tests/a.py": sha256("OLD\n")})
-            self.assertEqual([w["path"] for w in r1["written"]], ["tests/a.py"])
-            self.assertEqual((root / "tests/a.py").read_text(encoding="utf-8"), "NEW\n")
-
-            (root / "tests/a.py").write_text("HAND\n", encoding="utf-8")
-            r2 = write_files(root, files, previous={"tests/a.py": sha256("OLD\n")})
-            self.assertEqual(r2["written"], [])
-            self.assertIn("手改", r2["skipped"][0]["reason"])
-
-    def test_generated_files_always_refresh(self):
-        with tempfile.TemporaryDirectory() as d:
-            force_pytest(d)
-            root = Path(d)
-            (root / "support").mkdir()
-            (root / "support/evidence.py").write_text("old\n", encoding="utf-8")
-            files = [{"path": "support/evidence.py", "content": "new\n", "generated": True}]
-            self.assertEqual(len(write_files(root, files)["written"]), 1)
 
 
-class AssertRenderTest(unittest.TestCase):
-    """P1-2：lint 拒绝的断言，gen 不允许再生成必红占位代码 / expect(None)。"""
-
-    def plan_with(self, assertion, **case):
-        plan = copy.deepcopy(PLAN)
-        plan["cases"][0]["assert"] = assertion
-        plan["cases"][0].update(case)
-        return plan
-
-    def spec(self, plan):
-        return {f["path"]: f["content"] for f in plan_files(plan, FACTS)}["tests/test_登录与任务列表.py"]
-
-    def test_api_poll_refuse_to_generate(self):
-        for kind in ("api", "poll"):
-            with self.assertRaises(UnsupportedAssert, msg=kind):
-                plan_files(self.plan_with({"type": kind, "anchorId": "anchor-1", "expected": "200"}), FACTS)
-
-    def test_anchorless_assert_never_renders_expect_none(self):
-        for kind, extra in (("visible", {}), ("text", {"expected": "x"})):
-            with self.assertRaises(UnsupportedAssert, msg=kind) as caught:
-                plan_files(self.plan_with({"type": kind, **extra}), FACTS)
-            self.assertIn("anchorId", str(caught.exception))
-
-    def test_never_generates_unimplemented_assertion_stub(self):
-        # api/poll 根本不给生成；custom 生成的是人写的 snippet，不是「尚未实现」
-        with self.assertRaises(UnsupportedAssert):
-            plan_files(self.plan_with({"type": "api", "anchorId": "anchor-1", "expected": "200"}), FACTS)
-        plan = self.plan_with({"type": "custom", "anchorId": "anchor-1",
-                               "snippet": "expect(page.locator('#ok')).to_have_text('ok')"},
-                              needsHumanReview=True)
-        spec = self.spec(plan)
-        self.assertNotIn("raise AssertionError", spec)
-        self.assertNotIn("尚未实现", spec)
-        self.assertNotIn("expect(None)", spec)
-        self.assertIn("expect(page.locator('#ok')).to_have_text('ok')", spec)
-
-    def test_contains_and_assert_array_render(self):
-        plan = self.plan_with([
-            {"type": "url", "pattern": "**/list.html"},
-            {"type": "contains", "expected": "订单列表"},
-            {"type": "notContains", "expected": "无权限"},
-            {"type": "visible", "anchorId": "anchor-1"},
-        ])
-        spec = self.spec(plan)
-        self.assertIn('expect(page.locator("body")).to_contain_text("订单列表")', spec)
-        self.assertIn('expect(page.locator("body")).not_to_contain_text("无权限")', spec)
-        self.assertIn('断言前：url+contains+notContains+visible', spec)
-        self.assertEqual(spec.count('shot(page, "CASE-01", 99'), 1)
-        self.assertLess(spec.index("to_contain_text"), spec.index("not_to_contain_text"))
-
-    def test_custom_snippet_indented_inside_try(self):
-        """多行 custom 片段要整体多缩进一级，否则 try 里的 Python 缩进会坏。"""
-        plan = self.plan_with({"type": "custom", "anchorId": "anchor-1",
-                               "snippet": "t = page.title()\nassert t == 'x'"},
-                              needsHumanReview=True)
-        spec = self.spec(plan)
-        compile(spec, "gen.py", "exec")
-        self.assertIn("        t = page.title()", spec)
-        self.assertIn("        assert t == 'x'", spec)
-
-    def test_js_custom_refused_with_actionable_fix(self):
-        plan = self.plan_with({"type": "custom", "language": "js",
-                               "snippet": "await expect(page).toHaveURL(/x/);"}, needsHumanReview=True)
-        with self.assertRaises(UnsupportedAssert) as caught:
-            plan_files(plan, FACTS)
-        self.assertIn("JS 代码，Python 执行器不支持", str(caught.exception))
-        self.assertIn("playwright-node", caught.exception.fix)
 
 
-class GenCommandTest(unittest.TestCase):
-    """P1-2：gen 命令层把不支持的断言映射成可执行的内容错误，而不是 internal。"""
-
-    def test_unsupported_assert_is_content_error(self):
-        with tempfile.TemporaryDirectory() as d:
-            force_pytest(d)
-            root = Path(d)
-            plan = copy.deepcopy(PLAN)
-            plan["cases"][0]["assert"] = {"type": "api", "anchorId": "anchor-1", "expected": "200"}
-            make_project(root, plan)
-            with self.assertRaises(AatError) as caught:
-                gen_cmd.run(gen_ctx(root))
-            self.assertEqual(caught.exception.code, "content.assert-unsupported")
-            self.assertEqual(caught.exception.exit_code, 1)
-            self.assertIn("text/count/url", caught.exception.fix)
-            self.assertFalse((root / "tests").exists(), "拒绝时不能留下半成品")
 
 
-def force_pytest(root) -> None:
-    """这些用例测 Python 渲染器；默认执行器已是 Node。"""
-    import json
-    from pathlib import Path
-    aat = Path(root) / ".aat"
-    aat.mkdir(parents=True, exist_ok=True)
-    cfg = aat / "config.json"
-    doc = json.loads(cfg.read_text(encoding="utf-8")) if cfg.exists() else {}
-    doc.setdefault("runner", {})["kind"] = "pytest"
-    doc.setdefault("browser", {})["driver"] = "pytest"
-    cfg.write_text(json.dumps(doc), encoding="utf-8")
 
 
 class DryRunTest(unittest.TestCase):
@@ -240,7 +65,6 @@ class DryRunTest(unittest.TestCase):
 
     def test_dry_run_writes_nothing(self):
         with tempfile.TemporaryDirectory() as d:
-            force_pytest(d)
             root = Path(d)
             make_project(root, PLAN)
             before = self.snapshot(root)
@@ -251,7 +75,7 @@ class DryRunTest(unittest.TestCase):
             self.assertEqual(self.snapshot(root), before, "dry-run 之后目录文件列表必须一模一样")
             self.assertTrue(result["data"]["dryRun"])
             self.assertEqual([w["path"] for w in result["data"]["written"]],
-                             ["tests/test_登录与任务列表.py", "support/evidence.py", "support/pages/登录与任务列表.py"])
+                             ["tests/登录与任务列表.spec.ts", "support/evidence.ts", "playwright.config.ts"])
             self.assertTrue(all(w["sha256"].startswith("sha256:") for w in result["data"]["written"]),
                             "dry-run 也要给出每个文件的 hash")
             self.assertFalse((root / "tests").exists())
@@ -260,7 +84,6 @@ class DryRunTest(unittest.TestCase):
 
     def test_dry_run_keeps_manifest_bytes(self):
         with tempfile.TemporaryDirectory() as d:
-            force_pytest(d)
             root = Path(d)
             make_project(root, PLAN)
             manifest = root / ".aat" / "gen.json"
@@ -277,16 +100,15 @@ class DryRunTest(unittest.TestCase):
 
     def test_real_run_still_writes_files_and_manifest(self):
         with tempfile.TemporaryDirectory() as d:
-            force_pytest(d)
             root = Path(d)
             make_project(root, PLAN)
             result = gen_cmd.run(gen_ctx(root))
 
             self.assertFalse(result["data"]["dryRun"])
-            self.assertTrue((root / "tests" / "test_登录与任务列表.py").exists())
+            self.assertTrue((root / "tests" / "登录与任务列表.spec.ts").exists())
             manifest = json.loads((root / ".aat" / "gen.json").read_text(encoding="utf-8"))
             self.assertEqual([f["path"] for f in manifest["files"]],
-                             ["tests/test_登录与任务列表.py", "support/evidence.py", "support/pages/登录与任务列表.py"])
+                             ["tests/登录与任务列表.spec.ts", "support/evidence.ts", "playwright.config.ts"])
 
             again = gen_cmd.run(gen_ctx(root))
             self.assertEqual(again["data"]["written"], [], "第二次生成应全部跳过（幂等）")
@@ -308,37 +130,31 @@ class StaleCleanupTest(unittest.TestCase):
 
     def test_gen_removes_unmodified_old_files(self):
         with tempfile.TemporaryDirectory() as d:
-            force_pytest(d)
             root = Path(d)
             make_project(root, PLAN)
             gen_cmd.run(gen_ctx(root))
-            old_spec = root / "tests" / "test_登录与任务列表.py"
-            old_page = root / "support" / "pages" / "登录与任务列表.py"
+            old_spec = root / "tests" / "登录与任务列表.spec.ts"
             self.assertTrue(old_spec.is_file())
-            self.assertTrue(old_page.is_file())
 
             plan_b = copy.deepcopy(PLAN)
             plan_b["feature"] = "订单列表"
             r = self.regen(root, plan_b)
 
-            self.assertEqual(r["data"]["removed"],
-                             ["support/pages/登录与任务列表.py", "tests/test_登录与任务列表.py"])
+            self.assertEqual(r["data"]["removed"], ["tests/登录与任务列表.spec.ts"])
             self.assertFalse(old_spec.exists())
-            self.assertFalse(old_page.exists())
-            self.assertEqual([p.name for p in (root / "tests").iterdir()], ["test_订单列表.py"])
-            self.assertTrue((root / "tests" / "test_订单列表.py").is_file())
+            self.assertEqual([p.name for p in (root / "tests").iterdir()], ["订单列表.spec.ts"])
+            self.assertTrue((root / "tests" / "订单列表.spec.ts").is_file())
             manifest = json.loads((root / ".aat" / "gen.json").read_text(encoding="utf-8"))
             self.assertEqual(manifest["planHash"], plan_hash(plan_b))
             self.assertNotIn("stale", manifest)
-            self.assertIn("清理 2 个旧生成物", gen_cmd.render(r["data"]))
+            self.assertIn("清理 1 个旧生成物", gen_cmd.render(r["data"]))
 
     def test_hand_edited_old_file_is_kept_warned_and_verify_flags_it(self):
         with tempfile.TemporaryDirectory() as d:
-            force_pytest(d)
             root = Path(d)
             make_project(root, PLAN)
             gen_cmd.run(gen_ctx(root))
-            old_spec = root / "tests" / "test_登录与任务列表.py"
+            old_spec = root / "tests" / "登录与任务列表.spec.ts"
             original_sha = sha256(old_spec.read_text(encoding="utf-8"))
             old_spec.write_text(old_spec.read_text(encoding="utf-8") + "\n# 手改旧 spec\n",
                                 encoding="utf-8")
@@ -353,18 +169,18 @@ class StaleCleanupTest(unittest.TestCase):
 
             self.assertTrue(old_spec.is_file(), "手改过的旧生成物不得删除")
             self.assertIn("# 手改旧 spec", old_spec.read_text(encoding="utf-8"))
-            self.assertNotIn("tests/test_登录与任务列表.py", r["data"]["removed"])
+            self.assertNotIn("tests/登录与任务列表.spec.ts", r["data"]["removed"])
             self.assertIn("旧生成物已不在本次清单里", err.getvalue())
             warn = [w for w in r["data"]["warnings"] if w["code"] == "stale-hand-edited"]
-            self.assertEqual(warn[0]["paths"], ["tests/test_登录与任务列表.py"])
+            self.assertEqual(warn[0]["paths"], ["tests/登录与任务列表.spec.ts"])
             manifest = json.loads((root / ".aat" / "gen.json").read_text(encoding="utf-8"))
             self.assertEqual(manifest["stale"],
-                             [{"path": "tests/test_登录与任务列表.py", "sha256": original_sha}])
+                             [{"path": "tests/登录与任务列表.spec.ts", "sha256": original_sha}])
 
             v = verify_cmd.run({"root": root, "flags": {}, "sub": None})
             self.assertEqual(v["exitCode"], 1)
             hits = [x for x in v["data"]["violations"] if x["rule"] == "gen.hand-edited"]
-            self.assertEqual([x["file"] for x in hits], ["tests/test_登录与任务列表.py"])
+            self.assertEqual([x["file"] for x in hits], ["tests/登录与任务列表.spec.ts"])
 
             # 再 gen 一次也不能把这条 stale 记录静默丢掉
             err2 = io.StringIO()
@@ -375,16 +191,14 @@ class StaleCleanupTest(unittest.TestCase):
             self.assertEqual({w["code"] for w in r2["data"]["warnings"]}, {"stale-hand-edited"})
             manifest2 = json.loads((root / ".aat" / "gen.json").read_text(encoding="utf-8"))
             self.assertEqual(manifest2["stale"],
-                             [{"path": "tests/test_登录与任务列表.py", "sha256": original_sha}])
+                             [{"path": "tests/登录与任务列表.spec.ts", "sha256": original_sha}])
 
     def test_dry_run_predicts_cleanup_without_deleting(self):
         with tempfile.TemporaryDirectory() as d:
-            force_pytest(d)
             root = Path(d)
             make_project(root, PLAN)
             gen_cmd.run(gen_ctx(root))
-            old_spec = root / "tests" / "test_登录与任务列表.py"
-            old_page = root / "support" / "pages" / "登录与任务列表.py"
+            old_spec = root / "tests" / "登录与任务列表.spec.ts"
             manifest_path = root / ".aat" / "gen.json"
             sentinel = manifest_path.read_text(encoding="utf-8")
 
@@ -397,13 +211,11 @@ class StaleCleanupTest(unittest.TestCase):
             r = gen_cmd.run(ctx)
 
             self.assertEqual(r["data"]["removed"], [])
-            self.assertEqual(r["data"]["wouldRemove"],
-                             ["support/pages/登录与任务列表.py", "tests/test_登录与任务列表.py"])
+            self.assertEqual(r["data"]["wouldRemove"], ["tests/登录与任务列表.spec.ts"])
             self.assertTrue(old_spec.is_file())
-            self.assertTrue(old_page.is_file())
             self.assertEqual(manifest_path.read_text(encoding="utf-8"), sentinel)
-            self.assertFalse((root / "tests" / "test_订单列表.py").exists())
-            self.assertIn("将清理 2 个旧生成物", gen_cmd.render(r["data"]))
+            self.assertFalse((root / "tests" / "订单列表.spec.ts").exists())
+            self.assertIn("将清理 1 个旧生成物", gen_cmd.render(r["data"]))
 
             r2 = gen_cmd.run(ctx)
             self.assertEqual(r2["data"]["wouldRemove"], r["data"]["wouldRemove"],
@@ -411,7 +223,6 @@ class StaleCleanupTest(unittest.TestCase):
 
     def test_cleanup_only_touches_tests_and_support(self):
         with tempfile.TemporaryDirectory() as d:
-            force_pytest(d)
             root = Path(d)
             make_project(root, PLAN)
             old_entries = []
@@ -432,8 +243,8 @@ class StaleCleanupTest(unittest.TestCase):
             self.assertFalse((root / "tests" / "old.py").exists())
             self.assertFalse((root / "support" / "nested").exists(), "清理后留下的空子目录应删除")
             self.assertTrue((root / "playwright.config.ts").is_file(), "tests/support 之外不得删除")
-            self.assertEqual((root / "playwright.config.ts").read_text(encoding="utf-8"),
-                             "old-config\n")
+            self.assertIn("由 aatpy gen 生成", (root / "playwright.config.ts").read_text(encoding="utf-8"),
+                          "生成的 playwright.config.ts 会被刷新，但清理流程不会删除它")
             self.assertTrue((root / "notes" / "keep.txt").is_file())
 
 
@@ -467,7 +278,6 @@ class AssetMetaGenTest(unittest.TestCase):
         (root / ".aat/decisions/scope-x.json").write_text(json.dumps({
             "kind": "scope", "decisionId": "scope-x", "payload": {"url": "http://x/"}, "rationale": "r"}) + "\n",
             encoding="utf-8")
-        (root / ".aat/config.json").write_text(json.dumps({"runner": {"kind": "pytest"}}) + "\n", encoding="utf-8")
         for f in facts:
             (root / ".aat/facts" / f"{f['page']}.json").write_text(
                 json.dumps(f, ensure_ascii=False) + "\n", encoding="utf-8")
@@ -615,7 +425,6 @@ class AssetMetaGenTest(unittest.TestCase):
         # 无 assets-meta（fresh 会话）→ 不比较、不提示
         with tempfile.TemporaryDirectory() as d:
             root = Path(d)
-            force_pytest(root)
             make_project(root, self.plan, self.facts)
             (root / ".aat" / "sources").mkdir(parents=True)
             (root / ".aat" / "sources" / "index.json").write_text(json.dumps({
@@ -703,7 +512,6 @@ class GenAnchorStaleTest(unittest.TestCase):
     def setUp(self):
         self.tmp = tempfile.TemporaryDirectory()
         self.root = Path(self.tmp.name)
-        force_pytest(self.root)
         make_project(self.root, PLAN, FACTS)
         self.write_lock()
 
@@ -843,7 +651,6 @@ class FactsAnchorDigestExportTest(unittest.TestCase):
         from aatpy.core.assets import export_asset
         with tempfile.TemporaryDirectory() as d:
             root = Path(d)
-            force_pytest(root)
             facts = [{"schemaVersion": 1, "page": "index", "url": "http://x/index.html",
                       "anchors": json.loads(json.dumps(FACTS[0]["anchors"])),
                       "collectedAt": "2026-12-17T09:30:12+08:00",
@@ -877,304 +684,20 @@ class FactsAnchorDigestExportTest(unittest.TestCase):
 
 
 
-class AfterAssertionShotTest(unittest.TestCase):
-    """v0.9.16（#176 A）：全部断言通过后补 step=101「断言后」截图（try 内、断言后、except 前）。"""
-
-    AFTER = 'shot(page, "CASE-01", 101, "断言后：全部断言通过")'
-
-    def spec_of(self, plan=None):
-        plan = plan or PLAN
-        return {f["path"]: f["content"] for f in plan_files(plan, FACTS)}["tests/test_登录与任务列表.py"]
-
-    def test_passing_case_gets_after_shot_after_all_asserts(self):
-        spec = self.spec_of()
-        self.assertEqual(spec.count(self.AFTER), 1, "每条通过用例恰好一次 101 断言后截图")
-        self.assertIn('        shot(page, "CASE-01", 101, "断言后：全部断言通过")', spec)
-        last_expect = spec.rindex("expect(")
-        self.assertLess(spec.index('shot(page, "CASE-01", 99'), last_expect)
-        self.assertLess(last_expect, spec.index(self.AFTER))
-        self.assertLess(spec.index(self.AFTER), spec.index("except Exception:"))
-        compile(spec, "gen.py", "exec")
-
-    def test_after_shot_inside_try_before_except(self):
-        spec = self.spec_of()
-        try_at = spec.index("    try:")
-        after_at = spec.index(self.AFTER)
-        except_at = spec.index("    except Exception:")
-        self.assertLess(try_at, after_at)
-        self.assertLess(after_at, except_at)
-        catch = spec[except_at:]
-        self.assertNotIn("101", catch, "101 不能在 except 块里")
-        self.assertIn('shot(page, "CASE-01", 100, "失败")', catch)
-        self.assertLess(catch.index('shot(page, "CASE-01", 100, "失败")'), catch.index("        raise"))
-        self.assertEqual(spec.count(self.AFTER), 1)
-
-    def test_every_case_gets_after_shot(self):
-        plan = copy.deepcopy(PLAN)
-        plan["cases"][0]["tags"] = ["@smoke"]
-        plan["cases"].append({
-            "id": "CASE-02", "title": "第二条", "priority": "P1",
-            "steps": [{"action": "goto", "value": "/list"}],
-            "assert": [{"type": "url", "pattern": "**/list"}, {"type": "contains", "expected": "列表"}],
-        })
-        spec = self.spec_of(plan)
-        self.assertEqual(spec.count('shot(page, "CASE-01", 101, "断言后：全部断言通过")'), 1)
-        self.assertEqual(spec.count('shot(page, "CASE-02", 101, "断言后：全部断言通过")'), 1)
-        self.assertEqual(spec.count('"断言后：全部断言通过"'), 2)
-        self.assertEqual(spec.count("@pytest.mark.smoke"), 1, "smoke 标记不变")
-        self.assertLess(spec.index('shot(page, "CASE-02", 99'),
-                        spec.index('shot(page, "CASE-02", 101'))
-
-    def test_custom_assert_then_after_shot(self):
-        plan = copy.deepcopy(PLAN)
-        plan["cases"][0]["assert"] = [
-            {"type": "custom", "snippet": "expect(page.locator('#ok')).to_be_visible()"},
-        ]
-        plan["cases"][0]["needsHumanReview"] = True
-        spec = self.spec_of(plan)
-        snippet_at = spec.index("expect(page.locator('#ok')).to_be_visible()")
-        self.assertLess(snippet_at, spec.index(self.AFTER), "custom 片段之后才拍 101")
-        self.assertLess(spec.index(self.AFTER), spec.index("except Exception:"))
-        self.assertEqual(spec.count(self.AFTER), 1)
-        compile(spec, "gen.py", "exec")
-
-    def test_failure_path_keeps_100_and_no_101_in_catch(self):
-        spec = self.spec_of()
-        except_at = spec.index("    except Exception:")
-        catch = spec[except_at:]
-        self.assertEqual(spec.count('shot(page, "CASE-01", 100, "失败")'), 1)
-        self.assertIn('shot(page, "CASE-01", 100, "失败")', catch)
-        self.assertLess(catch.index('shot(page, "CASE-01", 100, "失败")'), catch.index("        raise"))
-        self.assertNotIn("101", catch)
-        self.assertEqual(spec.count("101"), 1, "101 只在 try 内出现一次")
-
-    def test_old_lock_generates_after_shot_without_relock(self):
-        """旧 lock（只有 hash）无需重新 lock：重跑 gen 即得带 101 的生成物。"""
-        with tempfile.TemporaryDirectory() as d:
-            force_pytest(d)
-            root = Path(d)
-            make_project(root, PLAN)
-            lock_before = (root / ".aat/plan.lock.json").read_text(encoding="utf-8")
-            r = gen_cmd.run(gen_ctx(root))
-            self.assertEqual(r["exitCode"], 0)
-            spec = (root / "tests" / "test_登录与任务列表.py").read_text(encoding="utf-8")
-            self.assertIn('shot(page, "CASE-01", 101, "断言后：全部断言通过")', spec)
-            self.assertIn("断言前：text", spec)
-            self.assertEqual((root / ".aat/plan.lock.json").read_text(encoding="utf-8"), lock_before,
-                             "gen 不得改写旧 lock")
 
 
 if __name__ == "__main__":
     unittest.main()
 
 
-class StepOptionsTest(unittest.TestCase):
-    """v0.9.18 / #184：Python 渲染器 steps[].waitUntil / timeout（无字段逐字节同旧）。"""
-
-    def _plan(self, step):
-        plan = copy.deepcopy(PLAN)
-        plan["cases"][0]["steps"] = [step]
-        return plan
-
-    def _spec(self, step):
-        files = {f["path"]: f["content"] for f in plan_files(self._plan(step), FACTS)}
-        return files["tests/test_登录与任务列表.py"]
-
-    def test_python_goto_wait_until_and_timeout(self):
-        spec = self._spec({"action": "goto", "value": "/x", "waitUntil": "domcontentloaded",
-                           "timeout": 15000})
-        self.assertIn('page.goto("/x", wait_until="domcontentloaded", timeout=15000)', spec)
-        spec = self._spec({"action": "goto", "value": "/x", "timeout": 15000})
-        self.assertIn('page.goto("/x", timeout=15000)', spec)
-        spec = self._spec({"action": "goto", "value": "/x", "waitUntil": "networkidle"})
-        self.assertIn('page.goto("/x", wait_until="networkidle")', spec)
-
-    def test_python_action_timeout(self):
-        expect = {
-            "click": '.click(timeout=15000)',
-            "fill": '.fill("v", timeout=15000)',
-            "select": '.select_option("v", timeout=15000)',
-            "check": ".check(timeout=15000)",
-            "upload": '.set_input_files("v", timeout=15000)',
-            "hover": ".hover(timeout=15000)",
-            "waitForResponse": 'page.wait_for_response("v", timeout=15000)',
-        }
-        for action, want in expect.items():
-            with self.subTest(action=action):
-                self.assertIn(want, self._spec({"action": action, "anchorId": "anchor-1",
-                                                 "value": "v", "timeout": 15000}))
-
-    def test_python_defaults_unchanged(self):
-        spec = self._spec({"action": "click", "anchorId": "anchor-1"})
-        self.assertIn('page.get_by_role("button", name="登录").click()', spec)
-        self.assertNotIn("timeout", spec)
-        spec = self._spec({"action": "goto", "value": "/x"})
-        self.assertIn('page.goto("/x")', spec)
-        self.assertNotIn("wait_until", spec)
-
-    def test_invalid_step_options_gen_error(self):
-        for step in ({"action": "goto", "value": "/x", "waitUntil": "bogus"},
-                     {"action": "goto", "value": "/x", "timeout": 0},
-                     {"action": "press", "anchorId": "anchor-1", "value": "Enter", "timeout": 10},
-                     {"action": "click", "anchorId": "anchor-1", "waitUntil": "load"}):
-            with self.subTest(step=step):
-                with tempfile.TemporaryDirectory() as d:
-                    force_pytest(d)
-                    root = Path(d)
-                    make_project(root, self._plan(step))
-                    with self.assertRaises(AatError) as caught:
-                        gen_cmd.run(gen_ctx(root))
-                    self.assertEqual(caught.exception.code, "content.assert-unsupported")
-                    self.assertFalse((root / "tests").exists(), "拒绝时不能留下半成品")
 
 
 # ---------------- v0.9.19 / #189：Python 渲染 nth / cases[].timeoutMs ----------------
 
-class PythonNthTest(unittest.TestCase):
-    """P0-2：steps[].nth / asserts[].nth（1-based）pytest 渲染；无 nth 输出同旧。"""
-
-    FACT = [{"page": "index", "url": "http://x/index.html", "anchors": [
-        {"id": "anchor-1", "locator": "getByRole('button', { name: '登录' })",
-         "role": "button", "name": "登录", "stability": "high"}]}]
-    GOLDEN = ('# 由 aat gen 生成 —— 不要手改。改了 aat verify 会报「与 plan 不一致」。\n'
-              "import re\nimport pytest\nfrom playwright.sync_api import expect\n"
-              "from support.evidence import shot\n\n"
-              'FEATURE = "登录与任务列表"\n\n'
-              'def test_case_01(page):\n    """登录页可用"""\n    try:\n'
-              '        page.get_by_role("button", name="登录").click()\n'
-              '        shot(page, "CASE-01", 1, "完成：click anchor-1")\n'
-              '        shot(page, "CASE-01", 99, "断言前：visible")\n'
-              '        expect(page.get_by_role("button", name="登录")).to_be_visible()\n'
-              '        shot(page, "CASE-01", 101, "断言后：全部断言通过")\n'
-              '    except Exception:\n        shot(page, "CASE-01", 100, "失败")\n'
-              "        raise\n")
-
-    def _plan(self, step=None, assertion=None):
-        case = {"id": "CASE-01", "title": "登录页可用", "priority": "P0", "page": "index",
-                "steps": [{"action": "click", "anchorId": "anchor-1"}],
-                "assert": {"type": "visible", "anchorId": "anchor-1"}}
-        if step is not None:
-            case["steps"] = [step]
-        if assertion is not None:
-            case["assert"] = assertion
-        return {"schemaVersion": 1, "feature": "登录与任务列表", "cases": [case]}
-
-    def _spec(self, step=None, assertion=None):
-        files = {f["path"]: f["content"] for f in plan_files(self._plan(step, assertion), self.FACT)}
-        return files["tests/test_登录与任务列表.py"]
-
-    def test_step_nth_renders(self):
-        expect = {
-            "fill": '.nth(1).fill("v")',
-            "click": ".nth(1).click()",
-            "select": '.nth(1).select_option("v")',
-            "check": ".nth(1).check()",
-            "upload": '.nth(1).set_input_files("v")',
-            "hover": ".nth(1).hover()",
-        }
-        for action, want in expect.items():
-            with self.subTest(action=action):
-                spec = self._spec({"action": action, "anchorId": "anchor-1", "value": "v",
-                                   "nth": 2})
-                self.assertIn(want, spec)
-        spec = self._spec({"action": "click", "anchorId": "anchor-1", "nth": 2,
-                           "timeout": 15000})
-        self.assertIn(".nth(1).click(timeout=15000)", spec)
-        for bad in ({"action": "goto", "value": "/", "nth": 2},
-                    {"action": "click", "nth": 2},
-                    {"action": "click", "anchorId": "anchor-1", "nth": 0}):
-            with self.subTest(step=bad):
-                with self.assertRaises(UnsupportedAssert):
-                    self._spec(bad)
-
-    def test_assert_nth_renders(self):
-        base = 'page.get_by_role("button", name="登录").nth(1)'
-        spec = self._spec(assertion={"type": "visible", "anchorId": "anchor-1", "nth": 2})
-        self.assertIn(f"expect({base}).to_be_visible()", spec)
-        spec = self._spec(assertion={"type": "hidden", "anchorId": "anchor-1", "nth": 2})
-        self.assertIn(f"expect({base}).to_be_hidden()", spec)
-        spec = self._spec(assertion={"type": "text", "anchorId": "anchor-1", "nth": 2,
-                                     "expected": "欢迎"})
-        self.assertIn(f'expect({base}).to_have_text("欢迎")', spec)
-        spec = self._spec(assertion={"type": "value", "anchorId": "anchor-1", "nth": 2,
-                                     "expected": "abc"})
-        self.assertIn(f'expect({base}).to_have_value("abc")', spec)
-        with self.assertRaises(UnsupportedAssert):
-            self._spec(assertion={"type": "count", "anchorId": "anchor-1", "nth": 2,
-                                  "expected": 1})
-
-    def test_no_nth_output_unchanged(self):
-        self.assertEqual(self._spec(), self.GOLDEN)
-        self.assertNotIn(".nth(", self._spec())
 
 
-class CaseTimeoutTest(unittest.TestCase):
-    """P1-4 / S3：pytest 不支持 cases[].timeoutMs；gen 直接报错（不再 warning 后忽略）。"""
-
-    def _with_timeout(self, timeout_ms):
-        plan = copy.deepcopy(PLAN)
-        plan["cases"][0]["timeoutMs"] = timeout_ms
-        return plan
-
-    def test_pytest_rejects_valid_timeout(self):
-        with tempfile.TemporaryDirectory() as d:
-            root = Path(d)
-            force_pytest(root)
-            make_project(root, self._with_timeout(240000))
-            with self.assertRaises(AatError) as caught:
-                gen_cmd.run(gen_ctx(root))
-            self.assertEqual(caught.exception.code, "content.assert-unsupported")
-            self.assertEqual(caught.exception.exit_code, 1)
-            self.assertIn("只在 Node 执行器生效", caught.exception.message)
-            self.assertIn("pytest 栈不支持", caught.exception.message)
-            self.assertIn("steps[].timeout", caught.exception.fix)
-            self.assertFalse((root / "tests").exists(), "拒绝时不能留下半成品")
-            self.assertFalse((root / ".aat" / "gen.json").exists())
-
-    def test_invalid_timeout_gen_error(self):
-        for bad in (0, -1, True, "240000", 1.5, 3600001):
-            with self.subTest(bad=bad):
-                with tempfile.TemporaryDirectory() as d:
-                    root = Path(d)
-                    force_pytest(root)
-                    make_project(root, self._with_timeout(bad))
-                    with self.assertRaises(AatError) as caught:
-                        gen_cmd.run(gen_ctx(root))
-                    self.assertEqual(caught.exception.code, "content.assert-unsupported")
-                    self.assertFalse((root / "tests").exists(), "拒绝时不能留下半成品")
-
-    def test_pytest_rejects_without_stderr_warning(self):
-        with tempfile.TemporaryDirectory() as d:
-            root = Path(d)
-            force_pytest(root)
-            make_project(root, self._with_timeout(240000))
-            err = io.StringIO()
-            with redirect_stderr(err), self.assertRaises(AatError) as caught:
-                gen_cmd.run(gen_ctx(root))
-            self.assertEqual(caught.exception.code, "content.assert-unsupported")
-            self.assertNotIn("warning:", err.getvalue())
 
 
-class PytestDeepLinkFieldsTest(unittest.TestCase):
-    """#191：preSteps / storage 是 Node-only；pytest 栈在 gen 明确报错，不静默忽略。"""
-
-    def test_pytest_rejects_presteps_and_storage(self):
-        for field, value in (("preSteps", [{"action": "goto", "value": "/boot"}]),
-                             ("storage", {"localStorage": {"k": {"env": "AAT_K"}}})):
-            with self.subTest(field=field):
-                with tempfile.TemporaryDirectory() as d:
-                    root = Path(d)
-                    force_pytest(root)
-                    plan = copy.deepcopy(PLAN)
-                    plan["cases"][0][field] = value
-                    make_project(root, plan)
-                    with self.assertRaises(AatError) as caught:
-                        gen_cmd.run(gen_ctx(root))
-                    self.assertEqual(caught.exception.code, "content.assert-unsupported")
-                    self.assertIn(field, caught.exception.message)
-                    self.assertIn("pytest 栈不支持", caught.exception.message)
-                    self.assertFalse((root / "tests").exists())
-                    self.assertFalse((root / ".aat" / "gen.json").exists())
 
 
 class PreStepsAnchorContractTest(unittest.TestCase):
@@ -1254,38 +777,3 @@ class StorageTraceGuardTest(unittest.TestCase):
         self.assertEqual(_storage_safe_trace(self._storage_plan(), "off"), "off")
         self.assertEqual(_storage_safe_trace(PLAN, "on"), "on")
         self.assertIsNone(_storage_safe_trace(PLAN, None))
-
-
-class PythonClickForceTest(unittest.TestCase):
-    """#192：pytest 的 steps[].force（仅 click）渲染；waitStable 被拒。"""
-
-    FACT = PythonNthTest.FACT
-
-    def _plan(self, step=None):
-        case = {"id": "CASE-01", "title": "登录页可用", "priority": "P0", "page": "index",
-                "steps": [step or {"action": "click", "anchorId": "anchor-1"}],
-                "assert": {"type": "visible", "anchorId": "anchor-1"}}
-        return {"schemaVersion": 1, "feature": "登录与任务列表", "cases": [case]}
-
-    def _spec(self, step=None):
-        files = {f["path"]: f["content"] for f in plan_files(self._plan(step), self.FACT)}
-        return files["tests/test_登录与任务列表.py"]
-
-    def test_click_force_renders(self):
-        self.assertIn('.click(force=True)', self._spec(
-            {"action": "click", "anchorId": "anchor-1", "force": True}))
-        self.assertIn('.click(timeout=15000, force=True)', self._spec(
-            {"action": "click", "anchorId": "anchor-1", "force": True, "timeout": 15000}))
-
-    def test_force_false_and_missing_unchanged(self):
-        self.assertEqual(self._spec({"action": "click", "anchorId": "anchor-1", "force": False}),
-                         self._spec())
-        self.assertEqual(self._spec(), PythonNthTest.GOLDEN)
-
-    def test_force_non_click_and_wait_stable_rejected(self):
-        for step in ({"action": "fill", "anchorId": "anchor-1", "value": "v", "force": True},
-                     {"action": "fill", "anchorId": "anchor-1", "value": "v", "force": False},
-                     {"action": "click", "anchorId": "anchor-1", "waitStable": False}):
-            with self.subTest(step=step):
-                with self.assertRaises(UnsupportedAssert):
-                    self._spec(step)

@@ -1,17 +1,17 @@
-"""gen —— 由已冻结的 plan + facts 生成 pytest 用例。"""
+"""gen —— 由已冻结的 plan + facts 生成 Node 用例。"""
 import json
 import sys
 from pathlib import Path
 
 from aatpy.core.errors import EXIT, content, env
 from aatpy.core.facts import load_facts
-from aatpy.core.gen import (UnsupportedAssert, assert_lock_matches, cleanup_old_outputs, plan_files,
+from aatpy.core.gen import (UnsupportedAssert, assert_lock_matches, cleanup_old_outputs,
                             preview_files, read_manifest, sha256, write_files)
 from aatpy.core.plan import (PlanBadJson, PlanMissing, PlanSchemaTooNew, _short_digest,
                              anchor_stale, load_plan, plan_hash, plan_has_storage,
                              referenced_anchor_ids)
 
-meta = {"name": "gen", "summary": "由 plan + facts 生成 pytest 用例", "usage": "aatpy gen [--force] [--json]"}
+meta = {"name": "gen", "summary": "由 plan + facts 生成 Node 用例", "usage": "aatpy gen [--force] [--json]"}
 
 
 def run(ctx):
@@ -51,40 +51,33 @@ def run(ctx):
             fix="先 aatpy plan lint 看失配：按新 facts 更新 plan 的锚点/断言，再 aatpy plan lock 刷新摘要；"
                 "gen 不写生成物（不会自动重绑/自动重 lock）")
 
-    from aatpy.core.config import load_config, runner_timeout_ms
+    from aatpy.core.config import ensure_node_only_stack, load_config, runner_timeout_ms
     config = load_config(root)
+    ensure_node_only_stack(config)
     timeouts = runner_timeout_ms(config)
     from aatpy.core.aria import aria_init_script
     aria_script = aria_init_script(config)
-    runner_kind = (config.get("runner") or {}).get("kind", "playwright-node")
     try:
-        if runner_kind == "playwright-node":
-            from aatpy.core.gen_node import config_ts, evidence_ts, plan_files as plan_files_node
-            files = plan_files_node(plan, facts, evidence_ts(),
-                                    auth_state=bool((config.get("browser") or {}).get("authState")),
-                                    aria_script=aria_script, base_url=config.get("baseUrl"))
-            node_opts = (config.get("runner") or {}).get("options") or {}
-            tracing = node_opts.get("tracing") or node_opts.get("trace")
-            # M4：storage 的 env 值会经 addInitScript 参数进入 Playwright trace → 强制 trace off
-            if plan_has_storage(plan) and tracing != "off":
-                print("warning: plan 含 cases[].storage，playwright.config.ts 的 trace 已强制设为 off"
-                      "（避免环境变量值写入 trace.zip）", file=sys.stderr)
-                tracing = "off"
-            files.append({"path": "playwright.config.ts",
-                          "content": config_ts(config.get("baseUrl") or "http://127.0.0.1:4173",
-                                               auth_state=(config.get("browser") or {}).get("authState"),
-                                               tracing=tracing,
-                                               workers=node_opts.get("workers"),
-                                               timeout=timeouts.get("timeout"),
-                                               action_timeout=timeouts.get("actionTimeout"),
-                                               navigation_timeout=timeouts.get("navigationTimeout")),
-                          "generated": True})
-        else:
-            from aatpy.core.gen import validate_pytest_deep_link_fields
-            from aatpy.core.wait import validate_pytest_case_timeouts
-            validate_pytest_case_timeouts(plan)   # pytest 不支持 cases[].timeoutMs → 直接报错
-            validate_pytest_deep_link_fields(plan)  # pytest 不支持 preSteps/storage → 直接报错
-            files = plan_files(plan, facts, aria_script=aria_script)
+        from aatpy.core.gen_node import config_ts, evidence_ts, plan_files as plan_files_node
+        files = plan_files_node(plan, facts, evidence_ts(),
+                                auth_state=bool((config.get("browser") or {}).get("authState")),
+                                aria_script=aria_script, base_url=config.get("baseUrl"))
+        node_opts = (config.get("runner") or {}).get("options") or {}
+        tracing = node_opts.get("tracing") or node_opts.get("trace")
+        # M4：storage 的 env 值会经 addInitScript 参数进入 Playwright trace → 强制 trace off
+        if plan_has_storage(plan) and tracing != "off":
+            print("warning: plan 含 cases[].storage，playwright.config.ts 的 trace 已强制设为 off"
+                  "（避免环境变量值写入 trace.zip）", file=sys.stderr)
+            tracing = "off"
+        files.append({"path": "playwright.config.ts",
+                      "content": config_ts(config.get("baseUrl") or "http://127.0.0.1:4173",
+                                           auth_state=(config.get("browser") or {}).get("authState"),
+                                           tracing=tracing,
+                                           workers=node_opts.get("workers"),
+                                           timeout=timeouts.get("timeout"),
+                                           action_timeout=timeouts.get("actionTimeout"),
+                                           navigation_timeout=timeouts.get("navigationTimeout")),
+                      "generated": True})
     except UnsupportedAssert as e:
         raise content(str(e), code="content.assert-unsupported",
                       fix=e.fix or "改 plan 里的断言类型，或先跑 aatpy recon 补锚点")

@@ -1,9 +1,0 @@
-# 可选：Python 执行器（pytest + pytest-playwright）
-# 离线包：随带 13 个 win_amd64 wheels；默认 Node 栈不需要；需离线 Python 栈时运行包根 install-python.cmd。
-# 联网环境：pip install -r requirements-pytest.txt。
-# 注意：playwright 依赖 greenlet（C 扩展）；公司机被应用控制拦时用不了，改用 Node 执行器。
-playwright>=1.40,<2
-pytest>=7,<9
-pytest-playwright>=0.4,<1
-pytest-json-report>=1.5,<2
-colorama>=0.4.6; sys_platform == "win32"

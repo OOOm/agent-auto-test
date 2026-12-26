@@ -927,63 +927,6 @@ class ReconCommandTest(FakeCliBase):
         self.assertEqual(actions[0]["target"], SAFE_URL)
         self.assert_no_secret("alice", "secret", "TOK", texts=(out, err))
 
-    def test_recon_pytest_driver_audits_with_null_session_ids(self):
-        self.write_json(self.root / ".aat" / "config.json",
-                        {"browser": {"driver": "pytest"}, "runner": {"kind": "pytest"}})
-        nodes = [{"tag": "button", "role": "button", "text": "查询", "visible": True,
-                  "rect": {"x": 1, "y": 2, "w": 3, "h": 4}}]
-
-        class Page:
-            def goto(self, *a, **k):
-                pass
-
-            def evaluate(self, script):
-                return nodes
-
-            def title(self):
-                return "演示页"
-
-            def screenshot(self, path, full_page=False):
-                Path(path).write_bytes(b"\x89PNG")
-
-        class Browser:
-            def new_page(self):
-                return Page()
-
-            def close(self):
-                pass
-
-        class Chromium:
-            def launch(self, **kwargs):
-                return Browser()
-
-        class Cm:
-            chromium = Chromium()
-
-            def __enter__(self):
-                return self
-
-            def __exit__(self, *args):
-                return False
-
-        pkg = types.ModuleType("playwright")
-        pkg.__path__ = []
-        sync_api = types.ModuleType("playwright.sync_api")
-        sync_api.sync_playwright = lambda: Cm()
-        pkg.sync_api = sync_api
-        with patch.dict(sys.modules, {"playwright": pkg, "playwright.sync_api": sync_api}):
-            rc, out, err = self.invoke("recon", "--url", "http://fake/#/list", "--name", "py", "--json")
-        self.assertEqual(rc, 0, err)
-        events = self.events(self.last_run_id)
-        session = next(e for e in events if e["event"] == "browser.session")
-        self.assertEqual((session["driver"], session["browserSessionId"], session["browserSession"],
-                          session["source"]), ("pytest", None, None, "driver"))
-        actions = [e for e in events if e["event"] == "browser.action"]
-        self.assertEqual([a["action"] for a in actions], ["open", "collect", "shot", "close"])
-        self.assertTrue(all(a["driver"] == "pytest" and a["browserSessionId"] is None for a in actions))
-        facts = self.read_json(self.root / ".aat" / "facts" / "py.json")
-        self.assertEqual((facts["driver"], facts["browserSessionId"], facts["browserSession"]),
-                         ("pytest", None, None))
 
 
 # ------------------------------------------------ #215 3b 登录页 facts 防护
@@ -2568,36 +2511,6 @@ class SetupRefsTest(FakeCliBase):
         setup = collect_setup(self.root, plan)
         self.assertEqual([r["page"] for r in setup["recon"]], ["alpha", "zeta"])
 
-    def test_run_pytest_path_writes_setup_into_results(self):
-        self.write_json(self.root / ".aat" / "config.json", {
-            "browser": {"driver": "pytest"}, "runner": {"kind": "pytest"}})
-        self._write_login_state("R-LOGIN")
-        self._write_facts("order-list", "R-FACTS", "anchor-a-1")
-        write_json(self.root / "plan.json", self._plan("anchor-a-1"))
-        (self.root / "tests").mkdir()
-        (self.root / "tests" / "test_x.py").write_text("# placeholder", encoding="utf-8")
-
-        class Proc:
-            returncode = 0
-            stderr = ""
-            stdout = ""
-
-            def __init__(self):
-                self.cmd = None
-
-        def fake_run(cmd, **kwargs):
-            arg = next(a for a in cmd if a.startswith("--json-report-file="))
-            Path(arg.split("=", 1)[1]).write_text(json.dumps({"tests": [
-                {"nodeid": "tests/test_x.py::test_case_01", "outcome": "passed", "duration": 5}]}),
-                encoding="utf-8")
-            return Proc()
-
-        with patch("aatpy.cli.commands.run.subprocess.run", side_effect=fake_run):
-            rc, out, err = self.invoke("run", "--no-ask", "--json")
-        self.assertEqual(rc, 0, err)
-        results = self.read_json(self.root / ".aat" / "runs" / json.loads(out)["runId"] / "results.json")
-        self.assertEqual(results["setup"]["login"]["runId"], "R-LOGIN")
-        self.assertEqual([r["runId"] for r in results["setup"]["recon"]], ["R-FACTS"])
 
     def test_run_node_path_writes_setup_and_old_results_have_no_setup(self):
         (self.root / "tests").mkdir()
@@ -2986,295 +2899,21 @@ class ReconAuthBase(FakeCliBase):
     def cli_path(self):
         return self.root / ("fake-cli.cmd" if os.name == "nt" else "fake-cli")
 
-    def set_browser_cfg(self, driver="pytest", *, auth_state=_UNSET, **extra):
+    def set_browser_cfg(self, driver="cli", *, auth_state=_UNSET, **extra):
+        # pytest 栈已移除：测试默认走 Node 栈（browser.driver=cli + runner.kind=playwright-node）
         browser = {"driver": driver, "cli": str(self.cli_path())}
         if auth_state is not _UNSET:
             browser["authState"] = auth_state
         browser.update(extra)
         self.write_json(self.root / ".aat" / "config.json",
-                        {"browser": browser, "runner": {"kind": "pytest"}})
+                        {"browser": browser, "runner": {"kind": "playwright-node"}})
 
-    def assert_pytest_clean(self, *secrets, texts=()):
+    def assert_recon_clean(self, *secrets, texts=()):
         self.assert_no_secret(*secrets, texts=texts)
         self.assert_no_secret_paths(*secrets)
 
 
-class ReconPytestAuthSuccessTest(ReconAuthBase):
-    """T2：pytest + auth-state 成功、sessionStorage parity、优先级、审计与零泄漏。"""
 
-    def test_pytest_auth_success_injects_storage_and_audits(self):
-        self.write_auth_state(doc=AUTH_RICH_STATE)
-        self.set_browser_cfg("pytest")
-        env = FakePwEnv()
-        with _fake_pw_modules(env):
-            rc, out, err = self.invoke("recon", "--url", AUTH_DIRTY_URL, "--name", "py-auth",
-                                       "--auth-state", AUTH_FILE, "--json")
-        self.assertEqual(rc, 0, err)
-        self.assertEqual(env.launch_kwargs, {"channel": "chrome", "headless": True})
-        self.assertEqual(env.new_context_kwargs, {"storage_state": {
-            "cookies": [{"name": "sid", "value": "COOKIE_SECRET_123", "domain": "fake", "path": "/",
-                         "expires": 1700000000, "httpOnly": True, "secure": False, "sameSite": "Lax"}],
-            "origins": [
-                {"origin": "http://fake", "localStorage": [{"name": "token", "value": "LS_SECRET_456"}]},
-                {"origin": "http://other.example", "localStorage": [{"name": "ls2", "value": "LS_OTHER_111"}]},
-            ],
-        }})
-        native_json = json.dumps(env.new_context_kwargs, ensure_ascii=False)
-        for dropped in ("sessionStorage", "drop-cookie-extra", "drop-ls-extra",
-                        "drop-origin-extra", "drop-top-level", "unknownTopLevel"):
-            self.assertNotIn(dropped, native_json)
-        self.assertEqual(env.names().count("add_init_script"), 1)
-        script = env.scripts[0]
-        for needle in ("http://fake", "http://session-only.example", "SS_SECRET_789", "SS_ONLY_222",
-                       "location.origin", "origin.startsWith(s.origin)", "sessionStorage.setItem",
-                       "catch (e)"):
-            self.assertIn(needle, script)
-        for forbidden in ("LS_SECRET_456", "LS_OTHER_111", "COOKIE_SECRET_123",
-                          "localStorage.setItem", "http://other.example"):
-            self.assertNotIn(forbidden, script)
-        names = env.names()
-        self.assertLess(names.index("new_context"), names.index("add_init_script"))
-        self.assertLess(names.index("add_init_script"), names.index("new_page"))
-        self.assertLess(names.index("new_page"), names.index("goto"))
-        self.assertNotIn("new_page_direct", names)
-        self.assertEqual(env.calls[names.index("goto")][1]["url"], AUTH_DIRTY_URL)
-        self.assertEqual(env.calls[names.index("goto")][1]["wait_until"], "domcontentloaded")
-        self.assertIn("close", names)
-        data = json.loads(out)
-        self.assertEqual((data["page"], data["driver"]), ("py-auth", "pytest"))
-        self.assertEqual(data["url"], AUTH_SAFE_URL)
-        self.assertEqual((data["browserSessionId"], data["browserSession"]), (None, None))
-        self.assertIn("phone=13800138000", data["url"])
-        facts = self.read_json(self.root / ".aat" / "facts" / "py-auth.json")
-        self.assertEqual(facts, {k: v for k, v in data.items() if k != "path"})
-        self.assertTrue((self.root / ".aat" / "facts" / "py-auth.png").is_file())
-        session = self.session_event(self.last_run_id)
-        self.assertEqual((session["driver"], session["browserSessionId"],
-                          session["browserSession"], session["source"]),
-                         ("pytest", None, None, "driver"))
-        actions = self.actions(self.last_run_id)
-        self.assertEqual([a["action"] for a in actions], ["state-apply", "collect", "shot", "close"])
-        self.assertEqual((actions[0]["ok"], actions[0]["target"]), (True, AUTH_FILE))
-        self.assertNotIn("error", actions[0])
-        self.assertEqual(actions[1]["target"], AUTH_SAFE_URL)
-        self.assertEqual(actions[2]["target"], ".aat/facts/py-auth.png")
-        self.assertTrue(all(a["driver"] == "pytest" and a["browserSessionId"] is None for a in actions))
-        events_json = json.dumps(self.events(self.last_run_id), ensure_ascii=False)
-        for secret in AUTH_SECRETS + ("LS_OTHER_111", "SS_ONLY_222"):
-            self.assertNotIn(secret, events_json)
-        for marker in AUTH_SCRIPT_MARKERS:
-            self.assertNotIn(marker, events_json)
-        self.assert_pytest_clean(*AUTH_SECRETS, "LS_OTHER_111", "SS_ONLY_222",
-                                 "drop-cookie-extra", "drop-ls-extra", "drop-ss-extra",
-                                 "drop-origin-extra", "const stores", "location.origin",
-                                 "sessionStorage.setItem", "alice", "secret", "TOK",
-                                 texts=(out, err))
-
-    def test_pytest_auth_no_log_success_writes_facts(self):
-        self.write_auth_state()
-        self.set_browser_cfg("pytest")
-        env = FakePwEnv()
-        with _fake_pw_modules(env):
-            rc, out, err = self.invoke("recon", "--url", HOME_URL, "--name", "py-nolog",
-                                       "--auth-state", AUTH_FILE, "--json", "--no-log")
-        self.assertEqual(rc, 0, err)
-        self.assertFalse((self.root / ".aat" / "logs").exists(), "--no-log 不建日志目录")
-        self.assertIsNone(self.read_json(self.root / ".aat" / "facts" / "py-nolog.json")["runId"])
-        self.assertIn("add_init_script", env.names())
-        self.assert_pytest_clean(*AUTH_SECRETS, "const stores", "location.origin",
-                                 "sessionStorage.setItem", texts=(out, err))
-
-    def test_pytest_auth_config_default_and_explicit_driver_override(self):
-        self.write_auth_state()
-        self.set_browser_cfg("cli", auth_state=AUTH_FILE)
-        env = FakePwEnv()
-        with _fake_pw_modules(env):
-            rc, out, err = self.invoke("recon", "--url", HOME_URL, "--driver", "pytest",
-                                       "--name", "cfg-override", "--json")
-        self.assertEqual(rc, 0, err)
-        self.assertEqual(self.calls(), [], "pytest 驱动不得调用 CLI")
-        actions = self.actions(self.last_run_id)
-        self.assertEqual([a["action"] for a in actions], ["state-apply", "collect", "shot", "close"])
-        self.assertEqual(actions[0]["target"], AUTH_FILE)
-        self.assertEqual(self.read_json(self.root / ".aat" / "facts" / "cfg-override.json")["driver"], "pytest")
-        self.assert_pytest_clean(*AUTH_SECRETS, texts=(out, err))
-        self.set_browser_cfg("pytest", auth_state=AUTH_FILE)
-        env2 = FakePwEnv()
-        with _fake_pw_modules(env2):
-            rc, out, err = self.invoke("recon", "--url", HOME_URL, "--name", "cfg-default", "--json")
-        self.assertEqual(rc, 0, err)
-        self.assertEqual(self.actions(self.last_run_id)[0]["target"], AUTH_FILE)
-        self.assertIn("add_init_script", env2.names())
-        self.assert_pytest_clean(*AUTH_SECRETS, texts=(out, err))
-
-    def test_pytest_auth_priority_flag_over_config(self):
-        self.write_auth_state()
-        self.set_browser_cfg("pytest", auth_state="missing-config.json")
-        env = FakePwEnv()
-        with _fake_pw_modules(env):
-            rc, out, err = self.invoke("recon", "--url", HOME_URL, "--name", "prio-1",
-                                       "--auth-state", AUTH_FILE, "--json")
-        self.assertEqual(rc, 0, err)
-        self.assertEqual(self.actions(self.last_run_id)[0]["target"], AUTH_FILE)
-        self.assert_pytest_clean(*AUTH_SECRETS, texts=(out, err))
-        self.set_browser_cfg("pytest", auth_state=AUTH_FILE)
-        env2 = FakePwEnv()
-        with _fake_pw_modules(env2):
-            rc, out, err = self.invoke("recon", "--url", HOME_URL, "--name", "prio-2",
-                                       "--auth-state", "missing-flag.json", "--json")
-        self.assertEqual(rc, 3, err)
-        self.assertEqual(json.loads(out)["error"]["code"], "env.auth-state-missing")
-        self.assertEqual(json.loads(out)["error"]["message"], "找不到登录态文件：missing-flag.json")
-        self.assertEqual(env2.calls, [], "失败前不得进入浏览器")
-        actions = self.actions(self.last_run_id)
-        self.assertEqual((actions[0]["action"], actions[0]["ok"], actions[0]["target"]),
-                         ("state-apply", False, "missing-flag.json"))
-        self.assertFalse((self.root / ".aat" / "facts" / "prio-2.json").exists())
-        # ②b config 有效、flag 指向坏文件 → 报 flag 的 bad 错，同样不回退 config
-        (self.root / "bad-flag.json").write_text('{"cookies": ["COOKIE_SECRET_123"', encoding="utf-8")
-        env_bad = FakePwEnv()
-        with _fake_pw_modules(env_bad):
-            rc, out, err = self.invoke("recon", "--url", HOME_URL, "--name", "prio-bad",
-                                       "--auth-state", "bad-flag.json", "--json")
-        self.assertEqual(rc, 3, err)
-        self.assertEqual(json.loads(out)["error"]["code"], "env.auth-state-bad")
-        self.assertIn("auth-state 文件无效：bad-flag.json（不是合法 JSON）", err)
-        self.assertEqual(env_bad.calls, [], "坏文件不得进入浏览器或回退 config")
-        self.assertEqual((self.actions(self.last_run_id)[0]["target"],
-                          self.actions(self.last_run_id)[0]["ok"]), ("bad-flag.json", False))
-        self.assertFalse((self.root / ".aat" / "facts" / "prio-bad.json").exists())
-        self.write_auth_state()
-        self.set_browser_cfg("pytest", auth_state=123)
-        env3 = FakePwEnv()
-        with _fake_pw_modules(env3):
-            rc, out, err = self.invoke("recon", "--url", HOME_URL, "--name", "prio-3",
-                                       "--auth-state", AUTH_FILE, "--json")
-        self.assertEqual(rc, 0, err)
-        self.assertEqual(self.actions(self.last_run_id)[0]["target"], AUTH_FILE)
-        self.assert_pytest_clean(*AUTH_SECRETS, texts=(out, err))
-
-    def test_pytest_auth_storage_parity_matrix(self):
-        cases = [
-            ("cookies-only", {"cookies": [{"name": "sid", "value": "COOKIE_SECRET_123",
-                                           "domain": "fake", "path": "/"}]},
-             [{"name": "sid", "value": "COOKIE_SECRET_123", "domain": "fake", "path": "/"}]),
-            ("null-expires", {"cookies": [{"name": "sid", "value": "COOKIE_SECRET_123",
-                                           "domain": "fake", "path": "/", "expires": None}]},
-             [{"name": "sid", "value": "COOKIE_SECRET_123", "domain": "fake", "path": "/"}]),
-            ("localstorage-only", {"origins": [{"origin": "http://fake",
-                                                "localStorage": [{"name": "token", "value": "LS_SECRET_456"}]}]},
-             []),
-            ("sessionstorage-only", {"origins": [{"origin": "http://fake",
-                                                  "sessionStorage": [{"name": "token", "value": "SS_SECRET_789"}]}]},
-             []),
-        ]
-        self.set_browser_cfg("pytest")
-        for label, state, expected_cookies in cases:
-            with self.subTest(label=label):
-                self.write_json(self.root / AUTH_FILE, state)
-                env = FakePwEnv()
-                with _fake_pw_modules(env):
-                    rc, out, err = self.invoke("recon", "--url", HOME_URL, "--name", label,
-                                               "--auth-state", AUTH_FILE, "--json")
-                self.assertEqual(rc, 0, err)
-                self.assertIn("new_context", env.names())
-                self.assertEqual(env.new_context_kwargs["storage_state"]["cookies"],
-                                 expected_cookies)
-                if label == "sessionstorage-only":
-                    self.assertEqual(env.new_context_kwargs["storage_state"],
-                                     {"cookies": [], "origins": []})
-                    self.assertEqual(env.names().count("add_init_script"), 1)
-                    self.assertIn("SS_SECRET_789", env.scripts[0])
-                else:
-                    self.assertNotIn("add_init_script", env.names(), "无 sessionStorage 不调用 add_init_script")
-                self.assertEqual(env.names().count("new_page_direct"), 0)
-                self.assertTrue((self.root / ".aat" / "facts" / f"{label}.json").is_file())
-                self.assert_pytest_clean(*AUTH_SECRETS, "const stores", "location.origin",
-                                         "sessionStorage.setItem", texts=(out, err))
-
-    def test_pytest_auth_session_flag_ignored_and_headed(self):
-        self.write_auth_state()
-        self.set_browser_cfg("pytest")
-        env = FakePwEnv()
-        with _fake_pw_modules(env):
-            rc, out, err = self.invoke("recon", "--url", HOME_URL, "--name", "headed",
-                                       "--auth-state", AUTH_FILE, "--session", "foo",
-                                       "--headed", "--json")
-        self.assertEqual(rc, 0, err)
-        self.assertEqual(self.calls(), [], "pytest + --session 不调用 CLI/不连 CLI 会话")
-        self.assertEqual(env.launch_kwargs, {"channel": "chrome", "headless": False})
-        session = self.session_event(self.last_run_id)
-        self.assertEqual((session["browserSessionId"], session["browserSession"], session["source"]),
-                         (None, None, "driver"))
-        facts = self.read_json(self.root / ".aat" / "facts" / "headed.json")
-        self.assertEqual((facts["browserSessionId"], facts["browserSession"]), (None, None))
-        self.assert_pytest_clean(*AUTH_SECRETS, texts=(out, err))
-
-    def test_auth_state_path_resolution_both_drivers(self):
-        self.write_auth_state()
-        ext_name = f"{self.root.name}-ext-state.json"
-        ext = self.root.parent / ext_name
-        self.write_json(ext, AUTH_STATE)
-        self.addCleanup(lambda: ext.unlink() if ext.exists() else None)
-        cases = [
-            ("./recon-auth.json", "./recon-auth.json"),
-            (str(self.root / AUTH_FILE), str(self.root / AUTH_FILE)),
-            (f"../{ext_name}", f"../{ext_name}"),
-        ]
-        for driver in ("cli", "pytest"):
-            for idx, (target, expected_target) in enumerate(cases):
-                label = f"path-{driver}-{idx}"
-                with self.subTest(driver=driver, target=target):
-                    self.set_browser_cfg(driver)
-                    env = FakePwEnv()
-                    cli_calls = len(self.calls())
-                    ctx = _fake_pw_modules(env) if driver == "pytest" else nullcontext()
-                    with ctx:
-                        rc, out, err = self.invoke("recon", "--url", HOME_URL, "--name", label,
-                                                   "--auth-state", target, "--json")
-                    self.assertEqual(rc, 0, err)
-                    actions = self.actions(self.last_run_id)
-                    self.assertEqual((actions[0]["action"], actions[0]["ok"], actions[0]["target"]),
-                                     ("state-apply", True, expected_target))
-                    self.assertTrue((self.root / ".aat" / "facts" / f"{label}.json").is_file())
-                    if driver == "pytest":
-                        self.assertEqual(len(self.calls()), cli_calls, "pytest 驱动不得调用 CLI")
-                    self.assert_pytest_clean(*AUTH_SECRETS, texts=(out, err))
-
-    def test_pytest_auth_default_page_name_has_no_url_credentials(self):
-        self.write_auth_state()
-        self.set_browser_cfg("pytest")
-        env = FakePwEnv()
-        with _fake_pw_modules(env):
-            rc, out, err = self.invoke("recon", "--url", AUTH_DIRTY_URL,
-                                       "--auth-state", AUTH_FILE, "--json")
-        self.assertEqual(rc, 0, err)
-        data = json.loads(out)
-        self.assertEqual((data["page"], data["path"]), ("home", ".aat/facts/home.json"))
-        self.assertEqual(data["url"], AUTH_SAFE_URL)
-        facts_files = sorted(p.name for p in (self.root / ".aat" / "facts").iterdir())
-        self.assertEqual(facts_files, ["home.json", "home.png"])
-        self.assertEqual(self.actions(self.last_run_id)[0]["target"], AUTH_FILE)
-        self.assert_pytest_clean("alice", "secret", "TOK", "secret@fake.example",
-                                 texts=(out, err))
-        self.assertIn("phone=13800138000", out)
-
-    def test_pytest_auth_url_shaped_state_values_never_leak_on_success(self):
-        self.write_auth_state(doc=AUTH_URL_SHAPED_STATE)
-        self.set_browser_cfg("pytest")
-        env = FakePwEnv()
-        with _fake_pw_modules(env):
-            rc, out, err = self.invoke("recon", "--url", AUTH_DIRTY_URL, "--name", "py-urlshape",
-                                       "--auth-state", AUTH_FILE, "--json")
-        self.assertEqual(rc, 0, err)
-        self.assertIn("https://sess.example/SSVALUE88", env.scripts[0])
-        self.assertEqual(json.loads(out)["url"], AUTH_SAFE_URL)
-        self.assert_pytest_clean("COOKIEURLSECRET", "TOKENVALUE99", "SSVALUE88",
-                                 "https://auth.example", "https://res.example",
-                                 "https://sess.example", "alice", "secret", "TOK",
-                                 "const stores", "location.origin", "sessionStorage.setItem",
-                                 texts=(out, err))
-        self.assertIn("phone=13800138000", out)
 
 
 
@@ -3350,9 +2989,7 @@ class ReconAuthStateValidationTest(ReconAuthBase):
     def test_missing_auth_state_both_drivers_and_sources(self):
         cases = [
             ("cli", "flag", None, "missing-flag.json"),
-            ("pytest", "flag", None, "missing-flag.json"),
             ("cli", "config", "missing-config.json", None),
-            ("pytest", "config", "missing-config.json", None),
         ]
         for driver, source, cfg_state, flag in cases:
             with self.subTest(driver=driver, source=source):
@@ -3378,7 +3015,7 @@ class ReconAuthStateValidationTest(ReconAuthBase):
 
     def test_bad_auth_state_matrix_both_drivers(self):
         cases = _bad_auth_cases()
-        for driver in ("cli", "pytest"):
+        for driver in ("cli",):
             self.set_browser_cfg(driver)
             for label, text, reason in cases:
                 with self.subTest(driver=driver, case=label):
@@ -3401,7 +3038,7 @@ class ReconAuthStateValidationTest(ReconAuthBase):
                                      [("state-apply", False, "bad-case.json", msg)])
                     self.assertFalse((self.root / ".aat" / "facts" / "bad.json").exists())
                     self.assertEqual(self.calls(), [], f"{driver} 坏文件不得调用 CLI/浏览器")
-                    self.assert_pytest_clean(*AUTH_SECRETS, "page.context()", "const stores",
+                    self.assert_recon_clean(*AUTH_SECRETS, "page.context()", "const stores",
                                              "SS_SECRET_789", "alice", "secret", "TOK",
                                              texts=(out, err))
 
@@ -3411,7 +3048,7 @@ class ReconAuthStateValidationTest(ReconAuthBase):
             "empty": ["--json", "--auth-state="],
             "blank": ["--json", "--auth-state", "   "],
         }
-        for driver in ("cli", "pytest"):
+        for driver in ("cli",):
             self.set_browser_cfg(driver)
             for label, tail in forms.items():
                 with self.subTest(driver=driver, form=label):
@@ -3428,7 +3065,7 @@ class ReconAuthStateValidationTest(ReconAuthBase):
                     self.assertEqual(self.calls(), [])
 
     def test_auth_state_config_type_bad_both_drivers(self):
-        for driver in ("cli", "pytest"):
+        for driver in ("cli",):
             for idx, value in enumerate((123, True, [], {})):
                 with self.subTest(driver=driver, value=value):
                     self.set_browser_cfg(driver, auth_state=value)
@@ -3445,7 +3082,7 @@ class ReconAuthStateValidationTest(ReconAuthBase):
                     self.assertEqual(self.calls(), [])
 
     def test_auth_state_unconfigured_values_both_drivers(self):
-        for driver in ("cli", "pytest"):
+        for driver in ("cli",):
             for idx, value in enumerate((None, "", "   ")):
                 label = f"unconf-{driver}-{idx}"
                 with self.subTest(driver=driver, value=value):
@@ -3475,7 +3112,7 @@ class ReconAuthStateValidationTest(ReconAuthBase):
     def test_auth_state_directory_unreadable_symlink_both_drivers(self):
         # 目录 → 不是普通文件
         (self.root / "auth-dir").mkdir()
-        for driver in ("cli", "pytest"):
+        for driver in ("cli",):
             with self.subTest(driver=driver, case="dir"):
                 self.set_browser_cfg(driver)
                 rc, out, err = self.invoke("recon", "--url", HOME_URL, "--name", "dir-page",
@@ -3499,7 +3136,7 @@ class ReconAuthStateValidationTest(ReconAuthBase):
             return orig_read(self, *args, **kwargs)
 
         with patch.object(Path, "read_text", _fake_read):
-            for driver in ("cli", "pytest"):
+            for driver in ("cli",):
                 with self.subTest(driver=driver, case="unreadable"):
                     self.set_browser_cfg(driver)
                     rc, out, err = self.invoke("recon", "--url", HOME_URL, "--name", "unread-page",
@@ -3509,7 +3146,7 @@ class ReconAuthStateValidationTest(ReconAuthBase):
                     data = json.loads(out)["error"]
                     self.assertEqual((data["code"], data["message"]), ("env.auth-state-bad", msg))
                     self.assertNotIn("COOKIE_SECRET_123", out + err)
-                    self.assert_pytest_clean(*AUTH_SECRETS, texts=(out, err))
+                    self.assert_recon_clean(*AUTH_SECRETS, texts=(out, err))
                     self.assertEqual(self.calls(), [])
         # 断链 symlink → missing；合法 symlink → 有效
         try:
@@ -3518,7 +3155,7 @@ class ReconAuthStateValidationTest(ReconAuthBase):
         except OSError as exc:  # pragma: no cover - Windows 无权限时跳过
             self.skipTest(f"symlink 不可用：{exc}")
         self.write_auth_state()
-        for driver in ("cli", "pytest"):
+        for driver in ("cli",):
             with self.subTest(driver=driver, case="broken-symlink"):
                 self.set_browser_cfg(driver)
                 rc, out, err = self.invoke("recon", "--url", HOME_URL, "--name", "broken-page",
@@ -3527,22 +3164,18 @@ class ReconAuthStateValidationTest(ReconAuthBase):
                 self.assertEqual(json.loads(out)["error"]["code"], "env.auth-state-missing")
                 self.assertIn("找不到登录态文件：broken-link.json", err)
                 self.assertEqual(self.calls(), [])
-        self.set_browser_cfg("pytest")
-        env = FakePwEnv()
-        with _fake_pw_modules(env):
-            rc, out, err = self.invoke("recon", "--url", HOME_URL, "--name", "link-page",
-                                       "--auth-state", "link-auth.json", "--json")
+        self.set_browser_cfg("cli")
+        rc, out, err = self.invoke("recon", "--url", HOME_URL, "--name", "link-page",
+                                   "--auth-state", "link-auth.json", "--json")
         self.assertEqual(rc, 0, err)
         self.assertEqual(self.actions(self.last_run_id)[0]["target"], "link-auth.json")
-        self.assert_pytest_clean(*AUTH_SECRETS, texts=(out, err))
+        self.assert_recon_clean(*AUTH_SECRETS, texts=(out, err))
 
     def test_failure_keeps_existing_facts_untouched(self):
         self.write_json(self.root / ".aat" / "facts" / "index.json", {"sentinel": "keep-json"})
         (self.root / ".aat" / "facts" / "index.png").write_bytes(b"KEEP-PNG")
         (self.root / "bad.json").write_text('{"cookies": ["COOKIE_SECRET_123"', encoding="utf-8")
         cases = [
-            ("pytest", ["--auth-state", "bad.json"], 3, "env.auth-state-bad"),
-            ("pytest", ["--auth-state", "missing.json"], 3, "env.auth-state-missing"),
             ("cli", ["--auth-state", "bad.json"], 3, "env.auth-state-bad"),
             ("cli", ["--json", "--auth-state="], 2, "usage.bad-value"),
         ]
@@ -3567,9 +3200,7 @@ class ReconAuthStateValidationTest(ReconAuthBase):
         (self.root / "bad-nolog.json").write_text('{"cookies": ["COOKIE_SECRET_123"', encoding="utf-8")
         cases = [
             ("cli", ["--auth-state", "bad-nolog.json"], 3, "env.auth-state-bad"),
-            ("pytest", ["--auth-state", "bad-nolog.json"], 3, "env.auth-state-bad"),
             ("cli", ["--auth-state", "missing-nolog.json"], 3, "env.auth-state-missing"),
-            ("pytest", ["--auth-state", "missing-nolog.json"], 3, "env.auth-state-missing"),
         ]
         for driver, extra, expected_rc, expected_code in cases:
             with self.subTest(driver=driver, extra=extra):
@@ -3581,7 +3212,7 @@ class ReconAuthStateValidationTest(ReconAuthBase):
                 self.assertFalse((self.root / ".aat" / "logs").exists(), "--no-log 不建日志目录")
                 self.assertFalse((self.root / ".aat" / "facts" / "nolog.json").exists())
                 self.assertEqual(self.calls(), [])
-                self.assert_pytest_clean(*AUTH_SECRETS, texts=(out, err))
+                self.assert_recon_clean(*AUTH_SECRETS, texts=(out, err))
 
     def test_cli_config_default_and_flag_priority(self):
         self.write_auth_state()
@@ -3596,14 +3227,14 @@ class ReconAuthStateValidationTest(ReconAuthBase):
         self.assertTrue(self.state()["open"])
         self.assertNotIn("close", self.subcommands())
         self.assertTrue((self.root / ".aat" / "facts" / "cli-cfg.json").is_file())
-        self.assert_pytest_clean(*AUTH_SECRETS, texts=(out, err))
+        self.assert_recon_clean(*AUTH_SECRETS, texts=(out, err))
         # ② config 缺失、flag 有效 → flag 成功
         self.set_browser_cfg("cli", auth_state="missing-config.json")
         rc, out, err = self.invoke("recon", "--url", HOME_URL, "--name", "cli-flag",
                                    "--auth-state", AUTH_FILE, "--json")
         self.assertEqual(rc, 0, err)
         self.assertEqual(self.actions(self.last_run_id)[0]["target"], AUTH_FILE)
-        self.assert_pytest_clean(*AUTH_SECRETS, texts=(out, err))
+        self.assert_recon_clean(*AUTH_SECRETS, texts=(out, err))
         # ③ config 非字符串、flag 有效 → 忽略 config，成功
         self.set_browser_cfg("cli", auth_state=123)
         rc, out, err = self.invoke("recon", "--url", HOME_URL, "--name", "cli-ignore-cfg",
@@ -3620,237 +3251,13 @@ class ReconAuthStateValidationTest(ReconAuthBase):
         self.assertEqual(self.actions(self.last_run_id)[0]["target"], "missing-flag.json")
         self.assertEqual(len(self.calls()), before, "flag 缺失不得回退 config 或调用 CLI")
         self.assertFalse((self.root / ".aat" / "facts" / "cli-nofallback.json").exists())
-        self.assert_pytest_clean(*AUTH_SECRETS, texts=(out, err))
+        self.assert_recon_clean(*AUTH_SECRETS, texts=(out, err))
 
 
 
 
-class ReconPytestAuthFailureTest(ReconAuthBase):
-    """T4：pytest 运行时失败、state-apply 审计顺序、安全摘要与零泄漏。"""
-
-    def _echo_error(self, state=AUTH_ECHO_STATE):
-        return (f"boom state={json.dumps(state, ensure_ascii=False)} "
-                f"script={_full_script(state)} url={AUTH_DIRTY_URL}")
-
-    def _assert_echo_clean(self, out, err, *, expect_url=True):
-        for secret in AUTH_ECHO_SECRETS + ("alice", "secret@fake.example", "TOK"):
-            self.assertNotIn(secret, out + err)
-        self.assertNotIn("alice", out + err)
-        self.assertNotIn("TOK", out + err)
-        if expect_url:
-            self.assertIn(AUTH_SAFE_URL, out + err)
-            self.assertIn("phone=13800138000", out + err)
-        self.assert_pytest_clean(*AUTH_ECHO_SECRETS, "alice", "secret@fake.example", "TOK",
-                                 texts=(out, err))
-
-    def test_import_failure_audits_state_apply_false(self):
-        self.write_auth_state()
-        self.set_browser_cfg("pytest")
-        with patch.dict(sys.modules, {"playwright": None, "playwright.sync_api": None}):
-            rc, out, err = self.invoke("recon", "--url", AUTH_DIRTY_URL, "--name", "imp",
-                                       "--auth-state", AUTH_FILE, "--json")
-        self.assertEqual(rc, 3, err)
-        data = json.loads(out)["error"]
-        self.assertEqual(data["code"], "env.playwright-missing")
-        self.assertTrue(data["message"].startswith("导入 playwright 失败："))
-        self.assertIn("pip install", data["fix"])
-        actions = self.actions(self.last_run_id)
-        self.assertEqual([(a["action"], a["ok"], a["target"]) for a in actions],
-                         [("state-apply", False, AUTH_FILE)])
-        self.assertEqual(actions[0]["error"], data["message"])
-        self.assertFalse((self.root / ".aat" / "facts" / "imp.json").exists())
-        self.assert_pytest_clean(*AUTH_SECRETS, "const stores", "location.origin",
-                                 "sessionStorage.setItem", "alice", "secret@fake.example", "TOK",
-                                 texts=(out, err))
-
-    def test_launch_failure_scrubs_state_js_and_url(self):
-        self.write_auth_state(doc=AUTH_ECHO_STATE)
-        self.set_browser_cfg("pytest")
-        env = FakePwEnv(errors={"launch": self._echo_error()})
-        with _fake_pw_modules(env):
-            rc, out, err = self.invoke("recon", "--url", AUTH_DIRTY_URL, "--name", "launch-fail",
-                                       "--auth-state", AUTH_FILE, "--json")
-        self.assertEqual(rc, 3, err)
-        data = json.loads(out)["error"]
-        self.assertEqual(data["code"], "env.browser-launch")
-        self.assertTrue(data["message"].startswith("打不开浏览器（channel=chrome）："))
-        actions = self.actions(self.last_run_id)
-        self.assertEqual([(a["action"], a["ok"], a["target"]) for a in actions],
-                         [("state-apply", False, AUTH_FILE)])
-        self.assertNotIn("COOKIEURLSECRET", actions[0]["error"])
-        self.assertFalse((self.root / ".aat" / "facts" / "launch-fail.json").exists())
-        self.assertNotIn("add_init_script", env.names())
-        self.assertNotIn("new_page", env.names())
-        self.assertNotIn("goto", env.names())
-        self._assert_echo_clean(out, err)
-
-    def test_new_context_failure_uses_safe_summary(self):
-        self.write_auth_state(doc=AUTH_ECHO_STATE)
-        self.set_browser_cfg("pytest")
-        env = FakePwEnv(errors={"context": self._echo_error()})
-        with _fake_pw_modules(env):
-            rc, out, err = self.invoke("recon", "--url", AUTH_DIRTY_URL, "--name", "ctx-fail",
-                                       "--auth-state", AUTH_FILE, "--json")
-        self.assertEqual(rc, 3, err)
-        msg = "auth-state 注入失败（storage_state 步骤）：Playwright 无法加载登录态（原文已隐去）"
-        data = json.loads(out)["error"]
-        self.assertEqual((data["code"], data["message"]), ("env.auth-state-bad", msg))
-        self.assertIn("Playwright storageState", data["fix"])
-        actions = self.actions(self.last_run_id)
-        self.assertEqual([(a["action"], a["ok"], a["target"], a["error"]) for a in actions],
-                         [("state-apply", False, AUTH_FILE, msg)])
-        self.assertFalse((self.root / ".aat" / "facts" / "ctx-fail.json").exists())
-        self.assertNotIn("add_init_script", env.names())
-        self.assertNotIn("new_page", env.names())
-        for marker in AUTH_SCRIPT_MARKERS + ("13800138000", "alice", "TOK"):
-            self.assertNotIn(marker, out + err)
-        self.assert_pytest_clean(*AUTH_ECHO_SECRETS, *AUTH_SCRIPT_MARKERS,
-                                 "alice", "secret@fake.example", "TOK", texts=(out, err))
-
-    def test_add_init_script_failure_uses_safe_summary(self):
-        self.write_auth_state(doc=AUTH_ECHO_STATE)
-        self.set_browser_cfg("pytest")
-        env = FakePwEnv(errors={"init": self._echo_error()})
-        with _fake_pw_modules(env):
-            rc, out, err = self.invoke("recon", "--url", AUTH_DIRTY_URL, "--name", "init-fail",
-                                       "--auth-state", AUTH_FILE, "--json")
-        self.assertEqual(rc, 3, err)
-        msg = ("auth-state 注入失败（sessionStorage 步骤）：初始化脚本执行失败（原文已隐去）")
-        data = json.loads(out)["error"]
-        self.assertEqual((data["code"], data["message"]), ("env.browser-launch", msg))
-        actions = self.actions(self.last_run_id)
-        self.assertEqual([(a["action"], a["ok"], a["target"], a["error"]) for a in actions],
-                         [("state-apply", False, AUTH_FILE, msg)])
-        self.assertIn("add_init_script", env.names())
-        self.assertNotIn("new_page", env.names())
-        self.assertNotIn("goto", env.names())
-        self.assertFalse((self.root / ".aat" / "facts" / "init-fail.json").exists())
-        for marker in AUTH_SCRIPT_MARKERS + ("13800138000", "alice", "TOK"):
-            self.assertNotIn(marker, out + err)
-        self.assert_pytest_clean(*AUTH_ECHO_SECRETS, *AUTH_SCRIPT_MARKERS,
-                                 "alice", "secret@fake.example", "TOK", texts=(out, err))
-
-    def test_new_page_and_goto_failure_scrub_state_and_url(self):
-        cases = [
-            ("new_page", {"new_page": self._echo_error()}),
-            ("goto", {"goto": self._echo_error()}),
-        ]
-        self.write_auth_state(doc=AUTH_ECHO_STATE)
-        self.set_browser_cfg("pytest")
-        for label, errors in cases:
-            with self.subTest(stage=label):
-                env = FakePwEnv(errors=errors)
-                with _fake_pw_modules(env):
-                    rc, out, err = self.invoke("recon", "--url", AUTH_DIRTY_URL, "--name", label,
-                                               "--auth-state", AUTH_FILE, "--json")
-                self.assertEqual(rc, 3, err)
-                data = json.loads(out)["error"]
-                self.assertEqual(data["code"], "env.browser-launch")
-                self.assertTrue(data["message"].startswith("打不开浏览器（channel=chrome）："))
-                actions = self.actions(self.last_run_id)
-                self.assertEqual([(a["action"], a["ok"], a["target"]) for a in actions],
-                                 [("state-apply", False, AUTH_FILE)])
-                self.assertFalse((self.root / ".aat" / "facts" / f"{label}.json").exists())
-                self.assertNotIn("collect", env.names())
-                self.assertNotIn("close", env.names())
-                if label == "goto":
-                    self.assertIn("goto", env.names())
-                else:
-                    self.assertIn("new_page", env.names())
-                    self.assertNotIn("goto", env.names())
-                self._assert_echo_clean(out, err)
-
-    def test_collect_shot_close_failures_audit_and_no_facts(self):
-        self.write_auth_state(doc=AUTH_ECHO_STATE)
-        self.set_browser_cfg("pytest")
-        cases = [
-            ("collect", {"evaluate": self._echo_error()},
-             [("state-apply", True, AUTH_FILE), ("collect", False, AUTH_SAFE_URL)]),
-            ("shot", {"screenshot": self._echo_error()},
-             [("state-apply", True, AUTH_FILE), ("collect", True, AUTH_SAFE_URL),
-              ("shot", False, AUTH_SAFE_URL)]),
-            ("close", {"close": self._echo_error()},
-             [("state-apply", True, AUTH_FILE), ("collect", True, AUTH_SAFE_URL),
-              ("shot", True, ".aat/facts/py-close.png"), ("close", False, AUTH_SAFE_URL)]),
-        ]
-        for label, errors, expected in cases:
-            with self.subTest(stage=label):
-                env = FakePwEnv(errors=errors)
-                with _fake_pw_modules(env):
-                    rc, out, err = self.invoke("recon", "--url", AUTH_DIRTY_URL, "--name", f"py-{label}",
-                                               "--auth-state", AUTH_FILE, "--json")
-                self.assertEqual(rc, 3, err)
-                self.assertEqual(json.loads(out)["error"]["code"], "env.browser-launch")
-                actions = self.actions(self.last_run_id)
-                self.assertEqual([(a["action"], a["ok"], a.get("target")) for a in actions], expected)
-                failed = actions[-1]
-                self.assertIn("error", failed)
-                self.assertNotIn("const stores", failed["error"])
-                self.assertFalse((self.root / ".aat" / "facts" / f"py-{label}.json").exists())
-                self._assert_echo_clean(out, err)
-
-    def test_pytest_auth_runtime_failures_no_log(self):
-        self.write_auth_state(doc=AUTH_ECHO_STATE)
-        self.set_browser_cfg("pytest")
-        cases = [
-            ("context", {"context": self._echo_error()}, "env.auth-state-bad", False),
-            ("init", {"init": self._echo_error()}, "env.browser-launch", False),
-            ("goto", {"goto": self._echo_error()}, "env.browser-launch", True),
-            ("collect", {"evaluate": self._echo_error()}, "env.browser-launch", True),
-            ("shot", {"screenshot": self._echo_error()}, "env.browser-launch", True),
-        ]
-        for label, errors, expected_code, show_url in cases:
-            with self.subTest(stage=label):
-                env = FakePwEnv(errors=errors)
-                with _fake_pw_modules(env):
-                    rc, out, err = self.invoke("recon", "--url", AUTH_DIRTY_URL, "--name", f"nolog-{label}",
-                                               "--auth-state", AUTH_FILE, "--json", "--no-log")
-                self.assertEqual(rc, 3, err)
-                self.assertEqual(json.loads(out)["error"]["code"], expected_code)
-                self.assertFalse((self.root / ".aat" / "logs").exists(), "--no-log 不建日志目录")
-                self.assertFalse((self.root / ".aat" / "facts" / f"nolog-{label}.json").exists())
-                self.assertEqual(self.calls(), [])
-                self._assert_echo_clean(out, err, expect_url=show_url)
-                if not show_url:
-                    for marker in AUTH_SCRIPT_MARKERS + ("13800138000",):
-                        self.assertNotIn(marker, out + err)
 
 
-class ReconPytestLoginGuardTest(ReconAuthBase):
-    """#215 3b：pytest 驱动的登录页防护与 warning（与 CLI 共用判据）。"""
-
-    def test_pytest_auth_suspected_login_page_fails_without_facts_or_shot(self):
-        self.write_auth_state()
-        self.set_browser_cfg("pytest")
-        env = FakePwEnv()
-        with _fake_pw_modules(env), patch.object(sys.modules[__name__], "NODES",
-                                                  LOGIN_PAGE_NODES):
-            rc, out, err = self.invoke("recon", "--url", HOME_URL, "--name", "py-login-guard",
-                                       "--auth-state", AUTH_FILE, "--json")
-        self.assertEqual(rc, 3, err)
-        self.assertEqual(json.loads(out)["error"]["code"], "env.cli-failed")
-        self.assertIn("疑似登录页", err)
-        self.assertFalse((self.root / ".aat" / "facts" / "py-login-guard.json").exists())
-        self.assertFalse((self.root / ".aat" / "facts" / "py-login-guard.png").exists())
-        self.assertNotIn("screenshot", env.names())
-        actions = self.actions(self.last_run_id)
-        self.assertEqual([(a["action"], a["ok"]) for a in actions],
-                         [("state-apply", True), ("collect", False), ("close", True)])
-        self.assert_pytest_clean(*AUTH_SECRETS, texts=(out, err))
-
-    def test_pytest_without_auth_login_page_warns_and_writes_facts(self):
-        self.set_browser_cfg("pytest")
-        env = FakePwEnv()
-        with _fake_pw_modules(env), patch.object(sys.modules[__name__], "NODES",
-                                                  LOGIN_PAGE_NODES):
-            rc, out, err = self.invoke("recon", "--url", HOME_URL, "--name", "py-login-warn",
-                                       "--json")
-        self.assertEqual(rc, 0, err)
-        data = json.loads(out)
-        self.assertEqual(data["warnings"], ["looks-like-login-page"])
-        facts = self.read_json(self.root / ".aat" / "facts" / "py-login-warn.json")
-        self.assertEqual(facts["warnings"], ["looks-like-login-page"])
-        self.assertIn("looks-like-login-page", err)
 
 
 # ================================================================ ATO-2026-006 final fallback：R1/R2 fill 值一律 ***（old-main）
@@ -4229,80 +3636,8 @@ class BatchReconTest(FakeCliBase):
                              if e["event"] == "browser.session"), 1)
         self.assertNotIn("close", self.subcommands())
 
-    def test_batch_pytest_driver_success_and_partial_failure(self):
-        self.write_pages([{"name": "bad", "url": "http://fake/#/bad"},
-                          {"name": "good", "url": "http://fake/#/good"}])
-        cfg_path = self.root / ".aat" / "config.json"
-        cfg = self.read_json(cfg_path)
-        cfg.update({"runner": {"kind": "pytest"}, "browser": {"driver": "pytest"}})
-        self.write_json(cfg_path, cfg)
-        old_bad = {"schemaVersion": 1, "page": "bad", "anchors": [],
-                   "stats": {"nodes": 0, "anchors": 0}, "marker": "keep"}
-        self.write_json(self.root / ".aat/facts/bad.json", old_bad)
-        env = FakePwEnv(fail_goto_urls=["#/bad"])
-        with _fake_pw_modules(env):
-            rc, out, err = self.invoke("recon", "--from-pages", "pages.json", "--json")
-        self.assertEqual(rc, 3, err)
-        data = json.loads(out)
-        self.assertEqual([p["status"] for p in data["pages"]], ["failed", "ok"])
-        self.assertEqual(data["pages"][0]["error"]["code"], "env.browser-launch")
-        self.assertEqual(self.read_json(self.root / ".aat/facts/bad.json"), old_bad)
-        self.assertTrue((self.root / ".aat/facts/good.json").is_file())
-        events = self.events(self.last_run_id)
-        sessions = [e for e in events if e["event"] == "browser.session"]
-        self.assertEqual(len(sessions), 1)
-        self.assertEqual((sessions[0]["driver"], sessions[0]["browserSession"]), ("pytest", None))
-        good_actions = [a["action"] for a in self.actions(self.last_run_id)]
-        self.assertIn("close", good_actions, "pytest 每页自开自闭")
-        self.assertEqual(good_actions.count("close"), 1)
 
-    def test_batch_pytest_auth_actions_and_redaction(self):
-        self.write_auth_state()
-        self.write_pages([{"name": "a", "url": "http://fake/#/a"},
-                          {"name": "b", "url": "http://fake/#/b"}])
-        cfg_path = self.root / ".aat" / "config.json"
-        cfg = self.read_json(cfg_path)
-        cfg.update({"runner": {"kind": "pytest"}, "browser": {"driver": "pytest"}})
-        self.write_json(cfg_path, cfg)
-        env = FakePwEnv()
-        from aatpy.cli.commands import recon as recon_mod
-        orig = recon_mod._load_auth_state
-        with _fake_pw_modules(env), patch.object(recon_mod, "_load_auth_state", side_effect=orig) as loaded:
-            rc, out, err = self.invoke("recon", "--from-pages", "pages.json",
-                                       "--auth-state", AUTH_FILE, "--json")
-        self.assertEqual(rc, 0, err)
-        self.assertEqual(loaded.call_count, 1)
-        actions = [a["action"] for a in self.actions(self.last_run_id)]
-        self.assertEqual(actions, ["state-apply", "collect", "shot", "close"] * 2)
-        self.assertEqual([c for c in env.names() if c == "launch"].__len__(), 2)
-        self.assert_no_secret(*AUTH_SECRETS, texts=(out, err))
 
-    def test_batch_no_log_redaction_and_pytest_open_target_redacted(self):
-        dirty = "https://alice:secret@fake.example/#/a?token=TOK"
-        self.write_pages([{"name": "dirty", "url": dirty}])
-        self.patch_state(open=False, nodes=FILTER_NODES)
-        rc, out, err = self.invoke("recon", "--from-pages", "pages.json", "--json", "--no-log")
-        self.assertEqual(rc, 0, err)
-        data = json.loads(out)
-        self.assertEqual(data["pages"][0]["url"], "https://fake.example/#/a?token=***")
-        self.assertFalse((self.root / ".aat" / "logs").exists())
-        facts = self.read_json(self.root / ".aat/facts/dirty.json")
-        self.assertEqual(facts["url"], "https://fake.example/#/a?token=***")
-        self.assertIsNone(facts["runId"])
-        self.assert_no_secret("alice", "secret", "TOK", texts=(out, err))
-        # pytest 无 auth：open/collect audit target 也脱敏
-        cfg_path = self.root / ".aat" / "config.json"
-        cfg = self.read_json(cfg_path)
-        cfg.update({"runner": {"kind": "pytest"}, "browser": {"driver": "pytest"}})
-        self.write_json(cfg_path, cfg)
-        env = FakePwEnv()
-        with _fake_pw_modules(env):
-            rc, out, err = self.invoke("recon", "--from-pages", "pages.json", "--json")
-        self.assertEqual(rc, 0, err)
-        actions = self.actions(self.last_run_id)
-        open_a = next(a for a in actions if a["action"] == "open")
-        self.assertEqual(open_a["target"], "https://fake.example/#/a?token=***")
-        self.assert_no_secret("alice", "secret", "TOK", texts=(out, err))
 
 
 class BatchReconAlertTest(FakeCliBase):
@@ -4646,61 +3981,6 @@ class FactsFreshnessFieldsTest(FakeCliBase):
             self.assertEqual(facts["anchorDigest"], anchor_digest(facts["anchors"]))
             self.assertEqual(len(facts["anchors"]), p["anchors"])
 
-    def test_pytest_recon_facts_have_collected_at_and_anchor_digest(self):
-        from aatpy.core.anchors import anchor_digest
-        self.write_json(self.root / ".aat" / "config.json",
-                        {"browser": {"driver": "pytest"}, "runner": {"kind": "pytest"}})
-        nodes = [{"tag": "button", "role": "button", "text": "查询", "visible": True,
-                  "rect": {"x": 1, "y": 2, "w": 3, "h": 4}}]
-
-        class Page:
-            def goto(self, *a, **k):
-                pass
-
-            def evaluate(self, script):
-                return nodes
-
-            def title(self):
-                return "演示页"
-
-            def screenshot(self, path, full_page=False):
-                Path(path).write_bytes(b"\x89PNG")
-
-        class Browser:
-            def new_page(self):
-                return Page()
-
-            def close(self):
-                pass
-
-        class Chromium:
-            def launch(self, **kwargs):
-                return Browser()
-
-        class Cm:
-            chromium = Chromium()
-
-            def __enter__(self):
-                return self
-
-            def __exit__(self, *args):
-                return False
-
-        pkg = types.ModuleType("playwright")
-        pkg.__path__ = []
-        sync_api = types.ModuleType("playwright.sync_api")
-        sync_api.sync_playwright = lambda: Cm()
-        pkg.sync_api = sync_api
-        with patch.dict(sys.modules, {"playwright": pkg, "playwright.sync_api": sync_api}):
-            rc, out, err = self.invoke("recon", "--url", "http://fake/#/list", "--name", "pyfresh", "--json")
-        self.assertEqual(rc, 0, err)
-        facts = self.read_json(self.root / ".aat/facts/pyfresh.json")
-        self.assertEqual(facts["driver"], "pytest")
-        self.assert_collected_at(facts["collectedAt"])
-        self.assertEqual(facts["anchorDigest"], anchor_digest(facts["anchors"]))
-        data = json.loads(out)
-        self.assertEqual(data["anchorDigest"], facts["anchorDigest"])
-        self.assertEqual(data["collectedAt"], facts["collectedAt"])
 
     def test_filtered_facts_anchor_digest_uses_kept_anchors(self):
         import hashlib
@@ -4902,56 +4182,6 @@ class ReconAriaCliTest(ReconAuthBase):
                 self.assertFalse((self.root / ".aat/facts/badaria.json").exists())
 
 
-class AriaReconPytestTest(ReconAuthBase):
-    """V9：pytest 驱动的 page / context 注入路径。"""
-
-    def expected_aria(self):
-        from aatpy.core.aria import aria_init_script
-        from aatpy.core.config import load_config
-        return aria_init_script(load_config(self.root))
-
-    def test_pytest_no_auth_page_add_init_script_before_goto(self):
-        self.set_browser_cfg("pytest", aria=ARIA_ON_CFG)
-        env = FakePwEnv()
-        with _fake_pw_modules(env):
-            rc, out, err = self.invoke("recon", "--url", HOME_URL, "--name", "py-aria", "--json")
-        self.assertEqual(rc, 0, err)
-        names = env.names()
-        self.assertEqual(names.count("add_init_script"), 1)
-        self.assertLess(names.index("new_page_direct"), names.index("add_init_script"))
-        self.assertLess(names.index("add_init_script"), names.index("goto"))
-        self.assertEqual(env.scripts[0], self.expected_aria())
-        facts = self.read_json(self.root / ".aat/facts/py-aria.json")
-        self.assertTrue(all("semanticSource" in a for a in facts["anchors"]))
-        self.assertEqual(facts["anchors"][0]["semanticSource"], "native")
-
-    def test_pytest_auth_context_add_init_scripts_order(self):
-        self.write_auth_state()
-        self.set_browser_cfg("pytest", auth_state=AUTH_FILE, aria=ARIA_ON_CFG)
-        env = FakePwEnv()
-        with _fake_pw_modules(env):
-            rc, out, err = self.invoke("recon", "--url", HOME_URL, "--name", "py-aria-auth",
-                                       "--json")
-        self.assertEqual(rc, 0, err)
-        names = env.names()
-        self.assertEqual(names.count("add_init_script"), 2)
-        init_positions = [i for i, name in enumerate(names) if name == "add_init_script"]
-        self.assertLess(names.index("new_context"), init_positions[0])
-        self.assertLess(init_positions[1], names.index("new_page"))
-        self.assertLess(names.index("new_page"), names.index("goto"))
-        self.assertIn("const stores", env.scripts[0])
-        self.assertEqual(env.scripts[1], self.expected_aria())
-        self.assertNotIn("new_page_direct", names)
-
-    def test_pytest_aria_disabled_no_aria_init_script(self):
-        self.set_browser_cfg("pytest")
-        env = FakePwEnv()
-        with _fake_pw_modules(env):
-            rc, out, err = self.invoke("recon", "--url", HOME_URL, "--name", "py-off", "--json")
-        self.assertEqual(rc, 0, err)
-        self.assertNotIn("add_init_script", env.names())
-        facts = self.read_json(self.root / ".aat/facts/py-off.json")
-        self.assertFalse(any("semanticSource" in a for a in facts["anchors"]))
 
 
 class AriaReconFailureTest(ReconAuthBase):
@@ -4977,48 +4207,7 @@ class AriaReconFailureTest(ReconAuthBase):
         self.assertNotIn("alice", out + err)
         self.assertNotIn("TOK", out + err)
 
-    def test_pytest_aria_init_failure_uses_safe_summary_and_no_facts(self):
-        # cookies-only → 无 sessionStorage init；第一个 add_init_script 就是 ARIA。
-        self.write_auth_state(doc={"cookies": AUTH_STATE["cookies"]})
-        self.set_browser_cfg("pytest", auth_state=AUTH_FILE, aria=ARIA_ON_CFG)
-        env = FakePwEnv(errors={"init": "boom script=SECRET_SCRIPT_VALUE url=" + DIRTY_URL})
-        facts_path = self.root / ".aat" / "facts" / "py-aria-fail.json"
-        self.write_json(facts_path, {"sentinel": "old-facts"})
-        with _fake_pw_modules(env):
-            rc, out, err = self.invoke("recon", "--url", DIRTY_URL, "--name", "py-aria-fail",
-                                       "--json")
-        self.assertEqual(rc, 3, out + err)
-        data = json.loads(out)["error"]
-        self.assertEqual(data["code"], "env.browser-launch")
-        self.assertIn("ARIA 语义适配层注入失败", data["message"])
-        self.assertIn("原文已隐去", data["message"])
-        self.assertNotIn("SECRET_SCRIPT_VALUE", out + err)
-        self.assertNotIn("alice", out + err)
-        self.assertEqual(self.read_json(facts_path), {"sentinel": "old-facts"})
-        self.assertFalse((self.root / ".aat/facts/py-aria-fail.png").exists())
-        actions = self.actions(self.last_run_id)
-        self.assertEqual([(a["action"], a["ok"]) for a in actions], [("state-apply", False)])
-        self.assertEqual(actions[0]["target"], AUTH_FILE)
-        self.assertIn("add_init_script", env.names())
-        self.assertNotIn("new_page", env.names())
 
-    def test_pytest_no_auth_aria_init_failure_existing_browser_launch(self):
-        self.set_browser_cfg("pytest", aria=ARIA_ON_CFG)
-        env = FakePwEnv(errors={"init": "boom " + DIRTY_URL})
-        facts_path = self.root / ".aat" / "facts" / "py-off-fail.json"
-        self.write_json(facts_path, {"sentinel": "old-facts"})
-        with _fake_pw_modules(env):
-            rc, out, err = self.invoke("recon", "--url", DIRTY_URL, "--name", "py-off-fail",
-                                       "--json")
-        self.assertEqual(rc, 3, out + err)
-        data = json.loads(out)["error"]
-        self.assertEqual(data["code"], "env.browser-launch")
-        self.assertEqual(self.read_json(facts_path), {"sentinel": "old-facts"})
-        self.assertFalse((self.root / ".aat/facts/py-off-fail.png").exists())
-        actions = self.actions(self.last_run_id)
-        self.assertEqual([(a["action"], a["ok"]) for a in actions], [("open", False)])
-        self.assertNotIn("alice", out + err)
-        self.assertNotIn("TOK", out + err)
 
 
 if __name__ == "__main__":

@@ -5,7 +5,7 @@
 八个阶段（外加阶段 0 建目录）。每阶段固定五件事：**模型决策什么、跑哪条命令、产出什么文件、日志记什么、失败从哪退回**。
 模型不执行副作用动作，只产出决策再调命令；命令不判断对错，只判断"格式与完整性"。
 
-> **执行器支持矩阵（0.10.0 起）**：**Node 执行器（`runner.kind=playwright-node` + `browser.driver=cli`）是唯一主栈**；新的动作/断言/字段/等待能力只在 Node 落地。**pytest 栈（`runner.kind=pytest` + `browser.driver=pytest`）冻结**：现有路径仍可跑（保留生成器、evidence.py 与全部旧测试），只修崩溃/安全问题，不新增字段/选项、不追 parity；已有 Node-only 项（`runner.options.*`、`run --timeout`、`cases[].timeoutMs`）在 pytest 下不是忽略就是直接报错。0.11 再评估是否移除。
+**执行器支持矩阵**：只有 Node 栈（`runner.kind=playwright-node` + `browser.driver=cli`）。pytest 执行器栈已彻底移除，不再支持；`runner.kind=pytest` / `browser.driver=pytest` 会被拒绝。
 
 ```
 阶段 0     1        2(可选)   2.5(需要时)  3       4              5          6      7       8
@@ -78,7 +78,7 @@ session → doctor → ingest → login → recon → plan           → gen+ver
 | 项 | 内容 |
 |---|---|
 | 模型决策 | 探哪些页面、页面名（`--name`）怎么取；探完觉得锚点不够就再探；要不要复用登录会话 |
-| 命令 | `aatpy recon (--url <url> [--name <page>] \| --from-pages <file>) [--only-text <文案,...>] [--session <名>] [--driver <cli\|pytest>] [--auth-state <文件>] [--headed]`（`--from-pages` 批量；`--only-text`/页面 `targets` 按文案过滤；无锚点快路径见 docs/09）；跨会话复用资产见 `assets export/import/verify` / `session new --from-assets`（docs/09） |
+| 命令 | `aatpy recon (--url <url> [--name <page>] \| --from-pages <file>) [--only-text <文案,...>] [--session <名>] [--auth-state <文件>] [--headed]`（`--from-pages` 批量；`--only-text`/页面 `targets` 按文案过滤；无锚点快路径见 docs/09）；跨会话复用资产见 `assets export/import/verify` / `session new --from-assets`（docs/09） |
 | 产物 | `.aat/facts/<page>.json`（锚点 + 截图 + `collectedAt`/`anchorDigest` + `driver`/`runId`/`browserSessionId`/`browserSession`）、`.aat/facts/<page>.png` |
 | 日志 | `browser.session` + 按实际动作写 `browser.action`（`open`/`goto`/`state-apply`/`collect`/`shot`/`close`）；有 auth-state 时 CLI 为 `state-apply`→`collect`→`shot`、pytest 为 `state-apply`→`collect`→`shot`→`close`（无 `open`）；锚点明细不在日志里 |
 | 失败退回 | CLI 驱动失败 → `env.cli-failed`（exit 3）；`--auth-state` / `browser.authState` 缺失 → `env.auth-state-missing`、存在但坏/不可读/非法 → `env.auth-state-bad`（均 exit 3，写 `state-apply` `ok:false`、不写任何 facts（JSON/PNG））；`--auth-state` 无值/空 → `usage.bad-value`（exit 2）；`browser.authState` 非字符串 → `content.config-bad`（exit 1）；pytest 驱动缺依赖/打不开浏览器 → `env.playwright-missing`/`env.browser-launch`；**需要登录的页面**：CLI 驱动可用已登录 `--session` 或 `--auth-state`，pytest 驱动用 `--auth-state` / `browser.authState`（`--session` 仅 CLI） |
@@ -159,7 +159,7 @@ CLI 驱动默认**保持会话打开**（成功与失败都不 close）：已开
 | 项 | 内容 |
 |---|---|
 | 模型决策 | 跑全量还是冒烟（`--smoke`）；红了以后要不要重跑（重跑必须记理由） |
-| 命令 | `aatpy run` / `aatpy run --smoke`（或整条 `aatpy pipeline`）；`--run` 只接受字符串 run-id；`--driver` 显式覆盖 `runner.kind`（`pytest`→Python、`node`→Node，省略按 `runner.kind`；只选执行器、不重新生成用例，语义以 [`docs/02-CLI-CONTRACT.md`](02-CLI-CONTRACT.md) 为准）；`--headed`、`--no-ask` |
+| 命令 | `aatpy run` / `aatpy run --smoke`（或整条 `aatpy pipeline`）；`--run` 只接受字符串 run-id；`--headed`、`--no-ask` |
 | 产物 | `.aat/runs/<run-id>/results.json`（可选 `setup`：最近准备步骤引用；不校验本轮 `browser.authState`）、`raw/`、`shots/`（每步 `1..N`、断言前 `99`、失败 `100`、断言后 `101`，见阶段 8）、`events/`、`test-results/`（trace）；Node 栈另有 `raw/playwright-report.json` |
 | 日志 | 只记命令本身（run-id 在产物路径里，`log list` 也能看到）；执行期证据在 `.aat/runs/<run-id>/`，不逐动作写 `browser.action` |
 | 失败退回 | exit 3 → 硬停（`env.site-unreachable` / `env.tests-missing` / `env.run-report-missing`）；exit 1 → 进阶段 7 |

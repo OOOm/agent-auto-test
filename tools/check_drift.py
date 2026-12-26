@@ -13,7 +13,7 @@
 - 审计事件：`aatpy.core.audit.EVENTS`
 - 版本：`aatpy.__version__`
 - 内嵌技能说明：`aatpy.cli.commands.install.SKILL_MD`
-- 安装资产单一映射（N6）：`INSTALL_ASSET_MAP`；`--driver` 静态契约（N6）：`DRIVER_CONTRACT`
+- 安装资产单一映射（N6）：`INSTALL_ASSET_MAP`
 - 测试数 / 测试文件数：由 `tools/gen_status.py` 生成并校验 README status 块（本模块不重复跑测试）
 """
 import argparse
@@ -178,7 +178,6 @@ def _marker_block(text: str, name: str) -> str | None:
 INSTALL_ASSET_MAP = {
     # 5 个随包文档/需求 + 2 个启动器：SKILL 声称 + install 实际复制/写出
     "requirements.txt":        {"install", "zip", "dist", "bundle", "skill_claim"},
-    "requirements-pytest.txt": {"install", "zip", "dist", "bundle", "skill_claim"},
     "USAGE.md":                {"install", "zip", "dist", "bundle", "skill_claim"},
     "DATA-MODEL.md":           {"install", "zip", "dist", "bundle", "skill_claim"},
     "CLI-CONTRACT.md":         {"install", "zip", "dist", "bundle", "skill_claim"},
@@ -186,39 +185,7 @@ INSTALL_ASSET_MAP = {
     "aatpy.sh":                {"install", "skill_claim"},               # 仅技能目录（mac/Linux）
     "SKILL.md":                {"zip", "dist", "bundle"},                # 离线包/自检必备；不是“随包文件”声称
     "install.cmd":             {"zip", "dist", "bundle"},                # 离线包安装器（默认 Node）
-    "install-python.cmd":      {"zip", "dist", "bundle"},                # 可选 Python 栈安装器（仅包根；不进 install/skill）
     "IT-WHITELIST.md":         {"zip", "dist", "bundle"},                # 离线包 IT 申请单
-}
-
-# N6：--driver 静态契约（run 完整语义；recon 仅合法值/默认值/文档一致；recon 非法值行为不改、不承诺）
-DRIVER_CONTRACT = {
-    "run": {
-        "values": ("node", "pytest"),
-        "code_file": "aatpy/cli/commands/run.py",
-        "tokens": [
-            ("docs/02-CLI-CONTRACT.md", r"^##\s+run\s*$",
-             ["显式覆盖", "runner.kind", "pytest", "node", "省略按", "usage.bad-value",
-              "--driver pytest", "--driver node", "只覆盖本次执行器选择", "不重新生成用例"]),
-            ("docs/01-WORKFLOW.md", r"^##\s+阶段 6\b",
-             ["--driver", "显式覆盖", "runner.kind", "pytest", "node", "只选执行器、不重新生成用例"]),
-            ("docs/archive/05-ADAPTERS.md", None,
-             ["run --driver node|pytest", "显式覆盖本次执行器选择"]),
-            ("README.md", None,
-             ["run --driver node|pytest", "显式覆盖", "不重新生成用例", "runner.kind"]),
-            ("SKILL_MD", None,
-             ["--driver pytest", "--driver node", "只覆盖本次执行器，不重新生成用例", "runner.kind"]),
-        ],
-    },
-    "recon": {
-        "values": ("cli", "pytest"),
-        "code_file": "aatpy/cli/commands/recon.py",
-        "tokens": [
-            ("docs/02-CLI-CONTRACT.md", r"^##\s+recon\s*$",
-             ["browser.driver=cli", "browser.driver=pytest"]),
-            ("docs/01-WORKFLOW.md", r"^##\s+阶段 3\b", ["--driver <cli|pytest>"]),
-            ("docs/archive/05-ADAPTERS.md", None, ["browser.driver=cli", "browser.driver=pytest"]),
-        ],
-    },
 }
 
 ASSET_KIND_FILES = {
@@ -305,120 +272,6 @@ def _check_install_assets(skill: str, install_contract, add) -> None:
         add("SKILL_MD", f"SKILL_MD 随包文件声称缺少：{'、'.join(missing)}")
     if extra:
         add("SKILL_MD", f"SKILL_MD 随包文件声称多出：{'、'.join(extra)}")
-
-
-def _driver_contract() -> dict:
-    """静态派生 --driver 代码侧值（不执行命令）；变异测试可通过 driver_contract 覆盖。"""
-    run_src = (ROOT / "aatpy/cli/commands/run.py").read_text(encoding="utf-8")
-    m = re.search(r"driver_flag\s+not\s+in\s+\(([^)]*)\)", run_src)
-    run_values = set(re.findall(r"[\"']([^\"']+)[\"']", m.group(1))) if m else set()
-    recon_src = (ROOT / "aatpy/cli/commands/recon.py").read_text(encoding="utf-8")
-    um = re.search(r"--driver\s+<([^>]+)>", recon_src)
-    recon_values = {v.strip() for v in um.group(1).split("|") if v.strip()} if um else set()
-    default_cli = bool(re.search(
-        r'driver\s*=\s*flags\.get\("driver"\)\s+or\s+browser_cfg\.get\("driver"\)\s+or\s+"cli"', recon_src))
-    branches = bool(re.search(r'if\s+driver\s*==\s*"cli"\s*:', recon_src)) and ('"pytest"' in recon_src)
-    return {"run": {"values": run_values},
-            "recon": {"values": recon_values, "default_cli": default_cli, "branches": branches}}
-
-
-def _usage_driver_values(text: str, section_regex: str) -> set[str] | None:
-    m, body = _section_find(text, section_regex)
-    if m is None:
-        return None
-    for line in body.splitlines():
-        if "--driver" not in line:
-            continue
-        mm = re.search(r"--driver\s+<([^>]+)>", line)
-        if mm:
-            return {v.strip().replace("\\|", "|") for v in mm.group(1).split("|") if v.strip()}
-    return None
-
-
-def _check_driver_contract(root: Path, skill: str, driver_contract, add) -> None:
-    try:
-        code = _driver_contract()
-    except Exception as e:
-        add("aatpy/cli/commands/run.py", f"无法派生 --driver 代码值（N6）：{e}")
-        code = {"run": {"values": set()}, "recon": {"values": set(), "default_cli": False, "branches": False}}
-    if driver_contract:
-        for name in ("run", "recon"):
-            if name not in driver_contract:
-                continue
-            raw = driver_contract[name]
-            vals = raw.get("values", raw) if isinstance(raw, dict) else raw
-            code[name]["values"] = set(vals)
-    texts: dict[str, str] = {}
-    for rel in ("docs/02-CLI-CONTRACT.md", "docs/01-WORKFLOW.md", "docs/archive/05-ADAPTERS.md", "README.md"):
-        p = root / rel
-        if p.is_file():
-            texts[rel] = p.read_text(encoding="utf-8")
-        else:
-            add(rel, "文件不存在（--driver 静态契约需要它）")
-    d02 = texts.get("docs/02-CLI-CONTRACT.md", "")
-    run_expected = set(DRIVER_CONTRACT["run"]["values"])
-    run_code = set(code["run"]["values"])
-    if run_code != run_expected:
-        add("aatpy/cli/commands/run.py",
-            f"run --driver 代码值 {sorted(run_code)} 与契约 {sorted(run_expected)} 不一致")
-    if d02:
-        doc_run = _usage_driver_values(d02, r"^##\s+run\s*$")
-        if doc_run is None:
-            add("docs/02-CLI-CONTRACT.md", "`## run` 缺少 `--driver <node|pytest>` usage 行")
-        elif doc_run != run_code:
-            add("docs/02-CLI-CONTRACT.md",
-                f"run --driver 文档值 {sorted(doc_run)} 与代码值 {sorted(run_code)} 不一致")
-        bad_line = next((ln for ln in d02.splitlines() if ln.startswith("| `usage.bad-value`")), None)
-        if bad_line is None:
-            add("docs/02-CLI-CONTRACT.md", "缺少 `usage.bad-value` 错误行（--driver 契约）")
-        else:
-            for tok in ("run --driver", "无值或非法"):
-                if tok not in bad_line:
-                    add("docs/02-CLI-CONTRACT.md", f"`usage.bad-value` 行缺少：{tok}")
-            if "recon --driver" in bad_line:
-                add("docs/02-CLI-CONTRACT.md",
-                    "`usage.bad-value` 行不得承诺 recon --driver（未实现，边界防假承诺）")
-    recon_expected = set(DRIVER_CONTRACT["recon"]["values"])
-    recon_code = set(code["recon"]["values"])
-    if recon_code != recon_expected:
-        add("aatpy/cli/commands/recon.py",
-            f"recon --driver 代码值 {sorted(recon_code)} 与契约 {sorted(recon_expected)} 不一致")
-    if not code["recon"].get("default_cli"):
-        add("aatpy/cli/commands/recon.py", 'recon --driver 静态契约缺少默认 cli（flags/browser_cfg or "cli"）')
-    if not code["recon"].get("branches"):
-        add("aatpy/cli/commands/recon.py", "recon --driver 静态契约缺少 cli / pytest 分支")
-    if d02:
-        doc_recon = _usage_driver_values(d02, r"^##\s+recon\s*$")
-        if doc_recon is None:
-            add("docs/02-CLI-CONTRACT.md", "`## recon` 缺少 `--driver <cli|pytest>` usage 行")
-        elif doc_recon != recon_code:
-            add("docs/02-CLI-CONTRACT.md",
-                f"recon --driver 文档值 {sorted(doc_recon)} 与代码值 {sorted(recon_code)} 不一致")
-    for name, spec in DRIVER_CONTRACT.items():
-        for rel, section, tokens in spec["tokens"]:
-            if rel == "SKILL_MD":
-                text = skill
-            else:
-                text = texts.get(rel)
-                if text is None:
-                    continue
-            if section:
-                m, body = _section_find(text, section)
-                if m is None:
-                    add(rel, f"--driver 契约缺少章节：{section}")
-                    continue
-                text = body
-            text = text.replace("\\|", "|")
-            for tok in tokens:
-                if tok not in text:
-                    add(rel, f"--driver 文档语义缺少：{tok}（{name}）")
-    readme = texts.get("README.md")
-    if readme:
-        recon_row = next((ln for ln in readme.splitlines() if ln.startswith("| `recon`")), None)
-        if recon_row is None:
-            add("README.md", "--driver 契约缺少 recon 命令行")
-        elif "--driver" not in recon_row:
-            add("README.md", "recon 命令行缺少 --driver")
 
 
 def _check_n10(skill: str, d02: str, add) -> None:
@@ -607,7 +460,6 @@ def check(root: Path = ROOT, skill_md: str | None = None, *,
     # ---------------- N6：安装资产单一映射 + N10 文案 + --driver 静态契约
     _check_install_assets(skill, install_contract, add)
     _check_n10(skill, d02 or "", add)
-    _check_driver_contract(root, skill, driver_contract, add)
     _check_aria_contract(d02 or "", readme or "", skill, add)
 
     # ---------------- docs/03：断言表/动作表 + 断言契约词

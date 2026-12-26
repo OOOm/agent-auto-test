@@ -1,38 +1,10 @@
-"""init —— 把 Python 版测试工程模板写进目标目录。"""
+"""init —— 把 aatpy 工程模板写进目标目录（Node 栈）。"""
 from pathlib import Path
 
 from aatpy.core.errors import EXIT, content, usage
 
 meta = {"name": "init", "summary": "初始化测试工程",
         "usage": "aatpy init [--dir <路径>] [--force] [--base-url <url>] [--profile batch-smoke] [--json]"}
-
-PYTEST_INI = """[pytest]
-testpaths = tests
-addopts = -q --tracing=retain-on-failure
-markers =
-    smoke: 冒烟用例（aatpy run --smoke 只跑这些）
-"""
-
-CONFTEST = '''"""pytest 入口：把证据层挂上（console / pageerror / xhr 采集）。"""
-import pytest
-from playwright.sync_api import Page, expect  # noqa: F401
-
-from support import evidence
-
-evidence.install(pytest)
-'''
-
-EXAMPLE_TEST = '''"""示例：把生成器产出的测试换成你自己的也行（gen 会覆盖同名文件）。"""
-from playwright.sync_api import expect
-from support.evidence import shot
-
-
-@pytest.mark.skip(reason="scaffold 示例：确认工程能跑后用你自己的用例替换它")
-def test_example(page):
-    page.goto("/")
-    shot(page, "CASE-001", 1, "完成：goto /")
-    expect(page.locator("body")).to_be_visible()
-'''
 
 CONFIG = """{
   "schemaVersion": 1,
@@ -83,15 +55,13 @@ PROFILES = {"batch-smoke": {"tracing": "off", "workers": 1}}
 
 
 def scaffold_files() -> dict:
-    """模板文件（相对路径 → 内容）。init 与 session 共用同一份，避免两处漂移。"""
-    from aatpy.core.gen import _evidence_source
+    """模板文件（相对路径 → 内容）。init 与 session 共用同一份，避免两处漂移。
+
+    pytest 栈已移除：不再写 pytest.ini / conftest.py / tests/test_example.py / support/evidence.py。
+    Node 生成物（tests/*.spec.ts、support/evidence.ts、playwright.config.ts）由 aatpy gen 产出。
+    """
     return {
         "scope.example.json": SCOPE,
-        "pytest.ini": PYTEST_INI,
-        "conftest.py": CONFTEST,
-        "tests/test_example.py": EXAMPLE_TEST,
-        "support/__init__.py": "",
-        "support/evidence.py": _evidence_source(),
         ".aat/config.json": CONFIG,
         "plan.example.json": PLAN,
         ".gitignore": ".aat/\ntest-report/\ntest-results/\n__pycache__/\n",
@@ -120,7 +90,7 @@ def write_scaffold(target: Path, with_example: bool = True, base_url: str | None
                    profile: str | None = None) -> list:
     """把模板写进 target（已存在文件会被覆盖；是否允许覆盖由调用方判断）。
 
-    with_example=False：不写 tests/test_example.py（会话目录用，避免占位用例混进真实统计）。
+    with_example 保留为向后兼容参数；pytest 示例文件已移除，不再写任何占位用例。
     base_url：写进 .aat/config.json 的 baseUrl（session new --base-url / init --base-url）。
     profile：写进 .aat/config.json 的 runner.options（init --profile / session new --profile）。
     """
@@ -128,8 +98,6 @@ def write_scaffold(target: Path, with_example: bool = True, base_url: str | None
     files = scaffold_files()
     if base_url or profile:
         files[".aat/config.json"] = _config_with_options(base_url, profile)
-    if not with_example:
-        files.pop("tests/test_example.py", None)
     written = []
     for rel, text in files.items():
         p = target / rel
@@ -182,8 +150,8 @@ def run(ctx):
     base_url = _base_url_flag(ctx["flags"])
     profile = _profile_flag(ctx["flags"])   # 先于 content.already-initialized：usage 先于 content
 
-    if (target / "pytest.ini").exists() and not force:
-        raise content(f"目标目录已有测试工程（pytest.ini）：{target}", code="content.already-initialized",
+    if (target / ".aat" / "config.json").exists() and not force:
+        raise content(f"目标目录已有测试工程（.aat/config.json）：{target}", code="content.already-initialized",
                       fix="换一个空目录，或加 --force 覆盖")
 
     written = write_scaffold(target, base_url=base_url, profile=profile)

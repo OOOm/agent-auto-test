@@ -52,13 +52,6 @@ class WaitDocContractTest(unittest.TestCase):
             with self.subTest(token=token):
                 self.assertIn(token, doc)
 
-    def test_two_stack_entry_points_still_exist(self):
-        self.assertEqual(gen.step_options({}, "C"), {})
-        self.assertEqual(gen_node.step_options({}, "C"), {})
-        self.assertIs(gen.case_timeout_ms, wait.case_timeout_ms)
-        self.assertIs(gen.step_options, wait.step_options)
-        self.assertIs(config.runner_timeout_ms, wait.runner_timeout_ms)
-        self.assertIs(gen_node.case_timeout_ms, wait.case_timeout_ms)
 
 
 class CaseTimeoutValidationTest(unittest.TestCase):
@@ -180,29 +173,6 @@ class RunTimeoutFlagTest(unittest.TestCase):
                 self.assertEqual(caught.exception.fix, "aatpy run --timeout 120（秒）")
 
 
-class PytestCaseTimeoutContractTest(unittest.TestCase):
-    def test_pytest_with_case_timeout_is_rejected(self):
-        plan = {"cases": [{"id": "CASE-01", "timeoutMs": 240000}]}
-        with self.assertRaises(UnsupportedAssert) as caught:
-            wait.validate_pytest_case_timeouts(plan)
-        self.assertIn("只在 Node 执行器生效", str(caught.exception))
-        self.assertIn("pytest 栈不支持", str(caught.exception))
-        self.assertIn("steps[].timeout", caught.exception.fix)
-        self.assertIn("playwright-node", caught.exception.fix)
-
-    def test_pytest_without_case_timeout_and_other_runner_ok(self):
-        self.assertIsNone(wait.validate_pytest_case_timeouts({"cases": [{"id": "C1"}]}))
-        self.assertIsNone(wait.validate_pytest_case_timeouts({}))
-
-    def test_invalid_value_still_gets_old_validation_error(self):
-        for bad in (0, -1, True, "240000", 1.5, 3600001):
-            with self.subTest(bad=bad):
-                with self.assertRaises(UnsupportedAssert) as caught:
-                    wait.validate_pytest_case_timeouts(
-                        {"cases": [{"id": "CASE-01", "timeoutMs": bad}]})
-                self.assertIn("timeoutMs 必须是 1–3600000 的整数毫秒",
-                              str(caught.exception))
-                self.assertNotIn("pytest 栈不支持", str(caught.exception))
 
 
 if __name__ == "__main__":

@@ -4,7 +4,7 @@
 
 本文件的事实来源是 `aatpy/cli/`（`args.py` / `main.py` / `registry.py` / `commands/*.py`）；文档与代码不一致时**以代码为准，并回来改这里**。`tools/check_docs.py`（经 `tools/check_drift.py`）会核对命令清单、参数白名单、布尔集、断言/动作/事件词表、关键章节词与版本页脚。
 
-> **执行器支持矩阵（0.10.0 起）**：**Node 是唯一主栈**（默认 playwright-node 生成 + CLI 驱动）。**pytest 栈冻结**：`runner.kind=pytest` 或浏览器驱动为 pytest 的旧路径仍可使用，只修崩溃/安全，不新增字段/选项、不追 parity；Node-only 契约（`runner.options.{timeout,actionTimeout,navigationTimeout}`、`run --timeout`、`cases[].timeoutMs`）在 pytest 下按既有约定报错或（仅校验）不生效已改为 gen 直接报错。0.11 再评估是否移除。
+**执行器支持矩阵**：只有 Node 栈（`runner.kind=playwright-node` + `browser.driver=cli`）。pytest 执行器栈已彻底移除，不再支持；`runner.kind=pytest` / `browser.driver=pytest` 会被拒绝。
 
 ## 调用方式
 
@@ -39,7 +39,7 @@ Windows 离线包用 `aatpy.cmd <命令>`，等价于 `python -m aatpy`。
 | `version` `doctor` `plan` `verify` `status` | （无） |
 | `ingest` | `--source` `--out` `--probe` `--sheet` |
 | `gen` | `--force` `--dry-run` |
-| `run` | `--smoke` `--run` `--driver` `--headed` `--no-ask` `--workers` `--trace` `--timeout` |
+| `run` | `--smoke` `--run` `--headed` `--no-ask` `--workers` `--trace` `--timeout` |
 | `triage` | `--run` `--apply` |
 | `decide` | `--kind` `--file` `--run` |
 | `report` | `--run` `--compare` `--check` `--html` `--xlsx` `--standalone` |
@@ -47,7 +47,7 @@ Windows 离线包用 `aatpy.cmd <命令>`，等价于 `python -m aatpy`。
 | `smoke` | `--pages` `--from-facts` `--name` `--smoke` `--headed` |
 | `do` | `<动作> [参数]`；`--session` `--headed` `--url` `--timeout` `--all` `--selector` `--nth` |
 | `login` | `--url` `--save` `--session` `--timeout` `--captcha-selector` `--captcha-input` `--submit` `--captcha` `--user-selector` `--password-selector` `--user` `--password` `--password-env` `--password-stdin` `--save-only` |
-| `recon` | `--url` `--name` `--from-pages` `--only-text` `--headed` `--driver` `--auth-state` `--session` |
+| `recon` | `--url` `--name` `--from-pages` `--only-text` `--headed` `--auth-state` `--session` |
 | `log` | `--run` `--kind` `--session` |
 | `replay` | `--run` `--case` `--list` `--print` |
 | `init` | `--dir` `--force` `--base-url` `--profile` |
@@ -58,7 +58,7 @@ Windows 离线包用 `aatpy.cmd <命令>`，等价于 `python -m aatpy`。
 ```bash
 $ python3 -m aatpy run --case CASE-02
 usage.unknown-flag: 未知参数：--case
-修复：aatpy run 只接受：--cwd --driver --headed --json --no-ask --no-log --run --smoke（不认识的参数不再静默忽略）
+修复：aatpy run 只接受：--cwd --headed --json --no-ask --no-log --run --smoke（不认识的参数不再静默忽略）
 $ echo $?
 2
 ```
@@ -332,12 +332,11 @@ aatpy verify [--json]
 ## run
 
 ```bash
-aatpy run [--smoke] [--run <run-id>] [--driver <node|pytest>] [--headed] [--no-ask] [--workers <n>] [--trace <mode>] [--json]
+aatpy run [--smoke] [--run <run-id>] [--headed] [--no-ask] [--workers <n>] [--trace <mode>] [--json]
 ```
 
 - `--smoke`：pytest 路径加 `-m smoke`；Node 路径只跑打了 `@smoke` 的用例
 - `--run`：指定 run-id（默认 `<YYYYMMDD-HHMMSS>-<4hex>`）；只写 `--run` 不给值 → `usage.bad-value`（exit 2），不会被当成布尔
-- `--driver`：**显式覆盖** `runner.kind`——`pytest` 走 Python 执行器、`node` 强制 Node 执行器；省略按 `runner.kind`；其它值（含只写 `--driver` 不给值）→ `usage.bad-value`。它只覆盖本次执行器选择，不重新生成用例：`--driver pytest` 需要 `runner.kind=pytest` 生成的 `tests/test_*.py`，`--driver node` 需要 Node 生成物（`.spec.ts` + `playwright.config.ts`）
 - `--headed` / `--no-ask`（0.10.1 / #215 P1）：优先级 `--headed` > `.aat/decisions/` 最新 `kind=scope` 决策的 `payload.headed`（bool）> `--no-ask` > `runner.options.headed` > 交互询问（仅 stdin TTY 且非 `--json`）；非 TTY / `--json` 永不打印询问。scope 的 `headed` 就是开工第 7 问的答案，压过 `--no-ask`/config；`--no-ask` 仍压过 `runner.options.headed`（旧合同不变），只是不问。坏 JSON / 非 scope / `headed` 非 bool 忽略（回退旧行为）；`--headed` 显示浏览器窗口（Node 与 pytest 两执行器均生效：pytest 命令末尾追加 `--headed`）
 - `--workers <n>`（v0.9.10，Node 执行器）：本轮加 `--workers=<n>`；`--workers 1` 串行（13 条并行关上下文会撞 safe-delete 的批量阈值）。pytest 执行器不支持（没装 pytest-xdist）→ `usage.bad-value`；非法值同样 `usage.bad-value`
 - `--trace <mode>`（v0.9.10）：本轮覆盖 trace——Node 加 `--trace=<mode>`，pytest 用 `--tracing=<mode>`；值：`off` / `on` / `retain-on-failure` / `on-first-retry` / `on-all-retries` / `retain-on-first-failure`；非法值 → `usage.bad-value`。只影响本轮，不改 config / 生成物
@@ -457,7 +456,7 @@ aatpy pipeline [--smoke] [--check] [--json]
 ## recon
 
 ```bash
-aatpy recon (--url <url> [--name <page>] | --from-pages <file>) [--only-text <文案,...>] [--session <名>] [--driver <cli|pytest>] [--auth-state <文件>] [--headed] [--json]
+aatpy recon (--url <url> [--name <page>] | --from-pages <file>) [--only-text <文案,...>] [--session <名>] [--auth-state <文件>] [--headed] [--json]
 ```
 
 用系统浏览器打开页面、收集节点 → 归一成锚点，成功时写 `.aat/facts/<page>.json` + `<page>.png`（失败边界见下）：
@@ -484,7 +483,7 @@ aatpy recon (--url <url> [--name <page>] | --from-pages <file>) [--only-text <�
  "path": ".aat/facts/order-list.json"}
 ```
 
-锚点 id 规则 `anchor-<page-slug>-<n>`（`page` 由 `--name` 或 URL 的 **hash 路由 / path 末段** 归一：userinfo、query、fragment 内 query 不参与；两者都没有时取 host[:port]；显式 `--name` 若写成 URL 也按同规则；非字母数字换成 `-`）。`--driver` 临时覆盖 `browser.driver`。
+锚点 id 规则 `anchor-<page-slug>-<n>`（`page` 由 `--name` 或 URL 的 **hash 路由 / path 末段** 归一：userinfo、query、fragment 内 query 不参与；两者都没有时取 host[:port]；显式 `--name` 若写成 URL 也按同规则；非字母数字换成 `-`）。
 
 ### 批量探查 `--from-pages`（O1，v0.9.13 / #140 起）
 
@@ -778,7 +777,7 @@ aatpy status [--json]
 | `usage.unknown-command` | 2 | `main`（未知命令） |
 | `usage.unknown-flag` | 2 | `main`（不在白名单的参数，`fix` 列出可用参数；含 `ingest --file`、`smoke --session`/`--report`） |
 | `usage.missing-arg` | 2 | `ingest` / `decide` / `recon` / `login` / `do` / `log show` / `smoke`；`assets` 缺子命令/缺 `--to`/`--from`；`report --compare` 缺值 |
-| `usage.bad-value` | 2 | `--session` / `--save` / `--captcha` 无值或非法；多密码来源；`do dialog` 非法模式；`--save-only` 混用（含 `--password-selector`）；`log list --session` 无值；`run --driver` / `run --run` 无值或非法；`recon --auth-state` 无值/空/纯空白；`assets` 的 `--to`/`--from`/`--into` 空/纯空白/非字符串、不适用 flag；`session --from-assets` 空/纯空白/非字符串、`--base-url`+`--from-assets`；`report --compare` 空/非字符串；`init`/`session` 的 `--profile` 非法或非 `batch-smoke`、`--profile`+`--from-assets`、`session adopt --profile` |
+| `usage.bad-value` | 2 | `--session` / `--save` / `--captcha` 无值或非法；多密码来源；`do dialog` 非法模式；`--save-only` 混用（含 `--password-selector`）；`log list --session` 无值；`run --run` 无值或非法；`recon --auth-state` 无值/空/纯空白；`assets` 的 `--to`/`--from`/`--into` 空/纯空白/非字符串、不适用 flag；`session --from-assets` 空/纯空白/非字符串、`--base-url`+`--from-assets`；`report --compare` 空/非字符串；`init`/`session` 的 `--profile` 非法或非 `batch-smoke`、`--profile`+`--from-assets`、`session adopt --profile` |
 | `usage.password-env-missing` | 2 | `login --password-env` 对应环境变量未设置/为空 |
 | `usage.password-stdin-empty` | 2 | `login --password-stdin` 读到空/EOF |
 | `usage.bad-path` | 2 | `ingest --source` 不存在 |

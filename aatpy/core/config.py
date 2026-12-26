@@ -85,3 +85,19 @@ def load_config(root: Path) -> dict:
         raise content(f".aat/config.json 顶层必须是 JSON 对象：{p}", code="content.config-bad",
                       fix="顶层写成 {...}，键见 docs/02-CLI-CONTRACT.md")
     return _merge(DEFAULTS, data)
+
+
+NODE_ONLY_FIX = ("把 .aat/config.json 改成默认 Node 栈：runner.kind=playwright-node、"
+                 "browser.driver=cli。pytest 执行器栈已彻底移除，不再有旧栈回退。")
+
+
+def ensure_node_only_stack(config: dict) -> None:
+    """pytest 执行器栈已移除：gen/run/recon 只接受 Node 执行器 + CLI 驱动。"""
+    runner_kind = (config.get("runner") or {}).get("kind") or "playwright-node"
+    if runner_kind != "playwright-node":
+        raise content(f"pytest 执行器栈已移除，不再支持 runner.kind={runner_kind!r}。",
+                      code="content.config-bad", fix=NODE_ONLY_FIX)
+    driver = (config.get("browser") or {}).get("driver") or "cli"
+    if driver != "cli":
+        raise content(f"pytest 浏览器驱动已移除，不再支持 browser.driver={driver!r}。",
+                      code="content.config-bad", fix=NODE_ONLY_FIX)
