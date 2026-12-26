@@ -134,11 +134,14 @@ class FakeCliBase(unittest.TestCase):
         self.root = Path(self.tmp.name)
         self.state_path = self.root / ".fake-cli-state.json"
         self.ledger = self.root / ".fake-cli-argv.jsonl"
+        self.runcode_log = self.root / ".fake-cli-runcode.jsonl"
+        self.runcode_log.unlink(missing_ok=True)
         self.write_state({"open": False, "pwd": 1, "keys": 0,
                           "login_url": LOGIN_URL, "home_url": HOME_URL, "nodes": NODES})
         self.env = patch.dict(os.environ, {
             "AAT_FAKE_CLI_STATE": str(self.state_path),
             "AAT_FAKE_CLI_ARGV": str(self.ledger),
+            "AAT_FAKE_CLI_RUNCODE": str(self.runcode_log),
         })
         self.env.start()
         self.addCleanup(self.env.stop)
@@ -182,6 +185,16 @@ class FakeCliBase(unittest.TestCase):
             return []
         return [json.loads(line)["argv"]
                 for line in self.ledger.read_text(encoding="utf-8").splitlines() if line.strip()]
+
+    def run_code_records(self):
+        """fake CLI 记录的 run-code JS（Windows 的 --filename 形式在 argv 里只有路径）。"""
+        if not self.runcode_log.exists():
+            return []
+        return [json.loads(line) for line
+                in self.runcode_log.read_text(encoding="utf-8").splitlines() if line.strip()]
+
+    def run_code_texts(self):
+        return [record["js"] for record in self.run_code_records()]
 
     def subcommands(self):
         out = []
@@ -4415,7 +4428,7 @@ class OnlyTextFilterTest(FakeCliBase):
         self.assertEqual(data["warnings"], ["filter-no-match"])
         self.assertIn("filter-no-match", err)
         # 不触发 0 节点重试：本次调用 collect 只一次（在第二次文本调用之前统计）
-        collect_calls = sum(1 for argv in self.calls() if "querySelectorAll" in " ".join(argv))
+        collect_calls = sum(1 for js in self.run_code_texts() if "querySelectorAll" in js)
         self.assertEqual(collect_calls, 1, "过滤后 0 锚点不得重新走 0 节点重试")
         self.assertIn("警告：filter-no-match", self.invoke(
             "recon", "--url", "http://fake/#/home", "--name", "none2", "--only-text", "不存在")[1])
@@ -4721,8 +4734,14 @@ ARIA_CLI_JS_RE = re.compile(r"addInitScript\(\{ content: (.*) \}\); return true;
 
 def _aria_cli_rows(case):
     rows = []
+    by_file = {record["filename"]: record["js"] for record in case.run_code_records()
+               if record.get("filename")}
     for i, argv in enumerate(case.calls()):
         rest = argv[1:] if argv and argv[0].startswith("-s=") else argv
+        if rest and rest[0] == "run-code" and len(rest) > 1 and rest[1].startswith("--filename="):
+            # Windows：JS 在临时文件里（argv 只有路径）；用 fake CLI 读到的内容还原
+            rest = list(rest)
+            rest[1] = by_file.get(rest[1].split("=", 1)[1], rest[1])
         rows.append((i, rest[0] if rest else "", rest))
     return rows
 

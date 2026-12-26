@@ -291,7 +291,7 @@ class ReportCopyTest(unittest.TestCase):
             }), encoding="utf-8")
 
             r = subprocess.run([sys.executable, "-m", "aatpy", "report", "--json"],
-                               cwd=root, capture_output=True, text=True, env={"PYTHONPATH": str(ROOT)})
+                               cwd=root, capture_output=True, text=True, env={"PYTHONPATH": str(ROOT), "PYTHONUTF8": "1", "PYTHONIOENCODING": "utf-8"})
             self.assertEqual(r.returncode, 0, r.stderr)
             copied = (root / "test-report" / "evidence" / "events" / "CASE-01.jsonl").read_text(encoding="utf-8")
             self.assertIn("token=***", copied)
@@ -326,7 +326,7 @@ class ReportCopyTest(unittest.TestCase):
                 }],
             }), encoding="utf-8")
             r = subprocess.run([sys.executable, "-m", "aatpy", "report", "--html", "--json"],
-                               cwd=root, capture_output=True, text=True, env={"PYTHONPATH": str(ROOT)})
+                               cwd=root, capture_output=True, text=True, env={"PYTHONPATH": str(ROOT), "PYTHONUTF8": "1", "PYTHONIOENCODING": "utf-8"})
             self.assertEqual(r.returncode, 0, r.stderr)
             summary = (root / "test-report" / "summary.md").read_text(encoding="utf-8")
             html = (root / "test-report" / "report.html").read_text(encoding="utf-8")
@@ -687,7 +687,7 @@ class N7EvidenceCopyTest(unittest.TestCase):
                 ensure_ascii=False), encoding="utf-8")
             r = subprocess.run([sys.executable, "-m", "aatpy", "report", "--run", run_id,
                                 "--html", "--json"], cwd=root, capture_output=True, text=True,
-                               env={"PYTHONPATH": str(ROOT)})
+                               env={"PYTHONPATH": str(ROOT), "PYTHONUTF8": "1", "PYTHONIOENCODING": "utf-8"})
             self.assertEqual(r.returncode, 0, r.stderr)
             data = json.loads(r.stdout)
             evidence_dir = root / "test-report" / "evidence" / "shots"
@@ -735,7 +735,7 @@ class N7EvidenceCopyTest(unittest.TestCase):
                 "cases": [{"id": "CASE-01", "status": "passed", "artifacts": {"events": f".aat/runs/{run_id}/events/CASE-01.jsonl"}}],
             }), encoding="utf-8")
             r = subprocess.run([sys.executable, "-m", "aatpy", "report", "--json"],
-                               cwd=root, capture_output=True, text=True, env={"PYTHONPATH": str(ROOT)})
+                               cwd=root, capture_output=True, text=True, env={"PYTHONPATH": str(ROOT), "PYTHONUTF8": "1", "PYTHONIOENCODING": "utf-8"})
             self.assertEqual(r.returncode, 0, r.stderr)
             copied = (root / "test-report/evidence/events/CASE-01.jsonl").read_text(encoding="utf-8")
             after_src = src_event.read_text(encoding="utf-8")
@@ -751,7 +751,7 @@ class ShotsIndexBadRowTest(unittest.TestCase):
 
     def _run_report(self, root: Path, run_id: str):
         return subprocess.run([sys.executable, "-m", "aatpy", "report", "--run", run_id, "--json"],
-                              cwd=root, capture_output=True, text=True, env={"PYTHONPATH": str(ROOT)})
+                              cwd=root, capture_output=True, text=True, env={"PYTHONPATH": str(ROOT), "PYTHONUTF8": "1", "PYTHONIOENCODING": "utf-8"})
 
     def test_non_object_and_non_string_label_rows_skipped(self):
         run_id = "R-B2-BADROWS"
@@ -842,7 +842,7 @@ class ResidualBoundaryTest(unittest.TestCase):
             (root / ".aat" / "logs" / "R-OLD.jsonl").write_text(old + "\n", encoding="utf-8")
             (root / ".aat" / "runs" / "R-OLD" / "results.json").write_text(old, encoding="utf-8")
             r = subprocess.run([sys.executable, "-m", "aatpy", "log", "show", "R-OLD", "--json"],
-                               cwd=root, capture_output=True, text=True, env={"PYTHONPATH": str(ROOT)})
+                               cwd=root, capture_output=True, text=True, env={"PYTHONPATH": str(ROOT), "PYTHONUTF8": "1", "PYTHONIOENCODING": "utf-8"})
             self.assertEqual(r.returncode, 0, r.stderr)
             self.assertNotIn("OLDTOKEN99", r.stdout + r.stderr)
             self.assertNotIn("alice", r.stdout + r.stderr)
