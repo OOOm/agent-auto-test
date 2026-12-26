@@ -56,14 +56,15 @@ _JS_REGEX_SPECIAL = frozenset("\\.^$*+?()[]{}|")
 def _whitespace_regex_source(text: str) -> str | None:
     """#193：do click 的空白宽松兜底 —— 忽略字符间空白的 anchored JS regex 源。
 
-    把 `关 闭` / `关闭` 都归一成「关」「闭」两字，中间允许任意 `\\s*`，并用 `^…$` 锚定
-    （不变成子串/模糊匹配）。去空白后为空 → None（不生成兜底，避免匹配一切）。
+    把 `关 闭` / `关闭` 都归一成「关」「闭」两字，中间允许任意 `\\s*`，两端也允许
+    `\\s*`（Playwright 的文本正则定位不做空白归一，带缩进的 DOM 文本会漏），
+    并用 `^…$` 锚定（不变成子串/模糊匹配）。去空白后为空 → None（不生成兜底，避免匹配一切）。
     """
     compact = re.sub(r"\s+", "", str(text or ""))
     if not compact:
         return None
-    return "^" + "\\s*".join(
-        ("\\" + ch) if ch in _JS_REGEX_SPECIAL else ch for ch in compact) + "$"
+    return "^\\s*" + "\\s*".join(
+        ("\\" + ch) if ch in _JS_REGEX_SPECIAL else ch for ch in compact) + "\\s*$"
 
 
 def _click_js(text: str, timeout_ms: int | None = None) -> str:

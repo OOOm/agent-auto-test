@@ -616,12 +616,20 @@ class DoCommandTest(FakeCliBase):
 
     def test_whitespace_regex_source_is_anchored_escaped_and_blank_safe(self):
         from aatpy.cli.commands.do import _whitespace_regex_source
-        self.assertEqual(_whitespace_regex_source("关 闭"), "^关\\s*闭$")
-        self.assertEqual(_whitespace_regex_source(" 关闭\t"), "^关\\s*闭$")
+        self.assertEqual(_whitespace_regex_source("关 闭"), "^\\s*关\\s*闭\\s*$")
+        self.assertEqual(_whitespace_regex_source(" 关闭\t"), "^\\s*关\\s*闭\\s*$")
         self.assertEqual(_whitespace_regex_source("a.b+(x)[y]"),
-                         "^a\\s*\\.\\s*b\\s*\\+\\s*\\(\\s*x\\s*\\)\\s*\\[\\s*y\\s*\\]$")
+                         "^\\s*a\\s*\\.\\s*b\\s*\\+\\s*\\(\\s*x\\s*\\)\\s*\\[\\s*y\\s*\\]\\s*$")
+        self.assertEqual(_whitespace_regex_source("a\\b{c}|d?e"),
+                         "^\\s*a\\s*\\\\\\s*b\\s*\\{\\s*c\\s*\\}\\s*\\|\\s*d\\s*\\?\\s*e\\s*$")
         self.assertIsNone(_whitespace_regex_source("  \t\n"))
         self.assertIsNone(_whitespace_regex_source(""))
+
+    def test_click_js_blank_want_has_no_loose_regex(self):
+        from aatpy.cli.commands.do import _click_js
+        js = _click_js("   ")
+        self.assertIn("const loose = null", js)
+        self.assertNotIn("new RegExp", js)
 
     def test_click_nth_and_selector_do_not_get_whitespace_fallback(self):
         from aatpy.cli.commands.do import _click_nth_js, _click_selector_js
@@ -629,18 +637,19 @@ class DoCommandTest(FakeCliBase):
         self.assertNotIn("new RegExp", _click_selector_js("button", None))
 
     def test_whitespace_regex_matches_only_ignoring_whitespace(self):
-        """用 node 验证 JS RegExp：空白变体可匹配；带尾巴/换符号的文本不匹配。"""
+        """用 node 验证 JS RegExp：字间/两端空白变体可匹配；带尾巴/换符号的文本不匹配。"""
         from aatpy.cli.commands.do import _whitespace_regex_source
         node = shutil.which("node")
         if not node:
             self.skipTest("本机没有 node，跳过 JS RegExp 语义验证")
         src = _whitespace_regex_source("关闭")
         script = ("const r = new RegExp(process.argv[1]);"
-                  "const out = ['关闭','关 闭','关  闭','关\\n闭','关 闭中','关-闭']"
+                  "const out = ['关闭','关 闭','关  闭','关\\n闭','  关 闭  ','\\n关 闭\\n','关 闭中','关-闭']"
                   ".map(s => r.test(s)); console.log(JSON.stringify(out));")
         proc = subprocess.run([node, "-e", script, src], capture_output=True, text=True)
         self.assertEqual(proc.returncode, 0, proc.stderr)
-        self.assertEqual(json.loads(proc.stdout), [True, True, True, True, False, False])
+        self.assertEqual(json.loads(proc.stdout),
+                         [True, True, True, True, True, True, False, False])
 
     def test_fill_js_candidates_and_readonly_hint(self):
         """2.3：placeholder 多命中给候选、readonly 给明确提示（不再裸 strict mode）。"""
@@ -5273,6 +5282,10 @@ if (skip) {
     const out = {};
     out['ws-only'] = await scenario(clickClose,
       `<button onclick="window.__hits.push('ws')">关 闭</button>`);
+    out['ws-padded'] = await scenario(clickClose,
+      `<button onclick="window.__hits.push('padded')">
+         关 闭
+      </button>`);
     out['normal-wins'] = await scenario(clickClose,
       `<button onclick="window.__hits.push('normal')">关闭</button><button onclick="window.__hits.push('ws')">关 闭</button>`);
     out['ws-visible-preferred'] = await scenario(clickClose,
@@ -5326,7 +5339,7 @@ class DoClickWhitespaceBrowserTest(unittest.TestCase):
 
     def test_click_ignores_whitespace_between_chars(self):
         m = self.matrix()
-        for key in ("ws-only", "ws-visible-preferred", "ws-multispace-newline", "ws-special"):
+        for key in ("ws-only", "ws-padded", "ws-visible-preferred", "ws-multispace-newline", "ws-special"):
             with self.subTest(key=key):
                 self.assertEqual(m[key]["error"], "")
                 self.assertEqual(len(m[key]["hits"]), 1)

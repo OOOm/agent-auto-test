@@ -670,7 +670,7 @@ aatpy do <goto|attach|click|fill|press|shot|snapshot|dialog|close> [参数...] [
 |---|---|---|---|
 | `goto <url>` / `--url <url>` | 已开 → 复用当前页 `goto`；未开 → `open`；截图 `goto.png` | `action:"goto"` `url` `shot` `dir` `opened` `runId` `browserSessionId` `session` | 新建页 `open`、复用页 `goto`（`target=url` `evidence=shot`） |
 | `attach [--url <url>]` | 已开 → 不导航，返回当前 URL（`--url` 被忽略）；未开 + `--url` → `open`；未开无 `--url` → `env.browser-not-open` | `action:"attach"` `url` `opened` `session` `browserSessionId` `runId` | `attach`（`target` = 当前/目标 URL，`opened` 布尔；失败 `ok:false`） |
-| `click <text>` | 未开会话时先隐式 `open about:blank` 再重试。**定位（v0.9.10）**：精确文本+可见 → 精确文本 → 包含文本+可见 → 包含文本；找不到 → 立即报错并列出候选（`{text, visible}`）；不再 `getByText(...).first()` 盲点隐藏节点 | 保持 + `session` `browserSessionId` `runId` | `click`（`target` ≤200 字，`evidence`）；隐式 open 另记 `open`（`reason:"ensure-open"`） |
+| `click <text>` | 未开会话时先隐式 `open about:blank` 再重试。**定位（v0.9.10，v0.10.x #193 空白宽松兜底）**：精确文本+可见 → 精确文本 → 包含文本+可见 → 包含文本 → 空白宽松（去空白逐字 `\s*` 连接、`^\s*…\s*$` 锚定的 regex，先 visible 再全体；仅前 4 级全不中才试）；找不到 → 立即报错并列出候选（`{text, visible}`）；不再 `getByText(...).first()` 盲点隐藏节点 | 保持 + `session` `browserSessionId` `runId` | `click`（`target` ≤200 字，`evidence`）；隐式 open 另记 `open`（`reason:"ensure-open"`） |
 | `fill <label> <value>` | 值不进 argv 日志/audit/explore/错误文本（都打码为星号，标签保留）；**成功时 stdout data / `--json` 返回回读 `actual`（≤200）与 `valueMatched`（见下方 v0.9.18 bullet；audit/explore 仍打码、不落 actual）**；CLI 失败回显 `run-code` JS 时先清洗。**定位（v0.9.10）**：按 placeholder 找，可见命中必须恰好 1 个（多个 → 报错 + 候选清单）；`readonly` 控件 → 明确提示改用 click 选 | 保持 + 会话字段 | `fill`（`target=label`；**不记 value**） |
 | `press [key]` | 默认 `Enter` | 保持 + 会话字段 | `press`（`target=key`） |
 | `shot [name]` | 截图 | 保持 + 会话字段 | `shot`（`target=evidence=相对路径`） |
