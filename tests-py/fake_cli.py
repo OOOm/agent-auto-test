@@ -213,8 +213,27 @@ def main(argv) -> int:
     state = _load(state_path)
     ledger = os.environ.get("AAT_FAKE_CLI_ARGV")
     if ledger:
-        with open(ledger, "a", encoding="utf-8") as fh:
-            fh.write(json.dumps({"argv": raw_argv, "session": session}, ensure_ascii=False) + "\n")
+        record = json.dumps({"argv": raw_argv, "session": session}, ensure_ascii=False)
+        ledger_dir = os.environ.get("AAT_FAKE_CLI_LEDGER_DIR")
+        if ledger_dir:
+            # #238 C：并行 worker 多进程同时写；Windows 追加同一文件会交错损坏 JSON。
+            # 测试可给 ledger 目录：每次调用写一个唯一文件，读取端按名字排序（时间序）。
+            target_dir = Path(ledger_dir)
+            target_dir.mkdir(parents=True, exist_ok=True)
+            base = f"{time.time_ns():020d}-{os.getpid()}"
+            target = target_dir / f"{base}.json"
+            n = 0
+            while True:
+                try:
+                    with open(target, "x", encoding="utf-8") as fh:
+                        fh.write(record)
+                    break
+                except FileExistsError:
+                    n += 1
+                    target = target_dir / f"{base}-{n}.json"
+        else:
+            with open(ledger, "a", encoding="utf-8") as fh:
+                fh.write(record + "\n")
     if not argv:
         _fail("fake-cli: missing subcommand", 2)
     cmd, rest = argv[0], argv[1:]

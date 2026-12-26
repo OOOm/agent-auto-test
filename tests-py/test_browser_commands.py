@@ -4001,6 +4001,25 @@ class ReconIncrementalTest(FakeCliBase):
 class ParallelReconTest(FakeCliBase):
     """#238 C：`--from-pages --workers` 并行 recon（独立 session/page、顺序、隔离、审计）。"""
 
+    def setUp(self):
+        super().setUp()
+        self.ledger_dir = self.root / ".fake-cli-argv-dir"
+
+    def calls(self):
+        """并行测试：串行 seed 的调用在普通 ledger，per-session 调用在独立目录（避免 Windows 并发写坏）。"""
+        out = []
+        if self.ledger.exists():
+            for line in self.ledger.read_text(encoding="utf-8").splitlines():
+                if line.strip():
+                    out.append(json.loads(line)["argv"])
+        if self.ledger_dir.exists():
+            for path in sorted(self.ledger_dir.glob("*.json")):
+                try:
+                    out.append(json.loads(path.read_text(encoding="utf-8"))["argv"])
+                except (OSError, json.JSONDecodeError):
+                    continue
+        return out
+
     def write_pages(self, rows, name="pages.json"):
         (self.root / name).write_text(json.dumps(rows, ensure_ascii=False), encoding="utf-8")
         return name
@@ -4021,13 +4040,25 @@ class ParallelReconTest(FakeCliBase):
             self.state_path.with_name(f"{self.state_path.stem}.{safe}{self.state_path.suffix}"))
 
     def invoke_parallel(self, *args):
-        return self.invoke(*args, env={"AAT_FAKE_CLI_PER_SESSION": "1"})
+        return self.invoke(*args, env={"AAT_FAKE_CLI_PER_SESSION": "1",
+                                        "AAT_FAKE_CLI_LEDGER_DIR": str(self.ledger_dir)})
 
     @staticmethod
     def call_sessions(calls):
         out = []
         for argv in calls:
             out.append(argv[0][3:] if argv and argv[0].startswith("-s=") else None)
+        return out
+
+    @staticmethod
+    def normalize_calls(calls):
+        """Windows 的 run-code 走随机临时文件名；比较 CLI 调用序列时归一化。"""
+        out = []
+        for argv in calls:
+            out.append(["--filename=<tmp>" if (isinstance(arg, str)
+                                               and arg.startswith("--filename=")
+                                               and "aatpy-runcode-" in arg) else arg
+                        for arg in argv])
         return out
 
     def test_workers_invalid_values_and_single_url_rejected_before_browser(self):
@@ -4077,7 +4108,9 @@ class ParallelReconTest(FakeCliBase):
                                   if k != "collectedAt"}
             self.assertEqual(facts_workers_norm, facts_serial_norm,
                              "workers=1 facts 与串行一致（忽略采集时间）")
-        self.assertEqual(calls_workers, calls_serial, "workers=1 CLI 调用序列与串行一致")
+        self.assertEqual(self.normalize_calls(calls_workers),
+                         self.normalize_calls(calls_serial),
+                         "workers=1 CLI 调用序列与串行一致（忽略 run-code 临时文件名）")
         self.assertTrue(all(not any(a.startswith("-s=default-w") for a in argv)
                             for argv in calls_workers))
 
