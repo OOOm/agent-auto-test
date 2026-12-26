@@ -11,8 +11,9 @@ from aatpy.core.errors import UnsupportedAssert
 from aatpy.core.gen import SHOT_AFTER_LABEL, assert_nth, is_smoke, slug, step_nth
 from aatpy.core.plan import (STORAGE_KINDS, case_asserts, custom_language, normalize_origin,
                              storage_violations)
-from aatpy.core.queries import (INPUT_VALUE_TIMEOUT_MS, MIN_ROWS_SELECTOR, check_from_assert,
-                                render_check_node)
+from aatpy.core.queries import (INPUT_VALUE_TIMEOUT_MS, MIN_ROWS_SELECTOR, Check, Query,
+                                check_from_assert, render_check_node)
+from aatpy.core.plan_vars import JsExpr, has_variables, node_expr, variable_errors
 from aatpy.core.targets import render_node, target_from_anchor, with_nth
 from aatpy.core.vocab import ACTIONS, SHOT_STEP_AFTER, SHOT_STEP_BEFORE, SHOT_STEP_FAILURE
 from aatpy.core.wait import case_timeout_ms, step_force, step_options
@@ -22,6 +23,18 @@ GenError = UnsupportedAssert
 
 def js_str(value) -> str:
     return json.dumps(str(value), ensure_ascii=False)
+
+
+def value_js(value, case_id: str, where: str) -> str:
+    """step.value → JS：无变量时与旧 js_str 逐字节一致；有变量则生成取值表达式。"""
+    s = str(value)
+    if not has_variables(s):
+        return js_str(value)
+    errs = variable_errors(s)
+    if errs:
+        raise GenError(f"用例 {case_id} {where}的 value 变量非法：" + "；".join(errs),
+                       fix="只支持 ${env:NAME}（NAME 符合 ^[A-Z_][A-Z0-9_]*$）与 ${workspace}")
+    return node_expr(s)
 
 
 def anchor_expr(anchor: dict) -> str:
@@ -42,10 +55,28 @@ def assert_code(assertion: dict, anchors: dict, case_id: str) -> str:
     if needs.get("anchor") and not anchor:
         raise GenError(f"用例 {case_id} 的断言锚点不存在：{assertion.get('anchorId')}")
     nth = assert_nth(assertion, case_id)
+    for vfield in ("expected", "pattern"):
+        vv = assertion.get(vfield)
+        if isinstance(vv, str) and has_variables(vv):
+            errs = variable_errors(vv)
+            if errs:
+                raise GenError(f"用例 {case_id} 的 {kind} 断言 {vfield} 变量非法：" + "；".join(errs),
+                               fix="只支持 ${env:NAME} 与 ${workspace}")
+            if not (vfield == "expected" and kind in ("text", "value", "contains", "notContains")):
+                raise GenError(f"用例 {case_id} 的 {kind} 断言 {vfield} 不支持 plan 变量",
+                               fix="目前只支持 steps[].value 与 text/value/contains/notContains 的 expected")
     try:
         check = check_from_assert(assertion)
     except ValueError:
         raise GenError(f"用例 {case_id} 的断言类型 {kind} 在 Node 执行器里还不支持") from None
+    if (check.query is not None and check.kind in ("text", "value", "contains", "notContains")
+            and isinstance(check.query.expected, str) and has_variables(check.query.expected)):
+        exp = check.query.expected
+        errs = variable_errors(exp)
+        if errs:
+            raise GenError(f"用例 {case_id} 的 {kind} 断言 expected 变量非法：" + "；".join(errs),
+                           fix="只支持 ${env:NAME} 与 ${workspace}")
+        check = Check(check.kind, Query(check.query.field, check.query.op, JsExpr(node_expr(exp))))
     loc = None
     if anchor:
         target = target_from_anchor(anchor)
@@ -89,6 +120,8 @@ def step_lines(step: dict, anchors: dict, case_id: str, index: int, stage: str =
             target = with_nth(target, nth)
         loc = render_node(target)
     timeout_js = f"{{ timeout: {opts['timeout']} }}" if "timeout" in opts else ""
+    if action == "custom":
+        return custom_step_lines(step, case_id, index, stage, where)
     if action == "goto":
         parts = []
         if "waitUntil" in opts:
@@ -96,10 +129,10 @@ def step_lines(step: dict, anchors: dict, case_id: str, index: int, stage: str =
         if "timeout" in opts:
             parts.append(f"timeout: {opts['timeout']}")
         extra = f", {{ {', '.join(parts)} }}" if parts else ""
-        return [f"  await page.goto({js_str(value)}{extra});"]
+        return [f"  await page.goto({value_js(value, case_id, where)}{extra});"]
     if action == "fill":
         extra = f", {timeout_js}" if timeout_js else ""
-        return [f"  await {loc}.fill({js_str(value)}{extra});"]
+        return [f"  await {loc}.fill({value_js(value, case_id, where)}{extra});"]
     if action == "click":
         if force:
             parts = []
@@ -110,20 +143,43 @@ def step_lines(step: dict, anchors: dict, case_id: str, index: int, stage: str =
         return [f"  await {loc}.click({timeout_js});"]
     if action == "select":
         extra = f", {timeout_js}" if timeout_js else ""
-        return [f"  await {loc}.selectOption({js_str(value)}{extra});"]
+        return [f"  await {loc}.selectOption({value_js(value, case_id, where)}{extra});"]
     if action == "check":
         return [f"  await {loc}.check({timeout_js});"]
     if action == "upload":
         extra = f", {timeout_js}" if timeout_js else ""
-        return [f"  await {loc}.setInputFiles({js_str(value)}{extra});"]
+        return [f"  await {loc}.setInputFiles({value_js(value, case_id, where)}{extra});"]
     if action == "hover":
         return [f"  await {loc}.hover({timeout_js});"]
     if action == "press":
-        return [f"  await page.keyboard.press({js_str(value)});"]
+        return [f"  await page.keyboard.press({value_js(value, case_id, where)});"]
     if action == "waitForResponse":
         extra = f", {timeout_js}" if timeout_js else ""
-        return [f"  await page.waitForResponse({js_str(value)}{extra});"]
+        return [f"  await page.waitForResponse({value_js(value, case_id, where)}{extra});"]
     raise GenError(f"用例 {case_id} {where}的动作 {action} 在 Node 执行器里还不支持")
+
+
+def custom_step_lines(step: dict, case_id: str, index: int, stage: str, where: str) -> list[str]:
+    """#186：step 级 custom → 原样 JS 片段 + 第 N 步失败摘要（外层仍补 100 失败截图）。"""
+    if step.get("language") != "js":
+        raise GenError(f"用例 {case_id} {where}的 custom 步骤只支持 language: js（pytest 栈已移除）",
+                       fix='写 "language": "js"，snippet 为 JS 片段')
+    snippet = step.get("snippet")
+    if not isinstance(snippet, str) or not snippet.strip():
+        raise GenError(f"用例 {case_id} {where}的 custom 步骤没有 snippet",
+                       fix='把人工写好的 JS 片段放进这一步的 snippet（language: "js"）')
+    if step.get("needsHumanReview") is not True:
+        raise GenError(f"用例 {case_id} {where}的 custom 步骤必须标 needsHumanReview: true",
+                       fix="标上，并在评审时由人看 snippet")
+    body = _indent_block(snippet.rstrip("\n"), "    ")
+    return [
+        "  // custom 步骤（needsHumanReview）：原样来自 plan.steps[].snippet",
+        "  try {",
+        body,
+        "  } catch (e) {",
+        f"    throw new Error(`用例 {case_id} {where}（custom）失败：${{e instanceof Error ? e.message : String(e)}}`);",
+        "  }",
+    ]
 
 
 def _origin_from_base_url(base_url: str | None) -> str | None:

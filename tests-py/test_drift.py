@@ -86,7 +86,7 @@ class DriftCleanTest(unittest.TestCase):
         self.assertEqual(errors, [], messages(errors))
         self.assertEqual(counts["commands"], 22)
         self.assertEqual(counts["asserts"], 12)
-        self.assertEqual(counts["actions"], 9)
+        self.assertEqual(counts["actions"], 10)
         self.assertEqual(counts["events"], 6)
         self.assertGreater(counts["flags"], 40)
 
@@ -308,7 +308,7 @@ class FeedbackFlagsDriftTest(unittest.TestCase):
         self.assertEqual(counts["flags"], 85)
         self.assertEqual(counts["commands"], 22)
         self.assertEqual(counts["asserts"], 12)
-        self.assertEqual(counts["actions"], 9)
+        self.assertEqual(counts["actions"], 10)
         self.assertEqual(counts["events"], 6)
         from aatpy.cli.commands.install import SKILL_MD
         for token in ("--selector", "--nth", "--timeout", "scope.example.json", "rationale"):
@@ -342,9 +342,9 @@ class GeneratedStatusTest(unittest.TestCase):
         self.assertEqual(data["version"], aatpy.__version__)
         self.assertEqual(data["commands"], 22)
         self.assertEqual(data["asserts"], 12)
-        self.assertEqual(data["actions"], 9)
+        self.assertEqual(data["actions"], 10)
         self.assertEqual(data["events"], 6)
-        self.assertEqual(data["test_files"], 29)
+        self.assertEqual(data["test_files"], 30)
         self.assertEqual(data["docs"], len(list((ROOT / "docs").glob("*.md"))))
         # 生成的 README 块必须带「别手改」提示。
         self.assertIn("由 tools/gen_status.py 生成，别手改", (ROOT / "README.md").read_text(encoding="utf-8"))

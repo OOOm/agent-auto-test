@@ -20,6 +20,8 @@ ACTIONS: dict[str, dict] = {
     "upload": {"anchor": True, "value": True},
     "waitForResponse": {"anchor": False, "value": True},
     "hover": {"anchor": True, "value": False},
+    # #186：step 级 custom（Node-only；language=js + snippet + needsHumanReview:true）
+    "custom": {"anchor": False, "value": False, "languages": ["js"]},
 }
 
 # assert type: 是否需要锚点、是否需要 expected、是否需要 pattern

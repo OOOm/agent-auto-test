@@ -37,6 +37,7 @@ import re
 from dataclasses import dataclass
 
 from aatpy.core.errors import UnsupportedAssert
+from aatpy.core.plan_vars import JsExpr
 
 # 无锚点断言的共享常量（gen.py / gen_node.py 仍 re-export，旧 import 不变）
 MIN_ROWS_SELECTOR = (
@@ -115,7 +116,9 @@ def _py_str(value) -> str:
 
 
 def _js_str(value) -> str:
-    """与 gen_node.py 的 js_str 逐字同形。"""
+    """与 gen_node.py 的 js_str 逐字同形；JsExpr 是已渲染的变量表达式，原样输出。"""
+    if isinstance(value, JsExpr):
+        return str(value)
     return json.dumps(str(value), ensure_ascii=False)
 
 

@@ -2,6 +2,13 @@
 
 本项目按 [SemVer](https://semver.org/lang/zh-CN/) 打 tag：`0.x` 阶段 **次版本号**用于新能力，**修订号**用于修 bug。
 
+## 未发布（#186，Node-only）· plan 变量 / custom step / 凭据 warning
+
+- **plan 变量**：`steps[].value` 与 text/value/contains/notContains 断言的 `expected` 支持 `${env:NAME}`（`^[A-Z_][A-Z0-9_]*$`）与 `${workspace}`；Node 运行期取值（`process.env.NAME` / `AAT_WORKSPACE || process.cwd()`），生成物**不写 env 值**，未定义 env 显式 throw；旧 plan 无变量输出逐字节不变。其他 `${...}` / 不支持字段 → `plan.variable`。
+- **step 级 custom**：`steps[].action:"custom"`（`language:"js"` + `snippet` + `needsHumanReview:true`）两处必填；gen 原样插入 snippet，失败含「第 N 步（custom）失败」，前后截图照常；`ACTIONS` 9→10；lint 规则 `step.custom.language/snippet/needsHumanReview`。
+- **凭据 warning**：`plan lint` 新增 `data.warnings`（rule `plan.credential`）扫描 `steps[].value` 与 snippet 中的明文 token/password/Authorization；**非阻断**、不回显值、不改 plan_hash/lock；`token=${env:NAME}` 与 tokenCount/passwordPolicy/account 不误报。
+- **测试**：新增 `test_186_plan_nodes.py` 13 条；全量 1066→1079 tests（30 文件）；docs/03、SKILL_MD、README status 同步；check_docs / check_drift 全绿。
+
 ## 未发布 · 移除 pytest 执行器栈（Node-only）
 
 - **彻底移除 pytest 执行器栈**：`runner.kind=pytest` / `browser.driver=pytest` 不再支持（gen/run/recon 给出 `content.config-bad`；doctor 给出阻塞探针）。删除 pytest 生成器 `plan_files`/pytest render 路径、pytest 执行器（`runner.build_command`/`parse_report` 等）、`aatpy/templates/evidence.py`、`requirements-pytest.txt`；`gen` 固定走 Node 生成器，`run` 固定走 `run_node`。

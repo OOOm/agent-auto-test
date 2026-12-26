@@ -292,8 +292,12 @@ aatpy session adopt --name 查询冒烟    # 把当前目录改名并挪进 sess
 ### 步骤动作词表（`steps[].action`）
 
 <!-- AATPY:ACTIONS -->
-`goto` `fill` `click` `select` `check` `press` `upload` `waitForResponse` `hover`
+`goto` `fill` `click` `select` `check` `press` `upload` `waitForResponse` `hover` `custom`
 <!-- /AATPY:ACTIONS -->
+
+- `custom` 步骤（#186，仅 Node）：`{"action":"custom","language":"js","snippet":"…","needsHumanReview":true}`；snippet 原样插进该步，失败报「第 N 步（custom）」，前后截图照常。
+- plan 变量（#186）：`steps[].value` 与 text/value/contains/notContains 的 `expected` 可写 `${env:NAME}` / `${workspace}`（NAME 须 `^[A-Z_][A-Z0-9_]*$`）；生成物只含取值表达式、不写 env 值；未定义 env 在运行期显式失败；其他 `${…}` 报 `plan.variable`。
+- `plan lint` 的 `warnings`：`token=`/`password=`/`Authorization:` 明文凭据只警告（不阻断、不改 plan_hash/lock、不回显值）；改用 `${env:NAME}`。负例 tokenCount/passwordPolicy/account 不报。
 
 ## 公司机被应用控制拦 `greenlet` 时
 

@@ -176,6 +176,7 @@ def run_node(root: Path, run_dir: Path, config: dict, timeout: int = 1800,
     env_vars = {
         **os.environ,
         "AAT_AUTH_STATE": str((config.get("browser") or {}).get("authState") or "auth-state.json"),
+        "AAT_WORKSPACE": str(root),
         "AAT_SHOTS_DIR": str(shots),
         "AAT_EVIDENCE_DIR": str(events),
         "AAT_BROWSER_CHANNEL": (config.get("browser") or {}).get("channel", "chrome"),
