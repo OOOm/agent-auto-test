@@ -9,6 +9,8 @@ from __future__ import annotations
 
 import hashlib
 import json
+import os
+import tempfile
 from pathlib import Path
 
 from aatpy.core.anchors import COLLECT_JS, anchor_digest
@@ -68,11 +70,22 @@ def read_project_pages(root) -> list:
 
 
 def write_project_pages(root, rows: list) -> Path:
-    """规范写回项目清单（deterministic JSON；不写时间戳/非确定字段）。"""
+    """规范写回项目清单（deterministic JSON；同目录临时文件 + os.replace，避免半写）。"""
     path = project_pages_path(root)
     path.parent.mkdir(parents=True, exist_ok=True)
     doc = {"schemaVersion": 1, "pages": rows}
-    path.write_text(json.dumps(doc, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
+    payload = json.dumps(doc, ensure_ascii=False, indent=2) + "\n"
+    fd, tmp_name = tempfile.mkstemp(prefix=".pages-", suffix=".tmp", dir=str(path.parent))
+    try:
+        with os.fdopen(fd, "w", encoding="utf-8") as fh:
+            fh.write(payload)
+        os.replace(tmp_name, path)
+    except BaseException:
+        try:
+            os.unlink(tmp_name)
+        except OSError:
+            pass
+        raise
     return path
 
 

@@ -10,7 +10,7 @@
 | 断言 | 12 |
 | 动作 | 10 |
 | 事件 | 6 |
-| 测试 | 1099 |
+| 测试 | 1104 |
 | 测试文件 | 30 |
 | docs | 7 |
 <!-- AAT:STATUS:END -->
@@ -23,7 +23,7 @@
 ```
 
 - 当前版本 **v0.10.2**（`python3 -m aatpy version`；**已发布**，含 v0.10.1 已发布全部内容），变更见 [`CHANGELOG.md`](CHANGELOG.md)
-- 唯一实现是 **`aatpy/`**（Python 3.10+）；22 个命令全部已实现，1099 项 unittest 全绿，30 个测试文件
+- 唯一实现是 **`aatpy/`**（Python 3.10+）；22 个命令全部已实现，1104 项 unittest 全绿，30 个测试文件
 - 第一次用看 [`docs/09-USAGE.md`](docs/09-USAGE.md)；要改工具看 [`docs/archive/08-IMPLEMENTATION.md`](docs/archive/08-IMPLEMENTATION.md)
 
 ## 是什么
@@ -93,7 +93,7 @@ python3 -m aatpy pipeline --check    # gen → verify → run → [triage] → r
 自检：
 
 ```bash
-python3 tools/check.py           # 语法编译 + 全部 unittest（1099 项）
+python3 tools/check.py           # 语法编译 + 全部 unittest（1104 项）
 python3 tools/check_docs.py      # 文档编号/链接/过时说法 + 漂移检查（命令/参数/词表/事件/SKILL/版本）
 python3 tools/check_drift.py     # 只跑漂移检查（代码 vs 契约文档/README/SKILL）
 python3 tools/check_install.py   # 离线包自检（无 dist/ 时跳过）
@@ -104,8 +104,8 @@ python3 -m aatpy version         # 0.10.2 / 22 个命令
 ## 探索提速 v2（#238，未发布）：项目清单复用 + 增量 recon + 并行 workers
 
 - **A · 项目级探索清单 `.aat/pages.json`**：任意 `recon --from-pages <file>` 把页面行（`name`/`url`/`targets`/`needsRecon` + 用户额外字段）按 `name` upsert 进 `.aat/pages.json`（已有行保序、新行追加、稀疏文件只更新/只运行列出的行）；下次直接 `--from-pages .aat/pages.json` 复用。CLI `--only-text` 原文/auth-state 不进清单；普通 pages 文件的既有输出/facts/审计不变；坏/空/非普通文件清单沿既有 `content.pages-missing`/`content.no-pages` 且不覆盖。
-- **B · 增量 recon（仅输入是 `.aat/pages.json` 时默认）**：未变页且行指纹（解析后 URL/有效 targets+source/aria/采集器）+ facts 的 `collectedAt`/脱敏 URL/`anchorDigest` 一致 → `status:"skipped", reason:"unchanged"` + `reusedFrom`/`anchors`/`anchorDigest`/`collectedAt`，不启浏览器/不加载 auth/无 `browser.session`；url/targets/CLI `--only-text`/aria 变化、facts 缺失/旧字段/摘要不符、`needsRecon:true` 必重探；`needsRecon:false` 仍跳过。**边界**：`unchanged` 是本地清单 + facts 摘要自洽，不是线上 DOM 改版检测；强制重探把行 `needsRecon` 设为 `true`。无 `filtered` 跳过原因。
-- **C · 并行 workers**：`recon --from-pages <file> --workers <n>`（默认 1；仅 `--from-pages`；非法值/单 `--url` 配 workers → `usage.bad-value`）。`workers=1`（或只有 1 个可执行页）与既有串行路径输出/facts/CLI 调用一致；`n>1` 有效 worker = min(n, 可执行页数)，按输入顺序轮询，worker 0 复用 base 会话、其余 `base-w2`…，独立 CLI 会话/page 状态与 `browser.session`、`browserSession`，单页失败隔离，`pages[]`/`errors[]` 按输入顺序、exit/summary 同义，Logger 加锁 seq 连续；auth 整批加载一次、每 worker 注入（并行推荐 `--auth-state`）。
+- **B · 增量 recon（仅输入是 `.aat/pages.json` 时默认）**：未变页且行指纹（解析后 URL/有效 targets+source/aria/采集器）+ facts 的 `collectedAt`/脱敏 URL/`anchorDigest` 一致 → `status:"skipped", reason:"unchanged"` + `reusedFrom`/`anchors`/`anchorDigest`/`collectedAt`，不启浏览器/不校验或注入 auth/无 `browser.session`（既有 auth 过期预警仍可能读取现有文件）；url/targets/CLI `--only-text`/aria 变化、facts 缺失/旧字段/摘要不符、`needsRecon:true` 必重探；`needsRecon:false` 仍跳过。**边界**：`unchanged` 是本地清单 + facts 摘要自洽，不是线上 DOM 改版检测；强制重探把行 `needsRecon` 设为 `true`。无 `filtered` 跳过原因。
+- **C · 并行 workers**：`recon --from-pages <file> --workers <n>`（默认 1；仅 `--from-pages`；非法值/单 `--url` 配 workers/派生会话名超 64 字符 → `usage.bad-value`）。`workers=1`（或只有 1 个可执行页）与既有串行路径输出/facts/CLI 调用一致；`n>1` 有效 worker = min(n, 可执行页数)，按输入顺序轮询分配 slot，**同一 slot 的页面串行驱动同一会话、不同 slot 并行**；worker 0 复用 base 会话、其余 `base-w2`…，独立 CLI 会话/page 状态与 `browser.session`、`browserSession`，单页失败隔离，`pages[]`/`errors[]` 按输入顺序、exit/summary 同义，Logger 加锁 seq 连续；auth 整批加载一次、每 worker 注入（并行推荐 `--auth-state`）。
 - **不做 / 边界**：不改 `plan_hash`/lock/`anchorDigest` 语义；不自动改 plan/lock；不新增 LLM/依赖/命令/动作/断言/事件/错误码；并行不扩到 login/do/smoke/run；#141/O4/线上页面指纹仍延后。详见 [`docs/09-USAGE.md`](docs/09-USAGE.md)「探索提速 v2」。
 
 ## 0.9.13 实测三坑修复（v0.9.14 / #163）
@@ -243,7 +243,7 @@ agent-auto-test/
 │   │                         anchors/clidriver/browser_session/setup_refs/triage…
 │   ├── ingest/               xlsx/docx 零依赖解析（zip + XML）
 │   └── templates/            evidence.py / evidence.ts（拷进项目的证据层模板）；aria/core.js + aria/presets/gwt.js
-├── tests-py/                 30 个测试文件、1099 项 unittest（离线可跑，不需要浏览器）
+├── tests-py/                 30 个测试文件、1104 项 unittest（离线可跑，不需要浏览器）
 ├── docs/                     00–12 文档（本文末有地图）
 ├── scaffold/                 可跑的测试工程样例（demo 站点）
 ├── tools/                    check.py · check_docs.py · check_drift.py · check_labels.py · build_doc.py …
@@ -316,4 +316,4 @@ agent-auto-test/
 | [`CHANGELOG.md`](CHANGELOG.md) | 版本变更（历史与新栈相关的记录都在这里） |
 | [`DELIVERY-PROFILE.md`](DELIVERY-PROFILE.md) | 交付/CI 事实与规则 |
 
-> 最后核对：v0.10.2 · 2026-12-26 · 对应 aatpy 22 命令 / 1099 测试
+> 最后核对：v0.10.2 · 2026-12-26 · 对应 aatpy 22 命令 / 1104 测试

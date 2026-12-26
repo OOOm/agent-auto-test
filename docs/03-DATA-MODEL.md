@@ -218,7 +218,7 @@
 ```
 
 - **行字段**：`name`（解析后的页名，显式写入以稳定复用；重名仍 fail-fast）、`url`（输入里生效的 `url`/`href` 原文；相对 URL 保持相对，复用按当前 `baseUrl` 解析）、`targets`（页行自带，原样保留；空/全空白视为不过滤）、`needsRecon`（布尔；`false` 永不探查、`true` 每次强制重探、缺失=可增量）、用户额外字段（如 `title`，原样保留）；`lastRecon` 由工具维护。CLI `--only-text` 原文不写入清单（只影响当次运行/指纹）。
-- **upsert / 稀疏更新（A）**：任意 `recon --from-pages <file>` 在通过预检后把本次行写入；普通/稀疏文件以已有项目清单为底，按 `name` upsert：已有行原位更新、新行追加、未列出行保留；只运行本次输入列出的页。项目清单作为输入时按输入顺序归一/保序。行内容变化会丢弃旧 `lastRecon`；行内容不变才保留；坏/不可读/非普通文件 `.aat/pages.json` → `content.pages-missing` 且不覆盖，空 → `content.no-pages`。
+- **upsert / 稀疏更新（A）**：任意 `recon --from-pages <file>` 在通过预检后把本次行写入（全跳过在短路前；其余在 auth 文件加载成功后、逐页前；auth 文件缺失/坏不写回）；普通/稀疏文件以已有项目清单为底，按 `name` upsert：已有行原位更新、新行追加、未列出行保留；只运行本次输入列出的页。项目清单作为输入时按输入顺序归一/保序：只要旧 `lastRecon.fingerprint` 仍匹配就保留（`title`/额外字段/`needsRecon` 变化不丢；url/targets/source/aria 变化则丢）。普通/稀疏文件运行时，只有更新行内容未变且旧指纹匹配才保留旧 `lastRecon`，否则丢弃。坏/不可读/非普通文件 `.aat/pages.json` → `content.pages-missing` 且不覆盖，空 → `content.no-pages`。
 - **增量复用（B，仅输入路径解析为 `.aat/pages.json`）**：页面返回 `status:"skipped", reason:"unchanged"` 并带 `reusedFrom:".aat/facts/<page>.json"`、`anchors`、`anchorDigest`、`collectedAt`；不启浏览器/不访问该页/无 `browser.session`。复用前校验：`lastRecon.fingerprint`（page/解析后 URL/有效 targets+source/aria 脚本/采集器摘要）一致；facts 存在、合法、`schemaVersion:1`、`page`/脱敏 `url` 匹配；有 `collectedAt`；`facts.anchorDigest`、`lastRecon.anchorDigest` 与现算 `anchor_digest(anchors)` 三方一致。任一项不符即重探；旧 facts 缺 `collectedAt`/`anchorDigest` 也重探。成功后刷新 `lastRecon`（含 `at`/`facts`/`anchors`/`anchorDigest`/`fingerprint`/`runId`）；失败/跳过不写/不覆盖 facts。
 - **边界**：`unchanged` 只是本地清单 + facts 摘要自洽，**不检测线上 DOM 是否改版**；要强制重探，把该行 `needsRecon` 设为 `true`（`false`=跳过；删掉或改回缺失=恢复增量）。不新增 `filtered` 跳过原因。`summary.anchors` 计入 `unchanged` 复用锚点（`needsRecon=false` 不计）。项目清单镜像用户页面 URL/targets 原文；不含 auth-state 值/CLI `--only-text`；不要把凭据写进页面清单。不改 `plan_hash`/lock/`anchorDigest` 算法。
 
@@ -676,7 +676,7 @@ test-report/
 - **键名修正（`fingerprint.node` → `fingerprint.python`）**：值语义不变（都是 Python 版本），读取端兼容旧 `node`；**不升 `schemaVersion`**（`results.json` / `plan` 仍为 1）、不双写、不迁移旧 run；外部消费者优先 `python`、缺省回退旧 `node`（仅当未来改值语义/结构时才评估升版）
 - **没有 `migrate` 命令**，也没有证据格式迁移逻辑：升级工具后重跑 `aatpy gen` 刷新 `support/evidence.py` 即可
 
-> 最后核对：v0.10.2 · 2026-12-26 · 对应 aatpy 22 命令 / 1099 测试
+> 最后核对：v0.10.2 · 2026-12-26 · 对应 aatpy 22 命令 / 1104 测试
 
 ## 覆盖类别（`category`）与 `notCovered`
 
@@ -705,4 +705,4 @@ test-report/
 没有 `render` 用例就连 `render` 一起写。这只是文档建议，不改 lint 规则；
 `plan lint` 的 `coverage.category` fix 也会提示“探查型/单条 plan 也要写齐”。
 
-> 最后核对：v0.10.2 · 2026-12-26 · 对应 aatpy 22 命令 / 1099 测试
+> 最后核对：v0.10.2 · 2026-12-26 · 对应 aatpy 22 命令 / 1104 测试

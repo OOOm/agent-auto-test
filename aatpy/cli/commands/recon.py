@@ -23,7 +23,7 @@ from aatpy.core.anchors import (COLLECT_JS, anchor_digest, dedupe, filter_anchor
 from aatpy.core.aria import aria_init_script
 from aatpy.core.audit import BrowserAudit
 from aatpy.core.auth_expiry import expiry_from_file, warning_for
-from aatpy.core.browser_session import browser_session_id, resolve_session
+from aatpy.core.browser_session import SESSION_MAX_LEN, browser_session_id, resolve_session
 from aatpy.core.config import ensure_node_only_stack, load_config
 from aatpy.core.errors import EXIT, AatError, content, env, usage
 from aatpy.core.pages_manifest import (build_last_recon, canonical_row, check_reusable,
@@ -644,7 +644,6 @@ def _run_from_pages(ctx) -> dict:
     merged_rows, row_index = _merge_project_rows(
         pages, base_rows, base_pages, is_project_input=is_project_input,
         cli_targets=cli_targets, aria_script=aria_script)
-    write_project_pages(root, merged_rows)
 
     # #238 B：先决定每页是 run / needsRecon=false / unchanged，再决定是否短路/起浏览器。
     decisions: list[tuple[str, dict | None]] = []
@@ -666,7 +665,15 @@ def _run_from_pages(ctx) -> dict:
                 continue
         decisions.append(("run", None))
 
+    executable = [i for i, (kind, _entry) in enumerate(decisions) if kind == "run"]
+    effective_workers = min(workers, len(executable))
+    if effective_workers > 1 and len(session_name) + len(f"-w{effective_workers}") > SESSION_MAX_LEN:
+        raise usage(
+            f"派生并行 worker 会话名过长：--session 最长 {SESSION_MAX_LEN} 字符（当前 {len(session_name)}，"
+            f"需要追加 -w{effective_workers}）", code="usage.bad-value",
+            fix="缩短 --session 名或减少 --workers（并行 worker 0 用 base，其余用 <base>-wN）")
     if all(kind != "run" for kind, _entry in decisions):
+        write_project_pages(root, merged_rows)
         out_pages = [entry for _kind, entry in decisions]
         print("warning: 所有页面均被跳过（all-pages-skipped）；未启动浏览器/未加载登录态",
               file=sys.stderr)
@@ -677,8 +684,6 @@ def _run_from_pages(ctx) -> dict:
             "warnings": ["all-pages-skipped"],
         }, "exitCode": EXIT["OK"]}
 
-    executable = [i for i, (kind, _entry) in enumerate(decisions) if kind == "run"]
-    effective_workers = min(workers, len(executable))
     if effective_workers > 1:
         worker_sessions = []
         for name in _worker_session_names(session_name, effective_workers):
@@ -701,6 +706,8 @@ def _run_from_pages(ctx) -> dict:
         except AatError as e:
             audit.action("state-apply", ok=False, target=auth_target, error=e.message)
             raise
+    # 通过预检 + auth 文件加载后再落盘页面行；全跳过在上面已写回。
+    write_project_pages(root, merged_rows)
 
     out_pages: list[dict | None] = [None] * len(pages)
     errors_by_index: dict[int, dict] = {}
@@ -726,31 +733,42 @@ def _run_from_pages(ctx) -> dict:
                 errors_by_index[index] = {"page": entry["page"], "url": entry["url"],
                                           "error": entry["error"]}
     else:
-        def run_one(worker_slot: int, page_index: int):
-            page = pages[page_index]
+        # 每个 worker slot 是一个顺序单元：同一 slot 的页面串行驱动同一个 CLI 会话，
+        # 不同 slot 并行且各有独立会话。不能把页面任务丢进单一共享队列——先完成的
+        # 线程可能领走同 slot 的下一页，导致同一 session 被并发使用（REV-28-B1）。
+        slot_pages: list[list[int]] = [[] for _ in range(effective_workers)]
+        for slot, page_index in enumerate(executable):
+            slot_pages[slot % effective_workers].append(page_index)
+
+        def run_slot(worker_slot: int, page_indices: list[int]):
             wname, wsid, waudit = worker_sessions[worker_slot]
-            targets, target_source = _page_targets(page, cli_targets)
-            entry, data = _run_batch_page(
-                root, page, flags=flags, browser_cfg=browser_cfg, auth=auth,
-                session_name=wname, session_id=wsid, audit=waudit,
-                aria_script=aria_script, targets=targets, target_source=target_source)
-            return page_index, entry, data
+            results = []
+            for page_index in page_indices:
+                page = pages[page_index]
+                targets, target_source = _page_targets(page, cli_targets)
+                entry, data = _run_batch_page(
+                    root, page, flags=flags, browser_cfg=browser_cfg, auth=auth,
+                    session_name=wname, session_id=wsid, audit=waudit,
+                    aria_script=aria_script, targets=targets, target_source=target_source)
+                results.append((page_index, entry, data))
+            return results
 
         with ThreadPoolExecutor(max_workers=effective_workers,
                                 thread_name_prefix="aatpy-recon") as pool:
-            # 按输入顺序轮询分配；结果回填原下标 → pages[]/errors[] 始终按输入顺序。
-            futures = [pool.submit(run_one, slot % effective_workers, page_index)
-                       for slot, page_index in enumerate(executable)]
+            # 按输入顺序轮询分配槽位；结果回填原下标 → pages[]/errors[] 始终按输入顺序。
+            futures = [pool.submit(run_slot, slot, indices)
+                       for slot, indices in enumerate(slot_pages) if indices]
             for future in as_completed(futures):
-                page_index, entry, data = future.result()
-                page = pages[page_index]
-                out_pages[page_index] = entry
-                if data is not None:
-                    _record_page_success(merged_rows, row_index, page["page"], data,
-                                         _page_fingerprint(page, cli_targets, aria_script))
-                else:
-                    errors_by_index[page_index] = {"page": entry["page"], "url": entry["url"],
-                                                   "error": entry["error"]}
+                for page_index, entry, data in future.result():
+                    page = pages[page_index]
+                    out_pages[page_index] = entry
+                    if data is not None:
+                        _record_page_success(merged_rows, row_index, page["page"], data,
+                                             _page_fingerprint(page, cli_targets, aria_script))
+                    else:
+                        errors_by_index[page_index] = {"page": entry["page"],
+                                                       "url": entry["url"],
+                                                       "error": entry["error"]}
 
     write_project_pages(root, merged_rows)
     final_pages = [p for p in out_pages if p is not None]
