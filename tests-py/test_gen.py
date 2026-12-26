@@ -1284,6 +1284,7 @@ class PythonClickForceTest(unittest.TestCase):
 
     def test_force_non_click_and_wait_stable_rejected(self):
         for step in ({"action": "fill", "anchorId": "anchor-1", "value": "v", "force": True},
+                     {"action": "fill", "anchorId": "anchor-1", "value": "v", "force": False},
                      {"action": "click", "anchorId": "anchor-1", "waitStable": False}):
             with self.subTest(step=step):
                 with self.assertRaises(UnsupportedAssert):

@@ -967,6 +967,14 @@ class StepForceLintTest(unittest.TestCase):
             with self.subTest(step=step):
                 self.assertIn("step.force", self._rules(step))
 
+    def test_force_field_rejected_on_non_click_even_false(self):
+        """presence 惯例同 nth：非 click 带 force 字段（false 也一样）也违规。"""
+        for step in ({"action": "fill", "anchorId": "anchor-1", "value": "v", "force": False},
+                     {"action": "goto", "value": "/", "force": False},
+                     {"action": "press", "anchorId": "anchor-1", "value": "Enter", "force": False}):
+            with self.subTest(step=step):
+                self.assertIn("step.force", self._rules(step))
+
     def test_wait_stable_rejected_with_force_hint(self):
         vs = self._violations({"action": "click", "anchorId": "anchor-1", "waitStable": False})
         self.assertIn("step.waitStable", [v["rule"] for v in vs])

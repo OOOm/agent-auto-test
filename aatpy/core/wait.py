@@ -127,10 +127,10 @@ def step_force(step: dict, case_id: str, index: int | None = None, stage: str = 
         raise UnsupportedAssert(
             f"{where} 的 force 必须是布尔值：{force!r}",
             fix='写 true/false，如 "force": true（仅 click）')
-    if force and step.get("action") != "click":
+    if step.get("action") != "click":
         raise UnsupportedAssert(
             f"{where} 的 force 只支持 click（当前 action={step.get('action')!r}）",
-            fix='force 只用于 click 步骤；其它动作去掉 force')
+            fix='force 字段只用于 click 步骤（true/false）；其它动作去掉 force')
     return force
 
 

@@ -578,10 +578,10 @@ def lint(plan, facts=None, config=None, lock=None) -> list[dict]:
                     push("step.force", cid,
                          f"{where}的 force 必须是布尔值：{force!r}",
                          '写 true/false，如 "force": true（仅 click；跳过 actionability，可能误点）')
-                elif force and action != "click":
+                elif action != "click":
                     push("step.force", cid,
                          f"{where}的 action={action} 不支持 force（只有 click 支持）",
-                         '只有 click 步骤可用 "force": true；其它动作去掉 force')
+                         '只有 click 步骤可带 force 字段（true/false）；其它动作去掉 force')
             if "waitStable" in s:
                 push("step.waitStable", cid,
                      f"{where}的 waitStable 不受支持：Playwright 没有只跳过 stable 的 API",

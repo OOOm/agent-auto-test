@@ -887,6 +887,7 @@ class NodeClickForceTest(unittest.TestCase):
 
     def test_force_non_click_and_wait_stable_rejected(self):
         for step in ({"action": "fill", "anchorId": "a1", "value": "v", "force": True},
+                     {"action": "fill", "anchorId": "a1", "value": "v", "force": False},
                      {"action": "click", "anchorId": "a1", "waitStable": False}):
             with self.subTest(step=step):
                 with self.assertRaises(gen_node.GenError):
