@@ -5385,6 +5385,7 @@ const CLICK_HIDDEN = __CLICK_HIDDEN__;
 const CLICK_BOTTOM = __CLICK_BOTTOM__;
 const CLICK_NORMAL = __CLICK_NORMAL__;
 const CLICK_DISABLED = __CLICK_DISABLED__;
+const CLICK_SHADOW = __CLICK_SHADOW__;
 const FILL_OVERLAY = __FILL_OVERLAY__;
 const FILL_NORMAL = __FILL_NORMAL__;
 const clickOverlay = eval('(' + CLICK_OVERLAY + ')');
@@ -5392,6 +5393,7 @@ const clickHidden = eval('(' + CLICK_HIDDEN + ')');
 const clickBottom = eval('(' + CLICK_BOTTOM + ')');
 const clickNormal = eval('(' + CLICK_NORMAL + ')');
 const clickDisabled = eval('(' + CLICK_DISABLED + ')');
+const clickShadow = eval('(' + CLICK_SHADOW + ')');
 const fillOverlay = eval('(' + FILL_OVERLAY + ')');
 const fillNormal = eval('(' + FILL_NORMAL + ')');
 let browser = null;
@@ -5428,12 +5430,22 @@ if (skip) {
       `<button onclick="window.__hits.push('normal')">正常按钮</button>`);
     out['click-disabled'] = await scenario(clickDisabled,
       `<button disabled onclick="window.__hits.push('disabled')">禁用按钮</button>`);
+    out['click-shadow'] = await scenario(clickShadow,
+      `<div id="host"></div><script>
+        const sr = document.getElementById('host').attachShadow({mode: 'open'});
+        const sb = document.createElement('button');
+        sb.textContent = '影子按钮';
+        sb.onclick = () => window.__hits.push('shadow');
+        sr.appendChild(sb);
+      </script>`);
     out['fill-overlay'] = await scenario(fillOverlay,
       `<div style="position:relative;width:260px;height:50px"><input id="i1" placeholder="请输入"><div id="foverlay" class="sweet-overlay form-mask" style="position:absolute;inset:0;background:rgba(0,0,0,.05)"></div></div>`);
     out['fill-disabled'] = await scenario(fillOverlay,
       `<input id="i1" placeholder="请输入" disabled>`);
     out['fill-normal'] = await scenario(fillNormal,
       `<input id="i1" placeholder="请输入">`);
+    out['fill-animated'] = await scenario(fillOverlay,
+      `<style>@keyframes aatmove { from { transform: translateX(0px) } to { transform: translateX(80px) } } input { animation: aatmove .4s linear infinite alternate; }</style><input id="i1" placeholder="请输入">`);
     console.log(JSON.stringify(out));
   } finally {
     await browser.close();
@@ -5463,6 +5475,7 @@ class DoOcclusionDiagBrowserTest(unittest.TestCase):
                   .replace("__CLICK_BOTTOM__", json.dumps(_click_js("底部按钮")))
                   .replace("__CLICK_NORMAL__", json.dumps(_click_js("正常按钮")))
                   .replace("__CLICK_DISABLED__", json.dumps(_click_js("禁用按钮", 1500)))
+                  .replace("__CLICK_SHADOW__", json.dumps(_click_js("影子按钮")))
                   .replace("__FILL_OVERLAY__", json.dumps(_fill_js("请输入", "abc", 1500)))
                   .replace("__FILL_NORMAL__", json.dumps(_fill_js("请输入", "abc"))))
         try:
@@ -5500,6 +5513,7 @@ class DoOcclusionDiagBrowserTest(unittest.TestCase):
         self.assertTrue(d["visible"])
         self.assertTrue(d["enabled"])
         self.assertTrue(d["stable"])
+        self.assertTrue(d["inView"])
         self.assertEqual(d["matchCount"], 1)
         self.assertEqual(m["hits"], [])
 
@@ -5522,6 +5536,16 @@ class DoOcclusionDiagBrowserTest(unittest.TestCase):
         self.assertEqual(m["click-normal"]["hits"], ["normal"])
         self.assertEqual(m["fill-normal"]["error"], "")
         self.assertEqual(m["fill-normal"]["result"]["actual"], "abc")
+
+    def test_shadow_dom_target_is_not_false_blocked(self):
+        m = self.matrix()["click-shadow"]
+        self.assertEqual(m["error"], "")
+        self.assertEqual(m["hits"], ["shadow"])
+
+    def test_animated_fill_does_not_fail_on_stable(self):
+        m = self.matrix()["fill-animated"]
+        self.assertEqual(m["error"], "")
+        self.assertEqual(m["result"]["actual"], "abc")
 
     def test_overlay_does_not_block_fill(self):
         """fill 不要求 pointer events（Playwright fill 在遮罩下仍成功）——不能误报 blocked。"""

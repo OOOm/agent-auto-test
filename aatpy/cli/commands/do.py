@@ -82,8 +82,15 @@ def _preflight_js(timeout_ms: int | None) -> str:
   const __aatProbe = async (loc) => {
     try {
       return await loc.evaluate(async (el) => {
-        const visible = !!(el.offsetWidth || el.offsetHeight || el.getClientRects().length);
-        const enabled = !(el.disabled || el.getAttribute('aria-disabled') === 'true');
+        const cs = getComputedStyle(el);
+        const visible = !!(el.offsetWidth || el.offsetHeight || el.getClientRects().length)
+          && cs.visibility !== 'hidden' && cs.visibility !== 'collapse';
+        let enabled = !el.matches(':disabled');
+        let ariaOff = false;
+        for (let a = el; a; a = a.parentElement || (a.parentNode && a.parentNode.host) || null) {
+          if (a.getAttribute && a.getAttribute('aria-disabled') === 'true') { ariaOff = true; break; }
+        }
+        enabled = enabled && !ariaOff;
         const a = el.getBoundingClientRect();
         await new Promise((res) => setTimeout(res, 30));
         const b = el.getBoundingClientRect();
@@ -92,7 +99,16 @@ def _preflight_js(timeout_ms: int | None) -> str:
         const cy = b.top + b.height / 2;
         const inView = cx >= 0 && cy >= 0 && cx < window.innerWidth && cy < window.innerHeight;
         let top = null;
-        if (visible && inView) top = document.elementFromPoint(cx, cy);
+        if (visible && inView) {
+          const root = el.getRootNode();
+          top = (root && typeof root.elementFromPoint === 'function')
+            ? root.elementFromPoint(cx, cy) : document.elementFromPoint(cx, cy);
+          while (top && top.shadowRoot) {
+            const deeper = top.shadowRoot.elementFromPoint(cx, cy);
+            if (!deeper || deeper === top) break;
+            top = deeper;
+          }
+        }
         const blocked = !!(top && top !== el && !el.contains(top));
         let blockedBy = null;
         if (blocked) blockedBy = {tag: String(top.tagName || '').toLowerCase(), id: top.id || '',
@@ -106,7 +122,7 @@ def _preflight_js(timeout_ms: int | None) -> str:
     try { await loc.scrollIntoViewIfNeeded({ timeout: Math.min(__GRACE__, 500) }); } catch (e) {}
     let d = await __aatProbe(loc);
     if (!d) return;
-    const ok = (x) => !!(x && x.visible && x.enabled && x.stable && (action !== 'click' || !x.blocked));
+    const ok = (x) => !!(x && x.visible && x.enabled && (action !== 'click' || (x.stable && !x.blocked)));
     if (ok(d)) return;
     const end = __aatT0 + __GRACE__;
     while (Date.now() < end) {

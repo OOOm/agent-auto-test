@@ -4,8 +4,8 @@
 
 ## 未发布（#187）· do click/fill 遮挡快速诊断
 
-- **可操作预检（#187）**：do click（文字 / `--selector` / `--nth`）与 do fill（placeholder / `--selector` / `--nth`）选中目标后：`scrollIntoViewIfNeeded` → rect 中心 `document.elementFromPoint`；若最上层不是目标/后代，或 visible/enabled/stable 不满足 → 先宽限约 1.5s（`--timeout` 更小时跟随）后抛 `do click|fill 目标不可操作：{...}`：`blockedBy{tag,id,className}`、`visible`、`enabled`、`stable`、`inView`、`matchCount`（不新增错误码/flag）。正常/无命中路径与 `--selector`/`--nth`/`--timeout` 语义不变；**fill 不把 blocked 判失败**（fill 不要求 pointer events，遮罩下仍可填）。无新命令/flag/动作/断言/事件/错误码/依赖；测试 1280→1287（31 文件）。
-- **验证**：真实 Chromium DOM 矩阵（overlay → blockedBy；display:none → visible:false；disabled → enabled:false；不在视口 scroll 后成功；normal click/fill；overlay fill 仍成功不误报）；六条路径 JS 字段 + Node 语法检查；check / check_docs / check_drift 全绿。
+- **可操作预检（#187）**：do click（文字 / `--selector` / `--nth`）与 do fill（placeholder / `--selector` / `--nth`）选中目标后：`scrollIntoViewIfNeeded` → rect 中心 `document.elementFromPoint`（`el.getRootNode().elementFromPoint` 支持 open shadow root）→ 不满足则先宽限约 1.5s（`--timeout` 更小时跟随）后抛 `do click|fill 目标不可操作：{...}`：`blockedBy{tag,id,className}`、`visible`、`enabled`、`stable`、`inView`、`matchCount`（不新增错误码/flag）。**click 要求 visible/enabled/stable/无遮挡；fill 只要求 visible/enabled**（fill 不要求 pointer events / stable，遮罩或动画下仍可填）。正常/无命中路径与 `--selector`/`--nth`/`--timeout` 语义不变。无新命令/flag/动作/断言/事件/错误码/依赖；测试 1280→1289（31 文件）。
+- **验证**：真实 Chromium DOM 矩阵（overlay → blockedBy；display:none → visible:false；disabled → enabled:false；不在视口 scroll 后成功；normal click/fill；overlay/animated fill 仍成功不误报；open shadow root 目标可点）；六条路径 JS 字段 + Node 语法检查；check / check_docs / check_drift 全绿。
 
 ## 未发布（#193）· do click 文字空白归一
 
