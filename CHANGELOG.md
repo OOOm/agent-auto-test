@@ -2,6 +2,11 @@
 
 本项目按 [SemVer](https://semver.org/lang/zh-CN/) 打 tag：`0.x` 阶段 **次版本号**用于新能力，**修订号**用于修 bug。
 
+## 未发布（#192）· plan click `force` 稳定性逃生口
+
+- **`steps[].force`（#192，仅 click，opt-in）**：boolean，默认 false；true → Node `.click({ force: true })` / 有 timeout `{ timeout: N, force: true }`，pytest `.click(force=True)` / `timeout=N, force=True`；跳过 Playwright 全部 actionability，可能误点，先看 #187 的遮挡诊断再用。lint 新规则 `step.force`（非 bool/非 click 违规）。**不提供 `steps[].waitStable`**（Playwright 无只跳 stable 的 API；lint `step.waitStable` 拒绝并指引 force）。无字段旧输出逐字节不变、force 进 plan_hash。无新命令/flag/动作/断言/事件/错误码/依赖；测试 1291→1302（31 文件）。
+- **验证**：#192 单测：lint `step.force` / `step.waitStable`（5）、pytest force/timeout 渲染（3）、Node force/timeout 渲染（3）；无字段 golden 不变；check / check_docs / check_drift 全绿。
+
 ## 未发布（#187）· do click/fill 遮挡快速诊断
 
 - **可操作预检（#187）**：do click（文字 / `--selector` / `--nth`）与 do fill（placeholder / `--selector` / `--nth`）选中目标后：`scrollIntoViewIfNeeded` → rect 中心 `document.elementFromPoint`（`el.getRootNode().elementFromPoint` 支持 open shadow root）→ 不满足则先宽限约 1.5s（`--timeout` 更小时跟随）后抛 `do click|fill 目标不可操作：{...}`：`blockedBy{tag,id,className}`、`visible`、`enabled`、`stable`、`inView`、`matchCount`（不新增错误码/flag）。**click 要求 visible/enabled/stable/无遮挡；fill 只要求 visible/enabled**（fill 不要求 pointer events / stable，遮罩或动画下仍可填）。正常/无命中路径与 `--selector`/`--nth`/`--timeout` 语义不变。无新命令/flag/动作/断言/事件/错误码/依赖；测试 1280→1291（31 文件）。

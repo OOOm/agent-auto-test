@@ -9,7 +9,7 @@ from pathlib import Path
 
 from aatpy.core.gen import (INPUT_VALUE_TIMEOUT_MS, MIN_ROWS_SELECTOR, SHOT_AFTER_LABEL,
                             UnsupportedAssert, assert_nth, case_timeout_ms, is_smoke, slug,
-                            step_nth, step_options)
+                            step_force, step_nth, step_options)
 from aatpy.core.plan import (STORAGE_KINDS, case_asserts, custom_language, normalize_origin,
                              storage_violations)
 from aatpy.core.queries import check_from_assert, render_check_node
@@ -82,6 +82,7 @@ def step_lines(step: dict, anchors: dict, case_id: str, index: int, stage: str =
     value = step.get("value", "")
     opts = step_options(step, case_id, index, stage=stage)
     nth = step_nth(step, case_id, index, stage=stage)
+    force = step_force(step, case_id, index, stage=stage)
     loc = None
     if anchor:
         target = target_from_anchor(anchor)
@@ -101,6 +102,12 @@ def step_lines(step: dict, anchors: dict, case_id: str, index: int, stage: str =
         extra = f", {timeout_js}" if timeout_js else ""
         return [f"  await {loc}.fill({js_str(value)}{extra});"]
     if action == "click":
+        if force:
+            parts = []
+            if "timeout" in opts:
+                parts.append(f"timeout: {opts['timeout']}")
+            parts.append("force: true")
+            return [f"  await {loc}.click({{ {', '.join(parts)} }});"]
         return [f"  await {loc}.click({timeout_js});"]
     if action == "select":
         extra = f", {timeout_js}" if timeout_js else ""

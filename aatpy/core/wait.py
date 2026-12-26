@@ -109,6 +109,31 @@ def step_options(step: dict, case_id: str, index: int | None = None, stage: str 
     return out
 
 
+def step_force(step: dict, case_id: str, index: int | None = None, stage: str = "") -> bool:
+    """#192：校验并取 steps[].force —— 仅 click 的 opt-in 逃生口；缺省 False。
+
+    force 跳过 Playwright 的全部 actionability（可能误点）；waitStable 不提供：
+    Playwright 没有只跳过 stable 的 API，写 waitStable 直接报错并指引 force。
+    """
+    where = f"用例 {case_id}" + (f" {stage}第 {index + 1} 步" if index is not None else "")
+    if "waitStable" in step:
+        raise UnsupportedAssert(
+            f"{where} 不支持 waitStable：Playwright 没有只跳过 stable 的 API",
+            fix='用 "force": true（会跳过全部 actionability，慎用），或先看 #187 的遮挡诊断')
+    if "force" not in step:
+        return False
+    force = step.get("force")
+    if not isinstance(force, bool):
+        raise UnsupportedAssert(
+            f"{where} 的 force 必须是布尔值：{force!r}",
+            fix='写 true/false，如 "force": true（仅 click）')
+    if force and step.get("action") != "click":
+        raise UnsupportedAssert(
+            f"{where} 的 force 只支持 click（当前 action={step.get('action')!r}）",
+            fix='force 只用于 click 步骤；其它动作去掉 force')
+    return force
+
+
 def step_timeout(step: dict, case_id: str, index: int | None = None) -> int | None:
     """只取并校验 steps[].timeout（毫秒）；没有该键返回 None。"""
     return step_options(step, case_id, index).get("timeout")

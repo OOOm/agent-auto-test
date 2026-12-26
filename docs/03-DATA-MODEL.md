@@ -367,6 +367,8 @@ table tbody tr:not(.ant-table-placeholder):not(.ant-table-measure-row):not(.el-t
 
 `tags` 含 `@smoke` → 生成物打 `@pytest.mark.smoke`；`run --smoke` 传 `-m smoke`。
 
+**`steps[].force`（additive，v0.10.x / #192；仅 click，两栈）**：boolean，默认 false。true 时 Node 生成 `<loc>.click({ force: true })`（有 timeout 时 `{ timeout: N, force: true }`）；pytest 生成 `<loc>.click(force=True)`（有 timeout 时 `timeout=N`）。`force` 跳过 Playwright 的全部 actionability，**可能点到被遮挡元素/误点**——仅作过渡动画、关闭中等场景的 opt-in 逃生口（先看 #187 的遮挡诊断）。lint 规则 `step.force`：非 bool 或 action 非 click → 违规。**不提供 `steps[].waitStable`**：Playwright 没有只跳过 stable 的 API；lint 的 `step.waitStable` 会直接拒绝并指引 `force`。无字段旧输出逐字节不变；`force` 进 `plan_hash`（改后需 `plan lock`）。
+
 **`steps[].nth` / `asserts[].nth`（additive，v0.9.19 / #189；`schemaVersion` 仍 1）**：1-based 整数。`steps[].nth` 仅 `anchorId` 且 action ∈ `fill/click/select/check/upload/hover`；`asserts[].nth` 仅 `visible/hidden/text/value`（`count`/`rowCount` 是整组计数，不接受 nth）。渲染为该 anchor expression 的 `.nth(nth-1)`（Node `.nth(1).click({ timeout: 15000 })` / pytest `.nth(1).click(timeout=15000)`；在动作 options 之前）。不改 `anchor.id`/`anchorDigest`/lock 语义（facts 不重编号/不补 matchCount）；`nth` 进 `plan_hash`，改后要 `plan lock`。无 `nth` 的 plan 两栈生成物逐字节不变。
 
 **`cases[].timeoutMs`（additive，v0.9.19 / #189；Node-only）**：1–3600000 整数毫秒；Node 在该 test 的 `try {` 之前生成 `test.setTimeout(ms);`；优先级 `cases[].timeoutMs` > `run --timeout` > `runner.options.timeout` > Playwright 30s 默认（`steps[].timeout` 是动作级）。pytest 的 gen 直接报 `content.assert-unsupported`（不再 warning 后静默忽略；慢步骤用 `steps[].timeout`，或把 `runner.kind` 改成 `playwright-node`）；非法值绕过 lint → `content.assert-unsupported` 且不写生成物。超时的唯一校验/解析在 `aatpy/core/wait.py`（step / case / global 三层 + `env.node-timeout` 子进程硬限）。

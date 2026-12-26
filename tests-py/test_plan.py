@@ -928,3 +928,50 @@ class DeepLinkContextLintTest(unittest.TestCase):
         self.assertIn("case.storage", self._rules({"storage": {"origin": "http://host"}}))
         self.assertEqual(normalize_origin("https://host:443", allow_path=False), "https://host")
         self.assertEqual(normalize_origin("http://[::1]:4173", allow_path=False), "http://[::1]:4173")
+
+
+class StepForceLintTest(unittest.TestCase):
+    """#192：steps[].force（bool，仅 click）；waitStable 明确拒绝并指路 force。"""
+
+    FACTS = [{"anchors": [{"id": "anchor-1", "locator": "getByRole('button')",
+                           "stability": "high"}]}]
+
+    def _plan(self, step):
+        import copy
+        plan = copy.deepcopy(GOOD)
+        plan["cases"][0]["steps"] = [step]
+        return plan
+
+    def _violations(self, step):
+        return lint(self._plan(step), self.FACTS)
+
+    def _rules(self, step):
+        return [v["rule"] for v in self._violations(step)]
+
+    def test_force_bool_click_ok(self):
+        self.assertEqual(self._rules({"action": "click", "anchorId": "anchor-1",
+                                      "force": True}), [])
+        self.assertEqual(self._rules({"action": "click", "anchorId": "anchor-1",
+                                      "force": False}), [])
+
+    def test_force_rejects_non_bool(self):
+        for bad in ("true", 1, 0, None, [], {}):
+            with self.subTest(bad=bad):
+                self.assertIn("step.force", self._rules(
+                    {"action": "click", "anchorId": "anchor-1", "force": bad}))
+
+    def test_force_only_click(self):
+        for step in ({"action": "fill", "anchorId": "anchor-1", "value": "v", "force": True},
+                     {"action": "goto", "value": "/", "force": True},
+                     {"action": "press", "anchorId": "anchor-1", "value": "Enter", "force": True}):
+            with self.subTest(step=step):
+                self.assertIn("step.force", self._rules(step))
+
+    def test_wait_stable_rejected_with_force_hint(self):
+        vs = self._violations({"action": "click", "anchorId": "anchor-1", "waitStable": False})
+        self.assertIn("step.waitStable", [v["rule"] for v in vs])
+        hit = [v for v in vs if v["rule"] == "step.waitStable"][0]
+        self.assertIn("force", hit["message"] + hit.get("fixHint", ""))
+
+    def test_old_plan_without_force_unchanged(self):
+        self.assertEqual(lint(GOOD, self.FACTS), [])
