@@ -4,7 +4,7 @@
 <!-- 由 tools/gen_status.py 生成，别手改；更新：python3 tools/gen_status.py -->
 | 项 | 值 |
 |---|---|
-| 版本 | v0.10.2 |
+| 版本 | v0.10.3 |
 | 命令 | 22 |
 | flags | 86 |
 | 断言 | 12 |
@@ -22,7 +22,7 @@
 命令负责：登录与会话 · 探查 · 渲染用例 · 执行 · 归因初判 · 出报告 · 记日志
 ```
 
-- 当前版本 **v0.10.2**（`python3 -m aatpy version`；**已发布**，含 v0.10.1 已发布全部内容），变更见 [`CHANGELOG.md`](CHANGELOG.md)
+- 当前版本 **v0.10.3**（`python3 -m aatpy version`；**已发布**，含 v0.10.2 已发布全部内容），变更见 [`CHANGELOG.md`](CHANGELOG.md)
 - 唯一实现是 **`aatpy/`**（Python 3.10+）；22 个命令全部已实现，1132 项 unittest 全绿，30 个测试文件
 - 第一次用看 [`docs/09-USAGE.md`](docs/09-USAGE.md)；要改工具看 [`docs/archive/08-IMPLEMENTATION.md`](docs/archive/08-IMPLEMENTATION.md)
 
@@ -98,10 +98,10 @@ python3 tools/check_docs.py      # 文档编号/链接/过时说法 + 漂移检�
 python3 tools/check_drift.py     # 只跑漂移检查（代码 vs 契约文档/README/SKILL）
 python3 tools/check_install.py   # 离线包自检（无 dist/ 时跳过）
 python3 tools/check_labels.py    # 标签自检（gh 未登录时跳过）
-python3 -m aatpy version         # 0.10.2 / 22 个命令
+python3 -m aatpy version         # 0.10.3 / 22 个命令
 ```
 
-## 探索提速 v2（#238，未发布）：项目清单复用 + 增量 recon + 并行 workers（含残差收口 ATO-2026-029）
+## 探索提速 v2（#238，已随 v0.10.3 发布）：项目清单复用 + 增量 recon + 并行 workers（含残差收口 ATO-2026-029）
 
 - **A · 项目级探索清单 `.aat/pages.json`**：任意 `recon --from-pages <file>` 把页面行（`name`/`url`/`targets`/`needsRecon` + 用户额外字段）按 `name` upsert 进 `.aat/pages.json`（已有行保序、新行追加、稀疏文件只更新/只运行列出的行）；下次直接 `--from-pages .aat/pages.json` 复用。CLI `--only-text` 原文/auth-state 不进清单；普通 pages 文件的既有输出/facts/审计不变；坏/空/非普通文件/符号链接清单沿既有 `content.pages-missing`/`content.no-pages` 且不覆盖。**残差收口**：`.aat/pages.json`/`.aat/pages.key`/`.aat/pages.lock` 0600（POSIX；既有更严且 owner 可读如 0400 保留；0000 等收紧 0600）、原子写（临时文件+`os.replace`+清理 `.pages-*.tmp`）、`.aat` 目录/清单/密钥/锁符号链接拒绝（限 `--from-pages` pages 状态文件；默认日志/单 URL 不在内）、`.aat/pages.lock` 跨进程锁串行化清单读取→合并→写回（**项目清单输入的读取也在锁内**；并发 recon 不丢行/不坏 JSON）；含疑似凭据（`redact_url`/`redact_text` 会改写）的 URL/targets 行**不落清单**（仍运行；stderr 警告不回显值；按最终生效行判定，旧凭据行被同名干净行替换不误删；写回移除同名旧行；项目清单凭据行强制运行——即使 `needsRecon:false`——并移除）。
 - **B · 增量 recon（仅输入是 `.aat/pages.json` 时默认）**：未变页且行指纹 + facts 的 `collectedAt`/脱敏 URL/`anchorDigest` 一致 → `status:"skipped", reason:"unchanged"` + `reusedFrom`/`anchors`/`anchorDigest`/`collectedAt`，不启浏览器/不校验或注入 auth/无 `browser.session`（既有 auth 过期预警仍可能读取现有文件）；url/targets/CLI `--only-text`/aria 变化、facts 缺失/旧字段/摘要不符、`needsRecon:true` 必重探；`needsRecon:false` 仍跳过。**指纹升级（ATO-2026-029）**：项目密钥 HMAC-SHA256（`.aat/pages.key` 32 字节/0600，不写清单/不进资产；旧 `sha256:` 指纹/旧或缺失 key 一次重探）+ **auth-state 文件内容摘要 + 过期状态（ok/expiring/expired/unreadable）+ base session 名**：auth 内容变化/增删 auth/session 名变化必重探；`expired`/`unreadable` **永不复用**；`expiring`（24h 内未过期）指纹一致可复用；全跳过短路不注入 auth，但 auth 配置/状态变化会先重探（auth 文件缺失/坏按既有 `env.auth-state-*` 失败，不再静默 all-skip）。**边界**：`unchanged` 是本地清单 + facts 摘要自洽，不是线上 DOM/JS 改版检测；强制重探把行 `needsRecon` 设为 `true`；预登录会话登录/登出在浏览器外不可观测（仅 session 名入指纹）。无 `filtered` 跳过原因。
@@ -317,4 +317,4 @@ agent-auto-test/
 | [`CHANGELOG.md`](CHANGELOG.md) | 版本变更（历史与新栈相关的记录都在这里） |
 | [`DELIVERY-PROFILE.md`](DELIVERY-PROFILE.md) | 交付/CI 事实与规则 |
 
-> 最后核对：v0.10.2 · 2026-12-26 · 对应 aatpy 22 命令 / 1132 测试
+> 最后核对：v0.10.3 · 2026-12-28 · 对应 aatpy 22 命令 / 1132 测试
