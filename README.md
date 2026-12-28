@@ -4,7 +4,7 @@
 <!-- 由 tools/gen_status.py 生成，别手改；更新：python3 tools/gen_status.py -->
 | 项 | 值 |
 |---|---|
-| 版本 | v0.10.2 |
+| 版本 | v0.10.3 |
 | 命令 | 22 |
 | flags | 86 |
 | 断言 | 12 |
@@ -22,7 +22,7 @@
 命令负责：登录与会话 · 探查 · 渲染用例 · 执行 · 归因初判 · 出报告 · 记日志
 ```
 
-- 当前版本 **v0.10.2**（`python3 -m aatpy version`；**已发布**，含 v0.10.1 已发布全部内容），变更见 [`CHANGELOG.md`](CHANGELOG.md)
+- 当前版本 **v0.10.3**（`python3 -m aatpy version`；**已发布**，含 v0.10.2 已发布全部内容），变更见 [`CHANGELOG.md`](CHANGELOG.md)
 - 唯一实现是 **`aatpy/`**（Python 3.10+）；22 个命令全部已实现，1132 项 unittest 全绿，30 个测试文件
 - 第一次用看 [`docs/09-USAGE.md`](docs/09-USAGE.md)；要改工具看 [`docs/archive/08-IMPLEMENTATION.md`](docs/archive/08-IMPLEMENTATION.md)
 
@@ -98,7 +98,7 @@ python3 tools/check_docs.py      # 文档编号/链接/过时说法 + 漂移检�
 python3 tools/check_drift.py     # 只跑漂移检查（代码 vs 契约文档/README/SKILL）
 python3 tools/check_install.py   # 离线包自检（无 dist/ 时跳过）
 python3 tools/check_labels.py    # 标签自检（gh 未登录时跳过）
-python3 -m aatpy version         # 0.10.2 / 22 个命令
+python3 -m aatpy version         # 0.10.3 / 22 个命令
 ```
 
 ## 探索提速 v2（#238，未发布）：项目清单复用 + 增量 recon + 并行 workers（含残差收口 ATO-2026-029）
@@ -317,4 +317,4 @@ agent-auto-test/
 | [`CHANGELOG.md`](CHANGELOG.md) | 版本变更（历史与新栈相关的记录都在这里） |
 | [`DELIVERY-PROFILE.md`](DELIVERY-PROFILE.md) | 交付/CI 事实与规则 |
 
-> 最后核对：v0.10.2 · 2026-12-26 · 对应 aatpy 22 命令 / 1132 测试
+> 最后核对：v0.10.3 · 2026-12-28 · 对应 aatpy 22 命令 / 1132 测试

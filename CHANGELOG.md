@@ -2,9 +2,11 @@
 
 本项目按 [SemVer](https://semver.org/lang/zh-CN/) 打 tag：`0.x` 阶段 **次版本号**用于新能力，**修订号**用于修 bug。
 
-## 未发布（#238 残差，ATO-2026-029）· 探索提速 v2 安全/并发/真实 Chrome 收口
+## v0.10.3（2026-12-28，已发布）· 探索提速 v2：项目清单复用 + 增量/并行 recon + 残差收口
 
-> Mission ATO-2026-029（issue #240；Owner 批准「全部 R1–R9 收口」；前序 ATO-2026-028 / #238）。**零新增 surface**：无新命令/flag/动作/断言/事件/错误码/依赖（命令 22 / flags **86** / 断言 12 / 动作 10（含 custom）/ 事件 6 不变）；不改 `plan_hash`/lock/`anchorDigest`/facts 既有字段/锚点算法；不自动改 plan/lock；**未发版**（版本仍 v0.10.2）；测试 **1104 → 1132**（30 个测试文件，+28；含 REV-29 复审返工 +10 与二轮收尾 +2）。
+> **发布资产**：tag `v0.10.3` + GitHub Release + 离线包 `agent-auto-test-v0.10.3-python-3.12-win_amd64.zip`（**8,972,398 bytes / 8.6 MB / sha256 `0ee02413005ae390fbb3a154af70ad74656d14b0151f032bbab0cbeaa59ca2b6`**；check_dist OK + check_install OK；只带 Node 依赖）。
+
+> Mission ATO-2026-029（issue #240；Owner 批准「全部 R1–R9 收口」；前序 ATO-2026-028 / #238）。**零新增 surface**：无新命令/flag/动作/断言/事件/错误码/依赖（命令 22 / flags **86** / 断言 12 / 动作 10（含 custom）/ 事件 6 不变）；不改 `plan_hash`/lock/`anchorDigest`/facts 既有字段/锚点算法；不自动改 plan/lock；**已随 v0.10.3 发布**（2026-12-28）；测试 **1104 → 1132**（30 个测试文件，+28；含 REV-29 复审返工 +10 与二轮收尾 +2）。
 
 ### R1/R2/R4 · 复用安全与凭据行（`aatpy/core/pages_manifest.py`、`aatpy/cli/commands/recon.py`）
 
@@ -46,11 +48,11 @@ REV-29 首轮 **REVISE**（自动化门禁全绿，但发现 R3 并发读锁缺�
 
 - **R9 文档**：docs/00、01、02、03、06、09、13 + README（#238 节、状态块 1132）+ 内嵌 `SKILL_MD` + 本 CHANGELOG + `DELIVERY-PROFILE.md` + DOC-SYNC 矩阵；docs/06 新增「#238 残差（ATO-2026-029）」关闭行并更新 T14/已知欠账口径。
 - **验证**：`python3 tools/check.py` Ran **1132** tests OK（skipped=22）；`check_docs` 0 error；`check_drift` OK（flags 86）；`check_labels` OK；真实 Chrome 冒烟 2/2（skipped=0）。单 PR + REV-29 复审 APPROVE + DOC-SYNC + PR/main CI 绿 + main 回归 + MISSION-EVIDENCE。
-- **边界 / residual**：**R10 不修**——`unchanged` 只是本地清单 + facts 摘要自洽，**不检测线上 DOM/JS 改版**（强制重探用行内 `needsRecon:true`）；预登录会话登录/登出不可观测（仅 session 名入指纹）；`.aat/pages.json` 普通行仍镜像用户页面 URL/targets 原文（0600/POSIX；含凭据的行不落清单，但不要把凭据写进页面清单）；**T14 仍余**：Windows/Edge、真实公司站点/SSO/验证码、真实多账号权限差异、真桌面 `--headed`、`run`/`smoke`/`do`/`login` 真实端到端（Windows 0600 ACL/`msvcrt` 锁/`npx.cmd` 注入未真机验证）；**R11 未发版**（不发 tag/Release/离线包）。
+- **边界 / residual**：**R10 不修**——`unchanged` 只是本地清单 + facts 摘要自洽，**不检测线上 DOM/JS 改版**（强制重探用行内 `needsRecon:true`）；预登录会话登录/登出不可观测（仅 session 名入指纹）；`.aat/pages.json` 普通行仍镜像用户页面 URL/targets 原文（0600/POSIX；含凭据的行不落清单，但不要把凭据写进页面清单）；**T14 仍余**：Windows/Edge、真实公司站点/SSO/验证码、真实多账号权限差异、真桌面 `--headed`、`run`/`smoke`/`do`/`login` 真实端到端（Windows 0600 ACL/`msvcrt` 锁/`npx.cmd` 注入未真机验证）；**R11 已随 v0.10.3 发布**（2026-12-28，tag/Release/离线包）。
 
-## 未发布（#238，ATO-2026-028）· 探索提速 v2：项目清单复用 + 增量 recon + 并行 workers
+### （#238，ATO-2026-028）· 探索提速 v2：项目清单复用 + 增量 recon + 并行 workers
 
-> Mission ATO-2026-028（issue #238；A+B+C 全部；Owner 批准 0.10.0 冻结令例外：仅新增 `recon --workers` 与 `.aat/pages.json`）。**未发版**（版本仍 v0.10.2）；命令 22 / flags **86** / 断言 12 / 动作 10（含 custom）/ 事件 6；测试 **1079 → 1104**（30 个测试文件，+25）；无新依赖/命令/动作/断言/事件/错误码；不改 `plan_hash`/lock/`anchorDigest` 语义；不自动改 plan/lock；`plan` 仍是唯一必须人确认的关。
+> Mission ATO-2026-028（issue #238；A+B+C 全部；Owner 批准 0.10.0 冻结令例外：仅新增 `recon --workers` 与 `.aat/pages.json`）。**已随 v0.10.3 发布**（2026-12-28）；命令 22 / flags **86** / 断言 12 / 动作 10（含 custom）/ 事件 6；测试 **1079 → 1104**（30 个测试文件，+25）；无新依赖/命令/动作/断言/事件/错误码；不改 `plan_hash`/lock/`anchorDigest` 语义；不自动改 plan/lock；`plan` 仍是唯一必须人确认的关。
 
 ### A · 项目级探索清单（`.aat/pages.json`）
 
